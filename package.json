@@ -1,0 +1,39 @@
+{
+  "name": "mantel",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "description": "Photo and video screensaver for a family wall display (Raspberry Pi kiosk). Runs locally, serves media from a folder.",
+  "type": "module",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p worker/tsconfig.json",
+    "start": "node dist/server.js",
+    "test": "vitest run",
+    "worker:build": "wrangler deploy --dry-run --outdir .wrangler/check",
+    "family": "node scripts/family.mjs",
+    "photos:sync": "node dist/photo-sync-cli.js",
+    "deploy:pi": "bash scripts/deploy-pi.sh",
+    "measure": "bash scripts/measure-pi.sh"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261128.1",
+    "@types/node": "^22.20.7",
+    "jsqr": "1.4.0",
+    "miniflare": "4.20260730.0",
+    "typescript": "^5.6.0",
+    "vite": "^7.3.8",
+    "vitest": "^5.1.2",
+    "wrangler": "^4.169.0"
+  },
+  "dependencies": {
+    "@davidwoods/skylight-mcp": "1.29.0"
+  },
+  "overrides": {
+    "sharp": "0.35.5",
+    "undici": "7.30.2"
+  }
+}

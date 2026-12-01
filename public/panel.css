@@ -1,0 +1,540 @@
+/* One bundled font, so the Pi shows what was designed: Atkinson Hyperlegible (Braille Institute,
+   SIL OFL 1.1, public/fonts/OFL.txt), made for telling letters apart. Design review, 2026-11-18. */
+@font-face { font-family: "Mantel"; src: url("/fonts/atkinson-hyperlegible-latin-400-normal.woff2") format("woff2"); font-weight: 400; font-display: block; }
+@font-face { font-family: "Mantel"; src: url("/fonts/atkinson-hyperlegible-latin-700-normal.woff2") format("woff2"); font-weight: 700; font-display: block; }
+
+/* The main panel: rail on the left, header, then one view. Sizes are in em so the text-size
+   setting scales everything from one number (--ts, set by the page). */
+html { touch-action: manipulation; overscroll-behavior: none; -webkit-user-select: none; user-select: none; }
+#panel {
+  --ts: 2;
+  --ink: #23262d; --soft: #5b6270; --line: #dfe3ea; --paper: #eceef2; --card: #ffffff; --accent: #2f5d8a;
+  font-family: "Mantel", sans-serif;
+  position: fixed; inset: 0; z-index: 2; display: flex; background: var(--paper); color: var(--ink);
+  font-size: calc(var(--ts) * 1vh); line-height: 1.25; transition: filter 2s ease;
+}
+#panel[hidden] { display: none; }
+body.mode-panel #stage, body.mode-panel #info { visibility: hidden; }
+body.idle #panel button { cursor: none; }
+#panel button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+
+#rail { width: 6.2em; flex: none; display: flex; flex-direction: column; gap: 0.4em; padding: 1em 0.5em; background: var(--card); border-right: 1px solid var(--line); }
+#rail button { display: flex; flex-direction: column; align-items: center; gap: 0.25em; padding: 0.8em 0.2em; border-radius: 0.7em; color: var(--soft); font-size: 0.8em; min-height: 4.6em; }
+#rail button svg { width: 2.2em; height: 2.2em; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+#rail button.on { background: #e6edf5; color: var(--accent); font-weight: 600; }
+#rail button[data-view="settings"] { margin-top: auto; }
+/* Holiday themes (2026-11-28): art in the rail's empty middle and a pale tint behind the
+   cards (David: the bottom-edge emoji row was dropped for a drawn border). Decorative only; the cards keep their own backgrounds, so nothing sits over events. */
+#rail-theme { margin-top: auto; display: flex; flex-direction: column; align-items: center; gap: 0.5em; font-size: 2.2em; line-height: 1; }
+#rail-theme:empty { display: none; }
+#panel[data-theme] #pmain { background: radial-gradient(ellipse at 100% 100%, var(--t1) 0, transparent 45%), radial-gradient(ellipse at 0 0, var(--t2) 0, transparent 40%); }
+/* The theme's drawn art (2026-11-28): a border along the bottom edge and a scene in the bottom corners, as
+   Skylight does. Both corners in Month; in Week and on Meals the right one only, over the Next week box's empty
+   bottom (the left would cover a day's meal line). */
+.ptheme { display: none; position: absolute; pointer-events: none; background-repeat: no-repeat; }
+#panel[data-theme] #pmain { padding-bottom: 1.6em; }
+#panel[data-theme] #ptheme-edge { display: block; left: 0; right: 0; bottom: 0; height: 1.5em; background-image: var(--theme-edge); background-repeat: repeat-x; background-position: left bottom; background-size: auto 1.5em; z-index: 4; }
+#panel[data-theme] #ptheme-right, #panel[data-theme][data-theme-month] #ptheme-left { display: block; bottom: 0; width: 15.5em; aspect-ratio: 300 / 170; background-size: contain; z-index: 5; }
+#panel[data-theme] #ptheme-right { right: 0; background-image: var(--theme-right); background-position: right bottom; }
+#panel[data-theme][data-theme-month] #ptheme-left { left: 0; background-image: var(--theme-left); background-position: left bottom; }
+
+
+#pmain { position: relative; flex: 1; min-width: 0; display: flex; flex-direction: column; padding: 0.9em 1.2em 1em; }
+#phead { display: flex; align-items: baseline; gap: 1em; font-family: inherit; --views-w: 9.2em; --step-w: 16.6em; --bar-w: calc(var(--step-w) + 0.6em + 5.4em); }
+/* At Large there is no room to keep Today's place free, so there Today pushes the bar left while the wall is away from now. */
+#panel[data-text="large"] #phead { --bar-w: auto; }
+/* and, with Today showing, the dates may shorten rather than push + Add off the screen. */
+#panel[data-text="large"] #pweek { flex: 0 1 auto; min-width: 0; }
+#panel[data-text="large"] #pweek .week-step { flex: 0 1 auto; min-width: 0; }
+#panel[data-text="large"] #pweek .week-arrow { min-width: 2.5em; }
+#pdate { font-size: 1.9em; white-space: nowrap; flex: none; }
+#ptime { font-size: 1.9em; color: var(--ink); white-space: nowrap; flex: none; }
+#pweather { display: flex; align-items: center; gap: 0.45em; font-family: inherit; font-size: 1.15em; font-weight: 600; }
+#pweather svg { width: 1.4em; height: 1.4em; fill: currentColor; }
+#pweather .range { font-weight: 400; color: var(--soft); font-size: 0.85em; }
+#pweather { align-self: center; font-size: 1.35em; white-space: nowrap; flex: none; }
+
+.banner { margin-top: 0.6em; padding: 0.55em 0.9em; border-radius: 0.6em; font-size: 0.9em; }
+.banner-stale { background: #fff4d6; color: #6b4e00; }
+.banner-bad { background: #fde2e1; color: #7a1c17; }
+#pview { flex: 1; min-height: 0; margin-top: 0.8em; overflow: auto; overscroll-behavior: contain; }
+.empty { height: 100%; display: flex; align-items: center; justify-content: center; color: var(--soft); font-size: 1.2em; }
+
+/* Calendar: seven days and the other-week tile, four across. */
+.week { height: 100%; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-template-rows: repeat(2, minmax(0, 1fr)); gap: 0.6em; }
+/* Every day in the top row is over: that row fits its (compact) rows, up to a cap, and the days
+   still to come take the rest. */
+.week.week-top-past { grid-template-rows: fit-content(42%) minmax(0, 1fr); }
+.day { display: flex; flex-direction: column; min-height: 0; background: var(--card); border: 1px solid var(--line); border-radius: 0.8em; padding: 0.6em 0.7em; overflow: hidden; text-align: left; }
+.day-weekend { background: #eef1f6; }
+/* A past day is marked by its quieter name and its compact rows, not by fading the card: an
+   opacity here stacked on the rows' own and took them under 4.5:1 (rubric criterion 5). */
+.day-past .day-name { color: #5b6270; }
+.day-today { border: 0.14em solid var(--accent); }
+.day-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 0.4em; margin-bottom: 0.45em; font-family: inherit; }
+.day-name { font-size: 1.45em; }
+.day-num { font-size: 1.45em; }
+.day-today .day-num { background: #c8372d; color: #fff; border-radius: 999px; min-width: 1.5em; text-align: center; padding: 0 0.25em; font-family: inherit; font-size: 1.1em; font-weight: 700; align-self: center; }
+.day-count { flex-basis: 100%; font-family: inherit; font-size: 0.8em; color: var(--soft); }
+.day-range { color: var(--soft); font-size: 0.8em; font-family: inherit; }
+#panel button.day-other { background: #e2e7ef; border: 1px dashed #c6cdd8; align-items: stretch; padding: 0.6em 0.7em; }
+#panel .day-other .day-name { font-size: 1.25em; }
+.evs { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.3em; flex: 1; min-height: 0; overflow: hidden; }
+/* An event card: title, then the time and the people. --bg is one colour or a split of several. */
+.ev { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0 0.4em; padding: 0.32em 0.6em 0.36em; border-radius: 0.65em;
+  background: var(--bg); color: #1d2129; font-size: 1.12em; }
+.ev-title { grid-column: 1 / -1; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ev-when { font-size: 0.84em; color: #2c313b; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.who { display: flex; gap: 0.2em; }
+.who i { display: grid; place-items: center; width: 1.5em; height: 1.5em; border-radius: 50%; background: var(--c); color: var(--t, #fff); font-style: normal; font-size: 0.75em; font-weight: 700; }
+
+/* A day with room: a live event's whole title, on up to two lines (the page decides per day). */
+.evs.two-line .ev:not(.ev-past) .ev-title { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.ev-compact { grid-template-columns: 2.6em minmax(0, 1fr) auto; padding: 0.2em 0.5em; border-radius: 0.45em; font-size: 0.92em; }
+.nw-wx { display: flex; align-items: center; margin-left: 0.3em; }
+.nw-wx .wx { width: 1.45em; height: 1.45em; margin: -0.15em 0; }
+.ev-compact .ev-title { grid-column: auto; font-weight: 500; }
+.ev-day { color: #2c313b; font-size: 0.88em; }
+.ev-more, .ev-none { color: var(--soft); font-size: 0.8em; padding-left: 0.4em; }
+/* Dinner: an outlined card with a tag, as on the Skylight. */
+.dinner { --mc: #dc8f2e; display: flex; align-items: center; gap: 0.5em; padding: 0.38em 0.6em; border: 0.14em solid var(--mc); border-radius: 0.65em; background: color-mix(in srgb, var(--mc) 7%, #fff); font-size: 1.05em; font-weight: 700; }
+.dinner-title { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dinner-tag { flex: none; padding: 0.1em 0.7em; border-radius: 999px; background: var(--mc); color: #fff; font-size: 0.75em; }
+
+/* Meals */
+.meals { display: grid; grid-template-columns: 1fr 1fr; gap: 1em; align-content: start; }
+.meals .note { grid-column: 1 / -1; margin: 0; color: #6b4e00; }
+.meal-week { background: var(--card); border: 1px solid var(--line); border-radius: 0.8em; padding: 0.8em 1em; }
+.meal-week h2, .settings h2 { margin: 0 0 0.5em; font-family: inherit; font-weight: 500; font-size: 1.3em; }
+.meal-week ul { list-style: none; margin: 0; padding: 0; }
+.meal-day { display: flex; gap: 1em; padding: 0.6em 0; border-top: 1px solid var(--line); }
+.meal-today .meal-date { color: var(--accent); font-weight: 700; }
+.meal-date { flex: none; width: 4.2em; color: var(--soft); }
+.meal-list { list-style: none; margin: 0; padding: 0; flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 0.3em; }
+.meal-none { color: var(--soft); }
+.meal-filter { grid-column: 1 / -1; display: flex; align-items: center; gap: 0.6em; }
+.meal-filter-label { color: var(--soft); }
+#panel .chip { padding: 0.45em 1em; min-height: 2.6em; border-radius: 999px; border: 0.14em solid var(--mc); color: var(--mc); background: #fff; font-weight: 600; }
+#panel .chip.on { background: var(--mc); color: #fff; }
+
+/* Photos */
+.photos { display: grid; grid-template-columns: repeat(auto-fill, minmax(9em, 1fr)); gap: 0.5em; margin-bottom: 0.5em; }
+#panel .photos button { aspect-ratio: 1; border-radius: 0.6em; overflow: hidden; background: #dfe3ea; }
+.photos img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.photos-day { height: 2em; margin: 0; padding-bottom: 0.2em; box-sizing: border-box; display: flex; align-items: flex-end; font-size: 1em; font-weight: 600; color: var(--soft); }
+.photos-row { display: flex; align-items: center; gap: 1em; margin: 0 0 0.6em; }
+.photos-row .photos-note { margin: 0; flex: 1; }
+.photos-note { color: var(--soft); margin: 0 0 0.6em; }
+.photos-add .ways { display: flex; flex-direction: column; gap: 0.6em; margin-top: 0.8em; }
+#panel .photos-add .way { width: 100%; min-height: 3em; }
+.phone-sheet { align-items: center; text-align: center; }
+.phone-sheet .sheet-head { align-self: stretch; text-align: left; }
+.phone-qr { width: 14em; height: 14em; }
+.phone-qr svg { width: 100%; height: 100%; display: block; }
+.phone-steps { margin: 0; font-size: 1.1em; }
+.phone-url, .phone-wifi { font-weight: 700; }
+/* The address stays on one line (it is typed as read); a long network name may wrap, even mid-word. */
+.phone-url { white-space: nowrap; }
+.phone-wifi { overflow-wrap: anywhere; }
+/* A tap leaves no focus ring on the wall's buttons; a real keyboard still shows one. */
+#panel button:focus:not(:focus-visible) { outline: none; }
+
+/* Settings */
+/* Settings tabs (2026-11-22): one row of tabs, one group below it in two columns. */
+.set-tabs { display: flex; gap: 0.6em; margin-bottom: 0.9em; }
+/* Unselected tabs are white with an edge: the light button fill is too close to the grey page to read as a row of tabs. */
+#panel .btn.set-tab { background: var(--card); border: 1px solid var(--line); }
+#panel .btn.set-tab.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.set-body { columns: 2; column-gap: 1em; }
+.settings section { break-inside: avoid; margin-bottom: 1em; background: var(--card); border: 1px solid var(--line); border-radius: 0.8em; padding: 0.8em 1em; }
+.settings h3 { margin: 0.8em 0 0.3em; font-size: 0.85em; text-transform: uppercase; letter-spacing: 0.04em; color: var(--soft); }
+.set-row { display: flex; align-items: center; justify-content: space-between; gap: 1em; min-height: 3.2em; border-top: 1px solid var(--line); }
+.set-row:first-of-type { border-top: 0; }
+.set-hint { display: block; color: var(--soft); font-size: 0.8em; }
+.set-fixed { color: var(--soft); }
+.set-read { display: flex; align-items: center; gap: 1em; }
+.set-readnow:disabled { opacity: 0.6; }
+.set-sub.off { opacity: 0.4; pointer-events: none; }
+#panel .switch { width: 3.4em; height: 2em; border-radius: 999px; background: #c9ced8; position: relative; flex: none; transition: background 0.15s; }
+#panel .switch span { position: absolute; top: 0.2em; left: 0.2em; width: 1.6em; height: 1.6em; border-radius: 50%; background: #fff; transition: left 0.15s; }
+#panel .switch.on { background: var(--accent); }
+#panel .switch.on span { left: 1.6em; }
+.seg { display: flex; border: 1px solid var(--line); border-radius: 0.6em; overflow: hidden; flex: none; }
+#panel .seg-btn { padding: 0.55em 0.9em; min-height: 2.6em; color: var(--soft); }
+#panel .seg-btn.on { background: var(--accent); color: #fff; }
+.stepper, .win-part { display: flex; align-items: center; gap: 0.5em; flex: none; }
+#panel .stepper button, #panel .win-part button, #panel .win-del { width: 2.4em; height: 2.4em; border-radius: 50%; background: #e6edf5; color: var(--accent); font-size: 1.1em; line-height: 1; }
+.step-value { min-width: 3.2em; text-align: center; font-variant-numeric: tabular-nums; }
+.wins { list-style: none; margin: 0; padding: 0; }
+.win { display: flex; align-items: center; gap: 0.5em; padding: 0.35em 0; }
+.win-part span { min-width: 4.6em; text-align: center; font-variant-numeric: tabular-nums; }
+.win-to, .win-none { color: var(--soft); }
+#panel .win-del { margin-left: auto; background: #f3e4e3; color: #7a1c17; }
+#panel .win-add { margin-top: 0.4em; padding: 0.5em 0.9em; border-radius: 0.6em; background: #e6edf5; color: var(--accent); min-height: 2.6em; }
+
+/* Sleep: the page goes black. This darkens the picture; it does not switch the backlight off. */
+body.mode-sleep #stage, body.mode-sleep #info, body.mode-sleep #message { visibility: hidden; }
+body.mode-sleep { background: #000; cursor: none; }
+.step-clock { min-width: 5em; }
+
+/* Add event: the header's one main action, a filled button like every other main action (rubric
+   criterion 4, 2026-11-19; it was a floating shadowed circle). Then a sheet with its own keyboard. */
+#panel .btn-add { flex: none; margin-left: auto; align-self: center; white-space: nowrap; }
+#panel .btn-add span { font-size: 1.3em; line-height: 0; margin-right: 0.15em; vertical-align: -0.08em; }
+#panel .btn-add[hidden] { display: none; }
+/* Over a held photo (touched on Photos; David, 2026-11-30): the question a long press opens ("Delete this photo?").
+   Outside the panel, which is hidden while a slideshow plays; it takes its own touches only. No bar: a tap leaves. */
+#showui {
+  --ts: 2; --ink: #23262d; --soft: #5b6270; --card: #ffffff; --accent: #2f5d8a;
+  font-family: "Mantel", sans-serif; position: fixed; inset: 0; z-index: 4; color: var(--ink);
+  font-size: calc(var(--ts) * 1vh); line-height: 1.25; pointer-events: none;
+}
+#showui[hidden] { display: none; }
+#showui button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+#showui .btn { padding: 0.6em 1.3em; min-height: 2.8em; border-radius: 0.7em; background: #e6edf5; color: var(--accent); font-weight: 600; }
+#showui .btn-danger { background: #b3261e; color: #fff; }
+#showui .btn[disabled] { opacity: 0.6; }
+#showui .sheet-wrap { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(20, 24, 32, 0.45); pointer-events: auto; }
+#sheet { position: absolute; inset: 0; z-index: 3; display: flex; align-items: center; justify-content: center; background: rgba(20, 24, 32, 0.45); }
+#sheet[hidden] { display: none; }
+.sheet { box-sizing: border-box; width: min(60em, 92%); max-height: 96%; overflow: auto; background: var(--card); border-radius: 1em; padding: 1em 1.3em 1.1em; display: flex; flex-direction: column; gap: 0.6em; }
+.sheet-head { display: flex; align-items: center; justify-content: space-between; }
+.sheet-head h2 { margin: 0; font-family: inherit; font-weight: 500; font-size: 1.5em; }
+#panel .btn { padding: 0.6em 1.3em; min-height: 2.8em; border-radius: 0.7em; background: #e6edf5; color: var(--accent); font-weight: 600; }
+#panel .btn-primary { background: var(--accent); color: #fff; }
+#panel .btn[disabled] { opacity: 0.6; }
+.sheet-actions { display: flex; justify-content: flex-end; gap: 0.8em; }
+.sheet-note { margin: 0; color: var(--soft); }
+#panel .field { display: flex; flex-direction: column; align-items: stretch; gap: 0.1em; text-align: left; padding: 0.45em 0.8em; border: 0.12em solid var(--line); border-radius: 0.7em; min-height: 3.4em; }
+#panel .field.on { border-color: var(--accent); }
+.field-label { font-size: 0.75em; color: var(--soft); }
+.field-text { font-size: 1.15em; min-height: 1.3em; white-space: pre; overflow: hidden; }
+.caret { display: inline-block; width: 0.1em; height: 1em; margin-left: 0.05em; background: var(--accent); vertical-align: text-bottom; animation: blink 1s steps(1) infinite; }
+@keyframes blink { 50% { opacity: 0; } }
+.add-row { display: flex; flex-wrap: wrap; gap: 0.6em 1.6em; align-items: flex-end; }
+.add-part { display: flex; flex-direction: column; gap: 0.2em; }
+.step-date { min-width: 7.5em; }
+#panel .step-pick { padding: 0.35em 0.7em; white-space: nowrap; min-width: 5.6em; border-radius: 0.6em; border: 0.12em solid var(--line); min-height: 2.4em; }
+#panel .step-pick.on { border-color: var(--accent); }
+.sheet.sheet-small { width: min(30em, 92%); }
+/* A meal with instructions or a note: the full width, so a recipe reads without scrolling. */
+.sheet.sheet-meal { width: min(60em, 92%); }
+.picker { display: flex; flex-direction: column; gap: 0.5em; align-items: center; margin-top: 0.2em; }
+.picker-head { display: flex; align-items: center; justify-content: center; gap: 1.2em; font-size: 1.15em; }
+.cal-grid { display: grid; grid-template-columns: repeat(7, 3.6em); gap: 0.3em; }
+.cal-dow { text-align: center; color: var(--soft); font-size: 0.8em; }
+#panel .cal-day { height: 2.7em; border-radius: 0.5em; background: #eef1f6; font-size: 1.05em; }
+#panel .cal-day.today { box-shadow: inset 0 0 0 0.12em var(--accent); }
+#panel .cal-day.on { background: var(--accent); color: #fff; }
+#panel .cal-day[disabled] { opacity: 0.35; }
+.time-typed { min-width: 4em; padding: 0.2em 0.6em; border: 0.12em solid var(--accent); border-radius: 0.6em; font-size: 1.3em; text-align: center; }
+.time-keys { display: grid; grid-template-columns: repeat(3, 5.5em); gap: 0.3em; }
+#panel .time-keys .key { flex: none; }
+#panel .time-keys .key-set { background: var(--accent); color: #fff; font-size: 1em; }
+#panel .time-keys .key-set[disabled] { opacity: 0.4; }
+.keys { display: flex; flex-direction: column; gap: 0.3em; margin-top: 0.2em; }
+.key-row { display: flex; gap: 0.3em; justify-content: center; }
+/* When a sheet would be taller than the screen, its keyboard gives up height first (rows shrink from
+   2.97em to 2.42em, the keys' 2.7em to 2.2em), so Preview stays on the screen (2026-11-22). */
+.sheet .keys { flex: 0 1 auto; min-height: 0; }
+/* Keys give up height first when a sheet would not fit, down to 2.1em: 52 px at Large, still over the 48 px touch target. */
+.sheet .keys .key-row { flex: 0 1 2.97em; min-height: 2.1em; }
+#panel .sheet .keys .key { height: auto; }
+.add-row-fields { flex-wrap: nowrap; align-items: stretch; }
+.add-row-fields > .field { flex: 1 1 0; min-width: 0; }
+.add-row-fields > .field:first-child { flex-grow: 2; }
+/* Beside Meal the Repeats box is narrow, so its rule wraps instead of being cut off. */
+.add-row-fields [data-meal-repeat-open] .field-text { white-space: normal; }
+/* An event's Repeats shares the people's row (2026-11-28): a fixed width, so the row keeps its shape as the rule changes; the rule wraps. */
+.add-row-who { flex-wrap: nowrap; align-items: flex-start; }
+.add-row-who > .add-part { flex: 1 1 auto; min-width: 0; }
+.add-row-who > [data-add-repeat-open] { flex: 0 0 15em; min-width: 0; margin-left: auto; }
+.add-row-who > [data-add-repeat-open] .field-text { white-space: normal; }
+#panel .key { flex: 1 1 0; min-width: 0; height: 2.7em; border-radius: 0.5em; background: #eef1f6; font-size: 1.1em; }
+#panel .key:active { background: #cfd8e6; }
+#panel .key-wide { flex: 1.8 1 0; font-size: 0.9em; }
+#panel .key-wide.on { background: var(--accent); color: #fff; }
+#panel .key-space { flex: 0 1 50%; font-size: 0.9em; color: var(--soft); }
+.check { display: grid; grid-template-columns: auto 1fr; gap: 0.5em 1.2em; margin: 0.4em 0; font-size: 1.2em; }
+.check dt { color: var(--soft); }
+.check dd { margin: 0; font-weight: 400; overflow-wrap: anywhere; }
+/* Only the name of the meal or event is bold; the rest is plain, and dates run one to a line. */
+.check dd.check-name { font-weight: 600; }
+.check .check-line { display: block; }
+
+#toast { position: absolute; left: 50%; bottom: 1.5em; transform: translateX(-50%); padding: 0.6em 1.1em; border-radius: 0.6em; background: #23262d; color: #fff; font-size: 0.95em; }
+#toast[hidden] { display: none; }
+
+/* Slideshow corner: what the settings switch off, and today's next events. */
+body.no-clock #clock, body.no-clock #date, body.no-weather #weather { display: none; }
+/* Today's next events: bottom-right of the slideshow, short, on their own dark corner. */
+#upnext { position: fixed; right: 0; bottom: 0; z-index: 1; box-sizing: border-box; width: 30vw; padding: calc(6 * var(--u)) calc(4 * var(--u)) calc(4.5 * var(--u)) calc(8 * var(--u));
+  display: flex; flex-direction: column; gap: calc(0.9 * var(--u)); color: #f4f5ff; text-shadow: 0 1px 4px rgba(0, 0, 0, 0.6); transition: filter 2s ease;
+  background: radial-gradient(ellipse farthest-side at bottom right, rgba(0, 0, 0, 0.78), rgba(0, 0, 0, 0.35) 50%, rgba(0, 0, 0, 0) 100%); }
+#upnext:empty { display: none; }
+body.mode-panel #upnext, body.mode-sleep #upnext { visibility: hidden; }
+.up { display: flex; gap: calc(1.2 * var(--u)); align-items: baseline; font-size: calc(2.7 * var(--u)); border-left: calc(0.7 * var(--u)) solid var(--c); padding: calc(0.7 * var(--u)) calc(1.4 * var(--u)); white-space: nowrap; min-width: 0;
+  background: rgba(12, 14, 20, 0.55); border-radius: calc(0.9 * var(--u)); }
+.up-time { flex: none; font-weight: 600; font-variant-numeric: tabular-nums; }
+.up-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.up-meal { align-items: center; }
+.up-meal .mk { font-size: 0.85em; margin-right: 0; }
+body.fit-fill .layer img { object-fit: cover; }
+#panel .step-pick.step-date { min-width: 8.6em; }
+
+/* A photo touched on the Photos page: the photo alone. The idle screensaver is not this class. */
+body.clean-show #clock, body.clean-show #date, body.clean-show #weather, body.clean-show #upnext { display: none; }
+
+/* Who an event is for, in the add sheet. */
+.people { display: flex; flex-wrap: wrap; gap: 0.4em; }
+#panel .chip { padding: 0.45em 1em; min-height: 2.6em; border-radius: 999px; border: 1px solid var(--line); background: #fff; color: var(--ink); font-weight: 500; }
+#panel .chip[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+
+/* A day is a button: tapping it opens that day's sheet. Keep the card's own padding. */
+/* A day became a button with the day sheet (2026-11-17), and "#panel button" (no background, no
+   border) outranks ".day", so the white card, today's outline and weekend shading had gone.
+   These put them back on the light grey page (David, 2026-11-18). */
+#panel button.day { padding: 0.6em 0.7em; align-items: stretch; background: var(--card); border: 1px solid var(--line); }
+#panel button.day-weekend { background: #eef1f6; }
+/* Today stands out at a glance (rubric criterion 2): a clear tint, a thicker outline, a "Today" tag. */
+#panel button.day-today { border: 0.22em solid var(--accent); background: color-mix(in srgb, var(--accent) 14%, #fff); }
+.day-tag { align-self: center; padding: 0.05em 0.5em; border-radius: 999px; background: var(--accent); color: #fff; font-size: 0.85em; font-weight: 700; }
+.day-today .meals-line { color: var(--ink); border-top-color: color-mix(in srgb, var(--accent) 35%, #fff); }
+/* The next-week tile: its own shade and a dashed edge. After the rules above, which it would otherwise lose to. */
+#panel button.day-other { background: #e2e7ef; border: 1px dashed #c6cdd8; }
+/* The day sheet: the day's events, one per row, then what can be done with one. */
+.day-list { list-style: none; margin: 0.2em 0; padding: 0; display: flex; flex-direction: column; gap: 0.5em; }
+#panel .day-row { display: flex; flex-direction: row; align-items: center; gap: 0.6em; width: 100%; padding: 0.7em 0.9em; min-height: 3.2em; border-radius: 0.7em; background: #f2f5f9; text-align: left; }
+#panel .day-row[disabled] { opacity: 0.6; }
+.day-row .ev-title { font-weight: 600; overflow-wrap: anywhere; }
+.day-row .ev-when { color: var(--soft); font-size: 0.9em; }
+.scope-list { display: flex; flex-direction: column; gap: 0.6em; }
+#panel .btn-danger { background: #b3261e; color: #fff; }
+.check .was { color: var(--soft); text-decoration: line-through; font-weight: 400; }
+.day-row .row-text { display: flex; flex-direction: column; align-items: flex-start; flex: 1; min-width: 0; }
+.day-row .row-go { color: var(--soft); font-size: 1.6em; line-height: 1; }
+
+/* The week bar above the calendar: back, the dates, forward, and Today when away from this week. */
+.week-bar { display: flex; align-items: center; gap: 0.6em; margin: 0 0 0.6em; }
+/* The header never wraps (rubric criterion 4): the week range is what gives way. */
+.week-range { font-family: inherit; font-size: 1.15em; min-width: 0; flex: 0 1 auto; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* ‹ dates › as one joined control in the secondary button colour; Today beside it is a plain button. */
+#panel .week-step { display: flex; align-items: center; height: 2.8em; background: #e6edf5; border-radius: 0.7em; min-width: 0; color: var(--accent); }
+#panel .week-arrow { min-width: 2.8em; height: 100%; font-size: 1.3em; line-height: 1; color: var(--accent); font-weight: 600; }
+#panel .week-arrow[disabled] { opacity: 0.35; }
+#panel .week-step .week-range { color: var(--ink); }
+/* A drag over the calendar is a swipe, not a text selection. */
+#pview { touch-action: pan-y; user-select: none; }
+
+/* A second colour on a card (another person, or a label) is an edge, not half the card. */
+.ev-edge { box-shadow: inset 0.35em 0 0 var(--edge); padding-left: 0.85em; }
+/* Now, on today: a line between what is over and what is next. */
+.ev { position: relative; }
+/* Now, on today: a red line just above the first card still to come, with the time. */
+/* Thicker, with the time on it (rubric criterion 2, 2026-11-18). The card under the line gives
+   the line and its time pill a little room, so the pill never covers the card before it. */
+.ev.ev-next { margin-top: 0.9em; }
+.ev-next::before { content: ""; position: absolute; left: -0.3em; right: 0; top: -0.6em; border-top: 0.26em solid #c8372d; }
+.ev-next::after { content: attr(data-now); position: absolute; right: 0; top: -1.4em; padding: 0.05em 0.5em; border-radius: 999px; background: #c8372d; color: #fff; font-size: 0.7em; font-weight: 700; line-height: 1.3; white-space: nowrap; }
+/* Today with nothing left: the same red line and time, under the day's events. */
+.now-end { flex: none; display: flex; align-items: center; gap: 0.4em; margin: 0.3em 0 0.2em; color: #c8372d; font-weight: 700; font-size: 0.85em; }
+.now-end::before { content: ""; flex: 1; border-top: 0.26em solid #c8372d; order: 1; }
+/* Over: a one-line row, title and time side by side, smaller, no badges (David, 2026-11-18). */
+.ev.ev-past { grid-template-columns: minmax(0, 1fr) auto; padding: 0.15em 0.6em; font-size: 0.8em; background: color-mix(in srgb, var(--bg) 55%, #fff); color: #3a404c; }
+.ev.ev-past .ev-when { color: #3a404c; }
+.ev.ev-past .ev-title { grid-column: auto; font-weight: 400; }
+.ev.ev-past .who { display: none; }
+/* The week bar lives in the header. */
+#pweek { display: flex; align-items: center; margin-right: 1em; flex: none; width: var(--bar-w); }
+#pweek .week-bar { margin: 0; min-width: 0; }
+#pweek .week-step { flex: none; width: var(--step-w); }
+#pweek .week-step .week-range { flex: 1; }
+#pweek .week-bar .btn { flex: none; }
+/* The dates are a button that opens the week picker (David, 2026-11-21). */
+#panel .week-step .week-range { height: 100%; padding: 0 0.3em; }
+/* The Photos page label is text, not a button, so it centres itself in the bar like the calendar's dates. */
+#panel .week-step .week-range.page-name { display: flex; align-items: center; justify-content: center; }
+/* The week picker drops down under the header, over the calendar. */
+#pweek { position: relative; }
+#pweek .week-picker { position: absolute; top: calc(100% + 0.5em); right: 0; z-index: 30; padding: 0.9em; background: var(--card); border-radius: 0.9em; box-shadow: 0 0.6em 2em rgba(20, 30, 50, 0.25); }
+#panel .cal-day.in-week { background: #cfe0f2; }
+/* No scrollbar on the wall. */
+#pview { scrollbar-width: none; }
+#pview::-webkit-scrollbar { display: none; }
+
+/* A day in three bands (David, 2026-11-18): all-day strips on top, timed events in the middle
+   (the only band that grows), the meals line pinned at the bottom. */
+.alldays { list-style: none; margin: 0 0 0.35em; padding: 0; display: flex; flex-direction: column; gap: 0.2em; flex: none; }
+.allday { background: var(--bg); border-radius: 0.45em; padding: 0.12em 0.55em; font-size: 0.92em; font-weight: 700; color: #1d2129; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.allday-more { color: var(--soft); font-size: 0.8em; padding-left: 0.4em; }
+/* Meals at the bottom of the day: at most two lines (today: the next meal, then dinner). */
+.meals-line { margin-top: auto; flex: none; display: flex; flex-direction: column; gap: 0.15em; padding: 0.35em 0.2em 0; border-top: 1px solid var(--line); font-size: 0.95em; font-weight: 700; color: #6b4a14; }
+.meal-more { flex: none; margin-left: auto; padding-left: 0.4em; font-size: 0.8em; font-weight: 600; color: #5b6270; }
+/* The meal sheet: one fact per line. */
+.meal-fact { margin: 0.2em 0; font-size: 1.15em; display: flex; align-items: center; gap: 0.5em; }
+/* The meal form's kind chips carry the kind's own drawn icon. */
+.chip-kind { display: inline-flex; align-items: center; gap: 0.4em; }
+/* "Add a meal" sits apart from Delete and Edit, on the left; on the Meals screen, at the end of the filter row. */
+.meal-add-other { margin-right: auto; }
+.meal-filter .meal-add { margin-left: auto; }
+.meal-block h3 { margin: 0.9em 0 0.2em; font-size: 1em; color: #5b6270; }
+/* Typed text keeps its line breaks; long recipes scroll inside the sheet, long links wrap. */
+.meal-text-block { margin: 0; font-size: 1.1em; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 55vh; overflow-y: auto; }
+#sheet .day-row .mk { font-size: 1.1em; }
+.meal-row { display: flex; align-items: center; gap: 0.4em; white-space: nowrap; overflow: hidden; min-width: 0; }
+.meal-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* A meal's mark: its drawn icon in white on the kind's colour. */
+.mk { flex: none; display: inline-grid; place-items: center; width: 1.5em; height: 1.5em; margin-right: 0.15em; border-radius: 0.35em; background: var(--mc); }
+.mk svg { width: 1.1em; height: 1.1em; fill: none; stroke: #fff; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+
+/* Meals on the Meals screen are buttons that open the meal sheet (2026-11-20). "#panel button" resets
+   border and background, so the card's own look is restated at a specificity that wins. */
+#panel button.dinner { width: 100%; text-align: left; border: 0.14em solid var(--mc); background: color-mix(in srgb, var(--mc) 7%, #fff); padding: 0.38em 0.6em; }
+
+/* Week or Month (2026-11-27): two chips left of the week bar, on the calendar screen only. */
+/* The bar sits in exactly the same place on every screen (ux-standards section 2; rubric tracker row 3, 2026-12-01):
+   the chips' slot keeps its width when a screen has no chips, the arrows and label keep one width whatever the
+   label says, and the bar keeps room for Today, so nothing slides when Today comes and goes. */
+#pviews { display: flex; align-items: center; justify-content: flex-end; align-self: center; flex: none; width: var(--views-w); margin-left: auto; }
+#pviews + #pweek { margin-left: 0.8em; }
+#panel .view-seg .seg-btn { min-height: 2.8em; padding: 0 0.9em; font-weight: 600; }
+#panel .view-seg .seg-btn:not(.on) { background: #e6edf5; color: var(--accent); }
+.month-name { padding: 0 0.6em; display: flex; align-items: center; }
+
+/* The month view (2026-11-27): the calendar month in whole weeks. All-day events are bars across
+   their days, at most two rows of them; each day lists its meals and timed events one line each. */
+.month { height: 100%; display: grid; grid-template-rows: auto repeat(var(--weeks), minmax(0, 1fr)); background: var(--card); border: 1px solid var(--line); border-radius: 0.8em; overflow: hidden;
+  --numh: 1.55em; --barh: 1.5em; }
+.mdows { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
+.mdow { text-align: center; color: var(--soft); font-weight: 600; padding: 0.35em 0; font-size: 0.9em; }
+.mweek { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); grid-template-rows: minmax(0, 1fr); min-height: 0; border-top: 1px solid var(--line); }
+#panel .mday { grid-row: 1; display: flex; flex-direction: column; min-height: 0; min-width: 0; overflow: hidden; align-items: stretch; text-align: left;
+  padding: 0.2em 0.3em 0.25em; background: transparent; border: 0; border-left: 1px solid var(--line); border-radius: 0; }
+#panel .mday:first-child { border-left: 0; }
+.mnum { height: var(--numh); flex: none; display: flex; align-items: center; justify-content: flex-end; font-weight: 600; padding-right: 0.2em; }
+.mday-out .mnum, .mday-past .mnum { color: var(--soft); font-weight: 500; }
+/* Today's number sits in an accent pill that grows with its label, so "Dec 1" on the 1st fits as well as "12"
+   (a fixed circle drawn behind the cell cut "Dec 1" to a stray "c", seen 2026-12-01). It stays inside the number's
+   row (--numh), so it never touches the first item under it (seen on the wall 2026-12-01 at 1.56em). */
+.mday-today .mnum-n { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; min-width: calc(var(--numh) - 0.35em); height: calc(var(--numh) - 0.35em);
+  padding: 0 0.42em; border-radius: 999px; background: var(--accent); color: #fff; white-space: nowrap; }
+.mday-unread { background: repeating-linear-gradient(135deg, transparent 0 0.5em, rgba(0, 0, 0, 0.03) 0.5em 1em); }
+.mlanes { flex: none; height: calc(var(--dl, 0) * var(--barh)); }
+.mlist { list-style: none; margin: 0; padding: 0; flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 0.15em; overflow: hidden; font-size: 0.82em; }
+.mev, .mmeal { display: flex; gap: 0.35em; align-items: baseline; white-space: nowrap; overflow: hidden; border-radius: 0.4em; padding: 0.06em 0.4em; color: #1d2129; flex: none; }
+.mev { background: var(--bg); font-weight: 600; }
+.mev-time { flex: none; font-weight: 500; font-size: 0.88em; }
+.mev .ev-title, .mmeal .ev-title { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.mmeal { border: 0.14em solid var(--mc); background: color-mix(in srgb, var(--mc) 7%, #fff); font-weight: 600; }
+.mev-past { background: color-mix(in srgb, var(--bg) 40%, #fff); font-weight: 500; }
+.mlist .ev-more { color: var(--soft); font-size: 0.95em; padding-left: 0.3em; flex: none; }
+.mbar { grid-row: 1; align-self: start; z-index: 1; pointer-events: none; height: calc(var(--barh) - 0.2em); margin: calc(var(--numh) + var(--lane) * var(--barh) + 0.2em) 0.25em 0;
+  display: flex; align-items: center; padding: 0 0.5em; border-radius: 0.4em; background: var(--bg); color: #1d2129; font-weight: 700; min-width: 0; }
+.mbar .ev-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 0.82em; }
+.mbar-past { background: color-mix(in srgb, var(--bg) 40%, #fff); font-weight: 500; }
+
+/* The day's weather (2026-11-27): a coloured icon and the high on the week, the icon alone on the month. */
+.day-wx { margin-left: auto; align-self: center; display: flex; align-items: center; gap: 0.25em; color: var(--soft); font-weight: 600; font-size: 0.95em; }
+.day-wx .wx { width: 1.9em; height: 1.9em; margin: -0.2em 0; flex: none; }
+.mwx { margin-right: auto; display: flex; align-items: center; }
+.mwx .wx { width: 1.6em; height: 1.6em; margin: -0.15em 0; }
+
+/* The Weather screen (David, 2026-11-28): alerts, today with its advice, the hours, seven days, the family's
+   events in the weather and the day's details, on the usual cards. */
+.weather { height: 100%; min-height: 0; display: grid; grid-template-columns: minmax(18em, 32%) 1fr; grid-template-rows: minmax(auto, 1fr) auto auto; grid-template-areas: "now hours" "days days" "bottom bottom"; gap: 0.7em; }
+.weather.has-alerts { grid-template-rows: auto minmax(auto, 1fr) auto auto; grid-template-areas: "alerts alerts" "now hours" "days days" "bottom bottom"; }
+.weather section { background: var(--card); border: 1px solid var(--line); border-radius: 0.8em; min-width: 0; }
+.wx-alerts { grid-area: alerts; display: flex; align-items: center; gap: 0.8em; padding: 0.3em 1em; background: #fff3d6 !important; border: 0.12em solid #c98a00 !important; color: #5c3d00; font-weight: 600; font-size: 1.1em; }
+.wx-alerts.severe { background: #fde4e2 !important; border-color: #c62828 !important; color: #7f1414; }
+.wx-alert + .wx-alert::before { content: "·"; margin-right: 0.8em; }
+.wx-alert-src { margin-left: auto; font-weight: 400; font-size: 0.85em; }
+.wx-now { grid-area: now; padding: 0.8em 1.2em; display: flex; flex-direction: column; justify-content: center; gap: 0.45em; }
+/* The tint follows the weather now: an exception to the colour rule (David, 2026-11-28). Text stays dark. */
+.wx-now[data-sky="sun"] { background: linear-gradient(160deg, #fff1cc, #fffaf0) !important; }
+.wx-now[data-sky="cloud"] { background: linear-gradient(160deg, #e6eaf0, #f6f7fa) !important; }
+.wx-now[data-sky="fog"] { background: linear-gradient(160deg, #eceef1, #f8f8fa) !important; }
+.wx-now[data-sky="rain"] { background: linear-gradient(160deg, #dbe8f5, #f2f6fb) !important; }
+.wx-now[data-sky="snow"] { background: linear-gradient(160deg, #e4f0fa, #f7fbfe) !important; }
+.wx-now[data-sky="storm"] { background: linear-gradient(160deg, #e3dfef, #f5f3fa) !important; }
+.wx-now[data-sky="night"] { background: linear-gradient(160deg, #dfe3f5, #f3f4fb) !important; }
+.wx-now .wx-now-line { color: #4b5361; }
+.wx-now-main { display: flex; align-items: center; gap: 0.5em; }
+.wx-now-main .wx { width: 4.4em; height: 4.4em; flex: none; }
+.wx-now-temp { font-size: 3.8em; font-weight: 300; line-height: 1; }
+.wx-now-side { margin-left: 0.4em; }
+.wx-now-word { font-size: 1.35em; font-weight: 700; }
+.wx-now-range { font-size: 1.1em; }
+.wx-now-line { font-size: 1em; }
+.wx-say { margin: 0; font-size: 1.3em; line-height: 1.3; font-weight: 600; }
+.wx-tips { display: flex; flex-wrap: wrap; gap: 0.4em; }
+.wx-tip { display: inline-flex; align-items: center; gap: 0.35em; padding: 0.3em 0.75em; border-radius: 999px; background: rgba(255, 255, 255, 0.75); border: 1px solid rgba(35, 38, 45, 0.15); font-weight: 600; font-size: 1.05em; }
+.wx-hours { grid-area: hours; padding: 0.7em 1em; display: flex; flex-direction: column; min-height: 0; }
+.wx-hhead { display: flex; align-items: baseline; justify-content: space-between; gap: 1em; }
+.wx-hours h2, .wx-events h2, .wx-tlabel { margin: 0; font-size: 1.05em; font-weight: 700; color: #4b5361; }
+.wx-hint { margin-left: 0.8em; font-weight: 400; color: var(--soft); white-space: nowrap; }
+.wx-hhead h2 { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wx-sun { color: #4b5361; white-space: nowrap; }
+.wx-hrow, .wx-rrow { display: grid; grid-template-columns: repeat(var(--n, 8), minmax(0, 1fr)); }
+.wx-hrow { margin-top: 0.6em; }
+.wx-hour { display: flex; flex-direction: column; align-items: center; gap: 0.3em; }
+.wx-hour .wx { width: 3.3em; height: 3.3em; }
+.wx-hday { min-height: 1.2em; font-size: 0.95em; font-weight: 700; color: var(--accent); white-space: nowrap; }
+.wx-next { border-left: 0.12em dashed var(--line); }
+.wx-hlabel { color: #4b5361; white-space: nowrap; font-size: 1.25em; font-weight: 600; }
+.wx-chart { flex: 1; min-height: 4.5em; padding: 2.6em 0 0.4em; box-sizing: border-box; display: flex; }
+.wx-plot { position: relative; flex: 1; }
+.wx-plot svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.wx-chart polyline { fill: none; stroke: #6f7883; stroke-width: 3; vector-effect: non-scaling-stroke; stroke-linejoin: round; stroke-linecap: round; }
+.wx-htemp { position: absolute; transform: translate(-50%, -130%); font-size: 1.7em; font-weight: 700; background: var(--card); padding: 0 0.15em; white-space: nowrap; }
+.wx-htemp::after { content: ""; position: absolute; left: 50%; top: 130%; width: 0.4em; height: 0.4em; margin: -0.1em 0 0 -0.2em; border-radius: 50%; background: #6f7883; }
+.wx-rcol { display: flex; flex-direction: column; align-items: center; gap: 0.15em; }
+.wx-rbar { position: relative; width: 1.3em; height: 1.8em; border-radius: 0.25em; overflow: hidden; }
+.wx-rbar:has(span[style*="height:0%"]) { visibility: hidden; }
+.wx-rbar span { border-radius: 0.25em 0.25em 0 0; }
+.wx-rbar span { position: absolute; left: 0; right: 0; bottom: 0; background: #1f5f9e; }
+.wx-rain { color: #1f5f9e; font-weight: 700; font-size: 1.05em; min-height: 1.2em; }
+.wx-none { grid-column: 1 / -1; text-align: center; color: var(--soft); list-style: none; padding: 0.6em 0; }
+.wx-days { grid-area: days; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 0.5em; padding: 0.4em; }
+#panel .wx-day { display: flex; flex-direction: column; align-items: center; gap: 0.1em; padding: 0.35em 0.4em; border: 0.12em solid var(--line); border-radius: 0.7em; background: #f7f8fa; color: var(--ink); min-height: 3em; }
+#panel .wx-day.on { border: 0.14em solid var(--accent); background: #e6edf5; }
+.wx-dhead { white-space: nowrap; }
+.wx-dname { font-weight: 700; font-size: 1.15em; }
+.wx-ddate { color: #4b5361; font-size: 1em; }
+.wx-day .wx { width: 2.3em; height: 2.3em; }
+.wx-drange { font-size: 1.2em; white-space: nowrap; } .wx-drange b { font-weight: 700; }
+.wx-bar { position: relative; width: 80%; height: 0.35em; border-radius: 0.2em; background: var(--line); }
+.wx-bar span { position: absolute; top: 0; bottom: 0; border-radius: 0.2em; background: #5b6573; }
+.wx-bottom { grid-area: bottom; display: grid; grid-template-columns: 1.5fr 1fr; gap: 0.7em; min-height: 0; }
+.wx-events { padding: 0.4em 1em; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.wx-events ul { list-style: none; margin: 0.3em 0 0; padding: 0; flex: 1; min-height: 0; overflow: hidden; }
+.wx-ev { display: grid; grid-template-columns: 3.6em 3.8em minmax(0, 1fr) 1.9em 2.6em 2.8em; align-items: center; gap: 0.4em; padding: 0.15em 0; border-top: 1px solid var(--line); font-size: 1.05em; }
+.wx-ev:first-child { border-top: 0; }
+.wx-evday { font-weight: 700; }
+.wx-evtime { color: #4b5361; }
+.wx-evtitle { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wx-ev .wx { width: 1.8em; height: 1.8em; }
+.wx-evtemp { font-weight: 700; text-align: right; }
+.wx-ev .wx-rain { text-align: right; min-height: 0; }
+.wx-ev.wet .wx-evtitle { font-weight: 700; }
+.wx-evmore { color: #4b5361; padding-top: 0.2em; }
+.wx-evmore[hidden], .wx-ev[hidden] { display: none; }
+.wx-tiles { padding: 0.3em 1em; display: flex; flex-direction: column; justify-content: flex-start; align-self: start; }
+.wx-tile { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; column-gap: 0.7em; align-items: baseline; padding: 0.15em 0; border-top: 1px solid var(--line); }
+.wx-tile:first-child { border-top: 0; }
+.wx-tile .wx-tlabel { font-weight: 700; color: var(--ink); white-space: nowrap; }
+.wx-tsub { color: #4b5361; font-size: 0.95em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wx-tvalue { font-size: 1.35em; font-weight: 700; white-space: nowrap; text-align: right; }
+
+/* Address search (David, 2026-11-28): a Find button beside Where, and its step's list. */
+#panel .add-find { flex: none; align-self: stretch; min-height: 2.8em; }
+#panel .add-find:disabled { opacity: 0.5; }
+/* Where's type-ahead: drops down over the form under the first row, so nothing below moves. */
+.add-row-fields { position: relative; }
+.place-suggest { position: absolute; z-index: 5; top: 100%; right: 0; width: 62%; margin-top: 0.3em; display: flex; flex-direction: column; background: var(--card); border: 1px solid var(--line); border-radius: 0.7em; box-shadow: 0 0.4em 1.2em rgba(0, 0, 0, 0.18); overflow: hidden; }
+#panel .place-suggest-item { display: flex; align-items: baseline; justify-content: space-between; gap: 1em; min-height: 2.6em; padding: 0.5em 0.9em; text-align: left; background: none; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; color: var(--ink); font: inherit; font-weight: 600; }
+#panel .place-suggest-item:last-child { border-bottom: 0; }
+.place-suggest-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.place-suggest-note { flex: none; font-size: 0.75em; font-weight: 500; color: var(--muted); }
+.place-list { display: flex; flex-direction: column; gap: 0.5em; }
+#panel .place-pick { text-align: left; justify-content: flex-start; background: var(--card); border: 1px solid var(--line); color: var(--ink); font-weight: 600; white-space: normal; }

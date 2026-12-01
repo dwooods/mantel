@@ -1,0 +1,294 @@
+# Photo job on the Pi
+
+The frame's photos live in a folder on the NAS. The Pi mounts that folder read-only and keeps a local cache of
+screen-sized JPEGs, which the screensaver serves. The cache is why the frame still works from 23:00 to 07:00 when
+the NAS is off. Photos never pass through Cloudflare.
+
+Placeholders only in this file. The NAS address, account password and any family photo names stay out of the repo.
+
+**Status (2026-11-14):** running on a real Pi 5 (8 GB, Debian 13, ImageMagick 7.1.1, Node 22) against a real NAS.
+Checked there, by hand and through the systemd unit: first run converted 6 photos (portrait HEIC and JPEG, all
+upright, 1440x1920) in 8 s; a second run did nothing (`unchanged 6`); a photo deleted in the Photos app left the
+cache; a landscape HEIC came out 1920x1440 and upright; with the NAS unreachable the run waited about 10 s, logged
+`source unavailable`, exited 0 and left the cache alone; an unmounted (empty) share was refused with exit 2 and the
+cache survived. The hourly timer is enabled.
+The screensaver shows the cache on the real monitor (a smooth crossfade, portrait photos centered on a blurred fill),
+and a reboot with nobody touching the Pi came back to the slideshow. One memory reading with the desktop browser
+running: 1339 MB used, 6722 MB available of 8062 MB.
+Not yet checked: a run unattended across the 23:00 to 07:00 NAS power-off, browser memory growth over hours, Live
+Photo clips, very large panoramas, and screen blanking.
+
+## What the job does (`src/photo-sync.ts`)
+
+Each run (hourly, by a timer):
+
+- Reads the mounted share and lists the photos: `.jpg .jpeg .png .webp .heic .heif`. Videos (a Live Photo's `.MOV`
+  clip), hidden files, symlinks, and the NAS's own folders (`@eaDir`, `#recycle`, `#snapshot`) are ignored.
+- Converts each new or changed photo to a JPEG, longest side at most 1920 px (never enlarged), camera rotation
+  applied once, all metadata (including location) removed, written to a hidden temp name and renamed into place,
+  so the screensaver never sees a half-written file.
+- Names the cached copy after the original plus `.jpg` (`IMG_0001.HEIC` becomes `IMG_0001.HEIC.jpg`), so a HEIC
+  and a JPEG with the same name cannot collide. The cached copy carries the source's modified time; a different
+  time (newer or older) means convert again.
+- **Owns only what it made (2026-11-29).** Other writers share the cache folder: phone uploads (`upload-…`) and USB
+  imports (`usb-…`), top-level files. The job never deletes them or their thumbnails, never counts them as strays,
+  and never treats them as "the cache has photos" for the empty-share guard below. A NAS photo at the top level whose
+  cache name would start with `upload-` or `usb-` is not mirrored (it is logged and skipped), so it can neither
+  overwrite one of theirs nor leave a copy that could never be removed. Only the top level counts: a NAS folder named
+  `upload-trip` is mirrored as usual.
+- Deletes cached copies whose source is gone, and empty folders.
+- **Phone uploads (2026-11-29)** are written into the same folder by the screensaver server (`src/upload.ts`, see
+  "Photos from a phone" in the README), as `upload-…jpg` with a thumbnail in `.thumbs/`. The server's unit needs
+  `ReadWritePaths=/var/lib/mantel/photos` for that; the job and the server both run as `mantel`. This is how a photo deleted in the Synology Photos
+  app leaves the frame.
+- **Hidden photos (2026-11-30).** Deleting a NAS photo on the wall (a long press on it) cannot just remove the cached
+  copy: the job would copy it back within the hour. The server adds the photo's cache name (the path under the folder
+  plus `.jpg`, `/` separated) to `.hidden-photos.json` in the cache folder, and the job does not mirror a listed
+  name and removes any copy and small copy it finds. A name is dropped from the list when the source no longer lists
+  that photo (so a photo deleted on the NAS, then added again, shows), but never on a run whose listing was empty or
+  unreadable. A list the job cannot read as a list of names counts as empty. To bring a hidden photo back before
+  anything deletes it on the NAS, remove its name from the file as the `mantel` user and run
+  `sudo systemctl start mantel-photos.service`. The original stays on the NAS until the NAS deletes it (next item).
+- **Deleting the original on the NAS (2026-11-30).** For a hidden NAS photo the job also writes `delete-requests.txt`
+  into the share `mantel-requests` (`PHOTO_REQUESTS_DIR`): a header line, then one line per hidden photo still on
+  the NAS, `<path under the folder><TAB><modification time in seconds>`. The job writes only if the share holds the
+  marker file `.mantel-requests` (an unmounted share is an empty folder on the Pi's own disk), only on a run whose
+  listing was real, and rewrites the whole file each run, so a request ends when the original is gone. A failed
+  write is logged and never fails the run. `deploy/nas/mantel-delete-requests.sh` on the NAS does the deleting, see
+  "Deleting from the wall" below. The time is the guard: a different photo that later takes the same name has a
+  different time and is kept.
+- **Refuses to delete on a bad listing:** if the share is missing or any folder cannot be read, nothing changes
+  (exit 0: the NAS being off is normal). If the share lists no photos while the cache has some, nothing is deleted
+  and the job exits 2; an unmounted share looks exactly like that. `--allow-empty` overrides it for the day
+  someone really deletes everything.
+- A photo that fails to convert keeps its previous cached copy; the job carries on and exits 1.
+
+The decoder is chosen from the file's extension (`heic:` and so on), never from the file's contents.
+
+## Set up the NAS side (Synology DSM 7)
+
+The Pi only reads a mirror. The NAS keeps that mirror current, so the family's phones never touch the Pi.
+
+1. **The photo folder.** A Synology Photos Shared Space folder (`Mantel` here), private, with the family member who
+   uploads invited as Manager. Its files live under `/volume1/photo/Mantel`. To keep that person to this one folder,
+   open Synology Photos > Settings > Shared Space > Access Permissions, and for the `users` group clear every role
+   on the other folders (leave this folder ticked). Deny File Station, SMB and the other DSM apps for her account so
+   the Photos app is her only route.
+2. **The mirror folder.** Create a shared folder `mantel-frame`. Create a DSM account `mantel-pi` with No Access on
+   every share except Read Only on `mantel-frame`, and only SMB allowed under Applications. Every account is in
+   `users`, which has Read/Write on `photo`; DSM's rule is No Access beats Read/Write beats Read Only, so set No
+   Access on `photo` for the account explicitly.
+3. **The copy.** Task Scheduler > Create > User-defined script, as `root`, repeating hourly at :30 (the NAS is only
+   on part of the day; match the schedule to when it is). Run command:
+   ```sh
+   SRC=/volume1/photo/Mantel/
+   DST=/volume1/mantel-frame/
+   [ -d "$SRC" ] && [ -d "$DST" ] || exit 1
+   /usr/bin/rsync -rt --no-perms --no-owner --no-group --chmod=D755,F644 --prune-empty-dirs --delete \
+     --exclude='@eaDir/' --exclude='#recycle/' \
+     --include='*/' \
+     --include='*.[jJ][pP][gG]' --include='*.[jJ][pP][eE][gG]' --include='*.[hH][eE][iI][cC]' \
+     --exclude='*' "$SRC" "$DST"
+   /usr/syno/bin/synoacltool -enforce-inherit "$DST"
+   find "$DST" -mindepth 1 -exec /usr/syno/bin/synoacltool -enforce-inherit {} \;
+   ```
+   Only images are copied (the job ignores everything else anyway). `--delete` is how a photo removed in the app
+   leaves the frame. The guard line stops the copy when either folder is missing.
+4. **Why the last two lines exist.** Share-level Read Only is not enough on Synology. A file rsync creates carries an
+   ACL with only the admin account on it, so `mantel-pi` listed the folder but got `Permission denied` opening each
+   file. Setting the share's permission did not reach existing or new files. `synoacltool -enforce-inherit` on the
+   folder alone exited 0 and changed no file; it has to run on the folder and on every file and folder inside it.
+5. **Check with a read, not a listing.** A listing passed while every read failed. From any machine, mount the share
+   as `mantel-pi` and read every file:
+   ```sh
+   for f in /path/to/mount/*; do printf '%s ' "$f"; cat "$f" | wc -c; done
+   ```
+   Each line must end in a byte count. Do this after the first copy and again after a new photo arrives.
+6. **Reserve the NAS's address in your router.** The Pi's mount uses it; a changed address silently breaks the
+   mount.
+
+## Deleting from the wall (NAS side, 2026-11-30)
+
+A photo deleted on the wall is hidden at once. To make the NAS delete the original (so the same photo can be added
+again later and show up), the Pi writes a request list and a script on the NAS acts on it. Do the NAS steps before the
+Pi steps. Nothing here gives the Pi write access to the photo folder.
+
+1. **A share for the list.** Create a shared folder `mantel-requests` (no Recycle Bin needed, no encryption). Give
+   `mantel-pi` Read/Write on it, and keep No Access on `photo`. Create an empty file `.mantel-requests` in it (the
+   marker the Pi checks for): from DSM File Station upload an empty text file and rename it, or from the NAS shell
+   `touch /volume1/mantel-requests/.mantel-requests`.
+2. **The script.** Copy `deploy/nas/mantel-delete-requests.sh` to a folder only admins can write, such as
+   `/usr/local/bin/mantel-delete-requests.sh` (where it was installed on the household's NAS; DSM warns that files
+   outside shared folders can be removed by a DSM update, so check it is still there after one), owned by root, mode 700. Not into the share: the Pi can write
+   the share, and must never be able to edit a script that root runs.
+3. **Run it before the copy.** Edit the hourly :30 task so its Run command starts with a line that calls the script,
+   then keeps the lines of step 3 above unchanged:
+   ```sh
+   /bin/sh /usr/local/bin/mantel-delete-requests.sh
+   ```
+   Do a dry run first: `DRY_RUN=1 /bin/sh /usr/local/bin/mantel-delete-requests.sh` as root, then read
+   `/volume1/mantel-requests/delete-log.txt`.
+4. **What it will and will not delete.** A listed photo is deleted only when the marker file is present, the path is
+   plain (no `..`, no leading `/`, no hidden part), the file is a regular image file inside the `Mantel` folder, its
+   time matches the one the Pi wrote, and fewer than 20 have been deleted in this run. The delete is permanent: it
+   does not go to the Synology recycle bin. Every decision is appended to `delete-log.txt` in the share.
+5. **Timing.** The Pi job runs at :45 and writes the list. The NAS deletes at :30 the next hour, just before its copy,
+   and the copy then removes the photo from the mirror, so a deleted photo is gone from the NAS within about 45
+   minutes (the wall hides it at once). The Pi job at :45 then drops the hidden name, and the same file name can be
+   added again.
+
+## Backing up uploads (NAS side and Pi side, 2026-11-30)
+
+NAS photos are safe: the Pi mirrors them again if its storage is lost. Phone uploads (`upload-…`) and USB imports
+(`usb-…`) exist only on the Pi, as the resized copies. Once an hour, in the same job, the Pi copies them to a share on
+the NAS. While the NAS is off (23:00 to 07:00) nothing is copied and the next run catches up.
+
+1. **A share.** Create a shared folder `mantel-backup` (turn the Recycle Bin on, no encryption). Give `mantel-pi`
+   Read/Write on it, and keep No Access on `photo`. Create an empty file `.mantel-backup` in it (the marker the job
+   checks for), for example from a Mac with the share mounted: `touch /Volumes/mantel-backup/.mantel-backup`.
+2. **Mount it on the Pi** with the third line in `deploy/pi/fstab.example`, then
+   `sudo mkdir -p /mnt/mantel-backup`, `sudo systemctl daemon-reload`, and `ls -a /mnt/mantel-backup` (the marker
+   must show). Install the repo's `mantel-photos.service` again (it sets `PHOTO_BACKUP_DIR=/mnt/mantel-backup` and
+   adds the folder to `ReadWritePaths`), then `sudo systemctl daemon-reload`. A deploy does not touch unit files.
+3. **What it does.** For each top-level `upload-…` or `usb-….jpg` in the photo folder, it copies the file into the
+   share if that name is not there yet (to a hidden temporary name, then renamed; the share replaces the file's date with the time of the copy, so a restore reads the date from the name, step 5). It
+   copies nothing else and never deletes, renames over or changes anything in the share. The marker is required: an
+   unmounted share is an empty folder on the Pi's own disk. A failed copy is logged and makes the run exit 1; a
+   share that is not mounted is logged and exits 0 (a NAS that is off is normal).
+4. **A photo deleted on the wall stays in the backup.** That is deliberate: a backup that follows deletes is not
+   one. The backup folder is a pile of everything ever added, so restoring all of it brings back photos that were
+   deleted; copy back only the ones wanted, or delete the unwanted ones from the share first.
+5. **Restoring after a rebuilt Pi.** Deploy as usual (`npm run deploy:pi`), mount the share as above, then on the Pi
+   list what would come back, and copy it:
+   ```sh
+   sudo -u mantel node /opt/mantel/dist/photo-restore-cli.js
+   sudo -u mantel node /opt/mantel/dist/photo-restore-cli.js --copy
+   ```
+   It copies each top-level `upload-…` or `usb-…` JPEG the photo folder does not already have, and never overwrites
+   or deletes anything on either side. The share does not keep a file's time (found 2026-12-01: the NAS stamps a
+   copied file with the time of the copy, even after a flush), so each restored photo takes its time from its name,
+   which the Pi wrote in its own local time when the photo arrived (`upload-20261129-135620-…` is Nov 29, 1:56:20 PM);
+   the wall dates and groups photos by that time. Photos deleted on the wall are still in the backup and come back
+   too: read the list first, and delete the unwanted ones on the wall afterwards (or from the share before). The grid
+   shows them at once (it falls back to the full picture until a small copy exists). The next backup run finds each
+   name already in the share and copies nothing.
+6. **Not covered:** the NAS itself (the backup is one more copy on the same box; a disk or NAS failure takes it with
+   the originals), and a Pi that fails between an upload and the next :45 run (up to an hour).
+
+## Set up on the Pi
+
+Steps are in the order they are needed. Commands run on the Pi, as a sudo user.
+
+1. **Packages and HEIC support.**
+   ```sh
+   sudo apt install imagemagick cifs-utils
+   magick -list format | grep -i heic
+   ```
+   `HEIC` must be listed. If it is missing, or a HEIC later fails with "Unsupported codec", install the libheif
+   decoder plugin for your OS release (on Ubuntu 24.04 this was `libheif-plugin-libde265`).
+2. **A user and a cache folder.**
+   ```sh
+   sudo useradd --system --create-home --home-dir /var/lib/mantel mantel
+   sudo install -d -o mantel -g mantel /var/lib/mantel/photos
+   sudo chmod 755 /var/lib/mantel
+   ```
+   `useradd --create-home` makes the home folder private (700). The screensaver runs as another user and could not
+   reach the cache inside it, so the folder is opened up (755). On a single-purpose kiosk that exposes only
+   screen-sized copies with location data removed. To keep it private instead, use mode 750 and add the kiosk user
+   to the `mantel` group.
+3. **The NAS account's password**, in a root-only file. Type it in the editor; do not put it on a command line,
+   in shell history, in this repo or in a chat.
+   ```sh
+   sudo install -m 600 /dev/null /etc/mantel-nas.cred
+   sudoedit /etc/mantel-nas.cred
+   ```
+   Two lines: `username=` the frame's NAS account, `password=` its password (from your password manager).
+4. **Mount the share** with the line in `deploy/pi/fstab.example`, using your NAS's name or a reserved address
+   (reserve it in your router; a NAS address that changes breaks the mount).
+   ```sh
+   sudo mkdir -p /mnt/mantel-frame
+   sudoedit /etc/fstab
+   sudo systemctl daemon-reload
+   sudo systemctl restart remote-fs.target
+   ls /mnt/mantel-frame
+   sudo -u mantel cat /mnt/mantel-frame/ONE_OF_THE_PHOTOS | wc -c
+   ```
+   `daemon-reload` creates the automount but does not start it; the `restart` does (it starts on its own at boot).
+   Read a real file, as the `mantel` user: a listing proves little. Never run `umount` on the folder by hand.
+   That kills the automount (`failed with result 'unmounted'`) and the folder stays empty until you reset it. To
+   test "not mounted", stop the mount unit instead: `sudo systemctl stop 'mnt-mantel\x2dframe.mount'`.
+4a. **The requests share** (after the NAS steps above): add the second line of `deploy/pi/fstab.example`, then
+   ```sh
+   sudo mkdir -p /mnt/mantel-requests
+   sudoedit /etc/fstab
+   sudo systemctl daemon-reload
+   sudo systemctl restart remote-fs.target
+   sudo -u mantel ls -a /mnt/mantel-requests
+   ```
+   The listing must show `.mantel-requests`. Without it the job writes nothing and logs
+   `delete requests not written`.
+5. **Install the job and the timer.** The Pi needs only the two compiled files and a one-line `package.json`, since
+   the job uses Node's built-in modules only. Check the repo path in the service file first.
+   On the machine where you built the repo (`npm run build`), copy the files over:
+   ```sh
+   ssh PI 'mkdir -p ~/mantel-job/dist'
+   scp dist/photo-sync.js dist/photo-sync-cli.js dist/hidden-photos.js dist/delete-requests.js PI:~/mantel-job/dist/
+   scp deploy/pi/mantel-photos.service deploy/pi/mantel-photos.timer PI:~/mantel-job/
+   printf '{"type":"module"}\n' | ssh PI 'cat > ~/mantel-job/package.json'
+   ```
+   Then on the Pi (run `sudo -v` first, so a pasted block cannot be swallowed by the password prompt):
+   ```sh
+   sudo mkdir -p /opt/mantel/dist
+   sudo cp ~/mantel-job/dist/*.js /opt/mantel/dist/
+   sudo cp ~/mantel-job/package.json /opt/mantel/
+   sudo cp ~/mantel-job/mantel-photos.service ~/mantel-job/mantel-photos.timer /etc/systemd/system/
+   sudo systemctl daemon-reload
+   ```
+   Run the job once by hand (next section) before enabling the timer with
+   `sudo systemctl enable --now mantel-photos.timer`. Enabling it also runs the job at once, because the timer is
+   `Persistent`.
+6. **Point the screensaver at the cache** and start the kiosk: see "Kiosk (Raspberry Pi OS)" in the README.
+   The server service sets `SCREENSAVER_MEDIA_DIR=/var/lib/mantel/photos`.
+
+## Check it on the Pi
+
+All of these passed on 2026-11-14 except the last. Run them again after any change to the job or the mount.
+
+1. Run once by hand and read the output:
+   ```sh
+   time sudo systemctl start mantel-photos.service
+   journalctl -u mantel-photos.service -n 6 --no-pager
+   ```
+   Expect `converted N, unchanged 0, removed 0, failed 0`. The first run did six iPhone photos in 8 s on a Pi 5.
+   Run it again: `converted 0, unchanged N`.
+2. **Rotation, with real photos.** Image size alone cannot tell upright from sideways: copy a portrait and a
+   landscape result to another machine and look at them.
+   ```sh
+   magick identify -format '%f %wx%h\n' /var/lib/mantel/photos/*.jpg
+   ```
+   Portrait photos must come out taller than wide, landscape wider, and both must look upright.
+3. **Deletion:** delete one photo in the Synology Photos app, run the NAS task, then the job, and confirm it is gone
+   from the cache (`removed 1`).
+4. **NAS off.** Stop the mount unit (not `umount`, see above) and drop the packets, which is what a powered-off NAS
+   looks like to the Pi:
+   ```sh
+   sudo systemctl stop 'mnt-mantel\x2dframe.mount'
+   sudo nft add table inet mtest
+   sudo nft add chain inet mtest out '{ type filter hook output priority 0; }'
+   sudo nft add rule inet mtest out ip daddr NAS_ADDRESS drop
+   time sudo systemctl start mantel-photos.service
+   sudo nft delete table inet mtest
+   ```
+   Expect about 10 to 15 s, `source unavailable; cache left as it is`, a successful unit, and the cache unchanged.
+5. **Unmounted share (empty folder):** with nothing mounted, the job exits 2 and logs `source lists no photos but
+   the cache has some; nothing deleted`. The cache must survive. That is the guard working, and the unit shows as
+   failed until the mount is back.
+6. **Memory (one reading, not a trend):** with the desktop browser running there were 6722 MB available of 8062 MB,
+   so the 384 MiB converter limit is far from a problem on an 8 GB board. Growth of the browser over hours is
+   unmeasured; sample `free -m` and the browser's resident size every 10 minutes and look for a steady climb.
+
+## Not built
+
+- Pre-rendered blurred backdrops (the screensaver still blurs live).
+- Video. The frame shows photos only.
+- Failure notification. A failed or refused run shows in `systemctl status mantel-photos.service` and nothing else.

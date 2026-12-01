@@ -1,0 +1,648 @@
+import { createHash } from "node:crypto";
+import { createReadStream } from "node:fs";
+import { readFile, stat } from "node:fs/promises";
+import http from "node:http";
+import { fileURLToPath } from "node:url";
+import path from "node:path";
+import { loadConfig, type Config } from "./config.js";
+import { MediaLibrary } from "./media.js";
+import { qrSvg } from "./qr.js";
+import { createUploadServer, lanAddresses } from "./upload.js";
+import { wifiNameReader } from "./wifi-name.js";
+import os from "node:os";
+import { WeatherService, type WeatherSource } from "./weather.js";
+import { WorkerEventEditor, type EventEditor } from "./edits.js";
+import { WorkerMealEditor, type MealEditor } from "./meal-edits.js";
+import { cleanBatch, MeasureStore } from "./measure.js";
+import { WorkerEventWriter, type EventWriter } from "./events.js";
+import { SettingsStore, readsPaused } from "./settings.js";
+import { searchTowns, type GeoResult } from "./geocode.js";
+import { LocalPlaces, placesFileFor } from "./local-places.js";
+import { WEEKS_BACK, WEEKS_FORWARD, WeekService, type WeekSource } from "./week.js";
+
+const PUBLIC_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../public");
+
+const STATIC: Record<string, { file: string; mime: string }> = {
+  "/": { file: "index.html", mime: "text/html; charset=utf-8" },
+  "/app.js": { file: "app.js", mime: "text/javascript; charset=utf-8" },
+  "/style.css": { file: "style.css", mime: "text/css; charset=utf-8" },
+  "/panel.css": { file: "panel.css", mime: "text/css; charset=utf-8" },
+  "/panel.mjs": { file: "panel.mjs", mime: "text/javascript; charset=utf-8" },
+  "/panel-render.mjs": { file: "panel-render.mjs", mime: "text/javascript; charset=utf-8" },
+  "/measure.mjs": { file: "measure.mjs", mime: "text/javascript; charset=utf-8" },
+  // The one bundled font (Atkinson Hyperlegible, SIL OFL 1.1), so the Pi shows the designed face.
+  "/fonts/atkinson-hyperlegible-latin-400-normal.woff2": { file: "fonts/atkinson-hyperlegible-latin-400-normal.woff2", mime: "font/woff2" },
+  "/fonts/atkinson-hyperlegible-latin-700-normal.woff2": { file: "fonts/atkinson-hyperlegible-latin-700-normal.woff2", mime: "font/woff2" },
+  "/fonts/OFL.txt": { file: "fonts/OFL.txt", mime: "text/plain; charset=utf-8" },
+};
+
+/**
+ * Holiday art (David, 2026-11-28): original drawings made by `scripts/holiday-art.py`, for each theme the page
+ * knows (`THEMES` in panel-render.mjs; a test keeps the two lists equal): two corner scenes and a border tile.
+ */
+export const THEME_KEYS = ["thanksgiving", "christmas", "newyear", "valentines", "stpatricks", "easter", "july4", "halloween"];
+for (const key of THEME_KEYS) {
+  for (const part of ["left", "right", "edge"]) STATIC[`/themes/${key}-${part}.svg`] = { file: `themes/${key}-${part}.svg`, mime: "image/svg+xml" };
+}
+
+/**
+ * A short fingerprint of the page's own files (the ones listed above), so the wall can tell that
+ * a deploy changed them and reload itself. Read fresh each time: a deploy that copies new files
+ * changes it even before the service restarts. Nothing in it is secret.
+ */
+export async function buildId(dir = PUBLIC_DIR): Promise<string> {
+  const hash = createHash("sha256");
+  for (const key of Object.keys(STATIC).sort()) {
+    const file = STATIC[key]!.file;
+    hash.update(file);
+    try {
+      hash.update(await readFile(path.join(dir, file)));
+    } catch {
+      hash.update("missing");
+    }
+  }
+  return hash.digest("hex").slice(0, 12);
+}
+
+const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
+/** Host header without the port, lowercased. */
+export function hostnameOf(header: string | undefined): string {
+  if (!header) return "";
+  const h = header.toLowerCase();
+  if (h.startsWith("[")) return h.slice(0, h.indexOf("]") + 1);
+  return h.split(":")[0] ?? "";
+}
+
+/**
+ * Parses a single-range "bytes=a-b" header. Returns null for unsupported or
+ * unsatisfiable ranges.
+ */
+export function parseRange(header: string, size: number): { start: number; end: number } | null {
+  const m = /^bytes=(\d*)-(\d*)$/.exec(header.trim());
+  if (!m) return null;
+  const [, a = "", b = ""] = m;
+  if (a === "" && b === "") return null;
+  let start: number;
+  let end: number;
+  if (a === "") {
+    const suffix = Number(b);
+    if (suffix === 0) return null;
+    start = Math.max(size - suffix, 0);
+    end = size - 1;
+  } else {
+    start = Number(a);
+    end = b === "" ? size - 1 : Math.min(Number(b), size - 1);
+  }
+  if (start >= size || start > end) return null;
+  return { start, end };
+}
+
+function send(res: http.ServerResponse, status: number, body: string | Buffer, type = "text/plain; charset=utf-8") {
+  res.writeHead(status, {
+    "Content-Type": type,
+    "X-Content-Type-Options": "nosniff",
+    "Cache-Control": "no-store",
+  });
+  res.end(body);
+}
+
+/** True when the browser says the request came from a page this server served. */
+function sameOrigin(req: http.IncomingMessage): boolean {
+  const origin = req.headers.origin;
+  const host = req.headers.host;
+  if (typeof origin !== "string" || !host) return false;
+  try {
+    const o = new URL(origin);
+    return o.protocol === "http:" && o.host.toLowerCase() === host.toLowerCase();
+  } catch {
+    return false;
+  }
+}
+
+/** The request body as text, or null when it is larger than `max` bytes. */
+function readBody(req: http.IncomingMessage, max: number): Promise<string | null> {
+  return new Promise((resolve) => {
+    const chunks: Buffer[] = [];
+    let size = 0;
+    let over = false;
+    req.on("data", (c: Buffer) => {
+      size += c.length;
+      if (size > max) over = true;
+      else chunks.push(c);
+    });
+    req.on("end", () => resolve(over ? null : Buffer.concat(chunks).toString("utf8")));
+    req.on("error", () => resolve(null));
+  });
+}
+
+/** Where the wall is, to 2 decimals: Home from the settings, else the Pi's weather point, else null. */
+export function homePoint(settings: SettingsStore, config: Config): { lat: number; lon: number } | null {
+  const h = settings.current().home;
+  const p = h ? { lat: h.lat, lon: h.lon } : config.weather;
+  return p ? { lat: Math.round(p.lat * 100) / 100, lon: Math.round(p.lon * 100) / 100 } : null;
+}
+
+export function createServer(
+  config: Config,
+  library: MediaLibrary,
+  weather?: WeatherSource,
+  week?: WeekSource,
+  settings: SettingsStore = new SettingsStore(null),
+  events?: EventWriter,
+  editor?: EventEditor,
+  meals?: MealEditor,
+  measure?: MeasureStore,
+  ownPlaces?: LocalPlaces,
+  geo: (q: unknown) => Promise<GeoResult> = (q) => searchTowns(q),
+  addresses: () => string[] = () => lanAddresses(),
+  wifiName: () => Promise<string | null> = wifiNameReader(),
+): http.Server {
+  const allowed = new Set([...LOOPBACK, ...config.allowedHosts]);
+
+  return http.createServer(async (req, res) => {
+    // Rejects DNS-rebinding: a web page cannot reach family photos through
+    // 127.0.0.1 unless it arrives with an expected Host.
+    if (!allowed.has(hostnameOf(req.headers.host))) {
+      return send(res, 403, "Forbidden host");
+    }
+    const url = new URL(req.url ?? "/", "http://localhost");
+
+    // The one write: a settings change from this server's own page. A page on another site
+    // cannot send it, because the browser's Origin header must name this server and the body
+    // must be JSON (which a cross-site form cannot send without asking first).
+    if (req.method === "PUT" && url.pathname === "/api/settings") {
+      if (!sameOrigin(req) || !/^application\/json\b/i.test(req.headers["content-type"] ?? "")) {
+        req.resume();
+        return send(res, 403, JSON.stringify({ error: "forbidden" }), "application/json");
+      }
+      const body = await readBody(req, 4096);
+      if (body === null) return send(res, 413, JSON.stringify({ error: "too_large" }), "application/json");
+      let patch: unknown;
+      try {
+        patch = JSON.parse(body);
+      } catch {
+        return send(res, 400, JSON.stringify({ error: "invalid" }), "application/json");
+      }
+      const homeBefore = JSON.stringify(settings.current().home);
+      const r = await settings.update(patch);
+      if (!r.ok) return send(res, r.error === "invalid" ? 400 : 500, JSON.stringify({ error: r.error }), "application/json");
+      // Home moved: read the weather for the new place now rather than at the next 15-minute read.
+      if (JSON.stringify(r.settings.home) !== homeBefore) void weather?.refresh?.();
+      return send(res, 200, JSON.stringify({ settings: r.settings, persistent: settings.persistent }), "application/json");
+    }
+
+    // Measuring the wall (src/measure.ts). While a script drives the wall, every write from it is
+    // refused before anything is sent, so a scripted run can never change Skylight.
+    if (req.method === "POST" && /^\/api\/(events|meals)\//.test(url.pathname) && measure?.status().drive) {
+      req.resume();
+      return send(res, 503, JSON.stringify({ ok: false, reason: "unavailable" }), "application/json");
+    }
+    // A batch of frame times, tap delays and freezes from this server's own page, kept only while the
+    // "on" flag exists. Same guards as the settings change.
+    if (url.pathname === "/api/measure" && req.method !== "GET" && req.method !== "HEAD") {
+      if (req.method !== "POST") {
+        req.resume();
+        return send(res, 405, "Method not allowed");
+      }
+      if (!sameOrigin(req) || !/^application\/json\b/i.test(req.headers["content-type"] ?? "")) {
+        req.resume();
+        return send(res, 403, JSON.stringify({ error: "forbidden" }), "application/json");
+      }
+      if (!measure || !measure.status().on) {
+        req.resume();
+        return send(res, 404, JSON.stringify({ error: "off" }), "application/json");
+      }
+      const body = await readBody(req, 64 * 1024);
+      if (body === null) return send(res, 413, JSON.stringify({ error: "too_large" }), "application/json");
+      let raw: unknown;
+      try {
+        raw = JSON.parse(body);
+      } catch {
+        return send(res, 400, JSON.stringify({ error: "invalid" }), "application/json");
+      }
+      const batch = cleanBatch(raw);
+      if (!batch) return send(res, 400, JSON.stringify({ error: "invalid" }), "application/json");
+      const r = await measure.append(batch);
+      if (r === "off") return send(res, 404, JSON.stringify({ error: "off" }), "application/json");
+      if (r === "full") return send(res, 507, JSON.stringify({ error: "full" }), "application/json");
+      res.writeHead(204, { "Cache-Control": "no-store" });
+      return res.end();
+    }
+
+    // Delete a photo added from a phone or a USB stick, from the held photo on the wall (David, 2026-11-30). By id only; this
+    // loopback server only (the upload listener serves nothing else), same guards as the settings change.
+    if (url.pathname === "/api/photos/delete") {
+      if (req.method !== "POST") {
+        req.resume();
+        return send(res, 405, "Method not allowed");
+      }
+      if (!sameOrigin(req) || !/^application\/json\b/i.test(req.headers["content-type"] ?? "")) {
+        req.resume();
+        return send(res, 403, JSON.stringify({ ok: false, error: "forbidden" }), "application/json");
+      }
+      const body = await readBody(req, 1024);
+      if (body === null) return send(res, 413, JSON.stringify({ ok: false, error: "too_large" }), "application/json");
+      let id: unknown;
+      try {
+        id = (JSON.parse(body) as { id?: unknown })?.id;
+      } catch {
+        return send(res, 400, JSON.stringify({ ok: false, error: "invalid" }), "application/json");
+      }
+      if (typeof id !== "string" || !/^[0-9a-f]{16}$/.test(id)) return send(res, 400, JSON.stringify({ ok: false, error: "invalid" }), "application/json");
+      const r = await library.remove(id);
+      if (r === "removed") console.log("photos: removed one photo from the wall");
+      const status = r === "removed" ? 200 : r === "not_found" ? 404 : r === "not_deletable" ? 409 : 500;
+      return send(res, status, JSON.stringify(r === "removed" ? { ok: true } : { ok: false, error: r }), "application/json");
+    }
+
+    if (url.pathname === "/api/week/read-now") {
+      // "Read now" in Settings. The week service reads at most once in 30 s, however often it is tapped;
+      // the answer says how the read went, and the page then asks for the week as usual.
+      if (req.method !== "POST") {
+        req.resume();
+        return send(res, 405, "Method not allowed");
+      }
+      if (!sameOrigin(req)) {
+        req.resume();
+        return send(res, 403, JSON.stringify({ error: "forbidden" }), "application/json");
+      }
+      req.resume();
+      const r = week?.readNow ? await week.readNow() : week ? week.current() : null;
+      const state = r ? r.state : "not_configured";
+      return send(res, 200, JSON.stringify({ ok: state === "ok", state, fetchedAt: r ? r.fetchedAt : null }), "application/json");
+    }
+    if (url.pathname === "/api/week/wake") {
+      // The page was woken by a touch during sleep hours, when the timer reads nothing. It asks for
+      // one read; the week service reads only if the last one is more than three minutes old.
+      if (req.method !== "POST") {
+        req.resume();
+        return send(res, 405, "Method not allowed");
+      }
+      if (!sameOrigin(req)) {
+        req.resume();
+        return send(res, 403, JSON.stringify({ error: "forbidden" }), "application/json");
+      }
+      req.resume();
+      void week?.wake?.();
+      res.writeHead(204, { "Cache-Control": "no-store" });
+      return res.end();
+    }
+
+    // The calendars an add form offers, read fresh from the Worker each time the form opens. The Worker's
+    // opaque keys and labels only; never an id. No list means no add (the wall fails closed).
+    if (url.pathname === "/api/calendars") {
+      if (req.method !== "GET") return send(res, 405, "Method not allowed");
+      if (!events || !events.calendars) return send(res, 200, JSON.stringify({ ok: true, picker: false }), "application/json");
+      const r = await events.calendars();
+      return send(res, r.ok ? 200 : 503, JSON.stringify(r), "application/json");
+    }
+
+    // Address search for the add form's Where (David, 2026-11-28): what was typed goes in the body; the
+    // Worker asks Google. Only the suggestions' texts come back, re-checked by the writer.
+    // Home (Settings, Display): find a town by name. Only labels and rounded points come back.
+    if (url.pathname === "/api/home/search") {
+      if (req.method !== "POST") return send(res, 405, "Method not allowed");
+      if (!sameOrigin(req) || !/^application\/json\b/i.test(req.headers["content-type"] ?? "")) {
+        req.resume();
+        return send(res, 403, JSON.stringify({ ok: false, reason: "not_allowed" }), "application/json");
+      }
+      const body = await readBody(req, 512);
+      if (body === null) return send(res, 413, JSON.stringify({ ok: false, reason: "invalid_query" }), "application/json");
+      let q: unknown = null;
+      try {
+        q = (JSON.parse(body) as { q?: unknown }).q;
+      } catch {
+        q = null;
+      }
+      const r = await geo(q);
+      const out = r.ok ? { ok: true, results: r.results.slice(0, 5).map((h) => ({ name: h.name, lat: h.lat, lon: h.lon })) } : { ok: false, reason: r.reason };
+      return send(res, 200, JSON.stringify(out), "application/json");
+    }
+
+    // The family's own places, for Where's type-ahead: event locations the wall has read, most used first.
+    if (url.pathname === "/api/places/mine") {
+      if (req.method !== "GET") return send(res, 405, "Method not allowed");
+      const places = ownPlaces ? ownPlaces.list(200).map((p) => p.text) : [];
+      return send(res, 200, JSON.stringify({ ok: true, places }), "application/json");
+    }
+
+    if (url.pathname === "/api/places") {
+      if (req.method !== "POST") return send(res, 405, "Method not allowed");
+      if (!sameOrigin(req) || !/^application\/json\b/i.test(req.headers["content-type"] ?? "")) {
+        req.resume();
+        return send(res, 403, JSON.stringify({ ok: false, reason: "not_allowed" }), "application/json");
+      }
+      const body = await readBody(req, 512);
+      if (body === null) return send(res, 413, JSON.stringify({ ok: false, reason: "invalid_query" }), "application/json");
+      let q: unknown;
+      try {
+        q = (JSON.parse(body) as { input?: unknown }).input;
+      } catch {
+        q = null;
+      }
+      if (!events || !events.places) return send(res, 200, JSON.stringify({ ok: false, reason: "not_configured" }), "application/json");
+      if (typeof q !== "string") return send(res, 400, JSON.stringify({ ok: false, reason: "invalid_query" }), "application/json");
+      const r = await events.places(q, homePoint(settings, config));
+      const out = r.ok ? { ok: true, suggestions: r.suggestions.slice(0, 5) } : { ok: false, reason: r.reason };
+      return send(res, 200, JSON.stringify(out), "application/json");
+    }
+
+    // Adding an event from the screen: a preview that changes nothing, then a commit. The same
+    // two guards as the settings change, and the Worker checks everything again.
+    const add = /^\/api\/events\/(preview|commit)$/.exec(url.pathname);
+    if (req.method === "POST" && add) {
+      if (!sameOrigin(req) || !/^application\/json\b/i.test(req.headers["content-type"] ?? "")) {
+        req.resume();
+        return send(res, 403, JSON.stringify({ ok: false, reason: "not_allowed" }), "application/json");
+      }
+      const body = await readBody(req, 2048);
+      if (body === null) return send(res, 413, JSON.stringify({ ok: false, reason: "invalid_title" }), "application/json");
+      let input: unknown;
+      try {
+        input = JSON.parse(body);
+      } catch {
+        return send(res, 400, JSON.stringify({ ok: false, reason: "invalid_title" }), "application/json");
+      }
+      if (!events) return send(res, 503, JSON.stringify({ ok: false, reason: "not_configured" }), "application/json");
+      const r = add[1] === "commit" ? await events.commit(input) : await events.preview(input);
+      const out = r.ok
+        ? { ok: true, event: { title: r.event.title, start: r.event.start, end: r.event.end, allDay: r.event.allDay, location: r.event.location, ...(r.event.profiles ? { profiles: r.event.profiles } : {}), ...(r.event.calendar ? { calendar: r.event.calendar } : {}), ...(r.event.repeat ? { repeat: r.event.repeat } : {}) }, confirmed: r.confirmed }
+        : { ok: false, reason: r.reason };
+      return send(res, r.ok ? 200 : 422, JSON.stringify(out), "application/json");
+    }
+
+    // Changing or deleting an event from the screen: the same guards as adding one. The Worker
+    // re-checks everything and allows it only on the Skylight backend.
+    const change = /^\/api\/events\/(edit|delete)\/(preview|commit)$/.exec(url.pathname);
+    if (req.method === "POST" && change) {
+      if (!sameOrigin(req) || !/^application\/json\b/i.test(req.headers["content-type"] ?? "")) {
+        req.resume();
+        return send(res, 403, JSON.stringify({ ok: false, reason: "not_allowed" }), "application/json");
+      }
+      const body = await readBody(req, 2048);
+      if (body === null) return send(res, 413, JSON.stringify({ ok: false, reason: "invalid_title" }), "application/json");
+      let input: unknown;
+      try {
+        input = JSON.parse(body);
+      } catch {
+        return send(res, 400, JSON.stringify({ ok: false, reason: "invalid_title" }), "application/json");
+      }
+      if (!editor) return send(res, 503, JSON.stringify({ ok: false, reason: "not_configured" }), "application/json");
+      const [, kind, step] = change;
+      const r =
+        kind === "edit"
+          ? step === "commit" ? await editor.commitEdit(input) : await editor.previewEdit(input)
+          : step === "commit" ? await editor.commitRemove(input) : await editor.previewRemove(input);
+      return send(res, r.ok ? 200 : 422, JSON.stringify(r), "application/json");
+    }
+
+    // Changing or deleting a meal from the screen: the same guards again. The Worker re-checks
+    // everything and allows it only on the Skylight backend.
+    const mealChange = /^\/api\/meals\/(add|edit|delete)\/(preview|commit)$/.exec(url.pathname);
+    if (req.method === "POST" && mealChange) {
+      if (!sameOrigin(req) || !/^application\/json\b/i.test(req.headers["content-type"] ?? "")) {
+        req.resume();
+        return send(res, 403, JSON.stringify({ ok: false, reason: "not_allowed" }), "application/json");
+      }
+      const body = await readBody(req, 2048);
+      if (body === null) return send(res, 413, JSON.stringify({ ok: false, reason: "invalid_title" }), "application/json");
+      let input: unknown;
+      try {
+        input = JSON.parse(body);
+      } catch {
+        return send(res, 400, JSON.stringify({ ok: false, reason: "invalid_title" }), "application/json");
+      }
+      if (!meals) return send(res, 503, JSON.stringify({ ok: false, reason: "not_configured" }), "application/json");
+      const [, kind, step] = mealChange;
+      const r =
+        kind === "add"
+          ? step === "commit" ? await meals.commitAdd(input) : await meals.previewAdd(input)
+          : kind === "edit"
+            ? step === "commit" ? await meals.commitEdit(input) : await meals.previewEdit(input)
+            : step === "commit" ? await meals.commitRemove(input) : await meals.previewRemove(input);
+      return send(res, r.ok ? 200 : 422, JSON.stringify(r), "application/json");
+    }
+
+    if (req.method !== "GET" && req.method !== "HEAD") {
+      req.resume();
+      return send(res, 405, "Method not allowed");
+    }
+
+    if (url.pathname === "/api/events/day") {
+      if (!editor) return send(res, 503, JSON.stringify({ ok: false, reason: "not_configured" }), "application/json");
+      const r = await editor.day(url.searchParams.get("date") ?? "");
+      return send(res, r.ok ? 200 : 422, JSON.stringify(r), "application/json");
+    }
+
+    if (url.pathname === "/api/meals/day") {
+      if (!meals) return send(res, 503, JSON.stringify({ ok: false, reason: "not_configured" }), "application/json");
+      const r = await meals.day(url.searchParams.get("date") ?? "");
+      return send(res, r.ok ? 200 : 422, JSON.stringify(r), "application/json");
+    }
+
+    if (url.pathname === "/api/settings") {
+      return send(res, 200, JSON.stringify({ settings: settings.current(), persistent: settings.persistent }), "application/json");
+    }
+
+    const asset = STATIC[url.pathname];
+    if (asset) {
+      try {
+        // Text files as text; the font as bytes.
+        const binary = !asset.mime.startsWith("text/");
+        return send(res, 200, binary ? await readFile(path.join(PUBLIC_DIR, asset.file)) : await readFile(path.join(PUBLIC_DIR, asset.file), "utf8"), asset.mime);
+      } catch {
+        return send(res, 500, "Missing UI file");
+      }
+    }
+
+    if (url.pathname === "/api/measure") {
+      return send(res, 200, JSON.stringify(measure ? measure.status() : { on: false, drive: false }), "application/json");
+    }
+
+    // Where a phone on the home Wi-Fi adds photos: for the Photos screen's QR step. Only on this
+    // loopback server; the upload listener itself serves nothing but its page and its route.
+    if (url.pathname === "/api/upload/info" && req.method === "GET") {
+      if (!config.uploadPort) return send(res, 200, JSON.stringify({ on: false, usb: false }), "application/json");
+      const ip = addresses()[0];
+      const address = ip ? `http://${ip}:${config.uploadPort}` : null;
+      return send(res, 200, JSON.stringify({
+        on: true,
+        // Importing from a USB stick is not built yet (step 4); the wall shows "From a USB stick" only when true.
+        usb: false,
+        url: address,
+        name: `${os.hostname().toLowerCase()}.local:${config.uploadPort}`,
+        qr: address ? qrSvg(address) : null,
+        wifi: address ? await wifiName() : null,
+      }), "application/json");
+    }
+
+    if (url.pathname === "/api/version") {
+      return send(res, 200, JSON.stringify({ build: await buildId() }), "application/json");
+    }
+
+    if (url.pathname === "/api/media") {
+      // Oldest first, so "chronological" on the page is simply this order.
+      const items = library
+        .list()
+        .sort((a, b) => a.mtimeMs - b.mtimeMs || a.file.localeCompare(b.file))
+        .map((i) => ({
+          id: i.id,
+          type: i.type,
+          url: `/media/${i.id}`,
+          ...(i.type === "image" ? { thumb: `/thumb/${i.id}` } : {}),
+          source: i.source,
+          // When the file was last changed, ms: the Photos screen groups by day and shows newest first.
+          at: Math.round(i.mtimeMs),
+        }));
+      return send(
+        res,
+        200,
+        JSON.stringify({
+          items,
+          settings: {
+            photoSeconds: config.photoSeconds,
+            videoMaxSeconds: config.videoMaxSeconds,
+            rescanSeconds: config.rescanSeconds,
+            quiet: config.quiet,
+          },
+        }),
+        "application/json",
+      );
+    }
+
+    if (url.pathname === "/api/weather") {
+      // Only these fields ever leave the server, whatever the source holds; each day is rebuilt field by field.
+      const w = weather?.current() ?? null;
+      const days = w && Array.isArray(w.days)
+        ? w.days.map((d) => ({
+            date: d.date, kind: d.kind, highF: d.highF, lowF: d.lowF, rainPct: d.rainPct, sunrise: d.sunrise, sunset: d.sunset,
+            uvMax: d.uvMax, windMaxMph: d.windMaxMph, feelsHighF: d.feelsHighF, feelsLowF: d.feelsLowF,
+          }))
+        : [];
+      const hours = w && Array.isArray(w.hours)
+        ? w.hours.map((h) => ({ time: h.time, kind: h.kind, tempF: h.tempF, rainPct: h.rainPct, humidity: h.humidity }))
+        : [];
+      const out = w
+        ? {
+            tempF: w.tempF, highF: w.highF, lowF: w.lowF, kind: w.kind, feelsF: w.feelsF, humidity: w.humidity,
+            windMph: w.windMph, windDeg: w.windDeg, aqi: w.aqi, days, hours, tz: w.tz,
+            alerts: Array.isArray(w.alerts) ? w.alerts.map((a) => ({ event: a.event, severity: a.severity, until: a.until })) : [],
+          }
+        : null;
+      return send(res, 200, JSON.stringify({ weather: out }), "application/json");
+    }
+
+    if (url.pathname === "/api/week") {
+      // Only the state, the fetch time and the cleaned week leave the server. The Worker address
+      // and the service token never do.
+      const r = week?.current();
+      const out = r
+        ? { state: r.state, fetchedAt: r.fetchedAt, data: r.data }
+        : { state: "not_configured", fetchedAt: null, data: null };
+      return send(res, 200, JSON.stringify(out), "application/json");
+    }
+
+    if (url.pathname === "/api/week/at") {
+      // Another week, for moving through the calendar: a whole number of weeks from this one.
+      const raw = url.searchParams.get("offset") ?? "";
+      const offset = /^-?\d{1,2}$/.test(raw) ? Number(raw) : Number.NaN;
+      if (!Number.isInteger(offset) || offset < -WEEKS_BACK || offset > WEEKS_FORWARD) {
+        return send(res, 400, JSON.stringify({ state: "bad_range", fetchedAt: null, data: null }), "application/json");
+      }
+      const r = week?.weekAt ? await week.weekAt(offset) : null;
+      const out = r ? { state: r.state, fetchedAt: r.fetchedAt, data: r.data } : { state: "not_configured", fetchedAt: null, data: null };
+      return send(res, 200, JSON.stringify(out), "application/json");
+    }
+
+    const media = /^\/(media|thumb)\/([0-9a-f]{16})$/.exec(url.pathname);
+    if (media) {
+      const id = media[2] as string;
+      const item = media[1] === "thumb" ? await library.thumb(id) : await library.resolve(id);
+      if (!item) return send(res, 404, "Not found");
+      let size: number;
+      try {
+        size = (await stat(item.file)).size;
+      } catch {
+        return send(res, 404, "Not found");
+      }
+      const base = {
+        "Content-Type": item.mime,
+        "Accept-Ranges": "bytes",
+        "X-Content-Type-Options": "nosniff",
+        "Cache-Control": "private, max-age=3600",
+      };
+      const rangeHeader = req.headers.range;
+      if (rangeHeader) {
+        const range = parseRange(rangeHeader, size);
+        if (!range) {
+          res.writeHead(416, { ...base, "Content-Range": `bytes */${size}` });
+          return res.end();
+        }
+        res.writeHead(206, {
+          ...base,
+          "Content-Range": `bytes ${range.start}-${range.end}/${size}`,
+          "Content-Length": range.end - range.start + 1,
+        });
+        if (req.method === "HEAD") return res.end();
+        return createReadStream(item.file, range).pipe(res);
+      }
+      res.writeHead(200, { ...base, "Content-Length": size });
+      if (req.method === "HEAD") return res.end();
+      return createReadStream(item.file).pipe(res);
+    }
+
+    return send(res, 404, "Not found");
+  });
+}
+
+async function main() {
+  const config = loadConfig();
+  const library = new MediaLibrary(config.mediaDir);
+  const count = await library.refresh();
+  const settings = new SettingsStore(config.settingsFile);
+  await settings.load();
+  // Weather follows Home (Settings, Display) when set, else the Pi's WEATHER_LAT and WEATHER_LON; neither: none.
+  const weather = new WeatherService({ place: () => homePoint(settings, config) });
+  weather.start(15 * 60_000);
+  const ownPlaces = new LocalPlaces(placesFileFor(config.settingsFile));
+  await ownPlaces.load();
+  const week = config.week
+    ? new WeekService({
+        onData: (data) => ownPlaces.observe(data),
+        ...config.week,
+        weekStart: () => settings.current().calendar.weekStart,
+        // No Skylight read while the screen is dark (David, 2026-11-23).
+        paused: () => readsPaused(settings.current().sleep, new Date()),
+      })
+    : undefined;
+  week?.start(5 * 60_000);
+  // After an event is added, read the calendar again at once so it shows without waiting.
+  const events = config.week ? new WorkerEventWriter({ ...config.week, onAdded: () => week?.refresh() }) : undefined;
+  const editor = config.week ? new WorkerEventEditor({ ...config.week, onChanged: () => week?.refresh() }) : undefined;
+  const meals = config.week ? new WorkerMealEditor({ ...config.week, onChanged: () => week?.refresh() }) : undefined;
+  const measure = config.measureDir ? new MeasureStore(config.measureDir) : undefined;
+  const server = createServer(config, library, weather, week, settings, events, editor, meals, measure, ownPlaces);
+  setInterval(() => library.refresh().catch(() => undefined), config.rescanSeconds * 1000).unref();
+  if (config.uploadPort) {
+    const uploads = createUploadServer({
+      dir: config.mediaDir,
+      pagePath: path.join(PUBLIC_DIR, "upload.html"),
+      onAdded: () => void library.refresh().catch(() => undefined),
+      log: (m) => console.log(m),
+    });
+    // A port already taken must not stop the wall: it logs, and the wall runs without uploads.
+    uploads.on("error", (e) => console.error(`upload: listener not started (${e instanceof Error ? e.message : e})`));
+    uploads.listen(config.uploadPort, "0.0.0.0", () => console.log(`upload: phones on the home network on port ${config.uploadPort}`));
+  }
+  server.listen(config.port, config.host, () => {
+    console.log(`Screensaver on http://${config.host}:${config.port} (${count} media files)`);
+  });
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main().catch((err) => {
+    console.error(err instanceof Error ? err.message : err);
+    process.exit(1);
+  });
+}

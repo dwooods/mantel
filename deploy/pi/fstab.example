@@ -1,0 +1,16 @@
+# Placeholders only. Add one line to /etc/fstab on the Pi. The share is mounted
+# read-only as the NAS account made for the frame. The password is in the
+# credentials file, never in this line.
+#
+# soft: a read fails, instead of hanging forever, when the NAS powers off.
+# x-systemd.automount: mounts on first use, so a NAS that is off at boot does not
+# block the Pi's start-up.
+//nas.example.com/mantel-frame /mnt/mantel-frame cifs credentials=/etc/mantel-nas.cred,ro,vers=3.0,uid=mantel,gid=mantel,file_mode=0444,dir_mode=0555,soft,nofail,_netdev,x-systemd.automount,x-systemd.idle-timeout=60,x-systemd.mount-timeout=15 0 0
+
+# The delete-requests share (see docs/photo-job.md, "Deleting from the wall"). Unlike the mirror this one is
+# writable, because the photo job writes a short list into it for the NAS to act on. It holds nothing else.
+//nas.example.com/mantel-requests /mnt/mantel-requests cifs credentials=/etc/mantel-nas.cred,rw,vers=3.0,uid=mantel,gid=mantel,file_mode=0644,dir_mode=0755,soft,nofail,_netdev,x-systemd.automount,x-systemd.idle-timeout=60,x-systemd.mount-timeout=15 0 0
+
+# The backup share (see docs/photo-job.md, "Backing up uploads"). Writable: the photo job copies phone uploads and
+# USB imports into it, and never deletes anything there.
+//nas.example.com/mantel-backup /mnt/mantel-backup cifs credentials=/etc/mantel-nas.cred,rw,vers=3.0,uid=mantel,gid=mantel,file_mode=0644,dir_mode=0755,soft,nofail,_netdev,x-systemd.automount,x-systemd.idle-timeout=60,x-systemd.mount-timeout=15 0 0

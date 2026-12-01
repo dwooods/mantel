@@ -1,0 +1,10 @@
+node_modules/
+dist/
+.env
+.env.*
+photos/
+*.local.*
+*.local
+.wrangler/
+# Measuring the wall: results copied from the Pi (scripts/measure-pi.sh fetch).
+measure-results/

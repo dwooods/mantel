@@ -1,0 +1,263 @@
+import { randomBytes } from "node:crypto";
+import { createWriteStream } from "node:fs";
+import { mkdir, open, readFile, rename, statfs, unlink } from "node:fs/promises";
+import http from "node:http";
+import os from "node:os";
+import path from "node:path";
+import { imageMagickConverter, THUMBS_DIR, type Converter } from "./photo-sync.js";
+
+/**
+ * Photo uploads from a phone on the home Wi-Fi (David, 2026-11-29: anyone on the home Wi-Fi, no PIN).
+ *
+ * A separate listener from the wall's own server, which stays on 127.0.0.1. Properties this file keeps:
+ * - It serves the upload page and the upload route, nothing else: no settings, calendar or other `/api/*`.
+ * - Only images go in, judged by their first bytes, never by name or by the type the phone says.
+ *   The decoder is named from those bytes (`heic:`), so a file cannot pick another one.
+ * - Each photo is converted like a NAS photo (longest side 1920, rotation applied once, metadata including
+ *   location removed) and lands as `upload-…jpg`, a name the hourly photo job never deletes.
+ * - Nothing half-written is ever visible: raw bytes and conversions go to hidden `.tmp-` names first.
+ * - Uploads stop before the disk fills (a free-space floor), and one photo is converted at a time.
+ * - A web page the family visits cannot upload through their browser: the route needs a custom header
+ *   (a cross-site request with one needs a preflight this server never answers) and the Host must be one
+ *   of the Pi's own addresses or its `.local` name (no DNS rebinding).
+ */
+
+export const MAX_UPLOAD_BYTES = 30 * 1024 * 1024;
+export const MIN_FREE_BYTES = 2 * 1024 * 1024 * 1024;
+export const UPLOAD_HEADER = "x-mantel-upload";
+const MAX_EDGE = 1920;
+const QUALITY = 85;
+const THUMB_EDGE = 400;
+const THUMB_QUALITY = 75;
+
+export type ImageKind = "jpeg" | "png" | "heic";
+
+const HEIF_BRANDS = new Set(["heic", "heix", "heim", "heis", "hevc", "hevx", "mif1", "msf1"]);
+
+/** What an image's first bytes say it is, or null when it is not one we take. */
+export function detectImage(head: Uint8Array): ImageKind | null {
+  if (head.length >= 3 && head[0] === 0xff && head[1] === 0xd8 && head[2] === 0xff) return "jpeg";
+  if (head.length >= 8 && [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a].every((b, i) => head[i] === b)) return "png";
+  if (head.length >= 12) {
+    const box = String.fromCharCode(...head.slice(4, 8));
+    const brand = String.fromCharCode(...head.slice(8, 12));
+    if (box === "ftyp" && HEIF_BRANDS.has(brand)) return "heic";
+  }
+  return null;
+}
+
+/** The Pi's IPv4 addresses on its network (not loopback, not link-local). */
+export function lanAddresses(nets = os.networkInterfaces()): string[] {
+  const out: string[] = [];
+  for (const list of Object.values(nets)) {
+    for (const a of list ?? []) {
+      if (a.family === "IPv4" && !a.internal && !a.address.startsWith("169.254.")) out.push(a.address);
+    }
+  }
+  return out;
+}
+
+export interface UploadOptions {
+  /** The folder the slideshow serves. */
+  dir: string;
+  /** The phone page, served at `/`. */
+  pagePath: string;
+  convert?: Converter;
+  maxBytes?: number;
+  minFreeBytes?: number;
+  /** Test hook: free bytes where uploads land. */
+  freeBytes?: (dir: string) => Promise<number>;
+  /** Test hook: the names this Pi answers to (addresses and `name.local`). */
+  hosts?: () => string[];
+  now?: () => Date;
+  /** Called after a photo is in place (the slideshow rescans). */
+  onAdded?: () => void;
+  log?: (message: string) => void;
+}
+
+type Reply = { status: number; body: Record<string, unknown> };
+
+function stamp(d: Date): string {
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
+}
+
+async function defaultFree(dir: string): Promise<number> {
+  const s = await statfs(dir);
+  return Number(s.bavail) * Number(s.bsize);
+}
+
+export function defaultHosts(): string[] {
+  return [...lanAddresses(), `${os.hostname().toLowerCase()}.local`];
+}
+
+function hostOnly(header: string | undefined): string {
+  if (!header) return "";
+  const h = header.toLowerCase();
+  if (h.startsWith("[")) return h.slice(0, h.indexOf("]") + 1);
+  return h.split(":")[0] ?? "";
+}
+
+export class Uploads {
+  private busy = false;
+  constructor(private readonly o: UploadOptions) {}
+
+  /** Reads one photo from the request body and adds it. Never throws. */
+  async accept(req: http.IncomingMessage): Promise<Reply> {
+    const max = this.o.maxBytes ?? MAX_UPLOAD_BYTES;
+    const declared = Number(req.headers["content-length"]);
+    if (Number.isFinite(declared) && declared > max) return drain(req, { status: 413, body: { error: "too_big" } });
+    if (this.busy) return drain(req, { status: 503, body: { error: "busy" } });
+    this.busy = true;
+    const raw = path.join(this.o.dir, `.tmp-up-${randomBytes(6).toString("hex")}`);
+    const temps = [raw];
+    try {
+      const free = await (this.o.freeBytes ?? defaultFree)(this.o.dir).catch(() => 0);
+      if (free < (this.o.minFreeBytes ?? MIN_FREE_BYTES)) return drain(req, { status: 507, body: { error: "full" } });
+
+      const size = await receive(req, raw, max);
+      if (size === "too_big") return { status: 413, body: { error: "too_big" } };
+      if (size === 0) return { status: 400, body: { error: "empty" } };
+
+      const handle = await open(raw, "r");
+      const head = Buffer.alloc(16);
+      try {
+        await handle.read(head, 0, 16, 0);
+      } finally {
+        await handle.close();
+      }
+      const kind = detectImage(head);
+      if (!kind) return { status: 415, body: { error: "not_a_photo" } };
+
+      const convert = this.o.convert ?? imageMagickConverter();
+      const name = `upload-${stamp((this.o.now ?? (() => new Date()))())}-${randomBytes(3).toString("hex")}.jpg`;
+      const photoTemp = path.join(this.o.dir, `.tmp-${randomBytes(6).toString("hex")}.jpg`);
+      temps.push(photoTemp);
+      try {
+        await convert(`${kind}:${raw}`, photoTemp, { maxEdge: MAX_EDGE, quality: QUALITY });
+      } catch {
+        this.o.log?.("upload: a photo could not be converted");
+        return { status: 422, body: { error: "unreadable" } };
+      }
+      // The thumbnail first, so the Photos grid has it when the photo appears. A failed one is not
+      // a failed upload: the grid falls back to the full picture.
+      const thumbs = path.join(this.o.dir, THUMBS_DIR);
+      const thumbTemp = path.join(thumbs, `.tmp-${randomBytes(6).toString("hex")}.jpg`);
+      temps.push(thumbTemp);
+      try {
+        await mkdir(thumbs, { recursive: true });
+        await convert(`jpeg:${photoTemp}`, thumbTemp, { maxEdge: THUMB_EDGE, quality: THUMB_QUALITY });
+        await rename(thumbTemp, path.join(thumbs, name));
+      } catch {
+        this.o.log?.("upload: no thumbnail for a photo");
+      }
+      await rename(photoTemp, path.join(this.o.dir, name));
+      this.o.log?.(`upload: added ${name}`);
+      this.o.onAdded?.();
+      return { status: 200, body: { added: 1 } };
+    } catch {
+      return { status: 500, body: { error: "failed" } };
+    } finally {
+      for (const t of temps) await unlink(t).catch(() => {});
+      this.busy = false;
+    }
+  }
+}
+
+/** Streams the body to `file`; stops and reports "too_big" past `max` bytes. */
+function receive(req: http.IncomingMessage, file: string, max: number): Promise<number | "too_big"> {
+  return new Promise((resolve, reject) => {
+    const out = createWriteStream(file, { flags: "wx", mode: 0o600 });
+    let size = 0;
+    let over = false;
+    req.on("data", (chunk: Buffer) => {
+      if (over) return;
+      size += chunk.length;
+      if (size > max) {
+        over = true;
+        req.unpipe(out);
+        req.resume(); // the rest is read and dropped
+        out.destroy();
+        resolve("too_big");
+      }
+    });
+    req.on("error", (e) => (over ? undefined : reject(e)));
+    out.on("error", (e) => (over ? undefined : reject(e)));
+    out.on("finish", () => {
+      if (!over) resolve(size);
+    });
+    req.pipe(out);
+  });
+}
+
+/** Reads and discards the rest of a body we are refusing, so the phone gets the answer. */
+function drain(req: http.IncomingMessage, reply: Reply): Reply {
+  req.resume();
+  return reply;
+}
+
+const FONTS: Record<string, string> = {
+  "/font-400.woff2": "atkinson-hyperlegible-latin-400-normal.woff2",
+  "/font-700.woff2": "atkinson-hyperlegible-latin-700-normal.woff2",
+};
+
+const PAGE_HEADERS = {
+  "Content-Type": "text/html; charset=utf-8",
+  "Cache-Control": "no-store",
+  "Content-Security-Policy":
+    "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src blob:; font-src 'self'; connect-src 'self'; form-action 'none'; frame-ancestors 'none'; base-uri 'none'",
+  "X-Content-Type-Options": "nosniff",
+  "Referrer-Policy": "no-referrer",
+};
+
+export function createUploadServer(o: UploadOptions): http.Server {
+  const uploads = new Uploads(o);
+  const hosts = o.hosts ?? defaultHosts;
+  return http.createServer(async (req, res) => {
+    const json = (status: number, body: Record<string, unknown>) => {
+      res.writeHead(status, { "Content-Type": "application/json", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" });
+      res.end(JSON.stringify(body));
+    };
+    const host = hostOnly(req.headers.host);
+    if (!hosts().map((h) => h.toLowerCase()).includes(host)) {
+      req.resume();
+      res.writeHead(403, { "Content-Type": "text/plain" });
+      return res.end("Forbidden host");
+    }
+    const url = new URL(req.url ?? "/", "http://localhost");
+    if (url.pathname === "/" && (req.method === "GET" || req.method === "HEAD")) {
+      try {
+        const page = await readFile(o.pagePath);
+        res.writeHead(200, PAGE_HEADERS);
+        return res.end(req.method === "HEAD" ? undefined : page);
+      } catch {
+        res.writeHead(503, { "Content-Type": "text/plain" });
+        return res.end("Not available");
+      }
+    }
+    // The wall's own font, so the phone page reads as the same product: two fixed files, nothing else.
+    const font = Object.hasOwn(FONTS, url.pathname) ? FONTS[url.pathname] : undefined;
+    if (font && req.method === "GET") {
+      try {
+        const body = await readFile(path.join(path.dirname(o.pagePath), "fonts", font));
+        res.writeHead(200, { "Content-Type": "font/woff2", "Cache-Control": "max-age=604800", "X-Content-Type-Options": "nosniff" });
+        return res.end(body);
+      } catch {
+        res.writeHead(404, { "Content-Type": "text/plain" });
+        return res.end("Not found");
+      }
+    }
+    if (url.pathname === "/upload" && req.method === "POST") {
+      const origin = req.headers.origin;
+      if (req.headers[UPLOAD_HEADER] !== "1" || (origin !== undefined && hostOnly(origin.replace(/^https?:\/\//, "")) !== host)) {
+        req.resume();
+        return json(403, { error: "forbidden" });
+      }
+      const reply = await uploads.accept(req);
+      return json(reply.status, reply.body);
+    }
+    req.resume();
+    res.writeHead(404, { "Content-Type": "text/plain" });
+    res.end("Not found");
+  });
+}

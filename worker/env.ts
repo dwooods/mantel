@@ -1,0 +1,50 @@
+import type { GoogleSession } from "./google";
+import type { SkylightSession } from "./session";
+
+/** Bindings and variables. Real values live in wrangler.local.jsonc (gitignored). */
+export interface Env {
+  SESSION: DurableObjectNamespace<SkylightSession>;
+  /** Household id, digits only. */
+  SKYLIGHT_FRAME_ID?: string;
+  /** IANA zone name. The household's timezone, used for Skylight and for Google. */
+  SKYLIGHT_TIMEZONE?: string;
+  /** Cloudflare Access team host, for example your-team.cloudflareaccess.com. */
+  ACCESS_TEAM_DOMAIN?: string;
+  /** The Access application's audience tag. */
+  ACCESS_AUD?: string;
+  /**
+   * Client ID of the one Access service token that may add events: the wall display's.
+   * Unset, or not shaped like a Client ID, means no service token can write.
+   */
+  DISPLAY_CLIENT_ID?: string;
+  /**
+   * Where event writes go: "skylight" or "google". Unset means "google" (the behaviour before
+   * Skylight-first writes). Any other value refuses every write; nothing falls back silently.
+   */
+  WRITE_BACKEND?: string;
+  /**
+   * Retired (2026-11-23): the default calendar is chosen on the setup page and held in the session
+   * object. This is read once, to carry an old install's choice over: if the object has no default
+   * and this id is still a writable calendar, it becomes the default. Then remove it from your config.
+   */
+  SKYLIGHT_WRITE_CALENDAR?: string;
+  /** The write trace's end time in UTC ("2026-11-25T03:00:00Z", at most 24 hours ahead): until then each event write call is logged for a live test (see trace-window.ts). Anything else: off. */
+  LOG_WRITE_RESULTS?: string;
+  GOOGLE?: DurableObjectNamespace<GoogleSession>;
+  /** The one Google calendar Mantel reads and writes: the family's shared calendar. Personal config; never in the repo. */
+  GOOGLE_CALENDAR_ID?: string;
+  /**
+   * The Google service account key file's contents, as one string. A Wrangler secret
+   * (npx wrangler secret put GOOGLE_SERVICE_ACCOUNT_KEY), never a var in a file.
+   */
+  GOOGLE_SERVICE_ACCOUNT_KEY?: string;
+  /**
+   * Google Places API key for address search (David, 2026-11-28). A Wrangler secret
+   * (npx wrangler secret put PLACES_API_KEY), never a var in a file. Unset: no address search.
+   */
+  PLACES_API_KEY?: string;
+  /** Where address search leans, "lat,lon" (personal config: wrangler.local.jsonc only). Unset: no lean. */
+  PLACES_BIAS?: string;
+  /** Searches allowed per day, 0 to 5000. Unset or anything else: 250. */
+  PLACES_DAILY_LIMIT?: string;
+}

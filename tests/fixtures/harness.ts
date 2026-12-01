@@ -1,0 +1,122 @@
+/**
+ * Test-only Worker. It is never deployed: wrangler.jsonc points at worker/index.ts.
+ *
+ * Requests to /__test run a test operation. Every other request is handed to the real
+ * Worker (worker/index.ts), so routes are tested as shipped, with TestSession bound
+ * where SkylightSession would be.
+ *
+ * TestSession is the real SkylightSession plus the few extra methods a test needs to
+ * set up and inspect storage. Those methods exist only here, so the production class
+ * keeps its rule that nothing returns a credential.
+ */
+import type { Env as RealEnv } from "../../worker/env";
+import { GoogleSession, googleFor, type GoogleToken } from "../../worker/google";
+import worker from "../../worker/index";
+import { SkylightSession, sessionFor } from "../../worker/session";
+import { pendingStore, type StoredCredential } from "../../worker/stores";
+
+export class TestSession extends SkylightSession {
+  seed(credential: StoredCredential): void {
+    this.ctx.storage.kv.put("credential", credential);
+  }
+  raw(): StoredCredential | null {
+    return this.ctx.storage.kv.get<StoredCredential>("credential") ?? null;
+  }
+  async savePending(value: string): Promise<void> {
+    await pendingStore<string>(this.ctx.storage).save(value);
+  }
+  /** From now on, an event create and a meal delete throw inside the session, as a broken call would. */
+  breakCommits(): void {
+    this.ctx.storage.kv.put("test-break-commits", true);
+  }
+  override createEvent(...args: Parameters<SkylightSession["createEvent"]>): ReturnType<SkylightSession["createEvent"]> {
+    if (this.ctx.storage.kv.get("test-break-commits")) return Promise.reject(new Error("rpc-leak-check"));
+    return super.createEvent(...args);
+  }
+  override deleteMeal(...args: Parameters<SkylightSession["deleteMeal"]>): ReturnType<SkylightSession["deleteMeal"]> {
+    if (this.ctx.storage.kv.get("test-break-commits")) return Promise.reject(new Error("rpc-leak-check"));
+    return super.deleteMeal(...args);
+  }
+  /** Two takes started together, the way two sign-in completions could arrive. */
+  async takePendingTwice(): Promise<(string | null)[]> {
+    const store = pendingStore<string>(this.ctx.storage);
+    return Promise.all([store.take(), store.take()]);
+  }
+}
+
+/** The real GoogleSession plus the two methods a test needs to set up and inspect storage. */
+export class TestGoogle extends GoogleSession {
+  seed(token: GoogleToken): void {
+    this.ctx.storage.kv.put("google-token", token);
+  }
+  raw(): GoogleToken | null {
+    return this.ctx.storage.kv.get<GoogleToken>("google-token") ?? null;
+  }
+}
+
+type Env = Omit<RealEnv, "SESSION" | "GOOGLE"> & { SESSION: DurableObjectNamespace<TestSession>; GOOGLE: DurableObjectNamespace<TestGoogle> };
+
+type Op = { op: string; args?: unknown[] };
+
+const GOOGLE_OPS = new Set([
+  "seed", "raw", "events", "previewCreateEvent", "createEvent", "previewUpdateEvent", "updateEvent", "previewDeleteEvent", "deleteEvent", "status",
+]);
+
+const OPS = new Set([
+  "seed", "raw", "savePending", "takePendingTwice", "breakCommits",
+  "profiles", "labels", "sources", "events", "previewCreateEvent", "createEvent", "previewUpdateEvent", "updateEvent", "previewDeleteEvent", "deleteEvent", "chores", "mealSittings", "recipes", "mealCategories", "lists", "listItems",
+  "previewCreateMeal", "createMeal", "previewUpdateMeal", "updateMeal", "previewDeleteMeal", "deleteMeal",
+  "status", "signOut", "calendarChoices", "setDefaultCalendar",
+]);
+
+export default {
+  async fetch(request: Request, env: Env): Promise<Response> {
+    // Anything that is not a test operation goes through the real Worker, unchanged.
+    if (new URL(request.url).pathname !== "/__test") return worker.fetch(request, env as unknown as RealEnv);
+    const { op, args = [] } = (await request.json()) as Op;
+    // Operations on the Google object are named "google:<method>".
+    if (op.startsWith("google:")) {
+      const google = googleFor(env as unknown as RealEnv) as unknown as DurableObjectStub<TestGoogle> | null;
+      if (!google) return Response.json({ configured: false });
+      const name = op.slice("google:".length);
+      const g = google as unknown as Record<string, (...a: unknown[]) => Promise<unknown>>;
+      // Two calls started together, as two display requests or two taps would be.
+      if (name === "twoReads") {
+        const range = { from: "2026-11-09", to: "2026-11-10" };
+        return Response.json({ configured: true, result: await Promise.all([g.events!(range), g.events!(range)]) });
+      }
+      if (name === "twoCreates") {
+        return Response.json({ configured: true, result: await Promise.all([g.createEvent!(args[0]), g.createEvent!(args[0])]) });
+      }
+      if (!GOOGLE_OPS.has(name)) return new Response("unknown op", { status: 400 });
+      const result = await g[name]!(...args);
+      return Response.json({ configured: true, result: result ?? null });
+    }
+    const stub = sessionFor(env as unknown as RealEnv) as unknown as DurableObjectStub<TestSession> | null;
+    if (!stub) return Response.json({ configured: false });
+    // Two reads started together, as two display requests would be.
+    if (op === "twoReads") {
+      const [profiles, events] = await Promise.all([
+        stub.profiles(),
+        stub.events({ from: "2026-11-09", to: "2026-11-10" }),
+      ]);
+      return Response.json({ configured: true, result: [profiles, events] });
+    }
+    // Two taps started together, as a display double-tap would be.
+    if (op === "twoCreates") {
+      return Response.json({ configured: true, result: await Promise.all([stub.createEvent(args[0] as never), stub.createEvent(args[0] as never)]) });
+    }
+    // The same call twice at once: [method, argument].
+    if (op === "twice") {
+      const [method, arg] = args as [string, unknown];
+      if (!OPS.has(method)) return new Response("unknown op", { status: 400 });
+      const t = stub as unknown as Record<string, (...a: unknown[]) => Promise<unknown>>;
+      return Response.json({ configured: true, result: await Promise.all([t[method]!(arg), t[method]!(arg)]) });
+    }
+    if (!OPS.has(op)) return new Response("unknown op", { status: 400 });
+    // An RPC stub is a proxy: call the method on it directly.
+    const target = stub as unknown as Record<string, (...a: unknown[]) => Promise<unknown>>;
+    const result = await target[op]!(...args);
+    return Response.json({ configured: true, result: result ?? null });
+  },
+};

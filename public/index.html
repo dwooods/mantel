@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <title>Family Display</title>
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/panel.css">
+</head>
+<body>
+  <div id="stage">
+    <div class="layer" id="layer-a"></div>
+    <div class="layer" id="layer-b"></div>
+  </div>
+  <div id="upnext" aria-hidden="true"></div>
+  <div id="info" aria-hidden="true">
+    <div id="weather" hidden><span id="wicon"></span><span id="wtemp"></span><span id="wrange"></span></div>
+    <div id="clock"></div>
+    <div id="date"></div>
+  </div>
+  <div id="panel" hidden>
+    <nav id="rail" aria-label="Sections">
+      <button type="button" data-view="calendar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 2v3M17 2v3M3.5 9h17M5 4.5h14A1.5 1.5 0 0 1 20.500 6v13A1.5 1.500 0 0 1 19 20.500H5A1.500 1.500 0 0 1 3.500 19V6A1.500 1.500 0 0 1 5 4.500Z"/></svg><span>Calendar</span></button>
+      <button type="button" data-view="meals"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 2v8a2 2 0 0 0 2 2v10M5 2v6M9 2v6M17 22V2c-2.500 1.500-3.500 4.500-3.500 8.500 0 1.500 1 2.500 3.500 2.500"/></svg><span>Meals</span></button>
+      <button type="button" data-view="weather"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 2.5v1.8M3.700 4.700l1.300 1.300M15.300 4.700 14 6M2 10.500h1.800M6.100 11.800a3.500 3.500 0 0 1 6.600-2.700M7.500 21h10a3.500 3.500 0 0 0 .4-7A5 5 0 0 0 8.300 15.200 2.900 2.900 0 0 0 7.500 21Z"/></svg><span>Weather</span></button>
+      <button type="button" data-view="photos"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.500 4h15A1.500 1.500 0 0 1 21 5.500v13a1.500 1.500 0 0 1-1.500 1.500h-15A1.500 1.500 0 0 1 3 18.500v-13A1.500 1.500 0 0 1 4.500 4ZM3.500 17l5-5 4 4 3-3 5 5M15.500 9.500a1 1 0 1 0 0-.010"/></svg><span>Photos</span></button>
+      <div id="rail-theme" aria-hidden="true"></div>
+      <button type="button" data-view="settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8.500a3.500 3.500 0 1 0 0 7 3.500 3.500 0 0 0 0-7ZM12 2.500v3M12 18.500v3M2.500 12h3M18.500 12h3M5.300 5.300l2.100 2.100M16.600 16.600l2.100 2.100M5.300 18.700l2.100-2.100M16.600 7.400l2.100-2.100"/></svg><span>Settings</span></button>
+      <button type="button" data-sleep-now aria-label="Turn the screen off"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.500A8 8 0 0 1 9.500 4a8 8 0 1 0 10.500 10.500Z"/></svg><span>Sleep</span></button>
+    </nav>
+    <main id="pmain">
+      <header id="phead">
+        <div id="pdate"></div>
+        <div id="ptime"></div>
+        <div id="pweather"></div>
+        <div id="pviews"></div>
+        <div id="pweek"></div>
+        <button type="button" class="btn btn-primary btn-add" id="addbtn" data-add="open" aria-label="Add event" hidden><span aria-hidden="true">+</span> Add</button>
+      </header>
+      <div id="pbanner"></div>
+      <div id="pview"></div>
+      <div id="ptheme-edge" class="ptheme" aria-hidden="true"></div>
+      <div id="ptheme-left" class="ptheme" aria-hidden="true"></div>
+      <div id="ptheme-right" class="ptheme" aria-hidden="true"></div>
+    </main>
+    <div id="sheet" hidden></div>
+    <div id="toast" hidden></div>
+  </div>
+  <div id="showui" hidden></div>
+  <div id="message" hidden></div>
+  <script src="/app.js"></script>
+  <script type="module" src="/panel.mjs"></script>
+</body>
+</html>

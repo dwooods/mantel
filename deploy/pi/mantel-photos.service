@@ -1,0 +1,31 @@
+# Mirrors the NAS photo folder into the frame's local cache. Run by the timer.
+# Placeholders: change /opt/mantel to where the repo is built on the Pi.
+[Unit]
+Description=Mirror the NAS photo folder into the frame's photo cache
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=mantel
+WorkingDirectory=/opt/mantel
+Environment=PHOTO_SOURCE_DIR=/mnt/mantel-frame
+Environment=PHOTO_CACHE_DIR=/var/lib/mantel/photos
+# Where the list of photos for the NAS to delete is written (docs/photo-job.md). Leave out to turn it off.
+Environment=PHOTO_REQUESTS_DIR=/mnt/mantel-requests
+# Where phone uploads and USB imports are copied for safekeeping (docs/photo-job.md, "Backing up uploads"). Leave out to turn it off.
+Environment=PHOTO_BACKUP_DIR=/mnt/mantel-backup
+# ImageMagick 7 (Debian 13) uses `magick`; `convert` is the version 6 name.
+Environment=PHOTO_CONVERT_BIN=magick
+ExecStart=/usr/bin/node dist/photo-sync-cli.js
+# Exit 0: done, or the NAS is off (normal). 1: some photos failed. 2: the source
+# listed no photos while the cache had some (an unmounted share looks like this).
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=30min
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+# The leading "-" keeps the job starting if a folder does not exist yet.
+ReadWritePaths=/var/lib/mantel/photos -/mnt/mantel-requests -/mnt/mantel-backup

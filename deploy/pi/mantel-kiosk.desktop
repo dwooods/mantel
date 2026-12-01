@@ -1,0 +1,6 @@
+# Install as ~/.config/autostart/mantel-kiosk.desktop. Placeholder: PI_USER is the desktop user.
+# The desktop's own autostart runs this after login, so the Pi must log in by itself.
+[Desktop Entry]
+Type=Application
+Name=Mantel kiosk
+Exec=/home/PI_USER/bin/mantel-kiosk.sh

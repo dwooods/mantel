@@ -1,0 +1,913 @@
+/**
+ * SkylightSession: the one place Mantel holds a Skylight sign-in and talks to Skylight.
+ *
+ * Why the client lives here and not in the Worker: refresh tokens rotate on use, and the
+ * refresh is a network call made by the library's client. The client shares one in-flight
+ * refresh, but only within one client object. One object, one client, one refresher.
+ *
+ * Rules this class keeps:
+ * - No fetch handler. It is reachable only by RPC from Mantel's own Worker.
+ * - No method returns a credential, a pending sign-in value, or any part of either.
+ * - Errors cross RPC as a name and a code. Library messages stay inside the object.
+ *
+ * Sign-in (beginLogin, completeLogin) uses the library's /setup entry. The pending login
+ * and the credential are written to this object's storage by the library and never leave it.
+ */
+import { traceOn } from "./trace-window";
+import { DurableObject } from "cloudflare:workers";
+import { createSkylight } from "@davidwoods/skylight-mcp";
+import type {
+  CreateEventInput, CreateMealInput, CreatePreview, MealOccurrences, MealRepeat, MealRepeatInput, RepeatNotice, DeleteEventInput, DeleteMealInput, DeletePreview, EventDto, MealSittingDto, Skylight, UpdateEventInput, UpdateMealInput, UpdatePreview,
+} from "@davidwoods/skylight-mcp";
+import { beginLogin, completeLogin } from "@davidwoods/skylight-mcp/setup";
+import type { Env } from "./env";
+import { isSignedOut } from "./errors";
+import { credentialStore, pendingStore, type StoredCredential } from "./stores";
+
+export interface SessionError {
+  name: string;
+  code: string;
+}
+export type Result<T> = { ok: true; data: T } | { ok: false; error: SessionError };
+
+export interface SessionStatus {
+  signedIn: boolean;
+  expired: boolean;
+  /** Epoch milliseconds, or null when signed out. */
+  expiresAt: number | null;
+}
+
+const FRAME_ID = /^\d+$/;
+const SAFE_CODE = /^[A-Za-z_]{1,40}$/;
+/** Skylight's id for a source calendar. */
+const CALENDAR_ID = /^\d+$/;
+/** At most this many event commits in WRITE_WINDOW_MS, counted in storage so a restart does not reset it. */
+const WRITE_LIMIT = 20;
+const WRITE_WINDOW_MS = 10 * 60 * 1000;
+const WRITE_TIMES_KEY = "write-times";
+const PLACES_COUNT_KEY = "places-searches";
+const PLACES_NEAR_KEY = "places-near";
+const MAX_PEOPLE = 10;
+/** The fields an edit may carry besides people. Notes and labels are not offered. */
+const EDITABLE = new Set(["title", "start", "end", "allDay", "location"]);
+
+/** An event someone wants added. Times are wall-clock in the household's zone: YYYY-MM-DDTHH:MM, or a date for all day. */
+export interface EventWish {
+  title: string;
+  start: string;
+  end?: string;
+  allDay?: boolean;
+  location?: string;
+  /** People by the name Skylight shows for them. Ids are never accepted. */
+  people?: string[];
+  /**
+   * Which calendar, by an opaque key from calendarChoices (never an id). Required: there is no
+   * fallback to a default. A key that matches no writable calendar now is refused unknown_calendar.
+   */
+  calendar?: string;
+  /**
+   * A repeating series (library 1.29.0): every day, week, month or year, every N; monthly on the date or the
+   * nth weekday; an end date. No count from Mantel (David, 2026-11-24). Weekly repeats on the start's weekday only.
+   */
+  repeat?: EventRepeatInput;
+}
+
+export type EventRepeatInput = NonNullable<CreateEventInput["repeat"]>;
+
+/** A series as a preview shows it: the library's first dates (up to five), its last date, and what it skips. Never its words. */
+export interface EventSeriesShown {
+  first: string[];
+  last: string | null;
+  skipped: string[];
+}
+
+/** An event as Mantel's screens show it: what it is, never an id. */
+export interface WrittenEvent {
+  title: string;
+  start: string;
+  end: string;
+  allDay: boolean;
+  location: string | null;
+  profiles: string[];
+}
+
+export interface EventPreview extends WrittenEvent {
+  /** The calendar's label, never its id. */
+  calendar: string;
+  warnings: string[];
+  /** For a repeating event: its dates as the library worked them out. Null for a one-off. */
+  repeat: EventSeriesShown | null;
+}
+
+export interface EventOutcome {
+  /** A create also names the calendar it went to. */
+  event: WrittenEvent & { calendar?: string };
+  confirmed: true;
+}
+
+/** The key of "No calendar": Skylight's own calendar, not synced to Google. Fixed text, not derived from an id. */
+export const NO_CALENDAR_KEY = "skylight";
+const NO_CALENDAR_LABEL = "No calendar";
+/** What a preview calls it: the library says "Skylight". */
+const NO_CALENDAR_PREVIEW = "No calendar (Skylight only)";
+const DEFAULT_CALENDAR_KEY = "default-calendar";
+const KEY_SECRET_KEY = "calendar-key-secret";
+
+/** One place an event may be added. `key` is opaque: stable across reads, reveals nothing about the id. */
+export interface CalendarChoice {
+  key: string;
+  label: string;
+  kind: "google" | "skylight";
+}
+
+export interface CalendarChoices {
+  choices: CalendarChoice[];
+  /** The key of the default, when it is a calendar that can be written to now. */
+  defaultKey: string | null;
+  /** set: defaultKey is usable; unset: none chosen yet; missing: one was chosen and is gone or no longer writable. */
+  defaultState: "set" | "unset" | "missing";
+  /** True when two choices show the same label, so rows cannot be told apart by name. */
+  sameLabels: boolean;
+}
+
+/** Which event an edit or delete means: what a read returned for it. Held only while a sheet is open. */
+export interface EventRef {
+  id: string;
+  /** The date the event was read on, YYYY-MM-DD. */
+  date: string;
+  version: string;
+}
+
+/** The fields an edit may change. People by name; absent means unchanged, an empty list means nobody. */
+export interface EventChange {
+  title?: string;
+  start?: string;
+  end?: string;
+  allDay?: boolean;
+  /** An empty string clears it. */
+  location?: string;
+  people?: string[];
+}
+
+/** An edit: the event, which occurrences of a repeating event (chosen by the person, never guessed), and the changes. */
+export interface EditWish extends EventRef {
+  scope?: "one" | "all";
+  changes: EventChange;
+}
+
+export interface RemoveWish extends EventRef {
+  scope?: "one" | "future" | "all";
+}
+
+export interface EditPreview {
+  /** The event as it is now. */
+  event: WrittenEvent;
+  /** What will be written; people by name. */
+  changes: { title?: string; start?: string; end?: string; allDay?: boolean; location?: string | null; profiles?: string[] };
+  scope: "one" | "all" | null;
+  /** What the change reaches, in words. */
+  effect: string;
+  warnings: string[];
+  google: boolean;
+}
+
+export interface RemovePreview {
+  event: WrittenEvent;
+  scope: "one" | "future" | "all" | null;
+  effect: string;
+  google: boolean;
+}
+
+/** Which meal an edit or delete means: what a read returned for it. Held only while a sheet is open. */
+export interface MealRef {
+  id: string;
+  /** The date the meal was read on, YYYY-MM-DD. */
+  date: string;
+  version: string;
+}
+
+/** A meal someone wants added. Category and people by name; ids are never accepted. */
+export interface MealWish {
+  title: string;
+  /** YYYY-MM-DD. */
+  date: string;
+  category: string;
+  people?: string[];
+  /**
+   * "weekly", or Skylight's full options (library 1.28.0): every N day, week, month or year; weekdays;
+   * the day of the month or the nth weekday; an end date. Ends are dates only, as in Skylight's own
+   * form; Mantel never works out dates itself (David, 2026-11-20).
+   */
+  repeat?: MealRepeatInput;
+}
+
+export interface MealAddPreview {
+  title: string;
+  date: string;
+  category: string;
+  profiles: string[];
+  /** The rule as Skylight will store it, or null for a one-off. */
+  repeat: MealRepeat | null;
+  occurrences: MealOccurrences | null;
+  notices: RepeatNotice[];
+}
+
+const REPEAT_KEYS = new Set(["every", "interval", "weekdays", "monthlyOn", "until"]);
+const UNITS = new Set(["day", "week", "month", "year"]);
+const WEEKDAY_CODES = new Set(["SU", "MO", "TU", "WE", "TH", "FR", "SA"]);
+
+/**
+ * The repeat to give the library, as asked. Anything Mantel cannot read is
+ * invalid_repeat; the library checks the rule itself (weekdays must include the start day, and so on).
+ */
+function repeatArg(raw: unknown): { repeat?: MealRepeatInput } {
+  if (raw === undefined) return {};
+  if (raw === "weekly") return { repeat: "weekly" };
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) throw refused("invalid_repeat");
+  const r = raw as Record<string, unknown>;
+  if (Object.keys(r).some((k) => !REPEAT_KEYS.has(k)) || !UNITS.has(r.every as string)) throw refused("invalid_repeat");
+  if (r.weekdays !== undefined && (!Array.isArray(r.weekdays) || r.weekdays.some((w) => !WEEKDAY_CODES.has(w as string)))) throw refused("invalid_repeat");
+  return { repeat: r as unknown as MealRepeatInput };
+}
+
+const EVENT_REPEAT_KEYS = new Set(["every", "interval", "monthlyOn", "until"]);
+const YMD = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * An event's repeat as asked, checked for shape only; anything else is invalid_repeat. The library checks the
+ * rule itself (an end for daily and weekly, the end after the start) and works out every date.
+ */
+function eventRepeatArg(raw: unknown): { repeat?: EventRepeatInput } {
+  if (raw === undefined) return {};
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) throw refused("invalid_repeat");
+  const r = raw as Record<string, unknown>;
+  if (Object.keys(r).some((k) => !EVENT_REPEAT_KEYS.has(k)) || !UNITS.has(r.every as string)) throw refused("invalid_repeat");
+  if (r.interval !== undefined && (typeof r.interval !== "number" || !Number.isInteger(r.interval) || r.interval < 1 || r.interval > 99)) throw refused("invalid_repeat");
+  if (r.monthlyOn !== undefined && (r.every !== "month" || (r.monthlyOn !== "date" && r.monthlyOn !== "weekday"))) throw refused("invalid_repeat");
+  if (r.until !== undefined && (typeof r.until !== "string" || !YMD.test(r.until))) throw refused("invalid_repeat");
+  return { repeat: r as unknown as EventRepeatInput };
+}
+
+/** The library's series dates, as a screen may see them: dates only, a few, never the rule's words. */
+function seriesShown(p: CreatePreview): EventSeriesShown | null {
+  const r = p.repeat;
+  if (!r) return null;
+  const date = (d: unknown): d is string => typeof d === "string" && YMD.test(d);
+  return {
+    first: (Array.isArray(r.first) ? r.first : []).filter(date).slice(0, 5),
+    last: date(r.last) ? r.last : null,
+    skipped: (Array.isArray(r.skipped) ? r.skipped : []).filter((x): x is string => typeof x === "string" && /^\d{4}(-\d{2})?$/.test(x)).slice(0, 12),
+  };
+}
+
+/** The fields a meal add may carry. Instructions and the note are not offered from Mantel's screens. */
+const MEAL_ADD_KEYS = new Set(["title", "date", "category", "people", "repeat"]);
+
+/** What a meal edit from Mantel's screens may change. Category and people by name; absent means unchanged. */
+export interface MealChange {
+  title?: string;
+  /** A meal category's name as Skylight shows it ("Dinner"). Ids are never accepted. */
+  category?: string;
+  /** People by name; an empty list means nobody. */
+  people?: string[];
+}
+
+/** A repeating meal needs a scope the person chose; a one-off or detached meal takes none. */
+export interface MealEditWish extends MealRef {
+  scope?: "one" | "future" | "all";
+  changes: MealChange;
+}
+
+export interface MealRemoveWish extends MealRef {
+  scope?: "one" | "future" | "all";
+}
+
+/** A meal as Mantel's screens show it: no id, no version, no profile or category ids. */
+export interface ShownMeal {
+  title: string;
+  category: string | null;
+  recurring: boolean;
+  detached: boolean;
+  description: string | null;
+  note: string | null;
+  profiles: string[];
+}
+
+export interface MealEditPreview {
+  meal: ShownMeal;
+  /** What will be written, by name. */
+  changes: { title?: string; category?: string; profiles?: string[] };
+  scope: "one" | "future" | "all" | null;
+}
+
+export interface MealRemovePreview {
+  meal: ShownMeal;
+  scope: "one" | "future" | "all" | null;
+}
+
+/** The fields a meal edit may carry. Text (instructions, note) and moving a meal are not offered from the wall yet. */
+const MEAL_EDITABLE = new Set(["title", "category", "people"]);
+
+function shownMeal(m: MealSittingDto): ShownMeal {
+  return { title: m.title ?? "", category: m.category, recurring: m.recurring, detached: m.detached, description: m.description, note: m.note, profiles: m.profiles };
+}
+
+/** A refusal Mantel makes itself, before or instead of asking Skylight. Crosses RPC as name and code. */
+class MantelWriteError extends Error {
+  constructor(readonly code: string) {
+    super(code);
+    this.name = "MantelWriteError";
+  }
+}
+const refused = (code: string): MantelWriteError => new MantelWriteError(code);
+
+/**
+ * A read Mantel makes before a write (its duplicate check). If it fails, nothing was sent, so the
+ * answer is read_failed, like the library's own read; never outcome_unknown. A signed-out error
+ * stays as it is so the wall shows signed out.
+ */
+async function readBeforeWrite<T>(read: () => Promise<T>): Promise<T> {
+  try {
+    return await read();
+  } catch (error) {
+    if (isSignedOut(safeError(error))) throw error;
+    throw refused("read_failed");
+  }
+}
+
+/** The name a preview shows for the calendar: the library's label, or ours for Skylight's own. */
+function calendarShown(args: CreateEventInput, preview: CreatePreview): string {
+  return args.calendar === "skylight" ? NO_CALENDAR_PREVIEW : preview.calendar.label;
+}
+
+/** What a screen may see of a preview: no calendar id, no profile ids. */
+function shape(p: CreatePreview): WrittenEvent {
+  return { title: p.title, start: p.start, end: p.end, allDay: p.allDay, location: p.location, profiles: p.profiles };
+}
+
+/** An event as read, shaped for a screen: no id, no version. */
+function shown(e: EventDto): WrittenEvent {
+  return { title: e.title, start: e.start ?? "", end: e.end ?? "", allDay: e.allDay, location: e.location, profiles: e.profiles };
+}
+
+/** The same event, for comparing two events as "the same title at the same time". */
+function sameKey(e: { title: string; allDay: boolean; start: string }): string {
+  const title = e.title.trim().toLowerCase();
+  return e.allDay ? `${title}|day|${e.start.slice(0, 10)}` : `${title}|at|${Date.parse(e.start)}`;
+}
+
+function safeError(error: unknown): SessionError {
+  const e = error as { name?: unknown; code?: unknown };
+  const name = typeof e?.name === "string" && SAFE_CODE.test(e.name) ? e.name : "Error";
+  const code = typeof e?.code === "string" && SAFE_CODE.test(e.code) ? e.code : "ERROR";
+  return { name, code };
+}
+
+/**
+ * The write trace (2026-11-24, for live tests): while LOG_WRITE_RESULTS holds an end time still ahead (see
+ * trace-window.ts), each event write call to the library logs one line with what was sent and what came back
+ * (or the error code), so a live test has the raw returns (`npx wrangler tail`). Off by default; it switches
+ * itself off at the end time. Calendar ids and
+ * address-shaped strings are replaced; nothing here can hold a token (the library's returns carry none).
+ */
+const TRACE_MAX = 6000;
+const ADDRESS = /^[^\s@]+@[^\s@]+$/;
+function traced(value: unknown, key = ""): unknown {
+  if (key === "calendar" && typeof value === "string") return value === "skylight" ? value : "<calendar id>";
+  if (typeof value === "string") return ADDRESS.test(value) ? "<address>" : value;
+  if (Array.isArray(value)) return value.map((v) => traced(v));
+  if (value && typeof value === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value)) out[k] = key === "calendar" && k === "id" ? "<calendar id>" : traced(v, k);
+    return out;
+  }
+  return value;
+}
+export function traceLine(op: string, args: unknown, outcome: { result: unknown } | { error: string }): string {
+  const line = JSON.stringify({ mantel: "write-trace", op, args: traced(args), ...("result" in outcome ? { result: traced(outcome.result) } : outcome) });
+  return line.length > TRACE_MAX ? `${line.slice(0, TRACE_MAX)}...(cut)` : line;
+}
+
+/** The household's session object, keyed by frame id. Null when the Worker is not configured. */
+export function sessionFor(env: Env): DurableObjectStub<SkylightSession> | null {
+  const frameId = env.SKYLIGHT_FRAME_ID;
+  if (typeof frameId !== "string" || !FRAME_ID.test(frameId)) return null;
+  return env.SESSION.get(env.SESSION.idFromName(frameId));
+}
+
+export class SkylightSession extends DurableObject<Env> {
+  #client: Skylight | null = null;
+  /** Commits wait for the one before, so each one's duplicate check sees the last one's event. */
+  #writes: Promise<unknown> = Promise.resolve();
+
+  /** Runs one library write call, and logs it when the write trace is on (see traceLine). */
+  async #trace<T>(op: string, args: unknown, run: () => Promise<T>): Promise<T> {
+    if (!traceOn(this.env.LOG_WRITE_RESULTS, Date.now())) return run();
+    try {
+      const result = await run();
+      console.log(traceLine(op, args, { result }));
+      return result;
+    } catch (error) {
+      console.log(traceLine(op, args, { error: safeError(error).code }));
+      throw error;
+    }
+  }
+
+  #skylight(): Skylight {
+    if (!this.#client) {
+      this.#client = createSkylight({
+        frameId: this.env.SKYLIGHT_FRAME_ID ?? "",
+        timezone: this.env.SKYLIGHT_TIMEZONE ?? "",
+        credential: credentialStore(this.ctx.storage),
+        // Calendars are named as Skylight names them, an address included (David, 2026-11-24: "just do what
+        // Skylight does"). Only sources() and the create preview's label; event and profile labels stay masked.
+        labels: "as-is",
+      });
+    }
+    return this.#client;
+  }
+
+  async #read<T>(fn: (skylight: Skylight) => Promise<T>): Promise<Result<T>> {
+    try {
+      return { ok: true, data: await fn(this.#skylight()) };
+    } catch (error) {
+      const safe = safeError(error);
+      // The client caches what it read from storage, including "nothing stored".
+      // After any signed-out error, start clean so a later sign-in is picked up.
+      if (isSignedOut(safe)) this.#client = null;
+      return { ok: false, error: safe };
+    }
+  }
+
+  profiles() {
+    return this.#read((s) => s.profiles.list());
+  }
+  labels() {
+    return this.#read((s) => s.labels.list());
+  }
+  sources() {
+    return this.#read((s) => s.calendar.sources());
+  }
+  events(range: { from: string; to: string }) {
+    return this.#read((s) => s.calendar.events(range));
+  }
+  chores(options: { date: string; profile?: string }) {
+    return this.#read((s) => s.chores.list(options));
+  }
+  mealSittings(range: { from: string; to: string }) {
+    return this.#read((s) => s.meals.sittings(range));
+  }
+  recipes() {
+    return this.#read((s) => s.meals.recipes());
+  }
+  mealCategories() {
+    return this.#read((s) => s.meals.categories());
+  }
+  lists() {
+    return this.#read((s) => s.lists.list());
+  }
+  listItems(listId: string) {
+    return this.#read((s) => s.lists.items(listId));
+  }
+
+  // ----- event writes: preview, then commit, same arguments -----
+
+  /** Names to profile ids. An unknown name, a name two people share, or anything but text is refused. */
+  async #peopleIds(skylight: Skylight, people: unknown): Promise<string[]> {
+    return (await this.#people(skylight, people)).ids;
+  }
+
+  /** The same, with the names Skylight shows, for a preview. */
+  async #people(skylight: Skylight, people: unknown): Promise<{ ids: string[]; names: string[] }> {
+    if (people === undefined) return { ids: [], names: [] };
+    if (!Array.isArray(people) || people.length > MAX_PEOPLE || !people.every((p) => typeof p === "string")) throw refused("bad_input");
+    const wanted = [...new Set((people as string[]).map((p) => p.trim().toLowerCase()))];
+    if (wanted.length === 0) return { ids: [], names: [] };
+    const profiles = await skylight.profiles.list();
+    const found = wanted.map((name) => {
+      const matches = profiles.filter((p) => p.label.trim().toLowerCase() === name);
+      if (matches.length === 0) throw refused("unknown_person");
+      if (matches.length > 1) throw refused("ambiguous_person");
+      return matches[0]!;
+    });
+    return { ids: found.map((p) => p.id), names: found.map((p) => p.label) };
+  }
+
+  /**
+   * The one check behind previewCreateEvent and createEvent: the calendar is configured, the
+   * people are known, the library accepts the event, and the calendar has no event with the same
+   * title and start. The library does not de-duplicate; this does.
+   */
+  async #planCreate(skylight: Skylight, wish: EventWish): Promise<{ args: CreateEventInput; preview: CreatePreview }> {
+    if (typeof wish !== "object" || wish === null) throw refused("bad_input");
+    // The calendar is chosen per event, by key, and resolved here against a fresh read of Skylight:
+    // a key that matches no writable calendar now (removed, forged, missing) is refused, never re-mapped.
+    const calendar = await this.#resolve(skylight, wish.calendar);
+    const text = (v: unknown): string | undefined => (typeof v === "string" ? v : undefined);
+    if (text(wish.title) === undefined || text(wish.start) === undefined) throw refused("bad_input");
+    if (wish.end !== undefined && text(wish.end) === undefined) throw refused("bad_input");
+    if (wish.location !== undefined && text(wish.location) === undefined) throw refused("bad_input");
+    if (wish.allDay !== undefined && typeof wish.allDay !== "boolean") throw refused("bad_input");
+    const profileIds = await this.#peopleIds(skylight, wish.people);
+    const rep = eventRepeatArg(wish.repeat);
+    const args: CreateEventInput = {
+      title: wish.title,
+      start: wish.start,
+      ...(wish.end !== undefined ? { end: wish.end } : {}),
+      ...(wish.allDay !== undefined ? { allDay: wish.allDay } : {}),
+      ...(wish.location !== undefined ? { location: wish.location } : {}),
+      ...(profileIds.length ? { profileIds } : {}),
+      calendar,
+      ...(rep.repeat !== undefined ? { repeat: rep.repeat } : {}),
+    };
+    const preview = await this.#trace("previewCreate", args, () => skylight.calendar.previewCreate(args));
+    const day = preview.start.slice(0, 10);
+    const wanted = sameKey(preview);
+    const existing = await readBeforeWrite(() => skylight.calendar.events({ from: day, to: day }));
+    if (existing.some((e) => e.start !== null && sameKey({ title: e.title, allDay: e.allDay, start: e.start }) === wanted)) throw refused("duplicate");
+    return { args, preview };
+  }
+
+  /** The calendars an event may go to, with their ids, read fresh. Ids never leave this class. */
+  async #writable(skylight: Skylight): Promise<{ id: string | null; key: string; label: string; kind: "google" | "skylight" }[]> {
+    const sources = await skylight.calendar.sources();
+    const rows: { id: string | null; key: string; label: string; kind: "google" | "skylight" }[] = [];
+    for (const s of sources) if (s.writable) rows.push({ id: s.id, key: await this.#keyFor(s.id), label: s.label, kind: "google" });
+    rows.push({ id: null, key: NO_CALENDAR_KEY, label: NO_CALENDAR_LABEL, kind: "skylight" });
+    return rows;
+  }
+
+  /** An id's key: an HMAC with a secret that never leaves this object, so it is stable and reveals nothing. */
+  async #keyFor(id: string): Promise<string> {
+    let secret = this.ctx.storage.kv.get<string>(KEY_SECRET_KEY);
+    if (typeof secret !== "string" || secret.length < 32) {
+      secret = [...crypto.getRandomValues(new Uint8Array(32))].map((b) => b.toString(16).padStart(2, "0")).join("");
+      this.ctx.storage.kv.put(KEY_SECRET_KEY, secret);
+    }
+    const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+    const mac = new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(id)));
+    return [...mac.slice(0, 12)].map((b) => b.toString(16).padStart(2, "0")).join("");
+  }
+
+  /** A key to what the library takes: "skylight" or a writable id. Anything else is refused. */
+  async #resolve(skylight: Skylight, key: unknown): Promise<string> {
+    // No key at all is its own refusal: an empty choice can never write.
+    if (key === undefined || key === "") throw refused("calendar_required");
+    if (typeof key !== "string") throw refused("unknown_calendar");
+    const rows = await readBeforeWrite(() => this.#writable(skylight));
+    const row = rows.find((r) => r.key === key);
+    if (!row) throw refused("unknown_calendar");
+    return row.id ?? "skylight";
+  }
+
+  /**
+   * The choices for an add form, and which one is the default. Read fresh every time, so a new
+   * synced calendar appears by itself and a removed one is gone. On the first read with no stored
+   * default, the old SKYLIGHT_WRITE_CALENDAR setting is adopted once if it is still writable.
+   */
+  calendarChoices(): Promise<Result<CalendarChoices>> {
+    return this.#read(async (s) => {
+      const rows = await this.#writable(s);
+      let stored = this.ctx.storage.kv.get<string>(DEFAULT_CALENDAR_KEY);
+      if (stored === undefined) {
+        const configured = this.env.SKYLIGHT_WRITE_CALENDAR;
+        if (typeof configured === "string" && CALENDAR_ID.test(configured) && rows.some((r) => r.id === configured)) {
+          this.ctx.storage.kv.put(DEFAULT_CALENDAR_KEY, configured);
+          stored = configured;
+        }
+      }
+      const found = stored === undefined ? undefined : rows.find((r) => (stored === NO_CALENDAR_KEY ? r.id === null : r.id === stored));
+      const labels = rows.map((r) => r.label.trim().toLowerCase());
+      return {
+        choices: rows.map(({ key, label, kind }) => ({ key, label, kind })),
+        defaultKey: found ? found.key : null,
+        defaultState: stored === undefined ? "unset" : found ? "set" : "missing",
+        sameLabels: new Set(labels).size !== labels.length,
+      };
+    });
+  }
+
+  /** Stores the default, chosen by key from the setup page. A key matching no writable calendar now is refused. */
+  setDefaultCalendar(key: string): Promise<Result<{ saved: true }>> {
+    return this.#read(async (s) => {
+      const id = await this.#resolve(s, key);
+      this.ctx.storage.kv.put(DEFAULT_CALENDAR_KEY, id);
+      return { saved: true as const };
+    });
+  }
+
+  /**
+   * Counts one address search against the day's limit (David, 2026-11-28), or says no. `day` is the
+   * household's date; a new day starts the count again. Nothing about the search itself is stored.
+   */
+  /**
+   * Where address searches lean (Home on the wall, 2026-11-28): the wall sends its town with each search and
+   * it is kept here, so searches from the phone page lean the same way. Given a valid point it is stored;
+   * either way the stored point (or null) comes back. Two decimals only (about 1 km).
+   */
+  placesNear(near: { lat: number; lon: number } | null): { lat: number; lon: number } | null {
+    const ok = (p: unknown): p is { lat: number; lon: number } => {
+      if (typeof p !== "object" || p === null) return false;
+      const { lat, lon } = p as { lat?: unknown; lon?: unknown };
+      return typeof lat === "number" && typeof lon === "number" && Number.isFinite(lat) && Number.isFinite(lon) &&
+        Math.abs(lat) <= 90 && Math.abs(lon) <= 180 && Math.round(lat * 100) / 100 === lat && Math.round(lon * 100) / 100 === lon;
+    };
+    if (ok(near)) {
+      const stored = this.ctx.storage.kv.get<{ lat: number; lon: number }>(PLACES_NEAR_KEY);
+      if (!stored || stored.lat !== near.lat || stored.lon !== near.lon) this.ctx.storage.kv.put(PLACES_NEAR_KEY, { lat: near.lat, lon: near.lon });
+      return { lat: near.lat, lon: near.lon };
+    }
+    const stored = this.ctx.storage.kv.get<unknown>(PLACES_NEAR_KEY);
+    return ok(stored) ? { lat: stored.lat, lon: stored.lon } : null;
+  }
+
+  spendPlacesSearch(day: string, limit: number): boolean {
+    if (typeof day !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(day) || !Number.isInteger(limit) || limit < 0) return false;
+    const stored = this.ctx.storage.kv.get<{ day: string; count: number }>(PLACES_COUNT_KEY);
+    const count = stored && stored.day === day && Number.isInteger(stored.count) ? stored.count : 0;
+    if (count >= limit) return false;
+    this.ctx.storage.kv.put(PLACES_COUNT_KEY, { day, count: count + 1 });
+    return true;
+  }
+
+  /** Counts one commit against the limit, or refuses it. Called after the checks pass, just before the write. */
+  #spend(): void {
+    const now = Date.now();
+    const recent = (this.ctx.storage.kv.get<number[]>(WRITE_TIMES_KEY) ?? []).filter((t) => typeof t === "number" && t > now - WRITE_WINDOW_MS && t <= now);
+    if (recent.length >= WRITE_LIMIT) throw refused("rate_limited");
+    recent.push(now);
+    this.ctx.storage.kv.put(WRITE_TIMES_KEY, recent);
+  }
+
+  /** Changes nothing. Returns what createEvent would write, or why it would be refused. */
+  previewCreateEvent(wish: EventWish): Promise<Result<EventPreview>> {
+    return this.#read(async (s) => {
+      const { args, preview } = await this.#planCreate(s, wish);
+      return { ...shape(preview), calendar: calendarShown(args, preview), warnings: preview.warnings, repeat: seriesShown(preview) };
+    });
+  }
+
+  /**
+   * Runs every check again, writes one event to the configured calendar, and reads it back. The
+   * library resolves only when the read-back shows the event as asked; otherwise it throws
+   * not_confirmed or outcome_unknown, and the caller must look at the calendar before trying again.
+   */
+  createEvent(wish: EventWish): Promise<Result<EventOutcome>> {
+    return this.#commit(async (s) => {
+      const { args, preview } = await this.#planCreate(s, wish);
+      this.#spend();
+      await this.#trace("create", args, () => s.calendar.create(args));
+      return { event: { ...shape(preview), calendar: calendarShown(args, preview) }, confirmed: true as const };
+    });
+  }
+
+  /** Every commit waits for the one before, so each one's checks see the last one's effect. */
+  #commit<T>(run: (skylight: Skylight) => Promise<T>): Promise<Result<T>> {
+    const commit = this.#writes.then(() => this.#read(run));
+    this.#writes = commit.then(
+      () => undefined,
+      () => undefined,
+    );
+    return commit;
+  }
+
+  // ----- edit and delete: the same two steps, on an event a read returned -----
+
+  /** The one check behind previewUpdateEvent and updateEvent. The library re-reads the event and refuses a stale or unchangeable one. */
+  async #planUpdate(skylight: Skylight, wish: EditWish): Promise<{ args: UpdateEventInput; names: string[] | undefined; preview: UpdatePreview<EventDto> }> {
+    if (typeof wish !== "object" || wish === null || typeof wish.changes !== "object" || wish.changes === null || Array.isArray(wish.changes)) throw refused("bad_input");
+    const { people, ...rest } = wish.changes;
+    for (const key of Object.keys(rest)) if (!EDITABLE.has(key)) throw refused("bad_input");
+    const resolved = people === undefined ? undefined : await this.#people(skylight, people);
+    const args: UpdateEventInput = {
+      id: wish.id,
+      date: wish.date,
+      version: wish.version,
+      ...(wish.scope !== undefined ? { scope: wish.scope } : {}),
+      changes: { ...rest, ...(resolved ? { profileIds: resolved.ids } : {}) },
+    };
+    return { args, names: resolved?.names, preview: await this.#trace("previewUpdate", args, () => skylight.calendar.previewUpdate(args)) };
+  }
+
+  /** Changes nothing. Returns the event as it is, what would change and what it reaches, or why it would be refused. */
+  previewUpdateEvent(wish: EditWish): Promise<Result<EditPreview>> {
+    return this.#read(async (s) => {
+      const { names, preview } = await this.#planUpdate(s, wish);
+      const { profileIds: _ids, labelIds: _labels, notes: _notes, ...changes } = preview.changes;
+      return { event: shown(preview.event), changes: { ...changes, ...(names ? { profiles: names } : {}) }, scope: preview.scope, effect: preview.effect, warnings: preview.warnings, google: preview.google };
+    });
+  }
+
+  /**
+   * Checks again, writes the change, and reads it back. The library resolves only when the read-back
+   * shows the change; otherwise it throws not_confirmed or outcome_unknown, and the caller must look at
+   * the calendar before trying again. Queued behind other commits and counted against the same limit.
+   */
+  updateEvent(wish: EditWish): Promise<Result<EventOutcome>> {
+    return this.#commit(async (s) => {
+      const { args } = await this.#planUpdate(s, wish);
+      this.#spend();
+      return { event: shown(await this.#trace("update", args, () => s.calendar.update(args))), confirmed: true as const };
+    });
+  }
+
+  async #planRemove(skylight: Skylight, wish: RemoveWish): Promise<{ args: DeleteEventInput; preview: DeletePreview<EventDto> }> {
+    if (typeof wish !== "object" || wish === null) throw refused("bad_input");
+    const args: DeleteEventInput = { id: wish.id, date: wish.date, version: wish.version, ...(wish.scope !== undefined ? { scope: wish.scope } : {}) };
+    return { args, preview: await this.#trace("previewDelete", args, () => skylight.calendar.previewDelete(args)) };
+  }
+
+  previewDeleteEvent(wish: RemoveWish): Promise<Result<RemovePreview>> {
+    return this.#read(async (s) => {
+      const { preview } = await this.#planRemove(s, wish);
+      return { event: shown(preview.event), scope: preview.scope, effect: preview.effect, google: preview.google };
+    });
+  }
+
+  /** Checks again, deletes, and reads the day back until the event is gone. */
+  deleteEvent(wish: RemoveWish): Promise<Result<{ deleted: true; scope: RemovePreview["scope"] }>> {
+    return this.#commit(async (s) => {
+      const { args } = await this.#planRemove(s, wish);
+      this.#spend();
+      const done = await this.#trace("delete", args, () => s.calendar.delete(args));
+      return { deleted: true as const, scope: done.scope };
+    });
+  }
+
+  // ----- meal add, edit and delete: the same two steps as events -----
+
+  /**
+   * The one check behind previewCreateMeal and createMeal: known fields only, the category and people
+   * known by name, the library accepts the meal, and that day has no meal with the same name and kind.
+   * The library does not de-duplicate; this does.
+   */
+  async #planMealCreate(skylight: Skylight, wish: MealWish): Promise<{ args: CreateMealInput; names: string[] }> {
+    if (typeof wish !== "object" || wish === null || Array.isArray(wish)) throw refused("bad_input");
+    for (const key of Object.keys(wish)) if (!MEAL_ADD_KEYS.has(key)) throw refused("bad_input");
+    if (typeof wish.title !== "string" || typeof wish.date !== "string") throw refused("bad_input");
+    const rep = repeatArg(wish.repeat);
+    const category = await this.#categoryId(skylight, wish.category);
+    const people = await this.#people(skylight, wish.people);
+    const args: CreateMealInput = {
+      title: wish.title,
+      date: wish.date,
+      category,
+      ...(people.ids.length ? { profileIds: people.ids } : {}),
+      ...(rep.repeat !== undefined ? { repeat: rep.repeat } : {}),
+    };
+    const preview = await skylight.meals.previewCreate(args);
+    const same = (t: string | null) => String(t ?? "").trim().toLowerCase() === preview.title.trim().toLowerCase();
+    const that = await readBeforeWrite(() => skylight.meals.sittings({ from: preview.date, to: preview.date }));
+    if (that.some((m) => m.dates.includes(preview.date) && same(m.title) && String(m.category ?? "").toLowerCase() === preview.category.name.toLowerCase())) {
+      throw refused("duplicate");
+    }
+    return { args, names: people.names };
+  }
+
+  /** Changes nothing. What createMeal would add, by name, or why it would be refused. */
+  previewCreateMeal(wish: MealWish): Promise<Result<MealAddPreview>> {
+    return this.#read(async (s) => {
+      const { args, names } = await this.#planMealCreate(s, wish);
+      const p = await s.meals.previewCreate(args);
+      return {
+        title: p.title, date: p.date, category: p.category.name, profiles: names,
+        repeat: p.repeat, occurrences: p.occurrences, notices: p.notices,
+      };
+    });
+  }
+
+  /**
+   * Runs every check again (the duplicate check too, queued behind other commits so two taps cannot both
+   * pass it), adds the meal, and reads it back. not_confirmed or outcome_unknown mean read the meals first.
+   */
+  createMeal(wish: MealWish): Promise<Result<{ meal: ShownMeal; confirmed: true }>> {
+    return this.#commit(async (s) => {
+      const { args } = await this.#planMealCreate(s, wish);
+      this.#spend();
+      return { meal: shownMeal(await s.meals.create(args)), confirmed: true as const };
+    });
+  }
+
+  /** A category name to its id. Unknown or shared by two categories is refused; an id is never accepted. */
+  async #categoryId(skylight: Skylight, name: unknown): Promise<string> {
+    if (typeof name !== "string" || name.trim() === "" || name.length > 60) throw refused("bad_input");
+    const wanted = name.trim().toLowerCase();
+    const matches = (await skylight.meals.categories()).filter((c) => c.name.trim().toLowerCase() === wanted);
+    if (matches.length === 0) throw refused("unknown_meal_category");
+    if (matches.length > 1) throw refused("ambiguous_category");
+    return matches[0]!.id;
+  }
+
+  /** The one check behind previewUpdateMeal and updateMeal. The library re-reads the meal and refuses a stale one. */
+  async #planMealUpdate(skylight: Skylight, wish: MealEditWish): Promise<{ args: UpdateMealInput; names: string[] | undefined }> {
+    if (typeof wish !== "object" || wish === null || typeof wish.changes !== "object" || wish.changes === null || Array.isArray(wish.changes)) throw refused("bad_input");
+    const changes = wish.changes as Record<string, unknown>;
+    for (const key of Object.keys(changes)) if (!MEAL_EDITABLE.has(key)) throw refused("bad_input");
+    if (changes.title !== undefined && typeof changes.title !== "string") throw refused("bad_input");
+    const resolved = changes.people === undefined ? undefined : await this.#people(skylight, changes.people);
+    const category = changes.category === undefined ? undefined : await this.#categoryId(skylight, changes.category);
+    const out: UpdateMealInput["changes"] = {};
+    if (changes.title !== undefined) out.title = changes.title as string;
+    if (category !== undefined) out.category = category;
+    if (resolved) out.profileIds = resolved.ids;
+    if (Object.keys(out).length === 0) throw refused("bad_input");
+    const args: UpdateMealInput = { id: wish.id, date: wish.date, version: wish.version, ...(wish.scope !== undefined ? { scope: wish.scope } : {}), changes: out };
+    return { args, names: resolved?.names };
+  }
+
+  /** Changes nothing. The meal as it is and what would change, by name, or why it would be refused. */
+  previewUpdateMeal(wish: MealEditWish): Promise<Result<MealEditPreview>> {
+    return this.#read(async (s) => {
+      const { args, names } = await this.#planMealUpdate(s, wish);
+      const preview = await s.meals.previewUpdate(args);
+      const c = preview.changes;
+      const changes: MealEditPreview["changes"] = {};
+      if (c.title !== undefined) changes.title = c.title;
+      if (c.category !== undefined) changes.category = c.category.name;
+      if (c.profiles !== undefined) changes.profiles = names ?? c.profiles;
+      return { meal: shownMeal(preview.meal), changes, scope: preview.scope };
+    });
+  }
+
+  /**
+   * Checks again, writes, and reads back. The library resolves only when the read-back shows the
+   * change; otherwise not_confirmed or outcome_unknown, and the meals must be read before trying again.
+   * Queued behind other commits and counted against the same limit as event writes.
+   */
+  updateMeal(wish: MealEditWish): Promise<Result<{ meal: ShownMeal; confirmed: true }>> {
+    return this.#commit(async (s) => {
+      const { args } = await this.#planMealUpdate(s, wish);
+      // The library's own check first, so a stale or refused edit does not count against the limit.
+      await s.meals.previewUpdate(args);
+      this.#spend();
+      return { meal: shownMeal(await s.meals.update(args)), confirmed: true as const };
+    });
+  }
+
+  #mealRemoveArgs(wish: MealRemoveWish): DeleteMealInput {
+    if (typeof wish !== "object" || wish === null) throw refused("bad_input");
+    return { id: wish.id, date: wish.date, version: wish.version, ...(wish.scope !== undefined ? { scope: wish.scope } : {}) };
+  }
+
+  previewDeleteMeal(wish: MealRemoveWish): Promise<Result<MealRemovePreview>> {
+    return this.#read(async (s) => {
+      const preview = await s.meals.previewDelete(this.#mealRemoveArgs(wish));
+      return { meal: shownMeal(preview.meal), scope: preview.scope };
+    });
+  }
+
+  /** Checks again, deletes, and reads the day back until the meal is gone. */
+  deleteMeal(wish: MealRemoveWish): Promise<Result<{ deleted: true; scope: MealRemovePreview["scope"] }>> {
+    return this.#commit(async (s) => {
+      const args = this.#mealRemoveArgs(wish);
+      await s.meals.previewDelete(args);
+      this.#spend();
+      const done = await s.meals.delete(args);
+      return { deleted: true as const, scope: done.scope };
+    });
+  }
+
+  /** Whether a sign-in is stored and when it expires. Never any token material. */
+  status(): SessionStatus {
+    const stored = this.ctx.storage.kv.get<StoredCredential>("credential");
+    if (!stored) return { signedIn: false, expired: false, expiresAt: null };
+    return { signedIn: true, expired: stored.expiresAt <= Date.now(), expiresAt: stored.expiresAt };
+  }
+
+  /**
+   * Start a sign-in. Returns the Skylight address to open in a browser; that address
+   * carries a one-way challenge, not the pending value, which stays in this object.
+   */
+  async beginLogin(): Promise<Result<{ loginUrl: string; expiresInMinutes: number }>> {
+    try {
+      return { ok: true, data: await beginLogin({ pending: pendingStore<string>(this.ctx.storage) }) };
+    } catch (error) {
+      return { ok: false, error: safeError(error) };
+    }
+  }
+
+  /**
+   * Finish a sign-in from the address the person pasted. The library takes the pending
+   * login first, so a second attempt needs a new beginLogin whatever happens here.
+   */
+  async completeLogin(redirectUrl: string): Promise<Result<{ expiresAt: number }>> {
+    try {
+      const done = await completeLogin({
+        pending: pendingStore<string>(this.ctx.storage),
+        credential: credentialStore(this.ctx.storage),
+        redirectUrl,
+      });
+      // The old client cached the previous credential; start clean so the new one is used.
+      this.#client = null;
+      return { ok: true, data: { expiresAt: done.expiresAt } };
+    } catch (error) {
+      return { ok: false, error: safeError(error) };
+    }
+  }
+
+  /** Remove the stored sign-in. Returns whether there was one. */
+  async signOut(): Promise<boolean> {
+    this.#client = null;
+    return credentialStore(this.ctx.storage).delete();
+  }
+}

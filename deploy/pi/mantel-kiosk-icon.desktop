@@ -1,0 +1,9 @@
+# Optional desktop icon that starts the kiosk by hand. Install as ~/Desktop/mantel-kiosk.desktop and
+# `chmod +x` it. Placeholder: PI_USER is the desktop user. The file manager asks "Execute File?" the first time.
+[Desktop Entry]
+Type=Application
+Name=Mantel Kiosk
+Comment=Start the Mantel photo display full screen
+Exec=/home/PI_USER/bin/mantel-kiosk.sh
+Icon=chromium
+Terminal=false

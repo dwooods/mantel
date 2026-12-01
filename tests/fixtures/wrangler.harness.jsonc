@@ -1,0 +1,14 @@
+// Test build only. Same runtime settings as the real config; a different entry.
+{
+  "name": "mantel-test-harness",
+  "main": "harness.ts",
+  "compatibility_date": "2026-08-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "durable_objects": {
+    "bindings": [
+      { "name": "SESSION", "class_name": "TestSession" },
+      { "name": "GOOGLE", "class_name": "TestGoogle" }
+    ]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["TestSession", "TestGoogle"] }]
+}

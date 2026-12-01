@@ -1,0 +1,41 @@
+html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+body { color: #ddd; font-family: system-ui, sans-serif; }
+body.idle { cursor: none; }
+#stage { position: fixed; inset: 0; transition: filter 2s ease; touch-action: none; }
+/* A swipe moves through the photos (2026-11-29): the browser must not take the move for a pan or start
+   dragging the picture, or it cancels the touch and the page never sees where the finger lifted. */
+.layer img, .layer video { -webkit-user-drag: none; user-select: none; pointer-events: none; }
+.layer { position: absolute; inset: 0; opacity: 0; transition: opacity 1.5s ease; }
+.layer.visible { opacity: 1; }
+.layer .bg {
+  position: absolute; inset: -5%;
+  background-size: cover; background-position: center;
+  filter: blur(40px) brightness(0.55);
+}
+.layer img, .layer video {
+  position: absolute; inset: 0; width: 100%; height: 100%;
+  object-fit: contain; background: transparent;
+}
+#message {
+  position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
+  text-align: center; padding: 2rem; font-size: 1.5rem; line-height: 1.4;
+}
+#message[hidden] { display: none; }
+/* The corner's size unit; the page sets it from the text-size setting. */
+body { --u: 0.85vh; }
+#info {
+  position: fixed; left: 3vw; bottom: calc(4 * var(--u)); z-index: 1;
+  color: #f4f5ff; text-shadow: 0 0 calc(1.4 * var(--u)) rgba(0, 0, 0, 0.9), 0 calc(0.2 * var(--u)) calc(0.5 * var(--u)) rgba(0, 0, 0, 0.75);
+  transition: filter 2s ease; pointer-events: none;
+}
+/* A soft shade behind the text, so it reads over a bright photo. */
+#info::before {
+  content: ""; position: fixed; left: 0; bottom: 0; width: 62vw; height: 46vh; z-index: -1;
+  background: radial-gradient(ellipse farthest-side at bottom left, rgba(0, 0, 0, 0.78), rgba(0, 0, 0, 0.35) 50%, rgba(0, 0, 0, 0) 100%);
+}
+#weather { display: flex; align-items: baseline; gap: calc(1.2 * var(--u)); font-size: calc(3.4 * var(--u)); font-weight: 600; }
+#weather[hidden] { display: none; }
+#wicon svg { width: calc(3.8 * var(--u)); height: calc(3.8 * var(--u)); fill: currentColor; align-self: center; }
+#wrange { font-size: calc(3 * var(--u)); font-weight: 500; opacity: 0.92; }
+#clock { font-family: Georgia, "Times New Roman", serif; font-size: calc(8.5 * var(--u)); line-height: 1.05; font-weight: 500; }
+#date { font-family: Georgia, "Times New Roman", serif; font-size: calc(4 * var(--u)); line-height: 1.2; }

@@ -1,0 +1,327 @@
+#!/usr/bin/env node
+// Do the add-meal and add-event forms (and the Home and phone-upload sheets) fit the wall's screen? Renders the real form (public/panel-render.mjs with the
+// real CSS) in Chrome at 1920x1080 for every text size, with and without a repeat, with the keyboard up
+// and put away, and with 4 and 12 people. A case fails if the sheet is taller than the screen, if its
+// content needs scrolling, if Preview is below the screen, or if the Repeats box cuts its rule off.
+// Also: the typing form fits with an error banner, and at Large with 4 people its keys are no
+// smaller than Medium's. The event form is checked the same way at each size. Exit 0 only if every case fits.
+//
+// Not part of `npm test` (it needs Chrome). Run it after changing the form or its CSS:
+//   npm i --no-save puppeteer-core && CHROME=/path/to/chrome node scripts/sheet-fit.mjs [shot-folder]
+import http from "node:http";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+let puppeteer;
+try {
+  puppeteer = (await import("puppeteer-core")).default;
+} catch {
+  console.error("sheet-fit: needs puppeteer-core (npm i --no-save puppeteer-core) and Chrome (CHROME=...)");
+  process.exit(2);
+}
+const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "public");
+const shots = process.argv[2];
+const types = { ".mjs": "text/javascript", ".css": "text/css", ".woff2": "font/woff2" };
+const page = `<!doctype html><html><head><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/panel.css"></head>` +
+  `<body class="mode-panel"><div id="panel"><main id="pmain"></main><div id="sheet"></div></div><div id="showui" hidden></div></body></html>`;
+const srv = http.createServer((req, res) => {
+  const u = new URL(req.url, "http://x");
+  if (u.pathname === "/") { res.writeHead(200, { "content-type": "text/html" }); return res.end(page); }
+  const f = path.join(root, u.pathname);
+  if (!f.startsWith(root + path.sep) || !fs.existsSync(f)) { res.writeHead(404); return res.end(); }
+  res.writeHead(200, { "content-type": types[path.extname(f)] ?? "application/octet-stream" });
+  fs.createReadStream(f).pipe(res);
+});
+await new Promise((r) => srv.listen(0, "127.0.0.1", r));
+// The Pi's own QR code for a long address (src/qr.ts, built into dist/ by npm run build).
+const { qrSvg } = await import(path.join(root, "..", "dist", "qr.js"));
+const phoneQr = qrSvg("http://192.168.250.250:65535");
+const browser = await puppeteer.launch({ executablePath: process.env.CHROME || "/usr/bin/google-chrome", args: ["--no-sandbox"] });
+const tab = await browser.newPage();
+await tab.setViewport({ width: 1920, height: 1080 });
+await tab.goto(`http://127.0.0.1:${srv.address().port}/`, { waitUntil: "networkidle0" });
+const few = ["Alex", "Sam", "Jordan", "Riley"];
+const many = ["Alexandra", "Sam", "Jordan", "Riley", "Morgan", "Casey", "Taylor", "Jamie", "Avery", "Quinn", "Parker", "Rowan"];
+let bad = 0;
+const keys = {};
+for (const [size, ts] of [["small", 1.75], ["medium", 2], ["large", 2.3]]) {
+  for (const repeat of [false, true, "long"]) for (const typing of [true, false]) for (const people of [few, many]) for (const error of [null, "not_confirmed"]) {
+    if (error && (!typing || people === many)) continue;
+    const r = await tab.evaluate(async ({ ts, repeat, typing, people, error }) => {
+      const R = await import("/panel-render.mjs");
+      document.getElementById("panel").style.setProperty("--ts", String(ts));
+      const day = "2027-03-01";
+      const add = R.mealAddStart(day, day);
+      add.typing = typing;
+      add.values.title = "Chicken tikka masala";
+      if (repeat) add.values = R.setRepeatUnit(add.values, "week");
+      // The longest rule the one-line Repeats box shows: every 2 weeks on three days.
+      if (repeat === "long") {
+        add.values = R.toggleRepeatDay(R.toggleRepeatDay(add.values, "WE"), "FR");
+        add.values.repeat.interval = 2;
+      }
+      const host = document.getElementById("sheet");
+      host.innerHTML = R.renderMealSheet({ date: day, items: [], step: "add", add, error, busy: false }, people);
+      await document.fonts.ready;
+      const s = host.querySelector(".sheet");
+      const box = s.getBoundingClientRect();
+      const key = s.querySelector(".key");
+      // The one-line Repeats box must show its whole rule, not cut it off.
+      const rule = s.querySelector("[data-meal-repeat-open] .field-text");
+      const clipped = rule ? rule.scrollWidth > rule.clientWidth + 1 || rule.scrollHeight > rule.clientHeight + 1 : false;
+      return { clipped,
+        top: Math.round(box.top), bottom: Math.round(box.bottom), over: s.scrollHeight - s.clientHeight,
+        preview: Math.round(s.querySelector('[data-meal-act="add-preview"]').getBoundingClientRect().bottom),
+        key: key ? Math.round(key.getBoundingClientRect().height) : null, vh: innerHeight,
+      };
+    }, { ts, repeat, typing, people, error });
+    // Large text must not leave a typical family (4 people) with smaller keys than Medium gives.
+    if (typing && people === few && !error) keys[size] = Math.min(keys[size] ?? Infinity, r.key);
+    const fits = !r.clipped && r.top >= 0 && r.bottom <= r.vh && r.over <= 0 && r.preview <= r.bottom;
+    if (!fits) bad++;
+    console.log(`${fits ? "fits" : "FAIL"}  ${size.padEnd(6)} ${repeat === "long" ? "long   " : repeat ? "repeat " : "once   "} ${typing ? "typing " : "no keys"} ${String(people.length).padStart(2)} people${error ? " + error" : ""}` +
+      `  sheet ${r.top}-${r.bottom} of ${r.vh}, over ${r.over}, Preview ends ${r.preview}${r.key ? `, keys ${r.key} px` : ""}${r.clipped ? ", Repeats text cut off" : ""}`);
+    if (shots && people === few && !error) await tab.screenshot({ path: path.join(shots, `${size}-${repeat === "long" ? "long" : repeat ? "repeat" : "once"}-${typing ? "typing" : "nokeys"}.png`) });
+  }
+}
+if (keys.large < keys.medium) {
+  bad++;
+  console.log(`FAIL  large text gives 4 people ${keys.large} px keys while typing, smaller than Medium's ${keys.medium} px`);
+}
+// The Repeats step (2026-11-24): every unit, the longest weekly rule and a monthly one with No end, at
+// each size. A case fails if the step is taller than the screen or needs scrolling.
+for (const [size, ts] of [["small", 1.75], ["medium", 2], ["large", 2.3]]) for (const unit of ["week", "month", "year", "day", "off"]) {
+  const r = await tab.evaluate(async ({ ts, unit }) => {
+    const R = await import("/panel-render.mjs");
+    document.getElementById("panel").style.setProperty("--ts", String(ts));
+    const day = "2027-03-01";
+    const add = R.mealAddStart(day, day);
+    add.typing = true;
+    add.repeatOpen = true;
+    add.values.title = "Chicken tikka masala";
+    if (unit !== "off") add.values = R.setRepeatUnit(add.values, unit);
+    if (unit === "week") { add.values = R.toggleRepeatDay(R.toggleRepeatDay(add.values, "WE"), "FR"); add.values.repeat.interval = 2; }
+    if (unit === "month") add.values = R.setRepeatNoEnd(add.values, true);
+    const host = document.getElementById("sheet");
+    host.innerHTML = R.renderMealSheet({ date: day, items: [], step: "add", add, error: null, busy: false }, []);
+    await document.fonts.ready;
+    const s = host.querySelector(".sheet");
+    const box = s.getBoundingClientRect();
+    return { top: Math.round(box.top), bottom: Math.round(box.bottom), over: s.scrollHeight - s.clientHeight, vh: innerHeight };
+  }, { ts, unit });
+  const fits = r.top >= 0 && r.bottom <= r.vh && r.over <= 0;
+  if (!fits) bad++;
+  console.log(`${fits ? "fits" : "FAIL"}  ${size.padEnd(6)} Repeats step ${unit.padEnd(5)}  sheet ${r.top}-${r.bottom} of ${r.vh}, over ${r.over}`);
+  if (shots) await tab.screenshot({ path: path.join(shots, `${size}-repeats-step-${unit}.png`) });
+}
+// The event add form shares the keyboard, and was 18-93 px over at Large before 2026-11-22.
+// With the calendar choice (2026-11-23): four calendars and every note at once (default gone, same names, No calendar picked).
+// With Repeats beside For (2026-11-28): no repeat, and the longest one-line rule an event can have
+// (every 2 weeks, ending on a long date), whose box must show its whole rule.
+for (const [size, ts] of [["small", 1.75], ["medium", 2], ["large", 2.3]]) for (const people of [few, many]) for (const calendars of [false, true]) for (const repeat of [false, true]) {
+  const r = await tab.evaluate(async ({ ts, people, calendars, repeat }) => {
+    const R = await import("/panel-render.mjs");
+    document.getElementById("panel").style.setProperty("--ts", String(ts));
+    const host = document.getElementById("sheet");
+    const add = R.newAdd("2027-03-01", 600);
+    if (calendars) {
+      const key = (n) => String(n).repeat(24);
+      add.calendars = R.calendarsState({
+        ok: true, picker: true, defaultKey: null, defaultState: "missing", sameLabels: true,
+        choices: [{ key: key(1), label: "Family", kind: "google" }, { key: key(2), label: "Google calendar", kind: "google" }, { key: key(3), label: "Google calendar", kind: "google" }, { key: "skylight", label: "No calendar", kind: "skylight" }],
+      });
+      add.values = R.chooseCalendar(add.values, add.calendars, "skylight");
+    }
+    // Wednesday, Mar 3 2027: "Every 2 weeks on Wednesday, until September 29, 2027" is about as long as a rule reads.
+    if (repeat) {
+      add.values = R.setEventDay(add.values, "2027-03-03");
+      add.values = R.setRepeatEnd(R.stepRepeatInterval(R.setRepeatUnit(add.values, "week"), 1), "2027-09-29");
+    }
+    host.innerHTML = R.renderAdd(add, "America/Los_Angeles", people);
+    await document.fonts.ready;
+    const s = host.querySelector(".sheet");
+    const box = s.getBoundingClientRect();
+    const last = [...s.querySelectorAll("button")].pop().getBoundingClientRect();
+    const rule = s.querySelector("[data-add-repeat-open] .field-text");
+    const clipped = !rule || rule.scrollWidth > rule.clientWidth + 1 || rule.scrollHeight > rule.clientHeight + 1;
+    return { clipped, top: Math.round(box.top), bottom: Math.round(box.bottom), over: s.scrollHeight - s.clientHeight, end: Math.round(last.bottom), key: Math.round(s.querySelector(".key").getBoundingClientRect().height), vh: innerHeight };
+  }, { ts, people, calendars, repeat });
+  // The keys may shrink to make room, but never under the 48 px touch target (2026-11-25).
+  const fits = !r.clipped && r.top >= 0 && r.bottom <= r.vh && r.over <= 0 && r.end <= r.bottom && r.key >= 48;
+  if (!fits) bad++;
+  console.log(`${fits ? "fits" : "FAIL"}  ${size.padEnd(6)} event add ${calendars ? "+ calendars" : "           "} ${String(people.length).padStart(2)} people ${repeat ? "+ repeat" : "        "}  sheet ${r.top}-${r.bottom} of ${r.vh}, over ${r.over}, last button ends ${r.end}, keys ${r.key} px${r.clipped ? ", rule cut off" : ""}`);
+  if (shots && size === "large" && people === many && calendars && repeat) await tab.screenshot({ path: path.join(shots, "large-event-add-repeat.png") });
+}
+// An event's Repeats step (2026-11-28): every unit, at each size.
+for (const [size, ts] of [["small", 1.75], ["medium", 2], ["large", 2.3]]) for (const unit of ["week", "month", "year", "day", "off", "until"]) {
+  const r = await tab.evaluate(async ({ ts, unit }) => {
+    const R = await import("/panel-render.mjs");
+    document.getElementById("panel").style.setProperty("--ts", String(ts));
+    const add = R.newAdd("2027-03-03", 600);
+    add.values.title = "Soccer practice";
+    add.repeatOpen = true;
+    if (unit === "until") { add.values = R.setRepeatUnit(add.values, "day"); add.untilMonth = "2027-03"; }
+    else if (unit !== "off") add.values = R.setRepeatUnit(add.values, unit);
+    if (unit === "month") add.values = R.setRepeatNoEnd(add.values, true);
+    const host = document.getElementById("sheet");
+    host.innerHTML = R.renderAdd(add, "America/Los_Angeles", []);
+    await document.fonts.ready;
+    const s = host.querySelector(".sheet");
+    const box = s.getBoundingClientRect();
+    return { top: Math.round(box.top), bottom: Math.round(box.bottom), over: s.scrollHeight - s.clientHeight, vh: innerHeight };
+  }, { ts, unit });
+  const fits = r.top >= 0 && r.bottom <= r.vh && r.over <= 0;
+  if (!fits) bad++;
+  console.log(`${fits ? "fits" : "FAIL"}  ${size.padEnd(6)} event Repeats step ${unit.padEnd(5)}  sheet ${r.top}-${r.bottom} of ${r.vh}, over ${r.over}`);
+  if (shots) await tab.screenshot({ path: path.join(shots, `${size}-event-repeats-${unit}.png`) });
+}
+// Address search (2026-11-28): the "Pick the address" step with five long addresses, and the form with Find.
+for (const [size, ts] of [["small", 1.75], ["medium", 2], ["large", 2.3]]) {
+  const r = await tab.evaluate(async ({ ts }) => {
+    const R = await import("/panel-render.mjs");
+    document.getElementById("panel").style.setProperty("--ts", String(ts));
+    const host = document.getElementById("sheet");
+    const add = R.newAdd("2027-03-01", 600);
+    add.values.location = "Springfield Library";
+    add.step = "find";
+    add.find = R.findState(add.values.location, { ok: true, suggestions: Array.from({ length: 5 }, (_v, i) => `Springfield Library ${i + 1}, 100 Main Street, Springfield, IL 62701, United States of America, a long line of text`) });
+    host.innerHTML = R.renderAdd(add, "America/Los_Angeles", []);
+    await document.fonts.ready;
+    const s = host.querySelector(".sheet");
+    const box = s.getBoundingClientRect();
+    const last = [...s.querySelectorAll("button")].pop().getBoundingClientRect();
+    const small = Math.min(...[...s.querySelectorAll("[data-add-place]")].map((b) => b.getBoundingClientRect().height));
+    return { top: Math.round(box.top), bottom: Math.round(box.bottom), over: s.scrollHeight - s.clientHeight, end: Math.round(last.bottom), small: Math.round(small), vh: innerHeight };
+  }, { ts });
+  const fits = r.top >= 0 && r.bottom <= r.vh && r.over <= 0 && r.end <= r.bottom && r.small >= 48;
+  if (!fits) bad++;
+  console.log(`${fits ? "fits" : "FAIL"}  ${size.padEnd(6)} pick the address, 5 long  sheet ${r.top}-${r.bottom} of ${r.vh}, over ${r.over}, last button ends ${r.end}, smallest pick ${r.small} px`);
+}
+// Where's type-ahead (2026-11-28): the list drops down over the form; it must end above the keyboard (the
+// number row is needed for addresses) and inside the sheet, at every size, with the calendar row and 12 people.
+for (const [size, ts] of [["small", 1.75], ["medium", 2], ["large", 2.3]]) for (const people of [few, many]) for (const calendars of [false, true]) {
+  const r = await tab.evaluate(async ({ ts, people, calendars }) => {
+    const R = await import("/panel-render.mjs");
+    document.getElementById("panel").style.setProperty("--ts", String(ts));
+    const host = document.getElementById("sheet");
+    const add = R.newAdd("2027-03-01", 600);
+    if (calendars) {
+      const key = (n) => String(n).repeat(24);
+      add.calendars = R.calendarsState({ ok: true, picker: true, defaultKey: null, defaultState: "missing", sameLabels: true,
+        choices: [{ key: key(1), label: "Family", kind: "google" }, { key: key(2), label: "Google calendar", kind: "google" }, { key: "skylight", label: "No calendar", kind: "skylight" }] });
+    }
+    add.field = "location";
+    add.values.location = "springfie";
+    add.mine = ["Springfield Library", "Springfield Aquatics Center at Lincoln Park"];
+    add.gplaces = { query: "springfie", list: ["Springfield, IL, USA", "Springfield Station, Main St, Springfield, IL, USA"] };
+    host.innerHTML = R.renderAdd(add, "America/Los_Angeles", people);
+    await document.fonts.ready;
+    const s = host.querySelector(".sheet");
+    const list = s.querySelector(".place-suggest");
+    if (!list) return { missing: true };
+    const d = list.getBoundingClientRect();
+    const keyTop = Math.min(...[...s.querySelectorAll(".key, [data-key]")].map((k) => k.getBoundingClientRect().top));
+    const rows = [...list.querySelectorAll("[data-add-suggest]")].map((b) => b.getBoundingClientRect().height);
+    return { bottom: Math.round(d.bottom), keyTop: Math.round(keyTop), sheetBottom: Math.round(s.getBoundingClientRect().bottom), over: s.scrollHeight - s.clientHeight, rows: rows.length, small: Math.round(Math.min(...rows)) };
+  }, { ts, people, calendars });
+  const fits = !r.missing && r.bottom <= r.keyTop && r.bottom <= r.sheetBottom && r.over <= 0 && r.rows === 3 && r.small >= 48;
+  if (!fits) bad++;
+  console.log(`${fits ? "fits" : "FAIL"}  ${size.padEnd(6)} where type-ahead ${calendars ? "+ calendars" : "           "} ${String(people.length).padStart(2)} people  list ends ${r.bottom}, keys start ${r.keyTop}, ${r.rows} rows, smallest ${r.small} px`);
+}
+// Home (2026-11-28): the town step with the keyboard, the list of 5 long towns, and the confirm step.
+for (const [size, ts] of [["small", 1.75], ["medium", 2], ["large", 2.3]]) for (const step of ["type", "pick", "confirm"]) {
+  const r = await tab.evaluate(async ({ ts, step }) => {
+    const R = await import("/panel-render.mjs");
+    document.getElementById("panel").style.setProperty("--ts", String(ts));
+    const host = document.getElementById("sheet");
+    const h = R.newHome({ name: "Springfield, Illinois, United States", lat: 39.81, lon: -89.66 });
+    h.text = "Llanfairpwllgwyngyll";
+    const long = Array.from({ length: 5 }, (_v, i) => ({ name: `Llanfairpwllgwyngyllgogerychwyrndrobwllllantysiliogogogoch ${i + 1}, Isle of Anglesey, United Kingdom`.slice(0, 120), lat: 53.22, lon: -4.2 }));
+    if (step !== "type") { h.step = "pick"; Object.assign(h, R.homeResults({ ok: true, results: long })); }
+    if (step === "confirm") { h.step = "confirm"; h.pick = h.results[0]; h.reason = "not_saved"; }
+    host.innerHTML = R.renderHome(h);
+    await document.fonts.ready;
+    const s = host.querySelector(".sheet");
+    const box = s.getBoundingClientRect();
+    const btns = [...s.querySelectorAll("button")];
+    const last = btns.pop().getBoundingClientRect();
+    const small = Math.min(...[...s.querySelectorAll("[data-home-pick], .key")].map((b) => b.getBoundingClientRect().height).concat([999]));
+    return { top: Math.round(box.top), bottom: Math.round(box.bottom), over: s.scrollHeight - s.clientHeight, end: Math.round(last.bottom), small: Math.round(small), vh: innerHeight };
+  }, { ts, step });
+  const fits = r.top >= 0 && r.bottom <= r.vh && r.over <= 0 && r.end <= r.bottom && r.small >= 48;
+  if (!fits) bad++;
+  console.log(`${fits ? "fits" : "FAIL"}  ${size.padEnd(6)} home ${step.padEnd(7)}  sheet ${r.top}-${r.bottom} of ${r.vh}, over ${r.over}, last button ends ${r.end}, smallest target ${r.small} px`);
+}
+// Add photos from a phone (2026-11-29): the ready sheet with the QR code (a long address, the largest code
+// the Pi would draw), and the failure note. The code must stay a square at least 8 em wide, fully on screen.
+for (const [size, ts] of [["small", 1.75], ["medium", 2], ["large", 2.3]]) for (const status of ["ready", "named", "failed"]) {
+  const r = await tab.evaluate(async ({ ts, status, qr }) => {
+    const R = await import("/panel-render.mjs");
+    document.getElementById("panel").style.setProperty("--ts", String(ts));
+    const host = document.getElementById("sheet");
+    // "named": the longest Wi-Fi name there can be (32 characters), which must not push the sheet off screen.
+    host.innerHTML = R.renderPhoneUpload(status === "failed" ? { status } : { status: "ready", url: "http://192.168.250.250:65535", qr, wifi: status === "named" ? "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW" : null });
+    await document.fonts.ready;
+    const s = host.querySelector(".sheet");
+    const box = s.getBoundingClientRect();
+    const code = s.querySelector(".phone-qr svg");
+    const c = code ? code.getBoundingClientRect() : null;
+    const em = parseFloat(getComputedStyle(s).fontSize);
+    const clipped = [...s.querySelectorAll(".phone-url, .phone-wifi")].some((e) => e.getBoundingClientRect().right > box.right - 1 || e.getBoundingClientRect().left < box.left + 1);
+    const close = s.querySelector('[data-phone="close"]').getBoundingClientRect();
+    return { top: Math.round(box.top), bottom: Math.round(box.bottom), over: s.scrollHeight - s.clientHeight, vh: innerHeight,
+      code: c ? { w: Math.round(c.width), h: Math.round(c.height), bottom: Math.round(c.bottom), em: c.width / em } : null, clipped, closeH: Math.round(close.height) };
+  }, { ts, status, qr: phoneQr });
+  const codeOk = status === "failed" || (r.code && r.code.w === r.code.h && r.code.em >= 8 && r.code.bottom <= r.bottom);
+  const fits = r.top >= 0 && r.bottom <= r.vh && r.over <= 0 && codeOk && !r.clipped && r.closeH >= 48;
+  if (!fits) bad++;
+  console.log(`${fits ? "fits" : "FAIL"}  ${size.padEnd(6)} phone ${status.padEnd(6)}  sheet ${r.top}-${r.bottom} of ${r.vh}, over ${r.over}, code ${r.code ? `${r.code.w}x${r.code.h} px` : "none"}, address ${r.clipped ? "clipped" : "whole"}, Close ${r.closeH} px`);
+}
+// The "Add photos" step (2026-11-29): two ways, Close; and the phone sheet reached from it (Back and Close in
+// one head, with the longest Wi-Fi name). Every button at least 48 px tall, everything on screen.
+for (const [size, ts] of [["small", 1.75], ["medium", 2], ["large", 2.3]]) for (const which of ["step", "phone-back"]) {
+  const r = await tab.evaluate(async ({ ts, which, qr }) => {
+    const R = await import("/panel-render.mjs");
+    document.getElementById("panel").style.setProperty("--ts", String(ts));
+    const host = document.getElementById("sheet");
+    host.innerHTML = which === "step" ? R.renderPhotosAdd({ phone: true, usb: true })
+      : R.renderPhoneUpload({ status: "ready", url: "http://192.168.250.250:65535", qr, wifi: "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW", back: true });
+    await document.fonts.ready;
+    const s = host.querySelector(".sheet");
+    const box = s.getBoundingClientRect();
+    const small = Math.min(...[...s.querySelectorAll("button")].map((b) => b.getBoundingClientRect().height));
+    const head = s.querySelector(".sheet-head");
+    const headOver = head.scrollWidth - head.clientWidth;
+    return { top: Math.round(box.top), bottom: Math.round(box.bottom), over: s.scrollHeight - s.clientHeight, vh: innerHeight, small: Math.round(small), headOver, buttons: s.querySelectorAll("button").length };
+  }, { ts, which, qr: phoneQr });
+  const fits = r.top >= 0 && r.bottom <= r.vh && r.over <= 0 && r.small >= 48 && r.headOver <= 0;
+  if (!fits) bad++;
+  console.log(`${fits ? "fits" : "FAIL"}  ${size.padEnd(6)} photos-add ${which.padEnd(10)}  sheet ${r.top}-${r.bottom} of ${r.vh}, over ${r.over}, smallest button ${r.small} px, head overflow ${r.headOver}`);
+}
+// "Delete this photo?" over a held photo (a long press opens it; 2026-11-30): the longest date, the NAS wording, the error
+// line and the busy button; every button at least 48 px and the sheet on screen.
+for (const [size, ts] of [["small", 1.75], ["medium", 2], ["large", 2.3]]) for (const source of ["usb", "nas"]) for (const which of ["ask", "error"]) {
+  const r = await tab.evaluate(async ({ ts, which, source }) => {
+    const R = await import("/panel-render.mjs");
+    const host = document.getElementById("showui");
+    host.style.setProperty("--ts", String(ts));
+    host.hidden = false;
+    const at = Date.UTC(2026, 8, 30, 20, 0);
+    host.innerHTML = `<div class="sheet-wrap">${R.renderPhotoDelete({ item: { source, at }, now: Date.UTC(2026, 10, 30, 20, 0), tz: "America/Los_Angeles", error: which === "error" })}</div>`;
+    await document.fonts.ready;
+    const s = host.querySelector(".sheet");
+    const box = s.getBoundingClientRect();
+    const small = Math.min(...[...host.querySelectorAll("button")].map((b) => b.getBoundingClientRect().height));
+    const head = s.querySelector(".sheet-head");
+    host.hidden = true; host.innerHTML = "";
+    return { top: Math.round(box.top), bottom: Math.round(box.bottom), over: s.scrollHeight - s.clientHeight, vh: innerHeight, small: Math.round(small), headOver: head.scrollWidth - head.clientWidth };
+  }, { ts, which, source });
+  const fits = r.top >= 0 && r.bottom <= r.vh && r.over <= 0 && r.small >= 48 && r.headOver <= 0;
+  if (!fits) bad++;
+  console.log(`${fits ? "fits" : "FAIL"}  ${size.padEnd(6)} photo-delete ${source} ${which.padEnd(5)}  sheet ${r.top}-${r.bottom} of ${r.vh}, over ${r.over}, smallest button ${r.small} px, head overflow ${r.headOver}`);
+}
+await browser.close();
+srv.close();
+console.log(bad ? `sheet-fit: ${bad} case(s) do not fit` : "sheet-fit: every case fits");
+process.exit(bad ? 1 : 0);

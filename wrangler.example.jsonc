@@ -1,0 +1,37 @@
+// Template for wrangler.local.jsonc (gitignored). Copy this file, then replace every placeholder.
+// Wrangler does not merge config files, so this is a full copy of wrangler.jsonc plus "vars".
+// A test fails if the two drift apart. Deploy with: npx wrangler deploy -c wrangler.local.jsonc
+// The Access placeholders are deliberately not valid values: until you replace them, the Worker refuses every /app/* request (503).
+// GOOGLE_SERVICE_ACCOUNT_KEY is a Wrangler secret (npx wrangler secret put), never a var in a file.
+// WRITE_BACKEND: "google" (the default if the line is removed) or "skylight". Any other value refuses every write.
+// SKYLIGHT_WRITE_CALENDAR is retired: the default calendar is saved on the setup page. It is read once, only to carry an old install's choice over; new installs leave it as is.
+{
+  "name": "mantel-worker",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-08-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "durable_objects": {
+    "bindings": [
+      { "name": "SESSION", "class_name": "SkylightSession" },
+      { "name": "GOOGLE", "class_name": "GoogleSession" }
+    ]
+  },
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["SkylightSession"] },
+    { "tag": "v2", "new_sqlite_classes": ["GoogleSession"] }
+  ],
+  "vars": {
+    "SKYLIGHT_FRAME_ID": "your_frame_id",
+    "SKYLIGHT_TIMEZONE": "America/Los_Angeles",
+    "ACCESS_TEAM_DOMAIN": "your_team.cloudflareaccess.com",
+    "ACCESS_AUD": "your_access_audience_tag",
+    "DISPLAY_CLIENT_ID": "your_display_client_id",
+    "GOOGLE_CALENDAR_ID": "your_calendar_id",
+    "WRITE_BACKEND": "google",
+    "SKYLIGHT_WRITE_CALENDAR": "your_skylight_calendar_id",
+    // Keep "off". For a live event-write test David has said yes to, the deploy command sets an end time in UTC
+    // at most 24 hours ahead (--var LOG_WRITE_RESULTS:20261125T0300Z); the trace stops by itself then. "on" is off.
+    // See docs/runbook.md.
+    "LOG_WRITE_RESULTS": "off"
+  }
+}

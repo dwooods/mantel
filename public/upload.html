@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Add photos to the wall</title>
+<style>
+  @font-face { font-family: "Atkinson Hyperlegible"; font-weight: 400; font-display: swap; src: url("/font-400.woff2") format("woff2"); }
+  @font-face { font-family: "Atkinson Hyperlegible"; font-weight: 700; font-display: swap; src: url("/font-700.woff2") format("woff2"); }
+  :root { --ink: #23262d; --soft: #5f6672; --line: #dfe3ea; --paper: #eceef2; --card: #fff; --accent: #2f5d8a; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--paper); color: var(--ink); font: 18px/1.4 "Atkinson Hyperlegible", -apple-system, system-ui, sans-serif; }
+  main { max-width: 34rem; margin: 0 auto; padding: 1.2rem 1rem 6rem; }
+  h1 { font-size: 1.5rem; margin: 0.2rem 0 0.4rem; }
+  p { margin: 0.4rem 0; }
+  .soft { color: var(--soft); }
+  .btn { display: flex; align-items: center; justify-content: center; min-height: 3.2rem; width: 100%; padding: 0 1rem;
+    border-radius: 0.7em; border: 1px solid var(--line); background: var(--card); color: var(--accent); font: inherit; font-weight: 600; }
+  .main { background: var(--accent); border-color: var(--accent); color: #fff; }
+  /* Not yet (nothing chosen, or sending): a quiet outline with readable text, not a faded main button. */
+  .main:disabled { background: var(--card); border-color: var(--line); color: var(--soft); }
+  .btn:disabled { cursor: default; }
+  input[type=file] { position: absolute; width: 1px; height: 1px; opacity: 0; }
+  .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.35rem; margin: 0.9rem 0; }
+  .grid div { position: relative; aspect-ratio: 1; border-radius: 0.4em; background: var(--line) center / cover no-repeat; }
+  .grid div.sending { opacity: 0.55; }
+  .grid div::after { position: absolute; right: 0.25rem; bottom: 0.25rem; width: 1.6rem; height: 1.6rem; border-radius: 50%;
+    display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 1rem; color: #fff; }
+  .grid div.ok::after { content: "\2713"; background: #1f7a3d; }
+  .grid div.bad::after { content: "\2715"; background: #9b1c1c; }
+  .done { font-size: 1.4rem; font-weight: 700; margin: 1rem 0 0; }
+  .fine { font-size: 0.85rem; margin-top: 2rem; }
+  .bar { position: fixed; left: 0; right: 0; bottom: 0; padding: 0.8rem 1rem calc(0.8rem + env(safe-area-inset-bottom));
+    background: var(--paper); border-top: 1px solid var(--line); }
+  .bar > * { max-width: 32rem; margin: 0 auto; }
+  #status { min-height: 1.4em; margin: 0.8rem 0 0; }
+  #status.bad { color: #9b1c1c; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Add photos to the wall</h1>
+  <p class="soft">Pick photos to show in the wall's slideshow.</p>
+  <label class="btn" for="pick" style="margin-top:1rem">Choose photos</label>
+  <input id="pick" type="file" accept="image/*,.heic,.heif" multiple>
+  <p id="done" class="done" role="status" aria-live="polite" hidden></p>
+  <div id="grid" class="grid"></div>
+  <p id="status" role="status" aria-live="polite"></p>
+  <p class="soft fine">Anyone on this Wi-Fi can add photos. The browser calls this page "Not Secure" because it only works at home, on this network; the photos go straight to the wall.</p>
+</main>
+<div class="bar"><button id="go" class="btn main" type="button" disabled>Upload photos</button></div>
+<script>
+(function () {
+  "use strict";
+  var MAX_FILES = 50;
+  var MAX_BYTES = 30 * 1024 * 1024;
+  var pick = document.getElementById("pick");
+  var grid = document.getElementById("grid");
+  var go = document.getElementById("go");
+  var status = document.getElementById("status");
+  var done = document.getElementById("done");
+  var files = [];
+  var tiles = [];
+  var urls = [];
+  var sending = false;
+  var finished = false;
+
+  function say(text, bad) { status.textContent = text; status.className = bad ? "bad" : ""; }
+  function plural(n) { return n === 1 ? "1 photo" : n + " photos"; }
+
+  function show() {
+    urls.forEach(function (u) { URL.revokeObjectURL(u); });
+    urls = [];
+    tiles = [];
+    grid.textContent = "";
+    files.slice(0, MAX_FILES).forEach(function (f) {
+      var d = document.createElement("div");
+      var u = URL.createObjectURL(f);
+      urls.push(u);
+      d.style.backgroundImage = "url(\"" + u + "\")";
+      grid.appendChild(d);
+      tiles.push(d);
+    });
+    button();
+  }
+
+  // The one main button: Upload N photos, then "Uploading 4 of 8…", then Add more photos.
+  function button() {
+    if (sending) return;
+    if (finished) { go.disabled = false; go.textContent = "Add more photos"; return; }
+    go.disabled = files.length === 0;
+    go.textContent = files.length ? "Upload " + plural(files.length) : "Upload photos";
+  }
+
+  pick.addEventListener("change", function () {
+    if (sending) return;
+    var chosen = Array.prototype.slice.call(pick.files || []);
+    if (!chosen.length) return;
+    finished = false;
+    done.hidden = true;
+    var big = chosen.filter(function (f) { return f.size > MAX_BYTES; }).length;
+    files = chosen.filter(function (f) { return f.size > 0 && f.size <= MAX_BYTES; });
+    var notes = [];
+    if (big) notes.push(plural(big) + " over 30 MB left out.");
+    if (files.length > MAX_FILES) { notes.push("Pick at most 50 photos at a time; the first 50 are ready."); files = files.slice(0, MAX_FILES); }
+    say(notes.join(" "), notes.length > 0);
+    show();
+  });
+
+  function wait(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+
+  // One photo per request. "busy" means another phone is adding photos: wait and try again.
+  async function send(file) {
+    for (var tries = 0; tries < 40; tries++) {
+      var r;
+      try {
+        r = await fetch("/upload", { method: "POST", body: file, headers: { "X-Mantel-Upload": "1", "Content-Type": "application/octet-stream" } });
+      } catch (e) { return "offline"; }
+      if (r.status === 503) { await wait(3000); continue; }
+      if (r.ok) return "ok";
+      var body = {};
+      try { body = await r.json(); } catch (e) {}
+      return body.error || "failed";
+    }
+    return "busy";
+  }
+
+  go.addEventListener("click", async function () {
+    if (finished) { pick.click(); return; }
+    if (sending || !files.length) return;
+    sending = true;
+    go.disabled = true;
+    pick.disabled = true;
+    say("", false);
+    var list = files.slice();
+    var added = 0;
+    var notPhotos = 0;
+    var failed = 0;
+    var stop = "";
+    for (var i = 0; i < list.length; i++) {
+      go.textContent = "Uploading " + (i + 1) + " of " + list.length + "…";
+      var tile = tiles[i];
+      if (tile) tile.className = "sending";
+      var out = await send(list[i]);
+      if (tile) tile.className = out === "ok" ? "ok" : (out === "offline" || out === "busy" || out === "full") ? "" : "bad";
+      if (out === "ok") added++;
+      else if (out === "not_a_photo" || out === "unreadable" || out === "empty") notPhotos++;
+      else if (out === "full") { stop = "The wall is out of room for photos."; break; }
+      else if (out === "offline") { stop = "Lost the connection to the wall. Check you are on the home Wi-Fi and try again."; break; }
+      else if (out === "busy") { stop = "The wall is busy. Try again in a few minutes."; break; }
+      else failed++;
+    }
+    done.textContent = added ? "Added " + plural(added) + " to the wall." : "No photos were added.";
+    done.hidden = false;
+    var notes = [];
+    if (notPhotos) notes.push(notPhotos === 1 ? "1 file was not a photo." : notPhotos + " files were not photos.");
+    if (failed) notes.push(plural(failed) + " did not go in; try them again.");
+    if (stop) notes.push(stop);
+    say(notes.join(" "), notes.length > 0);
+    files = [];
+    pick.value = "";
+    sending = false;
+    finished = true;
+    pick.disabled = false;
+    button();
+  });
+})();
+</script>
+</body>
+</html>

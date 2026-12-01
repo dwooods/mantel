@@ -1,0 +1,19 @@
+// Mantel's Worker. Placeholders only: the real name, routes, SKYLIGHT_FRAME_ID,
+// SKYLIGHT_TIMEZONE and GOOGLE_CALENDAR_ID live in wrangler.local.jsonc,
+// which is gitignored (*.local.*). GOOGLE_SERVICE_ACCOUNT_KEY is a Wrangler secret, never a file.
+{
+  "name": "mantel-worker",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-08-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "durable_objects": {
+    "bindings": [
+      { "name": "SESSION", "class_name": "SkylightSession" },
+      { "name": "GOOGLE", "class_name": "GoogleSession" }
+    ]
+  },
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["SkylightSession"] },
+    { "tag": "v2", "new_sqlite_classes": ["GoogleSession"] }
+  ]
+}

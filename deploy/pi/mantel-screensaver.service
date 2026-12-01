@@ -1,0 +1,30 @@
+# Serves the photo cache to the kiosk browser on localhost. Starts at boot, restarts on failure.
+# Placeholder: change /opt/mantel to where the repo is built on the Pi.
+[Unit]
+Description=Mantel screensaver server
+After=local-fs.target
+
+[Service]
+User=mantel
+WorkingDirectory=/opt/mantel
+Environment=SCREENSAVER_MEDIA_DIR=/var/lib/mantel/photos
+# On-screen settings are kept here. StateDirectory makes /var/lib/mantel-screensaver, owned by the service user.
+StateDirectory=mantel-screensaver
+Environment=MANTEL_SETTINGS_FILE=/var/lib/mantel-screensaver/settings.json
+# Optional: WEATHER_LAT and WEATHER_LON go in this file (your coordinates, not in the repo).
+EnvironmentFile=-/etc/mantel-screensaver.env
+# Worker address and Access service token for the panel calendar. Root-only (chmod 600); never in the repo.
+EnvironmentFile=-/etc/mantel-access.env
+ExecStart=/usr/bin/node dist/server.js
+Restart=always
+RestartSec=3
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+# Photos added from a phone (MANTEL_UPLOAD_PORT in /etc/mantel-screensaver.env, src/upload.ts) are written
+# into the photo folder; nothing else on the system is writable.
+ReadWritePaths=/var/lib/mantel/photos
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,20 @@
+# Turns the wall's screen off and on (wlopm), wakes it at a touch, and turns it on if the wall page goes
+# quiet. A user service: it must run in the desktop user's session, where the screen is. Mantel's own
+# server runs as the `mantel` user and cannot reach the screen.
+#
+# Install once, for the desktop user (not root): copy this file to ~/.config/systemd/user/ on the Pi, then
+#   systemctl --user daemon-reload && systemctl --user enable --now mantel-screen.service
+# `npm run deploy:pi` restarts it after each deploy once it is enabled.
+# The desktop user must be in the `input` group (to read the touchscreen) and have `wlopm` installed.
+# Steps and checks: docs/runbook.md, "Screen off at night".
+[Unit]
+Description=Mantel screen power
+
+[Service]
+Environment=WAYLAND_DISPLAY=wayland-0
+ExecStart=/usr/bin/node /opt/mantel/dist/screen-cli.js
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target

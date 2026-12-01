@@ -1,0 +1,12 @@
+# The NAS runs its own copy at :30 past each hour (07:30 to 22:30) and powers off
+# at 23:00. This runs at :45, after it. A run while the NAS is off changes nothing.
+[Unit]
+Description=Hourly photo mirror for the frame
+
+[Timer]
+OnBootSec=3min
+OnCalendar=*:45
+Persistent=true
+
+[Install]
+WantedBy=timers.target

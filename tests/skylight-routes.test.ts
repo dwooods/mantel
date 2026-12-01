@@ -1,0 +1,647 @@
+/**
+ * The write routes with WRITE_BACKEND set: /app/events/*, /app/add and the setup page's list of
+ * writable calendars, through the real Worker in workerd against a fake Skylight, a fake Google
+ * and a fake Cloudflare Access. Nothing here touches real Skylight or Google.
+ *
+ * Each test names the production change that would make it fail.
+ */
+import { webcrypto } from "node:crypto";
+import type { Miniflare } from "miniflare";
+import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import { ACCESS_HOST, build, CATEGORIES, FakeGoogle, FakeSkylight, GOOGLE_CALENDAR, SERVICE_ACCOUNT_KEY, SOURCE_CALENDARS, start, type Built } from "./helpers/workerd";
+import fixture from "./fixtures/worker-create-preview.json";
+import calendarsFixture from "./fixtures/worker-calendars.json";
+
+const HOUR = 60 * 60 * 1000;
+const AUD = "test-audience-tag";
+const ORIGIN = "http://mantel.test";
+const USER = "0b6f4c1e-1111-4222-8333-944445555666";
+const DISPLAY_ID = "bbbbbbbbbbbbbbbbbbbbbbbb89abcdef.access";
+const BASE = {
+  SKYLIGHT_FRAME_ID: "1234567",
+  SKYLIGHT_TIMEZONE: "America/Los_Angeles",
+  ACCESS_TEAM_DOMAIN: ACCESS_HOST,
+  ACCESS_AUD: AUD,
+  GOOGLE_CALENDAR_ID: GOOGLE_CALENDAR,
+  GOOGLE_SERVICE_ACCOUNT_KEY: SERVICE_ACCOUNT_KEY,
+  SKYLIGHT_WRITE_CALENDAR: "21",
+  DISPLAY_CLIENT_ID: DISPLAY_ID,
+};
+const SKY = { ...BASE, WRITE_BACKEND: "skylight" };
+
+let built: Built;
+let mf: Miniflare | undefined;
+let fake: FakeSkylight;
+let google: FakeGoogle;
+let logs: string[];
+let keys: { privateKey: webcrypto.CryptoKey; jwk: Record<string, unknown> };
+const b64url = (data: Uint8Array | string): string => Buffer.from(data).toString("base64url");
+
+beforeAll(async () => {
+  built = build("tests/fixtures/wrangler.harness.jsonc");
+  const pair = await webcrypto.subtle.generateKey(
+    { name: "RSASSA-PKCS1-v1_5", modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256" },
+    true,
+    ["sign", "verify"],
+  );
+  const jwk = (await webcrypto.subtle.exportKey("jwk", pair.publicKey)) as Record<string, unknown>;
+  keys = { privateKey: pair.privateKey, jwk: { ...jwk, kid: "test-key-1", alg: "RS256", use: "sig" } };
+}, 120_000);
+
+afterEach(async () => {
+  await mf?.dispose();
+  mf = undefined;
+});
+
+async function accessToken(display = false): Promise<string> {
+  const now = Math.floor(Date.now() / 1000);
+  const who = display ? { sub: "", common_name: DISPLAY_ID } : { sub: USER, email: "person@example.com" };
+  const header = b64url(JSON.stringify({ alg: "RS256", kid: "test-key-1", typ: "JWT" }));
+  const payload = b64url(JSON.stringify({ iss: `https://${ACCESS_HOST}`, aud: [AUD], exp: now + 300, iat: now, nbf: now - 5, ...who }));
+  const sig = await webcrypto.subtle.sign("RSASSA-PKCS1-v1_5", keys.privateKey, new TextEncoder().encode(`${header}.${payload}`));
+  return `${header}.${payload}.${b64url(new Uint8Array(sig))}`;
+}
+
+async function boot(bindings: Record<string, string>, setup?: (f: FakeSkylight) => void, signedIn = true): Promise<void> {
+  fake = new FakeSkylight();
+  fake.accessKeys = { keys: [keys.jwk] };
+  setup?.(fake);
+  google = new FakeGoogle();
+  google.delayMs = 0;
+  logs = [];
+  mf = start(built, { fake, google, bindings, sessionClass: "TestSession", logs });
+  if (signedIn) await mf.dispatchFetch(`${ORIGIN}/__test`, { method: "POST", body: JSON.stringify({ op: "seed", args: [fake.credential(HOUR)] }) });
+  await mf.dispatchFetch(`${ORIGIN}/__test`, { method: "POST", body: JSON.stringify({ op: "google:seed", args: [google.token(HOUR)] }) });
+}
+
+/**
+ * A create names its calendar by key. A request that gives none gets the example calendar's key (read from the
+ * Worker like a form would), unless it sets one itself, even to "". No picker on Google: nothing is added.
+ */
+async function withKey(method: string, path: string, opts: { json?: unknown; form?: Record<string, string> }) {
+  if (method !== "POST") return opts;
+  const json = opts.json as Record<string, unknown> | undefined;
+  const wantsKey = (json && /^\/app\/events\/(preview|commit)$/.test(path) && json.action === "create" && !("calendarKey" in json)) || (opts.form && /^\/app\/add\/(preview|commit)$/.test(path) && !("calendar" in opts.form));
+  if (!wantsKey) return opts;
+  const listed = await send("GET", "/app/calendars", { noKey: true });
+  const choices = listed.status === 200 ? (listed.json().choices as { key: string; label: string }[] | undefined) : undefined;
+  const key = choices?.find((c) => c.label === "Mantel example calendar")?.key;
+  if (!key) return opts;
+  return json ? { ...opts, json: { ...json, calendarKey: key } } : { ...opts, form: { ...opts.form!, calendar: key } };
+}
+
+async function send(method: string, path: string, given: { display?: boolean; json?: unknown; form?: Record<string, string>; noKey?: boolean } = {}) {
+  const opts = given.noKey ? given : await withKey(method, path, given);
+  const headers: Record<string, string> = { "Cf-Access-Jwt-Assertion": await accessToken(opts.display) };
+  let body: string | undefined;
+  if (method === "POST") headers["Origin"] = ORIGIN;
+  if (opts.json !== undefined) {
+    headers["Content-Type"] = "application/json";
+    body = JSON.stringify(opts.json);
+  } else if (opts.form) {
+    headers["Content-Type"] = "application/x-www-form-urlencoded";
+    body = new URLSearchParams(opts.form).toString();
+  }
+  const res = await mf!.dispatchFetch(`${ORIGIN}${path}`, { method, headers, body });
+  const text = await res.text();
+  return { status: res.status, text, json: () => JSON.parse(text) };
+}
+
+const googleWrites = () => google.seen.filter((s) => s.method !== "GET" && s.host !== "oauth2.googleapis.com");
+const audit = () => logs.filter((l) => l.includes("calendar-write")).map((l) => JSON.parse(l.slice(l.indexOf("{"))));
+const TIMED = { title: "Dentist", date: "2026-11-20", startTime: "15:00", endTime: "16:00", location: "Main St", people: ["Parent One"] };
+
+describe("which backend", () => {
+  it("unset means Google, and Skylight is never written (fails if the default became skylight)", async () => {
+    await boot(BASE);
+    const res = await send("POST", "/app/events/commit", { json: { action: "create", ...TIMED, people: undefined } });
+    expect(res.status).toBe(200);
+    expect(googleWrites().length).toBe(1);
+    expect(fake.creates).toEqual([]);
+  });
+
+  it("skylight sends the create to Skylight and never to Google (fails if the switch were ignored)", async () => {
+    await boot(SKY);
+    const res = await send("POST", "/app/events/commit", { json: { action: "create", ...TIMED } });
+    expect(res.status, res.text).toBe(200);
+    expect(res.json()).toEqual({ ok: true, data: { event: { title: "Dentist", start: "2026-11-20T15:00:00.000-08:00", end: "2026-11-20T16:00:00.000-08:00", allDay: false, location: "Main St", profiles: ["Parent One"], calendar: "Mantel example calendar" }, confirmed: true } });
+    expect(fake.creates.length).toBe(1);
+    expect(google.seen.filter((s) => s.host !== "oauth2.googleapis.com")).toEqual([]);
+  });
+
+  it("a backend value it does not know refuses every write, to both services (fails if unknown meant google)", async () => {
+    await boot({ ...BASE, WRITE_BACKEND: "skylyte" });
+    const res = await send("POST", "/app/events/commit", { json: { action: "create", ...TIMED, people: undefined } });
+    expect(res.status).toBe(503);
+    expect(res.json()).toEqual({ ok: false, error: { name: "MantelWriteError", code: "not_configured" } });
+    expect(fake.creates).toEqual([]);
+    expect(googleWrites()).toEqual([]);
+  });
+});
+
+describe("a repeating event through the route (2026-11-28)", () => {
+  const REPEAT = { every: "week", interval: 1, until: "2026-12-11" };
+
+  it("Google never writes a series, and never a one-off in its place (fails if the Google path dropped the repeat)", async () => {
+    await boot(BASE);
+    for (const step of ["preview", "commit"]) {
+      const res = await send("POST", `/app/events/${step}`, { display: true, json: { action: "create", ...TIMED, people: undefined, repeat: REPEAT } });
+      expect(res.status).toBe(400);
+      expect(res.json().error.code).toBe("repeat_unsupported");
+    }
+    expect(googleWrites()).toEqual([]);
+  });
+
+  it("on Skylight the display's repeat reaches the library and the preview carries its dates (fails if the route dropped it)", async () => {
+    await boot(SKY);
+    const res = await send("POST", "/app/events/preview", { display: true, json: { action: "create", ...TIMED, repeat: REPEAT } });
+    expect(res.status, res.text).toBe(200);
+    expect(res.json().data.repeat).toEqual({ first: ["2026-11-20", "2026-11-27", "2026-12-04", "2026-12-11"], last: "2026-12-11", skipped: [] });
+    const made = await send("POST", "/app/events/commit", { display: true, json: { action: "create", ...TIMED, repeat: REPEAT } });
+    expect(made.status, made.text).toBe(200);
+    expect((fake.creates[0]!.rrule as string[]).join(";")).toContain("FREQ=WEEKLY");
+  });
+
+  it("a malformed repeat is refused, never dropped into a one-off (fails if the route filtered it out)", async () => {
+    await boot(SKY);
+    const res = await send("POST", "/app/events/commit", { display: true, json: { action: "create", ...TIMED, repeat: "weekly" } });
+    expect(res.status).toBe(400);
+    expect(res.json().error.code).toBe("invalid_repeat");
+    expect(fake.creates).toEqual([]);
+  });
+});
+
+describe("skylight backend: who and what", () => {
+  it("the display token may create (fails if display creates were refused here)", async () => {
+    await boot(SKY);
+    const res = await send("POST", "/app/events/commit", { display: true, json: { action: "create", ...TIMED, people: undefined } });
+    expect(res.status, res.text).toBe(200);
+    expect(fake.creates.length).toBe(1);
+  });
+
+  it.each(["update", "delete"])("the display's %s stays refused on Google (fails if the display's stage 2 reached the Google backend)", async (action) => {
+    await boot(BASE);
+    const res = await send("POST", "/app/events/commit", { display: true, json: { action, eventId: "x", version: "y" } });
+    expect(res.status).toBe(403);
+    expect(res.json().error.code).toBe("person_required");
+    expect(googleWrites()).toEqual([]);
+  });
+
+  it.each([
+    ["unknown_person", { people: ["Nobody"] }, 400],
+    ["bad_input", { title: 5 }, 400],
+    ["duplicate", {}, 409],
+  ])("maps %s to its HTTP status (fails if the table lost it)", async (code, patch, status) => {
+    await boot(SKY);
+    if (code === "duplicate") await send("POST", "/app/events/commit", { json: { action: "create", ...TIMED } });
+    const res = await send("POST", "/app/events/commit", { json: { action: "create", ...TIMED, ...patch } });
+    expect(res.status, res.text).toBe(status);
+    expect(res.json().error.code).toBe(code === "bad_input" ? "invalid_title" : code);
+    expect(fake.creates.length).toBe(code === "duplicate" ? 1 : 0);
+  });
+
+  it("the audit line names the backend and nothing typed (fails if the title, person or backend were missing or leaked)", async () => {
+    await boot(SKY);
+    await send("POST", "/app/events/commit", { json: { action: "create", ...TIMED } });
+    expect(audit()).toEqual([{ mantel: "calendar-write", action: "create", backend: "skylight", outcome: "ok", user: USER }]);
+    expect(logs.join("\n")).not.toContain("Dentist");
+    expect(logs.join("\n")).not.toContain("Parent One");
+  });
+
+  it("signed out answers 503 with a fixed code and posts nothing (fails if the signed-out mapping were lost)", async () => {
+    await boot(SKY, undefined, false);
+    // A key from before the sign-out: it cannot be checked, so the answer is signed out, not "unknown calendar".
+    const res = await send("POST", "/app/events/commit", { json: { action: "create", ...TIMED, people: undefined, calendarKey: "bbbbbbbbbbbbbbbbbbbbbbbb" } });
+    expect(res.status).toBe(503);
+    expect(res.json()).toEqual({ ok: false, error: { name: "AuthenticationError", code: "SKYLIGHT_SIGNED_OUT" } });
+    expect(fake.creates).toEqual([]);
+  });
+
+  it("an all-day event goes to Skylight as one day (fails if all-day times were converted as clock times)", async () => {
+    await boot(SKY);
+    const res = await send("POST", "/app/events/commit", { json: { action: "create", title: "Holiday", date: "2026-11-26", allDay: true } });
+    expect(res.status, res.text).toBe(200);
+    expect(res.json().data.event).toMatchObject({ allDay: true, start: "2026-11-26" });
+  });
+
+  it("an unconfirmed or unknown outcome is an error that says to check the calendar (fails if it were reported as success)", async () => {
+    await boot(SKY, (f) => (f.hideWritten = true));
+    const res = await send("POST", "/app/events/commit", { json: { action: "create", ...TIMED, people: undefined } });
+    expect(res.status).toBe(502);
+    expect(res.json().error.code).toBe("not_confirmed");
+  });
+});
+
+describe("skylight backend: an uncertain commit", () => {
+  it("a create that lands but whose read-back fails is not_confirmed (library 1.27.1), never 'nothing added', with no Skylight text", async () => {
+    await boot(SKY, (f) => (f.failReadsAfterWrite = true));
+    const res = await send("POST", "/app/events/commit", { json: { action: "create", ...TIMED, people: undefined } });
+    expect(fake.creates.length).toBe(1);
+    expect(res.status).toBe(502);
+    expect(res.json()).toEqual({ ok: false, error: { name: "SkylightWriteError", code: "not_confirmed" } });
+    expect(res.text).not.toContain("readback-leak-check");
+    expect(audit().at(-1)).toMatchObject({ outcome: "not_confirmed" });
+  });
+
+  it("a commit whose session call throws is outcome_unknown, with nothing of the error passed on", async () => {
+    await boot(SKY);
+    await mf!.dispatchFetch(`${ORIGIN}/__test`, { method: "POST", body: JSON.stringify({ op: "breakCommits" }) });
+    const res = await send("POST", "/app/events/commit", { json: { action: "create", ...TIMED, people: undefined } });
+    expect(res.status).toBe(502);
+    expect(res.json()).toEqual({ ok: false, error: { name: "Error", code: "outcome_unknown" } });
+    expect(res.text).not.toContain("rpc-leak-check");
+  });
+
+  it("a preview that fails is still plain unavailable: nothing was written (fails if every failure became outcome_unknown)", async () => {
+    await boot(SKY, (f) => f.failing.add("/calendar_events"));
+    const res = await send("POST", "/app/events/preview", { json: { action: "create", ...TIMED, people: undefined } });
+    expect(res.status).toBe(503);
+    expect(res.json().error.code).not.toBe("outcome_unknown");
+  });
+});
+
+describe("/app/add on skylight", () => {
+  it("lists people as checkboxes and escapes their names (fails if a name were put in raw)", async () => {
+    await boot(SKY, (f) => {
+      f.categories = { data: [...CATEGORIES.data, { id: "14", type: "category", attributes: { label: "<b>Kid</b> & co", color: "#445566", linked_to_profile: true } }] };
+    });
+    const page = await send("GET", "/app/add");
+    expect(page.status).toBe(200);
+    expect(page.text).toContain('name="people"');
+    expect(page.text).toContain('value="Parent One"');
+    expect(page.text).toContain("&lt;b&gt;Kid&lt;/b&gt; &amp; co");
+    expect(page.text).not.toContain("<b>Kid</b>");
+    expect(page.text).not.toContain("Sports");
+  });
+
+  it("previews with the people and then adds the event to Skylight (fails if people were dropped on the way)", async () => {
+    await boot(SKY);
+    const form = { title: "Dentist", date: "2026-11-20", startTime: "15:00", endTime: "16:00", location: "", people: "Parent One" };
+    const preview = await send("POST", "/app/add/preview", { form });
+    expect(preview.status, preview.text).toBe(200);
+    expect(preview.text).toContain("<dt>For</dt><dd>Parent One</dd>");
+    expect(fake.creates).toEqual([]);
+    const commit = await send("POST", "/app/add/commit", { form });
+    expect(commit.status, commit.text).toBe(200);
+    expect(commit.text).toContain("Added.");
+    expect(fake.creates.length).toBe(1);
+    expect(googleWrites()).toEqual([]);
+  });
+
+  it("the preview page hands the people to the commit button (fails if the hidden fields dropped them)", async () => {
+    await boot(SKY);
+    const form = { title: "Dentist", date: "2026-11-20", startTime: "15:00", endTime: "16:00", location: "", people: "Parent One" };
+    const preview = await send("POST", "/app/add/preview", { form });
+    const commitForm = /<form method="post" action="\/app\/add\/commit">(.*?)<\/form>/s.exec(preview.text)![1]!;
+    const fields: Record<string, string> = {};
+    for (const m of commitForm.matchAll(/<input type="hidden" name="([^"]+)" value="([^"]*)">/g)) fields[m[1]!] = m[2]!;
+    expect(fields.people).toBe("Parent One");
+    const commit = await send("POST", "/app/add/commit", { form: fields });
+    expect(commit.status, commit.text).toBe(200);
+    expect(fake.creates[0]!.category_ids).toEqual(["11"]);
+  });
+
+  it.each([
+    ["skylight", SKY],
+    ["google", BASE],
+  ])("on %s the form, preview and result carry no plumbing words, and the preview goes Back, not 'Change it'", async (_name, bindings) => {
+    await boot(bindings);
+    const form = { title: "Dentist", date: "2026-11-20", startTime: "15:00", endTime: "16:00", location: "" };
+    const pages = [(await send("GET", "/app/add")).text, (await send("POST", "/app/add/preview", { form })).text, (await send("POST", "/app/add/commit", { form })).text];
+    for (const page of pages) expect(page).not.toMatch(/within a few minutes|Adds one event to the|shows on Skylight|Skylight shows it/);
+    expect(pages[1]).toContain('<button type="submit">Back</button>');
+    expect(pages[1]).not.toContain("Change it");
+  });
+
+  // Every preview names its calendar (David, 2026-11-22): the phone's preview does.
+  it("on skylight the preview page names the calendar", async () => {
+    await boot(SKY);
+    const form = { title: "Dentist", date: "2026-11-20", startTime: "15:00", endTime: "16:00", location: "" };
+    expect((await send("POST", "/app/add/preview", { form })).text).toContain("<dt>Calendar</dt><dd>Mantel example calendar</dd>");
+  });
+
+  // The wall's add sheet needs the calendar's name from this JSON reply (David's 11-23 bug: a hop
+  // dropped it). The reply's fields must match the fixture the Pi's end-to-end test feeds in.
+  it("the JSON preview names the calendar, in the shape the Pi's end-to-end test uses", async () => {
+    await boot(SKY);
+    const res = await send("POST", "/app/events/preview", { json: { action: "create", ...TIMED } });
+    expect(res.status, res.text).toBe(200);
+    const body = res.json();
+    expect(body.data.calendar).toBe("Mantel example calendar");
+    expect(Object.keys(body.data).sort()).toEqual(Object.keys(fixture.data).sort());
+  });
+
+  it("on Google the page has no people picker (fails if the picker showed for the old backend)", async () => {
+    await boot(BASE);
+    const page = await send("GET", "/app/add");
+    expect(page.text).not.toContain('name="people"');
+  });
+});
+
+describe("setup page", () => {
+  it("escapes a calendar's name (fails if the label were put in raw)", async () => {
+    await boot(SKY, (f) => {
+      const data = structuredClone((f.sourceCalendars as { data: any[] }).data);
+      data[0].attributes.label = "<i>Mine</i> & co";
+      f.sourceCalendars = { data };
+    });
+    const page = await send("GET", "/app/setup/skylight");
+    expect(page.text).toContain("&lt;i&gt;Mine&lt;/i&gt; &amp; co");
+    expect(page.text).not.toContain("<i>Mine</i>");
+  });
+
+  it("draws each choice as one line, radio then name, with no list bullets (David, 2026-11-24: the radio sat on its own line)", async () => {
+    await boot(SKY);
+    const html = (await send("GET", "/app/setup/skylight")).text;
+    // The full-width input rule is for the pasted address only: a bare input{...width:100%} stretched every radio.
+    expect(html).not.toMatch(/[}>]input\{/);
+    expect(html).toMatch(/input\[type=password\]\{[^}]*width:100%/);
+    const form = html.slice(html.indexOf('action="/app/setup/skylight/default"'));
+    expect(form).not.toMatch(/<ul|<li/);
+    const rows = [...form.matchAll(/<label class="check"><input type="radio" name="calendar" value="[^"]+"(?: checked)? required>([^<]+)/g)].map((m) => m[1]);
+    expect(rows).toEqual(["Mantel example calendar (default)", "No calendar "]);
+  });
+
+  it("lists the calendars Mantel can add to and No calendar, with no id, and not the others (fails if non-writable ones were listed or an id shown)", async () => {
+    await boot(SKY);
+    const page = await send("GET", "/app/setup/skylight");
+    expect(page.status).toBe(200);
+    expect(page.text).toContain("Mantel example calendar (default)");
+    expect(page.text).toContain("No calendar");
+    expect(page.text).toContain("Stays in Skylight only");
+    expect(page.text).not.toMatch(/\b21\b|\b31\b|SKYLIGHT_WRITE_CALENDAR/);
+    expect(page.text).not.toContain("Team schedule");
+    expect(page.text).not.toContain("Shared with us");
+    expect(page.text).not.toContain("example.com");
+  });
+
+  const defaultKeys = async () => {
+    const listed = (await send("GET", "/app/calendars", { noKey: true })).json();
+    return { listed, key: (listed.choices as { key: string; label: string }[]).find((c) => c.label === "Mantel example calendar")!.key };
+  };
+
+  it("with no default (a new install) says so and marks nothing", async () => {
+    await boot({ ...SKY, SKYLIGHT_WRITE_CALENDAR: "" });
+    const page = await send("GET", "/app/setup/skylight");
+    expect(page.text).toContain("No default is set");
+    expect(page.text).not.toContain("(default)");
+  });
+
+  it("saves a default by key, behind the Origin check, and a forged key saves nothing", async () => {
+    await boot({ ...SKY, SKYLIGHT_WRITE_CALENDAR: "" });
+    const { key } = await defaultKeys();
+    const noOrigin = await mf!.dispatchFetch(`${ORIGIN}/app/setup/skylight/default`, { method: "POST", headers: { "Cf-Access-Jwt-Assertion": await accessToken(), "Content-Type": "application/x-www-form-urlencoded" }, body: `calendar=${key}` });
+    expect(noOrigin.status).toBe(403);
+    expect((await defaultKeys()).listed.defaultState).toBe("unset");
+    const forged = await send("POST", "/app/setup/skylight/default", { noKey: true, form: { calendar: "bbbbbbbbbbbbbbbbbbbbbbbb" } });
+    expect(forged.status).toBe(409);
+    expect((await defaultKeys()).listed.defaultState).toBe("unset");
+    const saved = await send("POST", "/app/setup/skylight/default", { noKey: true, form: { calendar: key } });
+    expect(saved.status, saved.text).toBe(200);
+    expect(saved.text).toContain("Default calendar saved.");
+    expect((await defaultKeys()).listed).toMatchObject({ defaultState: "set", defaultKey: key });
+  });
+
+  it("a saved default that is deleted in Skylight is called gone, and marks no other calendar", async () => {
+    await boot(SKY);
+    await send("GET", "/app/calendars", { noKey: true });
+    fake.sourceCalendars = { data: SOURCE_CALENDARS.data.filter((c) => c.id !== "21") };
+    const page = await send("GET", "/app/setup/skylight");
+    expect(page.text).toContain("The saved default is gone from Skylight");
+    expect(page.text).not.toContain("(default)");
+  });
+});
+
+describe("the calendar choices route", () => {
+  it("answers key, label and kind and the default, to a person and to the display, with no id or address in the reply", async () => {
+    await boot(SKY);
+    for (const display of [false, true]) {
+      const res = await send("GET", "/app/calendars", { noKey: true, display });
+      expect(res.status, res.text).toBe(200);
+      const body = res.json();
+      expect(body).toMatchObject({ status: "ok", defaultState: "set", sameLabels: false });
+      expect(body.choices).toHaveLength(2);
+      expect(res.text).not.toMatch(/"id"|"21"|"31"|your_calendar_id|calendar\.example\.com/);
+      expect(Object.keys(body).sort()).toEqual(Object.keys(calendarsFixture).sort());
+      expect(Object.keys(body.choices[0]).sort()).toEqual(Object.keys(calendarsFixture.choices[0]!).sort());
+    }
+  });
+
+  it("on Google there is no picker, and Skylight unreadable means no list (fails if an unreadable list became an empty one)", async () => {
+    await boot(BASE);
+    expect((await send("GET", "/app/calendars", { noKey: true })).json()).toEqual({ status: "no_picker" });
+    await mf?.dispose();
+    await boot(SKY, (f) => f.failing.add("/source_calendars"));
+    const res = await send("GET", "/app/calendars", { noKey: true });
+    expect(res.status).toBe(503);
+    expect(res.json()).toEqual({ status: "unavailable" });
+  });
+
+  it("is GET only", async () => {
+    await boot(SKY);
+    expect((await send("POST", "/app/calendars", { noKey: true, json: {} })).status).toBe(405);
+  });
+
+  it("an add with no key is refused calendar_required (400), nothing is sent, on the JSON route and the phone page", async () => {
+    await boot(SKY);
+    const json = await send("POST", "/app/events/commit", { json: { action: "create", ...TIMED, calendarKey: "" } });
+    expect(json.status).toBe(400);
+    expect(json.json().error.code).toBe("calendar_required");
+    const phone = await send("POST", "/app/add/commit", { form: { title: "Dentist", date: "2026-11-20", startTime: "15:00", endTime: "16:00", location: "", calendar: "" } });
+    expect(phone.status).toBe(400);
+    expect(phone.text).toContain("Pick a calendar for this event.");
+    expect(fake.creates).toEqual([]);
+  });
+
+  it("a forged key is 409 unknown_calendar on the JSON route", async () => {
+    await boot(SKY);
+    const res = await send("POST", "/app/events/preview", { json: { action: "create", ...TIMED, calendarKey: "bbbbbbbbbbbbbbbbbbbbbbbb" } });
+    expect(res.status).toBe(409);
+    expect(res.json().error.code).toBe("unknown_calendar");
+  });
+});
+
+describe("the phone page's calendar choice", () => {
+  const radios = (html: string) => [...html.matchAll(/<input type="radio" name="calendar" value="([^"]+)"( checked)? required> ([^<]+)/g)].map((m) => ({ key: m[1]!, checked: Boolean(m[2]), label: m[3]! }));
+
+  it("opens on the default, lists No calendar with its note, and shows no id", async () => {
+    await boot(SKY);
+    const html = (await send("GET", "/app/add")).text;
+    const rows = radios(html);
+    expect(rows.map((r) => [r.label, r.checked])).toEqual([["Mantel example calendar", true], ["No calendar", false]]);
+    expect(html).toContain("Stays in Skylight only. It does not reach Google.");
+    expect(html).not.toMatch(/value="21"|your_calendar_id|calendar\.example\.com/);
+  });
+
+  it("says Where, as the wall does, and shows No calendar's note only while No calendar is picked (2026-11-28)", async () => {
+    await boot(SKY);
+    const html = (await send("GET", "/app/add")).text;
+    expect(html).toContain('<label for="location">Where (optional)</label>');
+    expect(html).not.toContain("Location");
+    // The note sits right after No calendar's own label, and the page hides it unless that radio is checked.
+    expect(html).toMatch(/> No calendar<\/label><span class="note cal-note">Stays in Skylight only\. It does not reach Google\.<\/span>/);
+    expect(html).toContain(".check:not(:has(input:checked))+.cal-note{display:none}");
+  });
+
+  it("with no default, nothing is checked and the note says to pick", async () => {
+    await boot({ ...SKY, SKYLIGHT_WRITE_CALENDAR: "" });
+    const html = (await send("GET", "/app/add")).text;
+    expect(radios(html).some((r) => r.checked)).toBe(false);
+    expect(html).toContain("No default calendar is set. Pick one for this event");
+  });
+
+  it("with the default deleted in Skylight, nothing is checked, with the gone note", async () => {
+    await boot(SKY);
+    await send("GET", "/app/add");
+    fake.sourceCalendars = { data: SOURCE_CALENDARS.data.filter((c) => c.id !== "21") };
+    const html = (await send("GET", "/app/add")).text;
+    expect(radios(html).some((r) => r.checked)).toBe(false);
+    expect(html).toContain("The default calendar is gone. Pick one for this event, and set a new default on the setup page.");
+  });
+
+  it("opens on the default every time, not on the last pick, and a pick never changes the default", async () => {
+    await boot(SKY);
+    const before = radios((await send("GET", "/app/add")).text);
+    const none = before.find((r) => r.label === "No calendar")!;
+    const form = { title: "Dentist", date: "2026-11-20", startTime: "15:00", endTime: "16:00", location: "", calendar: none.key };
+    expect((await send("POST", "/app/add/commit", { form })).status).toBe(200);
+    expect(radios((await send("GET", "/app/add")).text).find((r) => r.checked)!.label).toBe("Mantel example calendar");
+  });
+
+  it("the preview page carries the pick to the commit button, and Back keeps it", async () => {
+    await boot(SKY);
+    const none = radios((await send("GET", "/app/add")).text).find((r) => r.label === "No calendar")!;
+    const form = { title: "Dentist", date: "2026-11-20", startTime: "15:00", endTime: "16:00", location: "", calendar: none.key };
+    const preview = await send("POST", "/app/add/preview", { form });
+    expect(preview.text).toContain("<dt>Calendar</dt><dd>No calendar (Skylight only)</dd>");
+    expect(preview.text).toContain(`<input type="hidden" name="calendar" value="${none.key}">`);
+    const back = /<form method="post" action="\/app\/add\/edit">(.*?)<\/form>/s.exec(preview.text)![1]!;
+    const fields: Record<string, string> = {};
+    for (const m of back.matchAll(/<input type="hidden" name="([^"]+)" value="([^"]*)">/g)) fields[m[1]!] = m[2]!;
+    const again = await send("POST", "/app/add/edit", { form: fields });
+    expect(radios(again.text).find((r) => r.checked)!.label).toBe("No calendar");
+  });
+
+  it("when Skylight cannot be read the page says so and has no Preview button", async () => {
+    await boot(SKY, (f) => f.failing.add("/source_calendars"));
+    const html = (await send("GET", "/app/add")).text;
+    expect(html).toContain("cannot read your calendar list right now");
+    expect(html).not.toContain('<button type="submit">Preview</button>');
+  });
+
+  it("on Google there is no calendar choice", async () => {
+    await boot(BASE);
+    expect((await send("GET", "/app/add")).text).not.toContain('name="calendar"');
+  });
+});
+
+/** A one-off on the calendar, written by Skylight, with Parent One on it. */
+const LUNCH = {
+  id: "700",
+  type: "calendar_event",
+  attributes: { summary: "Lunch", starts_at: "2026-11-12T12:00:00-08:00", ends_at: "2026-11-12T13:00:00-08:00", all_day: false, location: "Cafe", recurring: false, editable: true, source: "skylight" },
+  relationships: { categories: { data: [{ id: "11" }] } },
+};
+const withLunch = (f: FakeSkylight) => f.written.push(LUNCH);
+const SERIES = "501-1794268800";
+
+/** The list a screen reads, then the item for one event: what an edit or delete must name. */
+async function item(id: string, date: string, display = false) {
+  const res = await send("GET", `/app/events?from=${date}&to=${date}`, { display });
+  expect(res.status, res.text).toBe(200);
+  const found = res.json().items.find((e: any) => e.id === id);
+  expect(found, res.text).toBeTruthy();
+  return found;
+}
+const refOf = (e: { id: string; date: string; version: string }) => ({ id: e.id, date: e.date, version: e.version });
+
+describe("skylight backend: the list follows the backend", () => {
+  it("lists Skylight's events with what an edit needs and reads nothing from Google (fails if the list still read Google)", async () => {
+    await boot(SKY, withLunch);
+    const lunch = await item("700", "2026-11-12");
+    expect(lunch).toEqual({
+      id: "700", date: "2026-11-12", version: expect.stringMatching(/^[0-9a-f]{16}$/), title: "Lunch",
+      start: "2026-11-12T12:00:00-08:00", end: "2026-11-12T13:00:00-08:00", allDay: false, location: "Cafe",
+      profiles: ["Parent One"], recurring: false, editable: true,
+    });
+    expect(google.seen.filter((s) => s.host !== "oauth2.googleapis.com")).toEqual([]);
+  });
+
+  it("gives an occurrence of a repeating event its own date and marks it repeating (fails if date came from UTC)", async () => {
+    await boot(SKY);
+    const res = await send("GET", "/app/events?from=2026-11-09&to=2026-11-09");
+    const practice = res.json().items.find((e: any) => e.id === SERIES);
+    expect(practice).toMatchObject({ date: "2026-11-09", recurring: true, editable: true });
+  });
+
+  it("a feed's event is listed but not editable (fails if editable ignored the source)", async () => {
+    await boot(SKY, (f) => f.written.push({ ...LUNCH, id: "701", attributes: { ...LUNCH.attributes, source: "feed" } }));
+    expect((await item("701", "2026-11-12")).editable).toBe(false);
+  });
+});
+
+describe("skylight backend: edit and delete", () => {
+  it("a person's edit goes to Skylight, with wall-clock times and people by name (fails if the route still answered unsupported)", async () => {
+    await boot(SKY, withLunch);
+    const lunch = await item("700", "2026-11-12");
+    const changes = { title: "Late lunch", start: "2026-11-12T13:00", end: "2026-11-12T14:00", people: [] };
+    const preview = await send("POST", "/app/events/preview", { json: { action: "update", ref: refOf(lunch), changes } });
+    expect(preview.status, preview.text).toBe(200);
+    expect(preview.json().data).toMatchObject({ event: { title: "Lunch" }, changes: { title: "Late lunch", profiles: [] } });
+    expect(fake.updates).toEqual([]);
+    const res = await send("POST", "/app/events/commit", { json: { action: "update", ref: refOf(lunch), changes } });
+    expect(res.status, res.text).toBe(200);
+    expect(res.json()).toMatchObject({ ok: true, data: { event: { title: "Late lunch" }, confirmed: true } });
+    expect(fake.updates).toHaveLength(1);
+    expect(fake.updates[0]!.body).toMatchObject({ summary: "Late lunch", starts_at: "2026-11-12T13:00:00.000-08:00", ends_at: "2026-11-12T14:00:00.000-08:00", category_ids: [] });
+    expect(googleWrites()).toEqual([]);
+  });
+
+  it.each(["update", "delete"])("the display may %s on Skylight (fails if the display were still create-only there)", async (action) => {
+    await boot(SKY, withLunch);
+    const lunch = await item("700", "2026-11-12", true);
+    const json = action === "update" ? { action, ref: refOf(lunch), changes: { title: "Moved" } } : { action, ref: refOf(lunch) };
+    const res = await send("POST", "/app/events/commit", { display: true, json });
+    expect(res.status, res.text).toBe(200);
+    expect(action === "update" ? fake.updates.length : fake.deletes.length).toBe(1);
+    expect(audit()).toEqual([{ mantel: "calendar-write", action, backend: "skylight", outcome: "ok", user: "display" }]);
+    expect(logs.join("\n")).not.toContain("Lunch");
+  });
+
+  it("a repeating event needs a scope, and the scope given is the scope sent (fails if a scope were guessed)", async () => {
+    await boot(SKY);
+    const practice = await item(SERIES, "2026-11-09");
+    const none = await send("POST", "/app/events/commit", { json: { action: "delete", ref: refOf(practice) } });
+    expect(none.status).toBe(409);
+    expect(none.json().error.code).toBe("scope_required");
+    expect(fake.deletes).toEqual([]);
+    const all = await send("POST", "/app/events/commit", { json: { action: "delete", ref: refOf(practice), scope: "all" } });
+    expect(all.status, all.text).toBe(200);
+    expect(fake.deletes).toEqual([{ id: SERIES, applyTo: "all" }]);
+  });
+
+  it.each([
+    ["stale", 409],
+    ["not_found", 404],
+    ["bad_input", 400],
+  ])("maps %s to its HTTP status and writes nothing (fails if the table lost it)", async (code, status) => {
+    await boot(SKY, withLunch);
+    const lunch = await item("700", "2026-11-12");
+    const ref = code === "stale" ? { ...refOf(lunch), version: "0000000000000000" } : code === "not_found" ? { ...refOf(lunch), id: "799" } : refOf(lunch);
+    const changes = code === "bad_input" ? { notes: "not offered" } : { title: "x" };
+    const res = await send("POST", "/app/events/commit", { json: { action: "update", ref, changes } });
+    expect(res.status, res.text).toBe(status);
+    expect(res.json().error.code).toBe(code);
+    expect(fake.updates).toEqual([]);
+  });
+
+  it("an edit without a ref is a bad request, not a write (fails if a missing ref reached the library)", async () => {
+    await boot(SKY, withLunch);
+    const res = await send("POST", "/app/events/commit", { json: { action: "update", eventId: "700", version: "y", changes: { title: "x" } } });
+    expect(res.status).toBe(400);
+    // Refused by Mantel before Skylight is asked anything.
+    expect(res.json().error.code).toBe("bad_request");
+    expect(fake.apiCalls().filter((c) => c.path.endsWith("/calendar_events"))).toEqual([]);
+    expect(fake.updates).toEqual([]);
+  });
+});
