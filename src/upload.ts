@@ -72,6 +72,8 @@ export interface UploadOptions {
   now?: () => Date;
   /** Called after a photo is in place (the slideshow rescans). */
   onAdded?: () => void;
+  /** The one converter lock, shared with USB imports (src/usb.ts). Made here when not given. */
+  adder?: PhotoAdder;
   log?: (message: string) => void;
 }
 
@@ -98,69 +100,117 @@ function hostOnly(header: string | undefined): string {
   return h.split(":")[0] ?? "";
 }
 
+/**
+ * Puts one photo into the wall's folder, converted. Shared by phone uploads and USB imports so both follow
+ * the same rules and only one photo is converted at a time, whichever way it came (one `busy` for both).
+ * `source` is read only; nothing is written next to it.
+ */
+export class PhotoAdder {
+  private working = false;
+  constructor(private readonly o: Pick<UploadOptions, "dir" | "convert" | "minFreeBytes" | "freeBytes" | "now" | "onAdded" | "log">) {}
+
+  get busy(): boolean {
+    return this.working;
+  }
+
+  /** Takes the lock, or false when another photo is being added. */
+  claim(): boolean {
+    if (this.working) return false;
+    this.working = true;
+    return true;
+  }
+
+  release(): void {
+    this.working = false;
+  }
+
+  /** Free space where photos land is above the floor. */
+  async roomLeft(): Promise<boolean> {
+    const free = await (this.o.freeBytes ?? defaultFree)(this.o.dir).catch(() => 0);
+    return free >= (this.o.minFreeBytes ?? MIN_FREE_BYTES);
+  }
+
+  /**
+   * Converts `source` (already judged to be `kind` by its bytes) into `<prefix>-<time>-<6 hex>.jpg` with its small
+   * copy, through hidden temp names. The caller holds the lock. Returns the new name, or "unreadable".
+   */
+  async add(source: string, kind: ImageKind, prefix: "upload" | "usb"): Promise<string | "unreadable"> {
+    const convert = this.o.convert ?? imageMagickConverter();
+    const name = `${prefix}-${stamp((this.o.now ?? (() => new Date()))())}-${randomBytes(3).toString("hex")}.jpg`;
+    const photoTemp = path.join(this.o.dir, `.tmp-${randomBytes(6).toString("hex")}.jpg`);
+    const thumbs = path.join(this.o.dir, THUMBS_DIR);
+    const thumbTemp = path.join(thumbs, `.tmp-${randomBytes(6).toString("hex")}.jpg`);
+    try {
+      try {
+        await convert(`${kind}:${source}`, photoTemp, { maxEdge: MAX_EDGE, quality: QUALITY });
+      } catch {
+        this.o.log?.(`${prefix}: a photo could not be converted`);
+        return "unreadable";
+      }
+      // The thumbnail first, so the Photos grid has it when the photo appears. A failed one is not
+      // a failed add: the grid falls back to the full picture.
+      try {
+        await mkdir(thumbs, { recursive: true });
+        await convert(`jpeg:${photoTemp}`, thumbTemp, { maxEdge: THUMB_EDGE, quality: THUMB_QUALITY });
+        await rename(thumbTemp, path.join(thumbs, name));
+      } catch {
+        this.o.log?.(`${prefix}: no thumbnail for a photo`);
+      }
+      await rename(photoTemp, path.join(this.o.dir, name));
+      this.o.log?.(`${prefix}: added ${name}`);
+      this.o.onAdded?.();
+      return name;
+    } finally {
+      await unlink(photoTemp).catch(() => {});
+      await unlink(thumbTemp).catch(() => {});
+    }
+  }
+}
+
 export class Uploads {
-  private busy = false;
-  constructor(private readonly o: UploadOptions) {}
+  private readonly adder: PhotoAdder;
+  constructor(private readonly o: UploadOptions) {
+    this.adder = o.adder ?? new PhotoAdder(o);
+  }
 
   /** Reads one photo from the request body and adds it. Never throws. */
   async accept(req: http.IncomingMessage): Promise<Reply> {
     const max = this.o.maxBytes ?? MAX_UPLOAD_BYTES;
     const declared = Number(req.headers["content-length"]);
     if (Number.isFinite(declared) && declared > max) return drain(req, { status: 413, body: { error: "too_big" } });
-    if (this.busy) return drain(req, { status: 503, body: { error: "busy" } });
-    this.busy = true;
+    if (!this.adder.claim()) return drain(req, { status: 503, body: { error: "busy" } });
     const raw = path.join(this.o.dir, `.tmp-up-${randomBytes(6).toString("hex")}`);
-    const temps = [raw];
     try {
-      const free = await (this.o.freeBytes ?? defaultFree)(this.o.dir).catch(() => 0);
-      if (free < (this.o.minFreeBytes ?? MIN_FREE_BYTES)) return drain(req, { status: 507, body: { error: "full" } });
+      if (!(await this.adder.roomLeft())) return drain(req, { status: 507, body: { error: "full" } });
 
       const size = await receive(req, raw, max);
       if (size === "too_big") return { status: 413, body: { error: "too_big" } };
       if (size === 0) return { status: 400, body: { error: "empty" } };
 
-      const handle = await open(raw, "r");
-      const head = Buffer.alloc(16);
-      try {
-        await handle.read(head, 0, 16, 0);
-      } finally {
-        await handle.close();
-      }
-      const kind = detectImage(head);
+      const kind = detectImage(await readHead(raw));
       if (!kind) return { status: 415, body: { error: "not_a_photo" } };
 
-      const convert = this.o.convert ?? imageMagickConverter();
-      const name = `upload-${stamp((this.o.now ?? (() => new Date()))())}-${randomBytes(3).toString("hex")}.jpg`;
-      const photoTemp = path.join(this.o.dir, `.tmp-${randomBytes(6).toString("hex")}.jpg`);
-      temps.push(photoTemp);
-      try {
-        await convert(`${kind}:${raw}`, photoTemp, { maxEdge: MAX_EDGE, quality: QUALITY });
-      } catch {
-        this.o.log?.("upload: a photo could not be converted");
-        return { status: 422, body: { error: "unreadable" } };
-      }
-      // The thumbnail first, so the Photos grid has it when the photo appears. A failed one is not
-      // a failed upload: the grid falls back to the full picture.
-      const thumbs = path.join(this.o.dir, THUMBS_DIR);
-      const thumbTemp = path.join(thumbs, `.tmp-${randomBytes(6).toString("hex")}.jpg`);
-      temps.push(thumbTemp);
-      try {
-        await mkdir(thumbs, { recursive: true });
-        await convert(`jpeg:${photoTemp}`, thumbTemp, { maxEdge: THUMB_EDGE, quality: THUMB_QUALITY });
-        await rename(thumbTemp, path.join(thumbs, name));
-      } catch {
-        this.o.log?.("upload: no thumbnail for a photo");
-      }
-      await rename(photoTemp, path.join(this.o.dir, name));
-      this.o.log?.(`upload: added ${name}`);
-      this.o.onAdded?.();
+      const r = await this.adder.add(raw, kind, "upload");
+      if (r === "unreadable") return { status: 422, body: { error: "unreadable" } };
       return { status: 200, body: { added: 1 } };
     } catch {
       return { status: 500, body: { error: "failed" } };
     } finally {
-      for (const t of temps) await unlink(t).catch(() => {});
-      this.busy = false;
+      await unlink(raw).catch(() => {});
+      this.adder.release();
     }
+  }
+}
+
+/** The first 16 bytes of a file (fewer when it is shorter). */
+export async function readHead(file: string): Promise<Uint8Array> {
+  const handle = await open(file, "r");
+  try {
+    const head = Buffer.alloc(16);
+    const { bytesRead } = await handle.read(head, 0, 16, 0);
+    return head.subarray(0, bytesRead);
+  } finally {
+    await handle.close();
   }
 }
 

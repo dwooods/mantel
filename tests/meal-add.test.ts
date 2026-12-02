@@ -83,6 +83,14 @@ describe("what the wall shows", () => {
     expect(html).toContain('data-meal-act="add-commit"');
   });
 
+  it("from + Add the form is the first step, so it has Close only; from a day's sheet it has Back too (rubric tracker row 6)", () => {
+    const sheet = (fromScreen: boolean) => R.renderMealSheet({ date: TODAY, items: [], index: null, live: "none", step: "add", add: R.mealAddStart(TODAY, TODAY), fromScreen });
+    const head = (h: string) => /<header class="sheet-head">[\s\S]*?<\/header>/.exec(h)![0];
+    expect(head(sheet(true))).not.toContain('data-meal-act="back"');
+    expect(head(sheet(true))).toContain('data-meal-act="close"');
+    expect(head(sheet(false))).toContain('data-meal-act="back"');
+  });
+
   it("a duplicate reads in plain words", () => {
     expect(R.mealProblem("duplicate")).toMatch(/already planned/);
   });

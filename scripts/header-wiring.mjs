@@ -5,8 +5,8 @@
 //   - the bar's arrows and label (the "step") have the same left edge and width on Calendar (Week and Month),
 //     Meals and Photos, and, at Small and Medium, also while away from now with Today showing;
 //     at Large, Today may push the bar left (there is no room to keep its place), but the screens still agree;
-//   - + Add is in the same place everywhere; the header never overflows; the bar's label is never cut,
-//     except a month's name at Large while away from now (no room there);
+//   - + Add is in the same place everywhere; the header never overflows; the bar's label is never cut
+//     (at Large with Today showing, a month's name shortens to "Jan 2027" instead; row 20);
 //   - today's list fits its cell, and when anything still to come is hidden, nothing already over is shown;
 //     every timed event of today is either shown or counted in the note.
 // Exit 0 only if every check holds.
@@ -43,7 +43,9 @@ const TODAY_EVENTS = [
 ];
 const week = {
   today: TODAY, timezone: "America/Los_Angeles",
-  events: { status: "ok", items: [...TODAY_EVENTS, ev("h", "Gym", addDays(TODAY, 1), "07:00", "08:00", 1), ev("i", "Science fair", addDays(TODAY, 2), "16:00", "17:00", 3)] },
+  events: { status: "ok", items: [...TODAY_EVENTS, ev("h", "Gym", addDays(TODAY, 1), "07:00", "08:00", 1), ev("i", "Science fair", addDays(TODAY, 2), "16:00", "17:00", 3),
+    // A full Next week box, so the holiday scene in its corner has cards under it (rubric tracker row 10).
+    ...Array.from({ length: 10 }, (_v, k) => ev("n" + k, "Next thing " + k, addDays(TODAY, 5 + (k % 7)), "09:00", "10:00", k % 4))] },
   meals: { status: "ok", items: Array.from({ length: 14 }, (_v, i) => ({ id: "m" + i, title: "Pasta", dates: [addDays("2026-11-29", i)], category: "Dinner", people: [] })) },
   profiles: { status: "ok", items: P.map(([name, color], i) => ({ id: "p" + i, name, color })) },
   labels: { status: "ok", items: [] }, chores: { status: "ok", items: [] }, sources: { skylight: "ok", google: "ok" },
@@ -111,6 +113,13 @@ const header = (p) => p.evaluate(() => {
     over: head.scrollWidth > head.clientWidth + 1 || [...head.querySelectorAll("#pviews .seg, #pweek .week-step, #pweek .btn, #addbtn")].filter((e) => !e.hidden)
       .map((e) => e.getBoundingClientRect()).some((b, i, all) => i > 0 && b.left < all[i - 1].right - 1),
     today: !!document.querySelector('#pweek [data-week="today"], #pweek [data-month="today"]'),
+    // A holiday scene that shows never covers a card, a bar or a day's number (rubric tracker row 10).
+    themeOver: ["ptheme-left", "ptheme-right"].map((id) => document.getElementById(id))
+      .filter((s) => getComputedStyle(s).display !== "none" && getComputedStyle(s).visibility !== "hidden")
+      .flatMap((s) => { const a = s.getBoundingClientRect(); return [...document.querySelectorAll("#pview .evs li, #pview .mlist li, #pview .mbar, #pview .mnum-n, #pview .meals-line, #pview .meal-list li")]
+        .filter((e) => { const b = e.getBoundingClientRect(); return Math.min(a.right, b.right) - Math.max(a.left, b.left) > 2 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 2; })
+        .map((e) => `${s.id} over "${e.textContent.trim().slice(0, 20)}"`); }),
+    themeShown: ["ptheme-left", "ptheme-right"].filter((id) => { const s = document.getElementById(id); return getComputedStyle(s).display !== "none" && getComputedStyle(s).visibility !== "hidden"; }).length,
   };
 });
 const tap = async (p, sel) => { await p.click(sel); await wait(900); };
@@ -136,10 +145,14 @@ for (const size of ["small", "medium", "large"]) {
   if (size !== "large") check(same([...now, ...away]), `${size}: and stays there with Today showing (${away.map((k) => `${k} ${seen[k].step}`).join("; ")})`);
   check(Object.values(seen).every((s) => JSON.stringify(s.add) === JSON.stringify(seen.week.add)), `${size}: + Add in one place`);
   check(Object.values(seen).every((s) => !s.over), `${size}: the header never overflows or overlaps (${Object.keys(seen).filter((k) => seen[k].over).join(", ") || "none"})`);
-  // At Large with Today showing, the label may shorten: a month name ("January 2027") is cut, a week of one
-  // month ("Dec 6 – 12") still fits.
-  const labelled = size === "large" ? [...now, "weekAway", "weekAway2"] : [...now, ...away];
+  // No label is ever cut (rubric tracker row 20): at Large with Today showing a month's name may shorten to
+  // "Jan 2027", never "Januar…"; elsewhere it stays in full.
+  const labelled = [...now, ...away];
   check(labelled.every((k) => !seen[k].cut), `${size}: no cut label (${labelled.filter((k) => seen[k].cut).map((k) => seen[k].label).join(", ") || "none"})`);
+  check(seen.monthAway.label === "January 2027" || (size === "large" && seen.monthAway.label === "Jan 2027"), `${size}: the month away reads in full, or short only at Large ("${seen.monthAway.label}")`);
+  check(Object.values(seen).every((s) => s.themeOver.length === 0), `${size}: no holiday scene covers a card (${Object.values(seen).flatMap((s) => s.themeOver).join("; ") || "none"})`);
+  check(seen.month.themeShown === 2, `${size}: Month still shows both scenes (${seen.month.themeShown})`);
+  check(seen.month.label === "December 2026", `${size}: this month reads in full ("${seen.month.label}")`);
 }
 
 await startServer("medium");

@@ -54,8 +54,39 @@ describe("what the page asks of the screen", () => {
   it("a wake it has not seen (a touch) brings the panel back instead of turning the screen off again", () => {
     expect(R.screenAction("sleep", { power: "on", wakes: 3 }, 2)).toEqual({ wake: true, request: null });
   });
+  it("a request that failed is not sent again for a minute; a different or successful one is", () => {
+    const t = 1_000_000;
+    const failedOn = { request: "on", at: t, ok: false };
+    expect(R.screenAskDue(null, "on", t)).toBe(true);
+    expect(R.screenAskDue(failedOn, "on", t + 5_000)).toBe(false);
+    expect(R.screenAskDue(failedOn, "on", t + R.SCREEN_RETRY_MS - 1)).toBe(false);
+    expect(R.screenAskDue(failedOn, "on", t + R.SCREEN_RETRY_MS)).toBe(true);
+    expect(R.screenAskDue(failedOn, "off", t + 5_000)).toBe(true);
+    expect(R.screenAskDue({ request: "on", at: t, ok: true }, "on", t + 5_000)).toBe(true);
+  });
   it("on its first answer it has seen nothing yet, so it does not wake", () => {
     expect(R.screenAction("sleep", { power: "off", wakes: 5 }, null)).toEqual({ wake: false, request: null });
+  });
+});
+
+describe("the wakes count the page holds", () => {
+  it("is set by the first answer, and kept while the service's count is the same or higher", () => {
+    expect(R.screenSeen(null, { power: "off", wakes: 5 })).toBe(5);
+    expect(R.screenSeen(2, { power: "on", wakes: 2 })).toBe(2);
+    expect(R.screenSeen(2, { power: "on", wakes: 3 })).toBe(2);
+  });
+  it("goes back to 0 when the service's count is lower (the service started again by itself)", () => {
+    expect(R.screenSeen(3, { power: "off", wakes: 0 })).toBe(0);
+    expect(R.screenSeen(3, { power: "on", wakes: 1 })).toBe(0);
+  });
+  it("a touch after the service started again wakes the panel, and is not answered with an off", () => {
+    // The page held 3 from the old service; the new one has counted one touch.
+    const status = { power: "on", wakes: 1 };
+    expect(R.screenAction("sleep", status, R.screenSeen(3, status))).toEqual({ wake: true, request: null });
+  });
+  it("an answer with no count changes nothing", () => {
+    expect(R.screenSeen(3, null)).toBe(3);
+    expect(R.screenSeen(null, {})).toBe(null);
   });
 });
 
@@ -66,6 +97,9 @@ describe("the page's wiring (source checks; behaviour in scripts/screen-wiring.m
     const first = src.indexOf("setMode(first);");
     expect(first).toBeGreaterThan(-1);
     expect(src.indexOf("screenReady = true;", first)).toBeGreaterThan(first);
+  });
+  it("takes its wakes count through screenSeen on every answer", () => {
+    expect(src).toContain("state.screenWakes = R.screenSeen(state.screenWakes, status);");
   });
   it("every off carries the wakes the page has seen, so a touch is never undone", () => {
     expect(src).toContain('act.request === "off" ? "?seen=" + state.screenWakes : ""');

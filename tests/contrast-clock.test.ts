@@ -106,6 +106,12 @@ describe("criterion 5: secondary text keeps 4.5:1 on every surface it sits on (w
     }
   });
 
+  it("the now line's red reads at 4.5:1 as text on today's tint and white on it (fails at the old #c8372d, 4.2:1 on the tint)", () => {
+    const now = hex(/--now:\s*(#[0-9a-fA-F]{6})/.exec(CSS)![1]!);
+    expect(ratio(now, TINT), "now time on today's tint").toBeGreaterThanOrEqual(4.5);
+    expect(ratio(WHITE, now), "white time on the now pill").toBeGreaterThanOrEqual(4.5);
+  });
+
   it("an empty meal day says so in the secondary colour, not a paler grey (fails at #a3a9b3)", () => {
     const c = prop(".meal-none", "color");
     expect(c === "var(--soft)" || (c !== null && c.startsWith("#") && ratio(hex(c), WHITE) >= 4.5), String(c)).toBe(true);

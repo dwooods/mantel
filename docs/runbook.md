@@ -246,6 +246,23 @@ Pi cannot reach `api.open-meteo.com`. The service file needs the `EnvironmentFil
 After a move, the clock changes at the next weather read (up to 15 minutes) unless you restart the service and reload
 the page. If the coordinates are wrong the clock is wrong with them; `curl` the endpoint and check `tz`.
 
+### After a change to the server's service file
+`deploy/pi/mantel-screensaver.service` is installed by hand, not by `npm run deploy:pi`. Since 2026-12-02 it waits for
+the network at boot (`Wants=` and `After=network-online.target`). To install it, on the Mac:
+```sh
+scp deploy/pi/mantel-screensaver.service pi:/tmp/ && ssh -t pi 'sudo install -m 644 /tmp/mantel-screensaver.service /etc/systemd/system/ && sudo systemctl daemon-reload && systemctl show -p After -p Wants mantel-screensaver.service'
+```
+Both lines should name `network-online.target`. The new order takes effect at the next boot; nothing restarts now.
+
+### Keep the Pi's log across reboots
+Raspberry Pi OS keeps the journal in memory, so a reboot loses everything before it (2026-12-01: the 7:42 PM read
+failure was gone after the 8:46 PM reboot). `deploy/pi/journald-mantel.conf` makes it persistent, capped at 50 MB and
+a month. On the Mac:
+```sh
+scp deploy/pi/journald-mantel.conf pi:/tmp/ && ssh -t pi 'sudo mkdir -p /etc/systemd/journald.conf.d && sudo install -m 644 /tmp/journald-mantel.conf /etc/systemd/journald.conf.d/mantel.conf && sudo systemctl restart systemd-journald && sudo journalctl --flush && ls /var/log/journal'
+```
+The last line should list one folder (the machine's id). To undo: remove the file and restart `systemd-journald`.
+
 ### Make the text bigger or smaller
 On the screen: Settings, Display, Text size (small, medium, large). It scales the panel and the slideshow's corner
 together. `OVERLAY_SCALE` is gone; a leftover line in `/etc/mantel-screensaver.env` is ignored and can be deleted.
@@ -331,8 +348,34 @@ then goes dark with the backlight off. Touch it: within about a second it lights
 The service reads the screen again every 5 seconds; `screen: reads on (was off)` (or the reverse) means the screen changed without it, or its last reading was wrong. Seen once on 2026-11-28 just after a deploy restart: a lit screen read "off", and until this re-read the wall stayed lit through sleep hours.
 
 If the screen stays dark: from ssh, `export XDG_RUNTIME_DIR=/run/user/$(id -u) WAYLAND_DISPLAY=wayland-0; wlopm --on '*'`.
+
+If the log says `screen: asked on, still reads off` (or off, still reads on) while the wall is lit: a Raspberry Pi Connect screen-sharing session probably holds the screen. Close it (Disconnect); the service tries again at most once a minute, so the screen comes right within about two minutes. Connect shows the desktop whether or not the monitor is on, so ask what the wall itself shows.
 To go back to the black page: `systemctl --user disable --now mantel-screen.service` (the page carries on without it).
 If the page stops asking for two minutes while the screen is off, the service turns the screen on by itself.
+
+### The wall is white, or its page is gone (the browser watchdog)
+Found 2026-12-01: the wall page's renderer died and Chromium showed a white window for hours. The screen service
+notices that the page has stopped asking about the screen (it asks every few seconds, lit or dark) and, when a restart
+command is set, restarts the browser after two minutes of silence. Without the command it only logs
+`kiosk: the wall page has been silent for ... s; no restart command is set`.
+
+Set it up once. On the Mac, inside the repo:
+```sh
+scp deploy/pi/mantel-kiosk-restart.sh pi:bin/ && scp deploy/pi/mantel-screen.service pi:.config/systemd/user/
+```
+Try the restart by hand first, on the Pi (over ssh is fine): the wall should close and come back within about 15 seconds.
+```sh
+chmod +x ~/bin/mantel-kiosk-restart.sh && WAYLAND_DISPLAY=wayland-0 ~/bin/mantel-kiosk-restart.sh
+```
+Only when that works, turn the watchdog on, on the Pi: remove the `#` from the `MANTEL_KIOSK_RESTART` line, then reload.
+```sh
+sed -i 's/^#Environment=MANTEL_KIOSK_RESTART/Environment=MANTEL_KIOSK_RESTART/' ~/.config/systemd/user/mantel-screen.service
+systemctl --user daemon-reload && systemctl --user restart mantel-screen.service
+```
+After a restart the log shows `kiosk: ... restarting the browser (try 1)` and, once the new page is up,
+`kiosk: the wall page is asking again`. A page that does not come back is tried again after 10, 20, 40 and then every
+60 minutes, never in a tight loop. The script turns the screen on before it starts the browser (started with the screen off, Chromium comes up as a window with tabs, not full screen), so at night the wall lights for a few seconds; the page then turns it off again. To turn it off, put the `#` back and reload. The restarted browser runs in its own
+unit (`systemctl --user list-units 'mantel-kiosk-*'`), so a deploy's restart of the screen service does not close it.
 
 ### Emoji show as empty boxes
 Chromium on the Pi needs a colour emoji font, or an event title like "Birthday 🎂" ends in a box. Once, on the Pi:
@@ -342,9 +385,21 @@ sudo apt install -y fonts-noto-color-emoji
 Chromium loads fonts when it starts: the emoji appear after the 3 AM reload, or at once after `sudo reboot`.
 
 ### Read the calendar now
-Settings, Display, Status: **Read now** beside "Last read" asks the Pi to read the calendar at once (the regular
+Settings, Display, Status: **Check now** beside the calendar's status ("Up to date, read at 7:06 AM") asks the Pi to read the calendar at once (the regular
 read is every five minutes). The Pi reads at most once in 30 seconds however often it is tapped; a read already under
 way is waited for. If the read fails the wall says so and keeps the last week it read.
+
+### The USB picker says there is no stick, or a photo will not add
+1. **Is it mounted, read-only, where the server looks?** `ssh pi 'findmnt -l -o TARGET,FSTYPE,OPTIONS | grep /media/'`.
+   Expect one line per stick at `/media/<id>` with `ro`. A stick at `/media/<desktop user>/<id>` means the udev rule
+   or udisks reload did not take (README, "Photos from a USB stick"); NTFS sticks are not covered.
+2. **Is USB import on?** `ssh pi 'journalctl -u mantel-screensaver.service -b --no-pager | grep usb:'` should show
+   `usb: photos from sticks under /media`. If not, `MANTEL_USB_ROOT=/media` is missing from `/etc/mantel-screensaver.env`.
+3. **Can the service see it?** `ssh pi 'sudo -u mantel ls /media'`. A stick mounted after the service started should
+   show in the open picker within a few seconds (it watches while it says "Waiting for a stick"); if it only shows after `sudo systemctl restart mantel-screensaver.service`,
+   the mount is not reaching the service's namespace (note it in the build log).
+4. **One photo marked with a cross:** the photo's bytes are not a JPEG, PNG or HEIC, or ImageMagick could not read it.
+   "Out of room" is the 2 GB free-space floor, the same as phone uploads.
 
 ### Not yet checked on the Pi
 Seen working on the Pi on 2026-11-15: the calendar with the real service token, the settings file under systemd,

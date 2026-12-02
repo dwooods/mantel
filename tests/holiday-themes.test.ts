@@ -68,8 +68,8 @@ describe("the switch", () => {
   });
   it("sits on Settings, Display", () => {
     const html = R.renderSettings({ ...DEFAULTS }, { week: {}, photos: 0, persistent: true }, "display") as string;
-    expect(html).toContain('data-set="themes" data-value="false" role="switch" aria-checked="true"');
-    expect(R.renderSettings({ ...DEFAULTS, themes: false }, { week: {}, photos: 0, persistent: true }, "display")).toContain('data-set="themes" data-value="true" role="switch" aria-checked="false"');
+    expect(html).toContain('class="seg-btn on" data-set="themes" data-value="true" aria-pressed="true">On');
+    expect(R.renderSettings({ ...DEFAULTS, themes: false }, { week: {}, photos: 0, persistent: true }, "display")).toContain('class="seg-btn on" data-set="themes" data-value="false" aria-pressed="true">Off');
   });
   it("the page draws a theme only on Calendar and Meals, only when the setting is on", () => {
     const src = readFileSync("public/panel.mjs", "utf8");
@@ -89,6 +89,26 @@ describe("the switch", () => {
     expect(css).toContain("#panel[data-theme][data-theme-month] #ptheme-left { left: 0;");
     expect(css).not.toMatch(/#panel\[data-theme\] #ptheme-left\b/);
     expect(css).toMatch(/#panel\[data-theme\] #ptheme-edge \{ display: block;/);
+  });
+
+  it("the scenes are small and sit under the sheets (rubric tracker row 10 and C11; fails at the old 15.5em or z-index 5)", () => {
+    const css = readFileSync("public/panel.css", "utf8");
+    const rule = /#panel\[data-theme\] #ptheme-right, #panel\[data-theme\]\[data-theme-month\] #ptheme-left \{([^}]*)\}/.exec(css)![1]!;
+    expect(Number(/width:\s*([\d.]+)em/.exec(rule)![1])).toBeLessThanOrEqual(8.5);
+    const sheetZ = Number(/#sheet \{[^}]*z-index:\s*(\d+)/.exec(css)![1]);
+    expect(Number(/z-index:\s*(\d+)/.exec(rule)![1])).toBeLessThan(sheetZ);
+    expect(Number(/#ptheme-edge \{[^}]*z-index:\s*(\d+)/.exec(css)![1])).toBeLessThan(sheetZ);
+    // Same stacking context as the sheet, or the z-indexes would not compare.
+    const html = readFileSync("public/index.html", "utf8");
+    expect(html.indexOf('id="sheet"')).toBeGreaterThan(-1);
+  });
+
+  it("after each draw the page hides a scene that would cover a card (rubric tracker row 10)", () => {
+    const fn = readFileSync("public/panel.mjs", "utf8");
+    expect(fn.match(/clearTheme\(\);/g)!.length).toBeGreaterThanOrEqual(3);
+    expect(fn).toMatch(/fitDays\(\);\s*clearTheme\(\);/);
+    expect(fn).toMatch(/fitMonth\(\);\s*clearTheme\(\);/);
+    expect(readFileSync("public/panel.css", "utf8")).toContain(".ptheme.ptheme-off { visibility: hidden; }");
   });
 });
 

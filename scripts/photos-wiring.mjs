@@ -147,7 +147,7 @@ const ON = { on: true, url: URL_, name: "raspberrypi.local:8789", qr: QR, wifi: 
   check(p.window.document.activeElement === btn, "(control) the button holds focus before the tap");
   btn.dispatchEvent(new p.window.MouseEvent("click", { bubbles: true }));
   await wait(40);
-  check(!p.$("#sheet").hidden && /Reading the wall's address/.test(p.$("#sheet").textContent), "the sheet opens with the loading line");
+  check(!p.$("#sheet").hidden && /Getting the code ready/.test(p.$("#sheet").textContent), "the sheet opens with the loading line");
   await wait(300);
   p.box.delay = 0;
   check(p.box.infoAsks === asksBefore + 1, "opening reads the address afresh");

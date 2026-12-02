@@ -68,6 +68,8 @@ const state = {
   // Which page of Photos is shown (0 is the newest).
   photoPage: 0,
   phone: null,
+  // The USB picker (Photos > + Add > From a USB stick), or null.
+  usb: null,
   // The "Add photos" step (Photos > + Add, when there is more than one way), or false.
   photosAdd: false,
   // The day sheet: one day's events, read fresh when it opens. Each event's ref (id, date,
@@ -364,10 +366,156 @@ function openPhotosAdd() {
   if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
   if (uploadOn && usbOn) { state.photosAdd = true; drawAdd(); }
   else if (uploadOn) void openPhone();
+  else if (usbOn) void openUsb();
 }
 function onPhotosAdd(d) {
   if (d.photosAdd === "close") { state.photosAdd = false; drawAdd(); return; }
   if (d.photosAdd === "phone") { state.photosAdd = false; void openPhone(true); }
+  if (d.photosAdd === "usb") { state.photosAdd = false; void openUsb(true); }
+}
+
+// From a USB stick (step 4, David 2026-11-29): nothing pops up when a stick goes in; + Add > From a USB stick opens
+// a picker of the stick's photos. Every answer the page acts on is checked against the sheet still being this one,
+// so a sheet closed mid-way drops what comes back (and an import in progress stops after the photo it is on).
+async function usbGet(url) {
+  try {
+    const r = await fetch(url, { cache: "no-store" });
+    return { status: r.status, body: r.ok ? await r.json() : null };
+  } catch {
+    return { status: 0, body: null };
+  }
+}
+const KEY16 = /^[0-9a-f]{16}$/;
+async function openUsb(fromStep) {
+  if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
+  const u = R.newUsbImport(fromStep === true);
+  state.usb = u;
+  drawAdd();
+  await lookForSticks(u);
+}
+async function lookForSticks(u, keep) {
+  u.status = "loading";
+  u.note = null;
+  drawAdd();
+  const r = await usbGet("/api/usb/sticks");
+  if (state.usb !== u) return;
+  const list = r.body && Array.isArray(r.body.sticks) ? r.body.sticks.filter((k) => k && KEY16.test(k.key) && typeof k.label === "string") : null;
+  if (!list) { u.status = "failed"; drawAdd(); return; }
+  u.sticks = list;
+  if (list.length === 0) { u.status = "none"; drawAdd(); watchForStick(u); return; }
+  await readStick(u, list.some((k) => k.key === keep) ? keep : list[0].key);
+}
+// With no stick in, ask every 2 s while this sheet is open and still says "none" (David, 2026-12-01): putting a
+// stick in shows its photos with no tap. Only while the sheet is open, so nothing pops up when a stick goes in.
+const USB_WATCH_MS = 2000;
+function watchForStick(u) {
+  if (u.watching) return;
+  u.watching = true;
+  const tick = async () => {
+    if (state.usb !== u || u.status !== "none") { u.watching = false; return; }
+    const r = await usbGet("/api/usb/sticks");
+    if (state.usb !== u || u.status !== "none") { u.watching = false; return; }
+    const list = r.body && Array.isArray(r.body.sticks) ? r.body.sticks.filter((k) => k && KEY16.test(k.key) && typeof k.label === "string") : null;
+    if (list && list.length) { u.watching = false; u.sticks = list; await readStick(u, list[0].key); return; }
+    setTimeout(tick, USB_WATCH_MS);
+  };
+  setTimeout(tick, USB_WATCH_MS);
+}
+async function readStick(u, key) {
+  u.stick = key;
+  u.status = "reading";
+  u.photos = [];
+  u.page = 0;
+  u.picked = [];
+  u.marks = {};
+  u.note = null;
+  drawAdd();
+  const r = await usbGet(`/api/usb/photos?stick=${key}`);
+  if (state.usb !== u || u.stick !== key) return;
+  const photos = r.body && Array.isArray(r.body.photos) ? r.body.photos.filter((p) => p && KEY16.test(p.id)) : null;
+  if (r.status === 404) { await lookForSticks(u); return; }
+  if (!photos) { u.status = "failed"; drawAdd(); return; }
+  u.photos = photos.map((p) => ({ id: p.id, at: typeof p.at === "number" ? p.at : 0, added: p.added === true }));
+  u.status = photos.length ? "ready" : "empty";
+  drawAdd();
+}
+const sleepMs = (ms) => new Promise((r) => setTimeout(r, ms));
+// One photo per request, so the button counts them; a busy wall (a phone upload converting) is waited for.
+async function importPicked(u) {
+  const ids = u.picked.slice();
+  if (!ids.length || u.busy) return;
+  u.busy = { done: 0, total: ids.length };
+  u.note = null;
+  drawAdd();
+  let ok = 0;
+  let bad = 0;
+  let already = 0;
+  let stop = null;
+  const setAdded = (id) => { const p = u.photos.find((x) => x.id === id); if (p) p.added = true; u.picked = u.picked.filter((x) => x !== id); };
+  for (const id of ids) {
+    let reason = null;
+    for (let tries = 0; ; tries++) {
+      let r;
+      try {
+        r = await fetch("/api/usb/import", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ stick: u.stick, id }) });
+      } catch {
+        r = null;
+      }
+      if (state.usb !== u) return;
+      if (r && r.status === 503 && tries < 60) { await sleepMs(1000); if (state.usb !== u) return; continue; }
+      reason = r && r.ok ? null : r ? r.status : 0;
+      break;
+    }
+    if (reason === null) { ok++; u.marks[id] = "done"; setAdded(id); }
+    // Already on the wall (an old listing, or added from another sheet): not a failure; it is marked so.
+    else if (reason === 409) { already++; setAdded(id); }
+    else if (reason === 507) { stop = "The wall is out of room for photos. Nothing more was added."; break; }
+    else if (reason === 404) { stop = "The USB stick was taken out. Put it back to add the rest."; break; }
+    else { bad++; u.marks[id] = "bad"; }
+    u.busy.done = ok + bad + already;
+    // A long import is the wall working, not the wall left alone: it must not time out to the calendar mid-way.
+    state.lastInput = Date.now();
+    drawAdd();
+  }
+  u.busy = null;
+  if (ok > 0 && show && show.refresh) show.refresh().then(() => { if (state.view === "photos" && state.mode === "panel" && !state.usb) draw(); }, () => {});
+  const was = already === 0 ? "" : already === 1 ? " 1 was already on the wall." : ` ${already} were already on the wall.`;
+  if (!stop && bad === 0) {
+    closeUsb();
+    toast(ok === 0 ? "Those photos are already on the wall." : `Added ${ok === 1 ? "1 photo" : `${ok} photos`}.${was}`);
+    return;
+  }
+  const added = `${ok === 1 ? "Added 1 photo." : ok > 1 ? `Added ${ok} photos.` : ""}${was}`.trim();
+  const why = stop || `${bad === 1 ? "1 photo" : `${bad} photos`} could not be read. Tap them to try again, or Close.`;
+  u.picked = stop ? u.picked : ids.filter((id) => u.marks[id] === "bad");
+  u.note = { bad: true, text: `${added} ${why}`.trim() };
+  drawAdd();
+}
+function onUsb(d) {
+  const u = state.usb;
+  if (d.usb === "close") { closeUsb(); return; }
+  if (d.usb === "back" && u.back) { state.usb = null; state.photosAdd = true; drawAdd(); return; }
+  if (u.busy) return;
+  if (d.usb === "again") { void lookForSticks(u, u.stick); return; }
+  if (d.usbStick && d.usbStick !== u.stick) { void readStick(u, d.usbStick); return; }
+  if (d.usbPhoto) {
+    const id = d.usbPhoto;
+    // Already on the wall: refused, and the sheet says why (David, 2026-12-01).
+    if (u.photos.some((p) => p.id === id && p.added)) { u.note = { bad: false, text: "That photo is already on the wall." }; drawAdd(); return; }
+    if (u.note && !u.note.bad) u.note = null;
+    u.picked = u.picked.includes(id) ? u.picked.filter((x) => x !== id) : [...u.picked, id];
+    if (u.marks[id] === "bad") delete u.marks[id];
+    drawAdd();
+    return;
+  }
+  if (d.usb === "all") { u.picked = u.photos.filter((p) => !p.added && u.marks[p.id] !== "done").map((p) => p.id); u.note = null; drawAdd(); return; }
+  if (d.usb === "none") { u.picked = []; drawAdd(); return; }
+  if (d.usb === "prev" || d.usb === "next") { u.page = Math.max(0, u.page + (d.usb === "next" ? 1 : -1)); drawAdd(); return; }
+  if (d.usb === "add") void importPicked(u);
+}
+function closeUsb() {
+  state.usb = null;
+  drawAdd();
 }
 async function openPhone(fromStep) {
   // The button keeps the browser's focus ring once the sheet closes; let go of it (same look before and after).
@@ -394,7 +542,7 @@ async function refreshUploads() {
   if (on !== uploadOn || usb !== usbOn) {
     uploadOn = on;
     usbOn = usb;
-    if (state.view === "photos" && state.mode === "panel" && !state.phone && !state.photosAdd) draw();
+    if (state.view === "photos" && state.mode === "panel" && !state.phone && !state.photosAdd && !state.usb) draw();
   }
 }
 // Back from the phone sheet returns to the "Add photos" step it came from.
@@ -426,6 +574,7 @@ function drawAdd() {
   const sheet = $("sheet");
   if (state.home) { sheet.hidden = false; sheet.innerHTML = R.renderHome(state.home); return; }
   if (state.phone) { sheet.hidden = false; sheet.innerHTML = R.renderPhoneUpload(state.phone); return; }
+  if (state.usb) { sheet.hidden = false; sheet.innerHTML = R.renderUsbImport(state.usb); return; }
   if (state.photosAdd) { sheet.hidden = false; sheet.innerHTML = R.renderPhotosAdd({ phone: uploadOn, usb: usbOn }); return; }
   sheet.hidden = !state.add && !state.day && !state.meal;
   const d = state.reading.data;
@@ -725,7 +874,7 @@ function onAdd(d) {
   // Close: out to the calendar, nothing changed, from the add sheet and from an edit alike.
   if (d.add === "cancel") { state.add = null; state.day = null; }
   else if (d.add === "edit") { add.step = "form"; add.preview = null; }
-  else if (d.add === "allDay") add.values.allDay = !add.values.allDay;
+  else if (d.add === "allDay") add.values.allDay = d.value === "true";
   else if (d.addCalendar) add.values = R.chooseCalendar(add.values, add.calendars, d.addCalendar);
   else if (d.addPerson) {
     const data = state.reading.data;
@@ -890,6 +1039,7 @@ function drawMonth() {
     : missing ? `<div class="empty">Reading the calendar...</div>`
     : R.emptyCalendar(bad ? bad.state : "unavailable");
   fitMonth();
+  clearTheme();
 }
 
 /** A month day whose list does not fit shows "+N more" instead of the items cut in half. */
@@ -920,6 +1070,25 @@ function fitMonth() {
  * side rail, a pale tint behind the cards, a drawn border along the bottom and a scene in the bottom corners
  * (both in Month, the right one only otherwise); nothing over an event or a control.
  */
+/**
+ * A theme's corner scene never sits on a card (ux-standards section 2; rubric tracker row 10): after the
+ * page is laid out, a scene that would cover an event, a meal, a bar or a day's number is hidden for this
+ * draw. On a full Next week box in Week view the tree goes; in Month it never covers anything at 8.5em.
+ */
+const THEME_CLEAR = ".evs li, .mlist li, .mbar, .mnum-n, .meals-line, .meal-list li, .day-head";
+function clearTheme() {
+  const scenes = ["ptheme-left", "ptheme-right"].map((id) => $(id)).filter(Boolean);
+  for (const s of scenes) s.classList.remove("ptheme-off");
+  if (!panel.dataset.theme) return;
+  const items = [...view.querySelectorAll(THEME_CLEAR)].map((e) => e.getBoundingClientRect());
+  for (const s of scenes) {
+    const a = s.getBoundingClientRect();
+    if (!a.width) continue;
+    const hit = items.some((b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 2 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 2);
+    if (hit) s.classList.add("ptheme-off");
+  }
+}
+
 function drawTheme(today) {
   const t = state.settings.themes !== false && (state.view === "calendar" || state.view === "meals") ? R.themeFor(today) : null;
   if (t) {
@@ -936,6 +1105,16 @@ function drawTheme(today) {
   if ($("rail-theme").innerHTML !== rail) $("rail-theme").innerHTML = rail;
 }
 
+/**
+ * A month's name that does not fit the bar (at Large with Today showing) becomes its short form,
+ * "Jan 2027", instead of being cut to "Januar…" (rubric tracker row 20). Measured, so it changes only
+ * when the full name truly does not fit.
+ */
+function shortenMonthName() {
+  const el = document.querySelector("#pweek .month-name[data-short]");
+  if (el && el.scrollWidth > el.clientWidth + 1) el.textContent = el.dataset.short;
+}
+
 function draw() {
   // The week bar sits in the header on the calendar, so it takes no height from the grid.
   const b = weekBasis();
@@ -947,6 +1126,7 @@ function draw() {
   $("pweek").innerHTML = monthShown() ? R.monthBar(b.today, b.weekStart, state.monthOffset)
     : state.view === "calendar" || state.view === "meals" ? R.weekBar(b.today, b.weekStart, state.weekOffset, state.weekPick)
     : ph ? R.photosBar(state.photoPage, ph.pages) : "";
+  shortenMonthName();
   // One header for both screens (David, 2026-11-24): the week bar and the add button sit in the same
   // places on Calendar and Meals; on Meals the same button adds a meal.
   const addbtn = $("addbtn");
@@ -975,12 +1155,14 @@ function draw() {
       : R.emptyCalendar(shownReading.state);
     view.innerHTML = body;
     fitDays();
+    clearTheme();
   }
   else if (state.view === "meals") {
     view.innerHTML = state.weekOffset === 0 ? R.renderMeals(data, state.settings)
       : !shownReading ? `<div class="empty">Reading the meals...</div>`
       : shownReading.data ? R.renderMeals(shownReading.data, state.settings, state.weekOffset)
       : R.emptyCalendar(shownReading.state);
+    clearTheme();
   }
   else if (state.view === "photos") view.innerHTML = photosHtml(ph || photosState());
   else if (state.view === "weather") {
@@ -1030,11 +1212,15 @@ function tick() {
   state.wasInWindow = inWindow;
   // Left alone, the panel goes back to this week's calendar.
   // Week or Month stays as chosen (David, 2026-11-27); the month goes back to this one.
-  if (state.mode === "panel" && idleMs >= idleLimitMs && (state.view !== "calendar" || state.weekOffset !== 0 || state.monthOffset !== 0 || state.weekPick || state.add || state.day || state.meal)) {
+  if (state.mode === "panel" && idleMs >= idleLimitMs && (state.view !== "calendar" || state.weekOffset !== 0 || state.monthOffset !== 0 || state.weekPick || state.add || state.day || state.meal || state.usb || state.phone || state.photosAdd)) {
     state.weekPick = null;
     state.add = null;
     state.day = null;
     state.meal = null;
+    // The Photos sheets go too, or they would stay up over the calendar (a USB import in progress keeps the wall awake, below).
+    state.usb = null;
+    state.phone = null;
+    state.photosAdd = false;
     drawAdd();
     state.view = "calendar";
     state.weekOffset = 0;
@@ -1048,7 +1234,7 @@ function tick() {
     void syncScreen();
   }
   // Once a night, while the screen is dark, the page reloads itself (a guard against slow growth).
-  const busy = Boolean(state.add || state.day || state.meal || state.weekPick);
+  const busy = Boolean(state.add || state.day || state.meal || state.weekPick || state.usb);
   if (R.nightlyReloadDue(pageLoadedAt, now, state.mode, busy)) location.reload();
 }
 
@@ -1079,6 +1265,8 @@ panel.addEventListener("click", (event) => {
     if (t && panel.contains(t)) { if (t.dataset.phone === "close") closePhone(); else if (t.dataset.phone === "back" && state.phone.back) backPhone(); }
     return;
   }
+  // So does the USB picker.
+  if (state.usb) { if (t && panel.contains(t)) onUsb(t.dataset); return; }
   // So does the "Add photos" step.
   if (state.photosAdd) { if (t && panel.contains(t)) onPhotosAdd(t.dataset); return; }
   // A tap on the add sheet away from any button closes Where's type-ahead list.
@@ -1307,6 +1495,8 @@ let screenBusy = false;
 // Not before the page has settled its first mode: a reload at night must never light the screen.
 let screenReady = false;
 let screenAskedAt = 0;
+// The last switch the page asked for: {request, at, ok}. A failed one waits SCREEN_RETRY_MS to be re-sent.
+let screenLastAsk = null;
 
 async function syncScreen() {
   if (screenBusy || !screenReady) return;
@@ -1316,20 +1506,22 @@ async function syncScreen() {
     const r = await fetch(SCREEN + "/screen", { cache: "no-store" });
     if (!r.ok) return;
     const status = await r.json();
-    // The first answer sets the count: wakes before this page loaded are not this page's to act on.
-    if (state.screenWakes === null) state.screenWakes = status.wakes;
+    // The first answer sets the count; a service that started again by itself sets it back to 0.
+    state.screenWakes = R.screenSeen(state.screenWakes, status);
     const act = R.screenAction(state.mode, status, state.screenWakes);
     if (act.wake) {
       state.screenWakes = status.wakes;
+      screenLastAsk = null;
       // A touch woke the screen; the browser may never have seen it. The next touch, a moment later,
       // must not press whatever is under the finger.
       state.lastInput = Date.now();
       if (state.mode === "show" || state.mode === "sleep") wakePanel(1500);
       return;
     }
-    if (act.request) {
+    if (act.request && R.screenAskDue(screenLastAsk, act.request, Date.now())) {
       const q = act.request === "off" ? "?seen=" + state.screenWakes : "";
-      await fetch(SCREEN + "/screen/" + act.request + q, { method: "POST", cache: "no-store" });
+      const sent = await fetch(SCREEN + "/screen/" + act.request + q, { method: "POST", cache: "no-store" });
+      screenLastAsk = { request: act.request, at: Date.now(), ok: sent.ok };
     }
   } catch {
     // Not there: the black page is the fallback.
@@ -1353,6 +1545,8 @@ function sleepNow() {
   state.meal = null;
   drawAdd();
   setMode("sleep");
+  // A person pressed Sleep: ask now, even if an off failed a moment ago.
+  screenLastAsk = null;
   void syncScreen();
 }
 document.addEventListener("pointerdown", onInput, true);
@@ -1372,6 +1566,18 @@ document.addEventListener("keydown", (e) => {
   }
   if (state.photosAdd && state.mode === "panel") {
     if (e.key === "Escape") { e.preventDefault(); state.photosAdd = false; drawAdd(); }
+    return;
+  }
+  // The USB picker: Escape is Back when it came from the "Add photos" step, else Close; the arrow keys turn its pages.
+  if (state.usb && state.mode === "panel") {
+    const u = state.usb;
+    if (e.key === "Escape") { e.preventDefault(); onUsb({ usb: u.back ? "back" : "close" }); }
+    else if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && u.status === "ready" && !u.busy) {
+      e.preventDefault();
+      const pages = Math.ceil(u.photos.length / R.USB_PAGE);
+      const next = u.page + (e.key === "ArrowRight" ? 1 : -1);
+      if (next >= 0 && next < pages) { u.page = next; drawAdd(); }
+    }
     return;
   }
   if (state.home && state.mode === "panel" && !e.ctrlKey && !e.metaKey && !e.altKey) {
@@ -1410,7 +1616,7 @@ document.addEventListener("keydown", (e) => {
     if (e.key === "ArrowRight") { e.preventDefault(); goWeek(1); return; }
   }
   // And on Photos they turn the page.
-  if (!state.add && !state.phone && !state.photosAdd && state.mode === "panel" && state.view === "photos" && !e.ctrlKey && !e.metaKey && !e.altKey) {
+  if (!state.add && !state.phone && !state.photosAdd && !state.usb && state.mode === "panel" && state.view === "photos" && !e.ctrlKey && !e.metaKey && !e.altKey) {
     if (e.key === "ArrowLeft") { e.preventDefault(); goPhotosPage(-1); return; }
     if (e.key === "ArrowRight") { e.preventDefault(); goPhotosPage(1); return; }
   }
@@ -1446,7 +1652,7 @@ document.addEventListener("keydown", (e) => {
 // ends a swipe is swallowed, so it does not also open the day it ended on.
 let swipeFrom = null;
 view.addEventListener("pointerdown", (e) => {
-  const here = (state.view === "calendar" && !state.add && !state.day && !state.meal) || (state.view === "photos" && !state.phone && !state.photosAdd);
+  const here = (state.view === "calendar" && !state.add && !state.day && !state.meal) || (state.view === "photos" && !state.phone && !state.photosAdd && !state.usb);
   swipeFrom = here && e.isPrimary ? { x: e.clientX, y: e.clientY } : null;
 });
 view.addEventListener("pointerup", (e) => {
@@ -1477,7 +1683,7 @@ async function readBuild() {
 async function checkBuild() {
   const now = await readBuild();
   if (loadedBuild === null) { loadedBuild = now; return; }
-  const busy = Boolean(state.add || state.day || state.meal) || Date.now() - state.lastInput < 30000;
+  const busy = Boolean(state.add || state.day || state.meal || state.usb) || Date.now() - state.lastInput < 30000;
   if (R.shouldReload(loadedBuild, now, busy)) location.reload();
 }
 

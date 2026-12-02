@@ -72,10 +72,19 @@ describe("criterion 2: the glance lands on today and the time now", () => {
     expect(em(prop("#panel button.day-today", "border")!.split(" ")[0]!)).toBeGreaterThanOrEqual(0.2);
   });
 
-  it("today's header says Today", () => {
+  it("today has one marker in its header, the date in the accent, and says Today to a screen reader (rubric tracker rows 5, 13)", () => {
     const html = R.renderCalendar(week([]), DEFAULTS, NOON);
     const head = /<button[^>]*day-today[\s\S]*?<\/header>/.exec(html)![0];
-    expect(head).toContain(">Today<");
+    expect(head).not.toContain(">Today<");
+    expect(head).not.toContain("day-tag");
+    expect(head).toMatch(/<span class="day-num" aria-label="Today, \d+">/);
+    expect(prop(".day-today .day-num", "background")).toBe("var(--accent)");
+  });
+
+  it("red has one job: the now line, through --now (rubric tracker row 13)", () => {
+    expect(CSS).not.toMatch(/#c8372d/i);
+    expect(CSS).toMatch(/--now: #[0-9a-f]{6};/i);
+    for (const sel of [".ev-next::before", ".ev-next::after", ".now-end", ".now-end::before"]) expect(prop(sel, sel === ".now-end" ? "color" : sel === ".ev-next::after" ? "background" : "border-top")).toContain("var(--now)");
   });
 
   it("today's dinner is in ink, not the muted brown of other days", () => {

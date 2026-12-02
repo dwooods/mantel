@@ -7,6 +7,7 @@ import {
   hostAllowed,
   isInputEvent,
   parseWlopm,
+  RETRY_MS,
   ScreenService,
   setVerified,
   TOUCH_SETTLE_MS,
@@ -224,6 +225,89 @@ describe("the service reads the screen again, not only at start (2026-11-28)", (
     expect(lines).toContain("screen: reads off (was on)");
     await service.touched();
     expect(screen.actual).toBe("on");
+  });
+});
+
+describe("a switch that does not take is not hammered (2026-12-01, the white screen)", () => {
+  // A screen that ignores every switch and always reads "off", as the Pi's did for 83 minutes.
+  const make = () => {
+    let t = 1_000_000;
+    const screen = new FakeScreen();
+    screen.reads = "off";
+    const lines: string[] = [];
+    const service = new ScreenService({ screen, failSafeMs: 120_000, now: () => t, log: (l) => lines.push(l) });
+    return { screen, service, lines, advance: (ms: number) => (t += ms) };
+  };
+  const switches = (s: FakeScreen) => s.calls.filter((c) => c !== "read");
+
+  it("the page asking every 5 seconds for a minute switches once, through the opposite state once", async () => {
+    const { screen, service, advance } = make();
+    await service.start();
+    for (let i = 0; i < 12; i += 1) {
+      expect((await service.request("on")).ok).toBe(false);
+      advance(5_000);
+    }
+    expect(switches(screen)).toEqual(["on", "off", "on"]);
+  });
+
+  it("after RETRY_MS it tries again, the switch alone, never through off", async () => {
+    const { screen, service, advance } = make();
+    await service.start();
+    await service.request("on");
+    for (let t = 0; t <= 3 * RETRY_MS; t += 5_000) {
+      advance(5_000);
+      await service.request("on");
+    }
+    const sw = switches(screen);
+    expect(sw.slice(0, 3)).toEqual(["on", "off", "on"]);
+    expect(sw.slice(3)).toEqual(["on", "on", "on"]);
+  });
+
+  it("logs at most one line a minute while it fails", async () => {
+    const { service, lines, advance } = make();
+    await service.start();
+    for (let i = 0; i < 120; i += 1) {
+      await service.request("on");
+      advance(5_000);
+    }
+    // 10 minutes: the first try logs two lines, each later try one.
+    expect(lines.length).toBeLessThanOrEqual(2 + 10);
+  });
+
+  it("the fail-safe is bounded the same way", async () => {
+    const { screen, service, advance } = make();
+    await service.start();
+    advance(200_000); // the page has gone quiet
+    for (let i = 0; i < 12; i += 1) {
+      await service.check();
+      advance(5_000);
+    }
+    expect(switches(screen)).toEqual(["on", "off", "on"]);
+  });
+
+  it("a touch is a person: it tries at once, even inside the wait", async () => {
+    const { screen, service, advance } = make();
+    await service.start();
+    await service.request("on");
+    advance(TOUCH_SETTLE_MS + 1);
+    screen.calls = [];
+    await service.touched();
+    expect(switches(screen)).toEqual(["on"]);
+  });
+
+  it("once a switch takes, the next failure starts afresh", async () => {
+    const { screen, service, advance } = make();
+    await service.start();
+    await service.request("on");
+    screen.reads = null; // the screen behaves again
+    advance(RETRY_MS);
+    expect((await service.request("on")).ok).toBe(true);
+    expect((await service.request("off", 0)).ok).toBe(true);
+    screen.reads = "on"; // and now an off will not take
+    screen.calls = [];
+    advance(5_000);
+    expect((await service.request("off", 0)).ok).toBe(false);
+    expect(switches(screen)).toEqual(["off", "on", "off"]);
   });
 });
 

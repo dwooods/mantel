@@ -9,7 +9,15 @@
  * - watches the touchscreen itself, below the browser, and turns the screen on at a touch while it is off;
  * - turns the screen on if the wall page stops asking about it for a while (the page crashed or is gone),
  *   so a fault leaves the screen on, never stuck off;
- * - answers only on 127.0.0.1, only to the wall page's own origin.
+ * - answers only on 127.0.0.1, only to the wall page's own origin;
+ * - tells the browser watchdog (src/kiosk-watchdog.ts) when the page last asked, so a dead page gets its
+ *   browser restarted.
+ *
+ * Raspberry Pi Connect's screen sharing (`wayvnc`) holds the screen's power control while someone is
+ * watching (found 2026-12-01). `wlopm` then lists the lit screen as "off" (it never hears the screen's state
+ * and prints its default) and cannot switch it, until about a minute after the viewer leaves. Nothing on the
+ * Pi tells that apart from a real off (`wlr-randr` says "enabled" either way), so failed switches are
+ * bounded instead: see RETRY_MS.
  */
 import { execFile } from "node:child_process";
 import { createReadStream, type ReadStream } from "node:fs";
@@ -63,10 +71,16 @@ export function wlopmSwitch(run: Run = runFile): ScreenSwitch {
 const other = (t: Target): Target => (t === "on" ? "off" : "on");
 
 /**
- * Switch, read back, and if they disagree go through the opposite state once and try again.
+ * Switch, read back, and if they disagree go through the opposite state once and try again (`opposite`
+ * false skips that: a repeat of a switch that already failed only tries the switch itself).
  * Returns what the screen reports at the end; the caller compares it with what it asked for.
  */
-export async function setVerified(sw: ScreenSwitch, target: Target, log: (line: string) => void = () => undefined): Promise<Power> {
+export async function setVerified(
+  sw: ScreenSwitch,
+  target: Target,
+  log: (line: string) => void = () => undefined,
+  opts: { opposite?: boolean } = {},
+): Promise<Power> {
   try {
     await sw.set(target);
   } catch {
@@ -74,6 +88,10 @@ export async function setVerified(sw: ScreenSwitch, target: Target, log: (line: 
   }
   const first = await sw.read();
   if (first === target) return first;
+  if (opts.opposite === false) {
+    log(`screen: asked ${target}, still reads ${first}`);
+    return first;
+  }
   log(`screen: asked ${target}, reads ${first}; trying once more`);
   try {
     await sw.set(other(target));
@@ -96,6 +114,13 @@ export interface ScreenStatus {
   wakes: number;
 }
 
+/**
+ * A switch that did not take is not tried again sooner than this (2026-12-01): retried every 5 seconds,
+ * each try switching the output off and on, it ran about 1,000 times in 83 minutes, and the wall page's
+ * renderer died at about that count (the white screen). Inside this time a repeat ask only reads.
+ */
+export const RETRY_MS = 60_000;
+
 /** Touches this soon after the page turned the screen off are the finger that pressed Sleep, lifting. */
 export const TOUCH_SETTLE_MS = 1500;
 
@@ -112,6 +137,8 @@ export class ScreenService {
   private wakes = 0;
   private lastAsked: number;
   private offAt = -Infinity;
+  /** The last switch that did not take: what, when, and how many times in a row. */
+  private failed: { target: Target; at: number; count: number } | null = null;
   private queue: Promise<unknown> = Promise.resolve();
   private readonly screen: ScreenSwitch;
   private readonly failSafeMs: number;
@@ -143,6 +170,18 @@ export class ScreenService {
     return { power: this.power, wakes: this.wakes };
   }
 
+  /** When the wall page last asked or requested anything; the service's start before it ever has. */
+  lastAskedAt(): number {
+    return this.lastAsked;
+  }
+
+  /** Adopts a fresh reading, logging a change once (not every 5 seconds). */
+  private adopt(now: Power): void {
+    if (now === this.power) return;
+    this.log(`screen: reads ${now} (was ${this.power})`);
+    this.power = now;
+  }
+
   /** The wall page asked about the screen: it is alive. */
   asked(): ScreenStatus {
     this.lastAsked = this.now();
@@ -158,7 +197,7 @@ export class ScreenService {
     this.lastAsked = this.now();
     return this.serial(async () => {
       if (target === "off" && seen !== undefined && seen < this.wakes) return { ok: false, status: this.status() };
-      this.power = await setVerified(this.screen, target, this.log);
+      await this.attempt(target, false);
       if (target === "off") this.offAt = this.now();
       if (this.power === target) this.log(`screen: ${target}`);
       return { ok: this.power === target, status: this.status() };
@@ -184,19 +223,32 @@ export class ScreenService {
    */
   check(): Promise<void> {
     return this.serial(async () => {
-      const now = await this.screen.read();
-      if (now !== this.power) {
-        this.log(`screen: reads ${now} (was ${this.power})`);
-        this.power = now;
-      }
+      this.adopt(await this.screen.read());
       if (this.power !== "off") return;
       if (this.now() - this.lastAsked < this.failSafeMs) return;
       await this.wake("no word from the wall page");
     });
   }
 
+  /**
+   * One switch, bounded. A repeat of a switch that failed less than RETRY_MS ago only reads (unless a
+   * person touched the screen); a later repeat tries the switch alone, not through the opposite state.
+   * Sets and returns the screen's reading.
+   */
+  private async attempt(target: Target, byTouch: boolean): Promise<Power> {
+    const f = this.failed !== null && this.failed.target === target ? this.failed : null;
+    if (f && !byTouch && this.now() - f.at < RETRY_MS) {
+      this.adopt(await this.screen.read());
+      return this.power;
+    }
+    const result = await setVerified(this.screen, target, this.log, { opposite: f === null });
+    this.power = result;
+    this.failed = result === target ? null : { target, at: this.now(), count: (f?.count ?? 0) + 1 };
+    return result;
+  }
+
   private async wake(why: string): Promise<void> {
-    this.power = await setVerified(this.screen, "on", this.log);
+    await this.attempt("on", why === "touch");
     if (this.power === "on") {
       this.wakes += 1;
       this.log(`screen: on (${why})`);

@@ -3,7 +3,7 @@
 // panel-render.mjs and measure.mjs) and runs it in jsdom against the real public/index.html, with
 // /api/* answered by a small fake. Then it taps through Settings the way a person does:
 //   - Settings opens on Screensaver; a tab tap shows that tab and no other;
-//   - a switch, a stepper and a segment still save (the PUT carries the right path), and the tab
+//   - an Off/On, a stepper and a segment still save (the PUT carries the right path), and the tab
 //     stays where it was after the save;
 //   - leaving Settings and coming back opens Screensaver again, even from another tab;
 //   - tapping Settings while in Settings keeps the tab; an unknown tab name changes nothing.
@@ -105,13 +105,14 @@ check("a meal-time stepper saves its path and value", puts.length === 1 && puts[
 check("the tab stays on Meals after the save", shown() === "meals", String(shown()));
 check("the stepper shows the saved time", $('[data-step="mealTimes.breakfast"][data-by="15"]').parentElement.textContent.includes("10:15 AM"));
 
-await tap('[data-set="calendarMeals.lunch"]');
-check("a meal switch saves", puts.length === 2 && puts[1].calendarMeals && puts[1].calendarMeals.lunch === true, JSON.stringify(puts[1]));
+await tap('[data-set="calendarMeals.lunch"][data-value="true"]');
+check("a meal's On saves", puts.length === 2 && puts[1].calendarMeals && puts[1].calendarMeals.lunch === true, JSON.stringify(puts[1]));
+check("and On is the one shown chosen", $('[data-set="calendarMeals.lunch"][data-value="true"]').getAttribute("aria-pressed") === "true" && $('[data-set="calendarMeals.lunch"][data-value="false"]').getAttribute("aria-pressed") === "false");
 
 await tap('[data-settings-tab="display"]');
-check("Display shows Sleep, Text and Status", shown() === "display" && !!$('[data-set="sleep.enabled"]') && !!$('[data-set="textSize"]') && /Saved on this display/.test($("#pview").textContent));
-await tap('[data-set="sleep.enabled"]');
-check("the sleep switch saves and the tab stays on Display", puts.length === 3 && puts[2].sleep && puts[2].sleep.enabled === false && shown() === "display", `${JSON.stringify(puts[2])} ${shown()}`);
+check("Display shows Sleep, Text and Status", shown() === "display" && !!$('[data-set="sleep.enabled"]') && !!$('[data-set="textSize"]') && /Kept when the wall restarts/.test($("#pview").textContent));
+await tap('[data-set="sleep.enabled"][data-value="false"]');
+check("the sleep Off saves and the tab stays on Display", puts.length === 3 && puts[2].sleep && puts[2].sleep.enabled === false && shown() === "display", `${JSON.stringify(puts[2])} ${shown()}`);
 await tap('[data-clock="sleep.from"][data-by="30"]');
 check("a clock stepper saves (sleep is off, so its rows still work)", puts.length === 4 && puts[3].sleep && puts[3].sleep.from === 1230, JSON.stringify(puts[3]));
 await tap('[data-set="textSize"][data-value="large"]');

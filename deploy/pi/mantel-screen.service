@@ -12,6 +12,9 @@ Description=Mantel screen power
 
 [Service]
 Environment=WAYLAND_DISPLAY=wayland-0
+# The browser watchdog (docs/runbook.md, "The wall is white"): with this line on, two minutes with no word
+# from the wall page restarts the browser. Off until the restart script has been tried by hand. %h is the home folder.
+#Environment=MANTEL_KIOSK_RESTART=%h/bin/mantel-kiosk-restart.sh
 ExecStart=/usr/bin/node /opt/mantel/dist/screen-cli.js
 Restart=always
 RestartSec=5

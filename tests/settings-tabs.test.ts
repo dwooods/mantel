@@ -20,13 +20,13 @@ const OWN: Record<(typeof TABS)[number], string[]> = {
   calendar: ['data-set="calendar.weekStart"', 'data-set="calendar.dimPast"', 'data-set="calendar.shadeWeekends"', 'data-set="schedule.enabled"', 'data-win-add="weekdays"', 'data-win-add="weekends"'],
   meals: ['data-set="calendarMeals.breakfast"', 'data-set="calendarMeals.lunch"', 'data-set="calendarMeals.snack"', 'data-set="calendarMeals.dinner"', 'data-step="mealTimes.breakfast"', 'data-step="mealTimes.dinner"'],
   slideshow: ['data-set="slideshow.order"', 'data-set="slideshow.fit"', 'data-set="slideshow.blur"', 'data-step="slideshow.seconds"'],
-  display: ['data-set="sleep.enabled"', 'data-clock="sleep.from"', 'data-clock="sleep.to"', 'data-set="textSize"', "Saved on this display", "Last read", "Photos"],
+  display: ['data-set="sleep.enabled"', 'data-clock="sleep.from"', 'data-clock="sleep.to"', 'data-set="textSize"', "Kept when the wall restarts", "Check now", "Photos"],
 };
 
 describe("the tab bar", () => {
   it("is one row of five tabs, in this order, with these names (fails if a tab were added, dropped or reordered)", () => {
     const html = page();
-    const bar = /<div class="set-tabs" role="tablist">([\s\S]*?)<\/div>/.exec(html);
+    const bar = /<div class="seg set-tabs" role="tablist">([\s\S]*?)<\/div>/.exec(html);
     expect(bar).not.toBeNull();
     const tabs = [...bar![1]!.matchAll(/<button[^>]*data-settings-tab="(\w+)"[^>]*>([^<]*)<\/button>/g)].map((m) => [m[1], m[2]]);
     expect(tabs).toEqual([["screensaver", "Screensaver"], ["calendar", "Calendar"], ["meals", "Meals"], ["slideshow", "Slideshow"], ["display", "Display"]]);
@@ -83,8 +83,8 @@ describe("what each tab holds", () => {
   });
 
   it("keeps the saving as it was: the same data attributes on the same controls (fails if a control lost its path)", () => {
-    expect(page("screensaver")).toContain('data-set="screensaver.meals" data-value="false" role="switch" aria-checked="true"');
-    expect(page("display")).toContain('data-set="sleep.enabled" data-value="false" role="switch" aria-checked="true"');
+    expect(page("screensaver")).toContain('class="seg-btn on" data-set="screensaver.meals" data-value="true" aria-pressed="true">On');
+    expect(page("display")).toContain('class="seg-btn on" data-set="sleep.enabled" data-value="true" aria-pressed="true">On');
     expect(page("display")).toContain('data-clock="sleep.to" data-by="30"');
     expect(page("display")).toContain('data-set="textSize" data-value="medium" aria-pressed="true"');
     expect(page("meals")).toContain('data-step="mealTimes.dinner" data-by="-15" data-min="15" data-max="1440"');

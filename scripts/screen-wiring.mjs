@@ -70,6 +70,7 @@ async function load(sleep, screen) {
     if (u.startsWith("http://127.0.0.1:8788")) {
       calls.push(`${init && init.method === "POST" ? "POST" : "GET"} ${u.slice("http://127.0.0.1:8788".length)}`);
       if (!screen) throw new TypeError("Failed to fetch");
+      if (screen.stuck && init && init.method === "POST") return reply({ ...screen }, 409);
       const off = /\/screen\/off(\?seen=(\d+))?$/.exec(u);
       if (off) {
         if (off[2] !== undefined && Number(off[2]) < screen.wakes) return reply(screen, 409);
@@ -141,7 +142,34 @@ const check = (ok, what) => {
   check(p.mode() === "panel", "touch: the calendar comes back");
   check(!p.calls.slice(before).some((c) => c.startsWith("POST /screen/off")), "touch: no off follows the wake");
   check(p.screen.power === "on", "touch: the screen stays on");
+  // The screen service starts again by itself (a hand restart; the page is not reloaded): its count
+  // begins again at 0, below the 1 the page holds. A touch after that must still bring the calendar back.
+  // The wake swallows touches for a moment; wait it out before pressing Sleep.
+  await wait(1500);
+  await p.tap("[data-sleep-now]");
+  await wait(300);
+  check(p.mode() === "sleep" && p.screen.power === "off", "service restart: dark again first");
+  p.screen.wakes = 0;
+  await wait(1500);
+  p.screen.power = "on";
+  p.screen.wakes = 1;
+  const before2 = p.calls.length;
+  await wait(1500);
+  check(p.mode() === "panel", "service restart: a touch still brings the calendar back");
+  check(!p.calls.slice(before2).some((c) => c.startsWith("POST /screen/off")), "service restart: no off follows the touch");
+  check(p.screen.power === "on", "service restart: the screen stays on");
   check(p.errors.length === 0, `day: no page errors (${p.errors.join("; ")})`);
+  p.close();
+}
+
+// 5. By day, a screen that will not come on (reads off, every switch refused): the page asks once, not
+// every 5 seconds (2026-12-01: ~1,000 asks in 83 minutes, then the white screen).
+{
+  const p = await load({ enabled: false, from: 1200, to: 420 }, { power: "off", wakes: 0, stuck: true });
+  await wait(12_500);
+  const posts = p.calls.filter((c) => c.startsWith("POST"));
+  check(posts.length === 1 && posts[0] === "POST /screen/on", `stuck: one ask in 12 seconds (got ${posts.length})`);
+  check(p.errors.length === 0, `stuck: no page errors (${p.errors.join("; ")})`);
   p.close();
 }
 

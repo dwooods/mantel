@@ -92,6 +92,15 @@ const check = (ok, what) => { console.log(`${ok ? "ok  " : "FAIL"} ${what}`); if
   await p.type("Practice");
   check(p.title() === "Practice" && p.line() === "Doesn't repeat ›", "the form opens with Repeats reading Doesn't repeat, beside For");
   check(!!p.$(".add-row-who [data-add-repeat-open]") && !!p.$('.add-row-who [data-add-person="Alex"]'), "Repeats shares the people's row");
+  // All day is Off and On (ux-standards section 6, 2026-12-01): On hides the times, a second On keeps it on, Off brings them back.
+  const allDay = (v) => p.$(`[data-add="allDay"][data-value="${v}"]`);
+  check(allDay("false")?.getAttribute("aria-pressed") === "true" && !!p.$('[data-add-pick="start"]'), "All day opens on Off, with the times");
+  await p.tap(allDay("true"));
+  check(!p.$('[data-add-pick="start"]') && allDay("true")?.getAttribute("aria-pressed") === "true", "All day On hides the times");
+  await p.tap(allDay("true"));
+  check(!p.$('[data-add-pick="start"]') && allDay("true")?.getAttribute("aria-pressed") === "true", "a second tap on On keeps it on (it is not a toggle)");
+  await p.tap(allDay("false"));
+  check(!!p.$('[data-add-pick="start"]') && p.title() === "Practice", "Off brings the times back, title kept");
   await p.tap("[data-add-repeat-open]");
   check(p.head() === "Repeats" && !p.$(".keys"), "the line opens the Repeats step, with no keyboard");
   await p.type("xyz");
@@ -114,7 +123,7 @@ const check = (ok, what) => { console.log(`${ok ? "ok  " : "FAIL"} ${what}`); if
   await p.tap("[data-add-no-end]");
   check(p.$("[data-add-no-end]")?.getAttribute("aria-pressed") === "true", "No end is chosen on a monthly rule");
   await p.tap("[data-add-until-open]");
-  check(p.head() === "Repeat until", "the end date opens as its own step");
+  check(p.head() === "Repeats until", "the end date opens as its own step");
   const pick = [...p.window.document.querySelectorAll("[data-add-until]")].find((b) => !b.disabled);
   const picked = pick?.dataset.addUntil;
   await p.tap(pick);

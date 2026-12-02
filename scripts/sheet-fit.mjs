@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Do the add-meal and add-event forms (and the Home and phone-upload sheets) fit the wall's screen? Renders the real form (public/panel-render.mjs with the
+// Do the add-meal and add-event forms (and the Home, phone-upload and USB sheets) fit the wall's screen? Renders the real form (public/panel-render.mjs with the
 // real CSS) in Chrome at 1920x1080 for every text size, with and without a repeat, with the keyboard up
 // and put away, and with 4 and 12 people. A case fails if the sheet is taller than the screen, if its
 // content needs scrolling, if Preview is below the screen, or if the Repeats box cuts its rule off.
@@ -320,6 +320,49 @@ for (const [size, ts] of [["small", 1.75], ["medium", 2], ["large", 2.3]]) for (
   const fits = r.top >= 0 && r.bottom <= r.vh && r.over <= 0 && r.small >= 48 && r.headOver <= 0;
   if (!fits) bad++;
   console.log(`${fits ? "fits" : "FAIL"}  ${size.padEnd(6)} photo-delete ${source} ${which.padEnd(5)}  sheet ${r.top}-${r.bottom} of ${r.vh}, over ${r.over}, smallest button ${r.small} px, head overflow ${r.headOver}`);
+}
+// The USB picker (step 4, 2026-12-01): a full page of twelve tiles with three sticks (the longest label a FAT stick can
+// have, 11 characters, and a long exFAT one), the page bar, the error banner and the busy button; and its short states
+// (none, from the step with Back). Tiles stay square, every button at least 48 px, nothing off screen or scrolled.
+for (const [size, ts] of [["small", 1.75], ["medium", 2], ["large", 2.3]]) for (const which of ["ready", "banner", "busy", "none-back"]) {
+  const r = await tab.evaluate(async ({ ts, which }) => {
+    const R = await import("/panel-render.mjs");
+    document.getElementById("panel").style.setProperty("--ts", String(ts));
+    const host = document.getElementById("sheet");
+    const u = R.newUsbImport(which === "none-back");
+    if (which === "none-back") u.status = "none";
+    else {
+      const key = (i) => i.toString(16).padStart(16, "0");
+      u.status = "ready";
+      u.sticks = [{ key: key(1), label: "WWWWWWWWWWW" }, { key: key(2), label: "Family photos 2024 backup" }, { key: key(3), label: "NO NAME" }];
+      u.stick = key(1);
+      // Every other photo already on the wall: the longest hint, and the Added tag on half the tiles.
+      u.photos = Array.from({ length: 1234 }, (_v, i) => ({ id: key(100 + i), at: Date.UTC(2024, 5, 1), added: i % 2 === 0 }));
+      u.page = 101;
+      u.picked = u.photos.slice(0, 999).map((p) => p.id);
+      if (which === "banner") { u.note = { bad: true, text: "Added 998 photos. 1 photo could not be read. Tap them to try again, or Close." }; u.marks[u.photos[1212].id] = "bad"; }
+      if (which === "busy") u.busy = { done: 998, total: 999 };
+    }
+    host.innerHTML = R.renderUsbImport(u);
+    await document.fonts.ready;
+    const s = host.querySelector(".sheet");
+    const box = s.getBoundingClientRect();
+    const small = Math.min(...[...s.querySelectorAll("button:not(.usb-tile)")].map((b) => b.getBoundingClientRect().height));
+    const tiles = [...s.querySelectorAll(".usb-tile")].map((t) => t.getBoundingClientRect());
+    const square = tiles.every((t) => Math.abs(t.width - t.height) <= 1);
+    const tile = tiles.length ? Math.round(Math.min(...tiles.map((t) => t.width))) : null;
+    const head = s.querySelector(".sheet-head");
+    const foot = s.querySelector(".usb-foot");
+    // The title stays on one line beside Back and Close (seen wrapped on the Pi, 2026-12-01, in the no-stick state).
+    const range = document.createRange();
+    range.selectNodeContents(head.querySelector("h2"));
+    const titleLines = new Set([...range.getClientRects()].map((c) => Math.round(c.top))).size;
+    return { titleLines, top: Math.round(box.top), bottom: Math.round(box.bottom), over: s.scrollHeight - s.clientHeight, vh: innerHeight, small: Math.round(small), square, tile, tiles: tiles.length,
+      headOver: head.scrollWidth - head.clientWidth, footOver: foot ? foot.scrollWidth - foot.clientWidth : 0 };
+  }, { ts, which });
+  const fits = r.top >= 0 && r.bottom <= r.vh && r.over <= 0 && r.small >= 48 && r.square && r.headOver <= 0 && r.footOver <= 0 && r.titleLines === 1 && (r.tiles === 0 || r.tile >= 120);
+  if (!fits) bad++;
+  console.log(`${fits ? "fits" : "FAIL"}  ${size.padEnd(6)} usb ${which.padEnd(9)}  sheet ${r.top}-${r.bottom} of ${r.vh}, over ${r.over}, ${r.tiles} tiles of ${r.tile} px${r.square ? "" : " NOT SQUARE"}, smallest button ${r.small} px, head ${r.headOver}, foot ${r.footOver}, title lines ${r.titleLines}`);
 }
 await browser.close();
 srv.close();

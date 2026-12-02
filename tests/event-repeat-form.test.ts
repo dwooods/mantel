@@ -75,7 +75,7 @@ describe("the Repeats step for an event", () => {
   it("the end date is a step of its own, with the add form's taps", () => {
     const add = { ...open("day"), untilMonth: "2026-11" };
     const html = R.renderAdd(add, TZ, PEOPLE);
-    expect(html).toContain("<h2>Repeat until</h2>");
+    expect(html).toContain("<h2>Repeats until</h2>");
     expect(html).toContain("data-add-until-close");
     expect(html).toContain('data-add-until="2026-11-21">');
     expect(html).toContain('data-add-until-month="1"');

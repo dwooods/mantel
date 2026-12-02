@@ -2,7 +2,10 @@
 # Placeholder: change /opt/mantel to where the repo is built on the Pi.
 [Unit]
 Description=Mantel screensaver server
-After=local-fs.target
+# Starts once the network is up, so the first week read does not fail at boot (seen 2026-12-01: EAI_AGAIN at 20:46:17,
+# fine 11 s later). Wants, not Requires: with no Wi-Fi it still starts when the wait gives up, and photos show offline.
+Wants=network-online.target
+After=local-fs.target network-online.target
 
 [Service]
 User=mantel
@@ -22,8 +25,9 @@ NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes
 PrivateTmp=yes
-# Photos added from a phone (MANTEL_UPLOAD_PORT in /etc/mantel-screensaver.env, src/upload.ts) are written
-# into the photo folder; nothing else on the system is writable.
+# Photos added from a phone (MANTEL_UPLOAD_PORT in /etc/mantel-screensaver.env, src/upload.ts) or copied in from
+# a USB stick (MANTEL_USB_ROOT, src/usb.ts; sticks are only read) are written into the photo folder; nothing else on
+# the system is writable. The USB picker's small copies go to the private /tmp.
 ReadWritePaths=/var/lib/mantel/photos
 
 [Install]

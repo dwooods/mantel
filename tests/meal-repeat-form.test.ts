@@ -266,7 +266,7 @@ describe("the form and its Repeats step", () => {
   });
   it("the end date opens as its own step inside Repeats, with a way back", () => {
     const html = step(R.setRepeatUnit(values(), "week"), { untilMonth: "2027-05" });
-    expect(html).toContain("Repeat until");
+    expect(html).toContain("Repeats until");
     expect(html).toMatch(/class="cal-day on"[^>]*data-meal-until="2027-05-01"/);
     expect(html).toContain("data-meal-until-close");
     expect(html).not.toMatch(/data-meal-kind|data-meal-person|data-key=|add-preview|data-meal-repeat-close/);

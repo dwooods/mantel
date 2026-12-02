@@ -346,7 +346,9 @@ function eventCard(e, data, opts) {
   );
 }
 
-const countLabel = (n) => (n === 0 ? "No events" : n === 1 ? "1 event" : `${n} events`);
+// An empty day says "Nothing planned" in its body, the words Meals and the day sheet use (ux-standards
+// section 10; rubric tracker row 14), so the header has no count for it.
+const countLabel = (n) => (n === 0 ? "" : n === 1 ? "1 event" : `${n} events`);
 
 /**
  * Each meal's mark: a drawn icon (white, on the kind's colour) and its name for a screen reader
@@ -465,8 +467,8 @@ function dayCell(date, data, settings, now, wx = {}) {
   return (
     // A tap on a day opens that day's sheet, where its events can be changed or deleted.
     `<button type="button" class="${cls}" data-day="${date}"><header class="day-head"><span class="day-name">${dayName(date)}</span>` +
-    `<span class="day-num">${dayNum(date)}</span>${isToday ? `<span class="day-tag">Today</span>` : ""}${wx[date] ? `<span class="day-wx">${weatherIcon(wx[date])}<span class="day-wx-hi" aria-hidden="true">${wx[date].highF}°</span></span>` : ""}<span class="day-count">${countLabel(events.length)}</span></header>` +
-    `${top}<ul class="evs">${before}${timed}${extra}</ul>${nowEnd}${mealsLine(meals, isToday, isToday ? minutesNow(now, data.timezone) : 0, date)}</button>`
+    `<span class="day-num"${isToday ? ` aria-label="Today, ${dayNum(date)}"` : ""}>${dayNum(date)}</span>${wx[date] ? `<span class="day-wx">${weatherIcon(wx[date])}<span class="day-wx-hi" aria-hidden="true">${wx[date].highF}°</span></span>` : ""}<span class="day-count">${countLabel(events.length)}</span></header>` +
+    `${top}<ul class="evs">${before}${timed}${extra}${events.length === 0 ? `<li class="ev-none">Nothing planned</li>` : ""}</ul>${nowEnd}${mealsLine(meals, isToday, isToday ? minutesNow(now, data.timezone) : 0, date)}</button>`
   );
 }
 
@@ -513,6 +515,32 @@ export function screenAction(mode, status, seenWakes) {
   if (seenWakes !== null && status.wakes > seenWakes) return { wake: true, request: null };
   const want = mode === "sleep" ? "off" : "on";
   return { wake: false, request: status.power === want ? null : want };
+}
+
+/**
+ * The wakes count the page holds, given the service's answer. The first answer sets it: wakes before this
+ * page loaded are not this page's to act on. A count lower than the one held means the service started
+ * again by itself (2026-12-01): its count began again at 0, so the page's goes back to 0 too. Left as it
+ * was, a touch would light the screen and the page, still holding the old higher count, would not see a
+ * new wake and would turn the screen off again under the finger.
+ */
+export function screenSeen(seen, status) {
+  if (!status || typeof status.wakes !== "number") return seen;
+  if (seen === null) return status.wakes;
+  return status.wakes < seen ? 0 : seen;
+}
+
+/**
+ * A screen request that did not take is not sent again for this long (2026-12-01): asked every 5 seconds
+ * for 83 minutes, the switching ended with the page's renderer dead and the wall white. The screen
+ * service bounds its own retries too; this keeps the page from asking ~12 times a minute for nothing.
+ */
+export const SCREEN_RETRY_MS = 60_000;
+
+/** Whether to send `request` now, given the last one sent ({request, at, ok}) or null. */
+export function screenAskDue(last, request, now) {
+  if (!last || last.request !== request || last.ok) return true;
+  return !(now - last.at < SCREEN_RETRY_MS);
 }
 
 /** The mode a freshly loaded page starts in: dark in sleep hours, so a reload at night never lights the room. */
@@ -999,7 +1027,9 @@ export function monthBar(today, weekStart, monthOffset) {
   const fwd = monthReadable(today, weekStart, monthOffset + 1) ? "" : " disabled";
   return (
     `<div class="week-bar"><div class="week-step"><button type="button" class="week-arrow" data-month="-1" aria-label="Month before"${back}>&lsaquo;</button>` +
-    `<span class="week-range month-name">${MONTH_NAMES[Number(ym.slice(5, 7)) - 1]} ${ym.slice(0, 4)}</span>` +
+    // data-short: the page swaps to "Jan 2027" when the full name does not fit (at Large with Today
+    // showing; rubric tracker row 20), so the name is shortened, never cut to "Januar…".
+    `<span class="week-range month-name" data-short="${MONTHS[Number(ym.slice(5, 7)) - 1]} ${ym.slice(0, 4)}">${MONTH_NAMES[Number(ym.slice(5, 7)) - 1]} ${ym.slice(0, 4)}</span>` +
     `<button type="button" class="week-arrow" data-month="1" aria-label="Month after"${fwd}>&rsaquo;</button></div>` +
     (monthOffset === 0 ? "" : `<button type="button" class="btn" data-month="today">Today</button>`) +
     `</div>`
@@ -1022,7 +1052,8 @@ export function renderMeals(data, settings, offset = 0) {
   const filter = settings.mealsFilter || {};
   const chips = MEAL_KINDS.map((k) => {
     const on = filter[k.key] === true;
-    return `<button type="button" class="chip${on ? " on" : ""}" style="--mc:${k.color}" data-set="mealsFilter.${k.key}" data-value="${!on}" aria-pressed="${on}">${k.label}</button>`;
+    // The same chip as the meal form's kinds (ux-standards section 6): white, filled with the accent when chosen.
+    return `<button type="button" class="chip chip-kind" data-set="mealsFilter.${k.key}" data-value="${!on}" aria-pressed="${on}">${mealMark(k)}${k.label}</button>`;
   }).join("");
   const block = (offset, label) => {
     const rows = weekDays(data.today, settings.calendar.weekStart, offset)
@@ -1060,8 +1091,8 @@ function clockAt(iso, tz) {
 const PROBLEMS = {
   unavailable: "Can't reach the calendar right now.",
   signed_out: "The calendar is signed out. Sign in again from Mantel's setup page.",
-  access_denied: "This display's access to the calendar was refused.",
-  not_configured: "The calendar isn't set up on this display yet.",
+  access_denied: "The wall isn't let in to the calendar.",
+  not_configured: "The calendar isn't set up on the wall yet.",
 };
 
 /**
@@ -1195,12 +1226,12 @@ export function nextMode(state) {
   return { mode: "panel", manualShow: false };
 }
 
-const seg = (path, value, choices) =>
-  `<div class="seg" role="group">${choices
+const seg = (path, value, choices, label = "") =>
+  `<div class="seg" role="group"${label ? ` aria-label="${label}"` : ""}>${choices
     .map(([v, label]) => `<button type="button" class="seg-btn${v === value ? " on" : ""}" data-set="${path}" data-value="${v}" aria-pressed="${v === value}">${label}</button>`)
     .join("")}</div>`;
-const toggle = (path, value) =>
-  `<button type="button" class="switch${value ? " on" : ""}" data-set="${path}" data-value="${!value}" role="switch" aria-checked="${value}"><span></span></button>`;
+/** On or off: Off and On as one "pick one" control, never a switch (ux-standards section 6, 2026-12-01). */
+const toggle = (path, value, label) => seg(path, value === true, [[false, "Off"], [true, "On"]], label);
 const row = (label, control, hint = "") =>
   `<div class="set-row"><div class="set-label">${label}${hint ? `<span class="set-hint">${hint}</span>` : ""}</div>${control}</div>`;
 const stepper = (path, value, min, max, step, label, cls = "") =>
@@ -1229,7 +1260,22 @@ function windowList(kind, list) {
   return `<ul class="wins">${rows || `<li class="win-none">Never</li>`}</ul>${add}`;
 }
 
-const STATE_TEXT = { starting: "Starting up", ok: "Connected", unavailable: "Can't be reached", signed_out: "Signed out", access_denied: "Access refused", not_configured: "Not set up" };
+/**
+ * Settings > Display > Status in plain words (rubric tracker row 7, ux-standards section 8): what the
+ * family would say, "Up to date, read at 7:06 AM", not "Connected" and "Last read".
+ */
+export function calendarStatus(week) {
+  const w = week || {};
+  const at = w.fetchedAt ? clockAt(w.fetchedAt, w.data && w.data.timezone) : "";
+  switch (w.state) {
+    case "ok": return at ? `Up to date, read at ${at}` : "Up to date";
+    case "starting": return "Starting up\u2026";
+    case "signed_out": return "Signed out of Skylight";
+    case "access_denied": return "The wall is not let in";
+    case "not_configured": return "Not set up yet";
+    default: return at ? `Can't reach it now; last read at ${at}` : "Can't reach it now";
+  }
+}
 
 /**
  * The settings tabs (David, 2026-11-22): one group shows at a time, and Settings always opens on
@@ -1254,7 +1300,7 @@ export function settingsTab(value) {
  */
 /** The Home line's words: the town picked on the wall, or the display's own setting. */
 export function homeLabel(home) {
-  return home && typeof home.name === "string" && home.name.trim() ? home.name : "Set by the display";
+  return home && typeof home.name === "string" && home.name.trim() ? home.name : "Set by the wall";
 }
 
 /*
@@ -1483,15 +1529,90 @@ export function renderPhoneUpload(p) {
   const head = `<header class="sheet-head"><h2>Add photos from a phone</h2>${back}<button type="button" class="btn" data-phone="close">Close</button></header>`;
   const note = (t) => `<p class="sheet-note">${t}</p>`;
   const qr = p.status === "ready" ? safeQr(p.qr) : null;
-  const body = p.status === "loading" ? note("Reading the wall's address...")
+  const body = p.status === "loading" ? note("Getting the code ready...")
     : p.status === "ready" && qr && typeof p.url === "string"
       ? `<div class="phone-qr">${qr}</div>` +
         `<p class="phone-steps">On a phone on the ${typeof p.wifi === "string" && p.wifi ? `<span class="phone-wifi">${esc(p.wifi)}</span>` : "home"} Wi-Fi, point the camera at the code, or open <span class="phone-url">${esc(p.url)}</span></p>` +
         note("Pick the photos on the phone, then tap Upload. They show in the slideshow within a minute.")
       : p.status === "off" ? note("Adding photos from a phone is not turned on for this wall.")
       : p.status === "nonet" ? note("The wall is not on the Wi-Fi, so a phone cannot reach it.")
-      : note("Can't read the wall's address right now. Close this and try again in a minute.");
+      : note("The code isn't ready. Close this and try again in a minute.");
   return `<div class="sheet sheet-small phone-sheet">${head}${body}</div>`;
+}
+
+/** Photos a page of the USB picker holds: six across, two down (fits every text size; scripts/sheet-fit.mjs). */
+export const USB_PAGE = 12;
+
+/** A fresh USB picker; `back` when it was opened from the "Add photos" step. */
+export function newUsbImport(back) {
+  return { status: "loading", back: back === true, sticks: [], stick: null, photos: [], page: 0, picked: [], marks: {}, busy: null, note: null };
+}
+
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+
+/**
+ * The USB picker (step 4, David 2026-11-29): "Add photos from a USB stick". `u` is
+ * {status: "loading" | "none" | "reading" | "empty" | "failed" | "ready", back, sticks: [{key, label}], stick (key),
+ *  photos: [{id, at}] newest first, page, picked: [id], marks: {id: "done" | "bad"}, busy: {done, total} | null,
+ *  note: {bad: bool, text} | null}.
+ * With no stick in, the sheet watches for one (the page asks every 2 s while it is open) and says it is waiting;
+ * there is no Look again there. A photo already on the wall is dimmed with "Added"; a tap on it is refused and the
+ * sheet says so, and Pick all leaves it out. Tiles are the stick's photos as small copies; a tap picks or unpicks one (✓). One main action, "Add N photos",
+ * which reads "Adding 4 of 12..." while it runs. Back (from the step) and Close always work. The stick's own name
+ * is display text from the system and is escaped. Never scrolls: twelve a page, ‹ Page 2 of 5 › when there are more.
+ */
+export function renderUsbImport(u) {
+  if (!u) return "";
+  const back = u.back === true ? `<button type="button" class="btn" data-usb="back">Back</button>` : "";
+  const head = `<header class="sheet-head"><h2>Add photos from a USB stick</h2>${back}<button type="button" class="btn" data-usb="close">Close</button></header>`;
+  const note = (t) => `<p class="sheet-note">${t}</p>`;
+  const again = `<div class="sheet-actions"><button type="button" class="btn" data-usb="again">Look again</button></div>`;
+  if (u.status !== "ready") {
+    const body = u.status === "loading" ? note("Looking for a USB stick...")
+      : u.status === "reading" ? note("Reading the photos on the stick...")
+      : u.status === "none" ? note("No USB stick found. Put one in the wall's USB port.") + `<p class="sheet-note usb-wait">Waiting for a stick...</p>`
+      : u.status === "empty" ? note("No photos found on this stick. The wall takes JPEG, PNG and HEIC photos.") + again
+      : note("Can't read the USB stick. Take it out, put it back, then tap Look again.") + again;
+    return `<div class="sheet sheet-small usb-sheet">${head}${body}</div>`;
+  }
+  const photos = Array.isArray(u.photos) ? u.photos : [];
+  const pages = Math.max(1, Math.ceil(photos.length / USB_PAGE));
+  const page = Math.min(Math.max(0, u.page | 0), pages - 1);
+  const picked = new Set(Array.isArray(u.picked) ? u.picked : []);
+  const marks = u.marks || {};
+  const busy = u.busy && typeof u.busy.total === "number" ? u.busy : null;
+  const sticks = Array.isArray(u.sticks) && u.sticks.length > 1
+    ? `<div class="usb-sticks" role="group" aria-label="USB sticks">${u.sticks.map((k) => `<button type="button" class="chip" data-usb-stick="${esc(k.key)}" aria-pressed="${k.key === u.stick}"${busy ? " disabled" : ""}>${esc(k.label)}</button>`).join("")}</div>`
+    : "";
+  const tiles = photos.slice(page * USB_PAGE, page * USB_PAGE + USB_PAGE).map((p) => {
+    const on = picked.has(p.id);
+    const mark = marks[p.id] === "done" ? `<span class="usb-mark usb-done" aria-hidden="true">✓</span>`
+      : marks[p.id] === "bad" ? `<span class="usb-mark usb-bad" aria-hidden="true">✕</span>`
+      : on ? `<span class="usb-mark" aria-hidden="true">✓</span>` : "";
+    const when = typeof p.at === "number" && p.at > 0 ? new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric" }).format(p.at) : "date unknown";
+    const was = p.added === true;
+    const said = marks[p.id] === "done" ? ", added" : was ? ", already on the wall" : marks[p.id] === "bad" ? ", could not be added" : "";
+    const src = `/api/usb/thumb?stick=${encodeURIComponent(u.stick)}&id=${encodeURIComponent(p.id)}`;
+    const tag = was ? `<span class="usb-added-tag" aria-hidden="true">Added</span>` : "";
+    return `<button type="button" class="usb-tile${on ? " on" : ""}${was ? " usb-added" : ""}" data-usb-photo="${esc(p.id)}" aria-pressed="${on}"${was ? ` aria-disabled="true"` : ""} aria-label="Photo from ${esc(when)}${said}"${busy ? " disabled" : ""}><img src="${esc(src)}" alt="" draggable="false">${mark}${tag}</button>`;
+  }).join("");
+  const bar = pages > 1
+    ? `<div class="usb-pages"><button type="button" class="btn usb-arrow" data-usb="prev" aria-label="Previous page"${page === 0 || busy ? " disabled" : ""}>‹</button><span class="usb-page">Page ${page + 1} of ${pages}</span><button type="button" class="btn usb-arrow" data-usb="next" aria-label="Next page"${page === pages - 1 || busy ? " disabled" : ""}>›</button></div>`
+    : `<div class="usb-pages"></div>`;
+  const n = picked.size;
+  const onWall = photos.filter((p) => p.added === true).length;
+  const left = photos.length - onWall;
+  const all = n > 0
+    ? `<button type="button" class="btn" data-usb="none"${busy ? " disabled" : ""}>Clear</button>`
+    : left > 0 ? `<button type="button" class="btn" data-usb="all">Pick all ${left}</button>` : "";
+  const main = busy ? `<button type="button" class="btn btn-primary" disabled>Adding ${busy.done + 1 > busy.total ? busy.total : busy.done + 1} of ${busy.total}...</button>`
+    : n > 0 ? `<button type="button" class="btn btn-primary" data-usb="add">Add ${plural(n, "photo", "photos")}</button>`
+    : `<button type="button" class="btn" disabled>Pick photos</button>`;
+  const banner = u.note && typeof u.note.text === "string" ? `<div class="banner${u.note.bad ? " banner-bad" : ""}">${esc(u.note.text)}</div>` : "";
+  const hint = note(left === 0 ? `All ${plural(photos.length, "photo", "photos")} on this stick are already on the wall.`
+    : onWall > 0 ? `${plural(photos.length, "photo", "photos")} on the stick, ${onWall} already on the wall. Tap the ones to add.`
+    : `${plural(photos.length, "photo", "photos")} on the stick. Tap the ones to add.`);
+  return `<div class="sheet usb-sheet usb-ready">${head}${sticks}${hint}<div class="usb-grid">${tiles}</div>${banner}<div class="usb-foot">${bar}<div class="usb-acts">${all}${main}</div></div></div>`;
 }
 
 export function renderHome(h) {
@@ -1522,30 +1643,30 @@ export function renderHome(h) {
 export function renderSettings(settings, status, tab) {
   const s = settings;
   const week = status.week || {};
-  const last = week.fetchedAt ? clockAt(week.fetchedAt, week.data && week.data.timezone) : "never";
   const shown = settingsTab(tab);
+  const photoCount = (n) => { const k = Number(n) || 0; return k === 0 ? "None on the wall yet" : k === 1 ? "1 on the wall" : `${k} on the wall`; };
   const groups = {
     screensaver:
       `<section><h2>Screensaver</h2>` +
-      row("Weather", toggle("screensaver.weather", s.screensaver.weather)) +
-      row("Time and date", toggle("screensaver.clock", s.screensaver.clock)) +
-      row("Upcoming events", toggle("screensaver.events", s.screensaver.events)) +
-      row("Meals", toggle("screensaver.meals", s.screensaver.meals !== false), "today's, until their time") +
+      row("Weather", toggle("screensaver.weather", s.screensaver.weather, "Weather")) +
+      row("Time and date", toggle("screensaver.clock", s.screensaver.clock, "Time and date")) +
+      row("Upcoming events", toggle("screensaver.events", s.screensaver.events, "Upcoming events")) +
+      row("Meals", toggle("screensaver.meals", s.screensaver.meals !== false, "Meals"), "today's, until their time") +
       row("Start after", stepper("idleSeconds", s.idleSeconds, 60, 3600, 60, `${Math.round(s.idleSeconds / 60)} min`), "with no touch") +
       `</section>`,
     calendar:
       `<section><h2>Calendar</h2>` +
       row("Start week on", seg("calendar.weekStart", s.calendar.weekStart, [["sunday", "Sunday"], ["monday", "Monday"], ["today", "Today"]])) +
-      row("Dim past events", toggle("calendar.dimPast", s.calendar.dimPast)) +
-      row("Shade weekends", toggle("calendar.shadeWeekends", s.calendar.shadeWeekends)) +
+      row("Dim past events", toggle("calendar.dimPast", s.calendar.dimPast, "Dim past events")) +
+      row("Shade weekends", toggle("calendar.shadeWeekends", s.calendar.shadeWeekends, "Shade weekends")) +
       `</section>` +
       `<section><h2>Show the calendar</h2>` +
-      row("Use a schedule", toggle("schedule.enabled", s.schedule.enabled), "the calendar stays up in these times, even untouched") +
+      row("Use a schedule", toggle("schedule.enabled", s.schedule.enabled, "Use a schedule"), "the calendar stays up in these times, even untouched") +
       `<div class="set-sub${s.schedule.enabled ? "" : " off"}"><h3>Weekdays</h3>${windowList("weekdays", s.schedule.weekdays)}<h3>Weekends</h3>${windowList("weekends", s.schedule.weekends)}</div>` +
       `</section>`,
     meals:
       `<section><h2>Meals on the calendar</h2>` +
-      MEAL_KINDS.map((k) => row(k.label, toggle(`calendarMeals.${k.key}`, (s.calendarMeals || {})[k.key] === true))).join("") +
+      MEAL_KINDS.map((k) => row(k.label, toggle(`calendarMeals.${k.key}`, (s.calendarMeals || {})[k.key] === true, k.label))).join("") +
       `</section>` +
       `<section><h2>Meal times</h2>` +
       // The clock's fixed width, so "10:00 AM" does not push Breakfast's stepper out of line with the rest.
@@ -1555,12 +1676,12 @@ export function renderSettings(settings, status, tab) {
       `<section><h2>Slideshow</h2>` +
       row("Order", seg("slideshow.order", s.slideshow.order, [["chronological", "Oldest first"], ["shuffle", "Shuffle"]])) +
       row("Position", seg("slideshow.fit", s.slideshow.fit, [["fit", "Fit to screen"], ["fill", "Fill screen"]])) +
-      row("Blur background", toggle("slideshow.blur", s.slideshow.blur)) +
+      row("Blur background", toggle("slideshow.blur", s.slideshow.blur, "Blur background")) +
       row("Seconds until next", stepper("slideshow.seconds", s.slideshow.seconds, 5, 120, 5, String(s.slideshow.seconds))) +
       `</section>`,
     display:
       `<section><h2>Sleep</h2>` +
-      row("Turn the screen dark at night", toggle("sleep.enabled", s.sleep.enabled), "a touch wakes it") +
+      row("Turn the screen dark at night", toggle("sleep.enabled", s.sleep.enabled, "Turn the screen dark at night"), "a touch wakes it") +
       `<div class="set-sub${s.sleep.enabled ? "" : " off"}">` +
       row("From", clockStepper("sleep.from", s.sleep.from)) +
       row("Until", clockStepper("sleep.to", s.sleep.to)) +
@@ -1570,18 +1691,17 @@ export function renderSettings(settings, status, tab) {
       `</section>` +
       `<section><h2>Text</h2>` +
       row("Text size", seg("textSize", s.textSize, [["small", "Small"], ["medium", "Medium"], ["large", "Large"]])) +
-      row("Holiday themes", toggle("themes", s.themes !== false), "on Calendar and Meals, by date") +
+      row("Holiday themes", toggle("themes", s.themes !== false, "Holiday themes"), "on Calendar and Meals, by date") +
       `</section>` +
       `<section><h2>Status</h2>` +
-      row("Calendar", `<span class="set-fixed">${STATE_TEXT[week.state] || STATE_TEXT.unavailable}</span>`) +
-      row("Last read", `<div class="set-read"><span class="set-fixed">${esc(last)}</span><button type="button" class="btn set-readnow" data-read-now${status.readingNow ? " disabled" : ""}>${status.readingNow ? "Reading\u2026" : "Read now"}</button></div>`) +
-      row("Photos", `<span class="set-fixed">${Number(status.photos) || 0}</span>`) +
-      row("Settings", `<span class="set-fixed">${status.persistent ? "Saved on this display" : "Not saved: reset at restart"}</span>`) +
+      row("Calendar", `<div class="set-read"><span class="set-fixed">${esc(calendarStatus(week))}</span><button type="button" class="btn set-readnow" data-read-now${status.readingNow ? " disabled" : ""}>${status.readingNow ? "Checking\u2026" : "Check now"}</button></div>`) +
+      row("Photos", `<span class="set-fixed">${photoCount(status.photos)}</span>`) +
+      row("Settings", `<span class="set-fixed">${status.persistent ? "Kept when the wall restarts" : "Lost when the wall restarts"}</span>`) +
       `</section>`,
   };
   const bar =
-    `<div class="set-tabs" role="tablist">` +
-    SETTINGS_TABS.map((t) => `<button type="button" class="btn set-tab${t.key === shown ? " on" : ""}" role="tab" data-settings-tab="${t.key}" aria-selected="${t.key === shown}">${t.label}</button>`).join("") +
+    `<div class="seg set-tabs" role="tablist">` +
+    SETTINGS_TABS.map((t) => `<button type="button" class="seg-btn set-tab${t.key === shown ? " on" : ""}" role="tab" data-settings-tab="${t.key}" aria-selected="${t.key === shown}">${t.label}</button>`).join("") +
     `</div>`;
   return `<div class="settings">${bar}<div class="set-body">${groups[shown]}</div></div>`;
 }
@@ -1596,17 +1716,17 @@ const ADD_PROBLEMS = {
   too_long: "That event is too long.",
   duplicate: "That event is already on the calendar.",
   unknown_person: "Skylight doesn't know one of those people. Pick them again.",
-  ambiguous_person: "Two people share a name in Skylight, so this can't tell which you mean.",
+  ambiguous_person: "Two people in Skylight share a name, so the wall can't tell which you mean.",
   not_confirmed: "Sent, but it didn't show up afterwards. Check the calendar before trying again.",
   outcome_unknown: "No clear answer came back. Check the calendar before trying again.",
   rate_limited: "Too many changes in a short time. Wait a few minutes and try again.",
-  not_allowed: "This display isn't allowed to add events yet.",
+  not_allowed: "The wall isn't allowed to add events yet.",
   signed_out: "The calendar is signed out, so nothing was added.",
-  not_configured: "The calendar isn't set up on this display yet.",
+  not_configured: "The calendar isn't set up on the wall yet.",
   unavailable: "Can't reach the calendar right now. Nothing was added.",
   wrong_calendar: "That calendar can't be used (it may be gone from Skylight), so nothing was added. Pick one again.",
   invalid_repeat: "That repeat can't be used. Change it and try again.",
-  repeat_unsupported: "This display can't add repeating events. Turn Repeats off to add it once.",
+  repeat_unsupported: "The wall can't add repeating events. Turn Repeats off to add it once.",
 };
 
 /** Why an add was refused, in words. Anything unknown reads as "can't reach". */
@@ -1860,7 +1980,7 @@ export const PLACE_PROBLEMS = {
   invalid_query: "Type at least 3 letters of the place in Where first.",
   over_limit: "Address search has been used a lot today. Type the address instead.",
   not_configured: "Address search isn't set up.",
-  not_allowed: "This display isn't allowed to search addresses.",
+  not_allowed: "The wall isn't allowed to search addresses.",
   unavailable: "Address search isn't answering right now. Type the address instead.",
 };
 export const placeQueryOk = (q) => typeof q === "string" && q.trim().length >= 3 && q.trim().length <= 100;
@@ -1980,7 +2100,9 @@ export function renderAdd(add, tz, people = []) {
     (add.noFind ? "" : `<button type="button" class="btn add-find" data-add="find"${placeQueryOk(v.location) ? "" : " disabled"}>Find address</button>`) + suggestList(add) + `</div>` +
     `<div class="add-row"><div class="add-part"><span class="field-label">Date</span><div class="stepper"><button type="button" data-add-date="-1" aria-label="Day before">&minus;</button>` +
     `<button type="button" class="step-value step-date step-pick${add.picker === "date" ? " on" : ""}" data-add-pick="date">${esc(longDate(v.date))}</button><button type="button" data-add-date="1" aria-label="Day after">+</button></div></div>` +
-    `<div class="add-part"><span class="field-label">All day</span><button type="button" class="switch${v.allDay ? " on" : ""}" data-add="allDay" role="switch" aria-checked="${v.allDay}"><span></span></button></div>` +
+    `<div class="add-part"><span class="field-label">All day</span><div class="seg" role="group" aria-label="All day">` +
+    [[false, "Off"], [true, "On"]].map(([b, w]) => `<button type="button" class="seg-btn${v.allDay === b ? " on" : ""}" data-add="allDay" data-value="${b}" aria-pressed="${v.allDay === b}">${w}</button>`).join("") +
+    `</div></div>` +
     (v.allDay ? "" : timeStep("start", "Starts", v.start) + timeStep("end", "Ends", v.end)) +
     `</div>` +
     // Repeats shares the people's row (David, 2026-11-28): a row of its own did not fit at Large text.
@@ -2007,7 +2129,7 @@ const EDIT_PROBLEMS = {
   unsupported: "On a repeating event only the title, the people and the time of day can be changed.",
   nothing_changed: "Nothing has been changed yet.",
   refused: "Skylight refused the change. Nothing was changed.",
-  not_allowed: "This display isn't allowed to change events.",
+  not_allowed: "The wall isn't allowed to change events.",
   signed_out: "The calendar is signed out, so nothing was changed.",
   unavailable: "Can't reach the calendar right now. Nothing was changed.",
 };
@@ -2392,17 +2514,16 @@ function repeatStep(a, p = "meal") {
     `<header class="sheet-head"><h2>Repeats</h2><div class="sheet-actions">` +
     `<button type="button" class="btn" data-${p}-repeat-close>Back</button></div></header>`;
   const onOff =
-    `<div class="add-part"><span class="field-label">Repeats</span><div class="people">` +
-    `<button type="button" class="chip" data-${p}-repeat="none" aria-pressed="${!r}">Off</button>` +
-    `<button type="button" class="chip" data-${p}-repeat="on" aria-pressed="${!!r}">On</button></div></div>`;
+    `<div class="add-part"><span class="field-label">Repeats</span><div class="seg" role="group" aria-label="Repeats">` +
+    segBtn(`data-${p}-repeat="none"`, !r, "Off") + segBtn(`data-${p}-repeat="on"`, !!r, "On") + `</div></div>`;
   let body = onOff;
   if (r) {
     const unit = UNIT_WORDS[r.every][r.interval > 1 ? 1 : 0];
-    const units = REPEAT_UNIT_LABELS.map(([u, label]) => `<button type="button" class="chip" data-${p}-repeat="${u}" aria-pressed="${r.every === u}">${label}</button>`).join("");
+    const units = REPEAT_UNIT_LABELS.map(([u, label]) => segBtn(`data-${p}-repeat="${u}"`, r.every === u, label)).join("");
     body +=
       `<div class="add-row"><div class="add-part"><span class="field-label">Every</span><div class="stepper"><button type="button" data-${p}-interval-step="-1" aria-label="Fewer">&minus;</button>` +
       `<span class="step-value" data-${p}-interval="${r.interval}">${r.interval} ${unit}</span><button type="button" data-${p}-interval-step="1" aria-label="More">+</button></div></div>` +
-      `<div class="add-part"><span class="field-label">&nbsp;</span><div class="people">${units}</div></div></div>`;
+      `<div class="add-part"><span class="field-label">&nbsp;</span><div class="seg" role="group" aria-label="Every">${units}</div></div></div>`;
     // An event repeats weekly on its own day only (library 1.29.0): the day is said, not chosen. To repeat
     // on more days, add another event (David, 2026-11-28).
     if (r.every === "week" && p === "add") {
@@ -2416,9 +2537,9 @@ function repeatStep(a, p = "meal") {
     }
     if (r.every === "month") {
       body +=
-        `<div class="add-part"><span class="field-label">On</span><div class="people">` +
-        `<button type="button" class="chip" data-${p}-monthly="date" aria-pressed="${r.monthlyOn !== "weekday"}">On the ${ordinal(dayNum(v.date))}</button>` +
-        `<button type="button" class="chip" data-${p}-monthly="weekday" aria-pressed="${r.monthlyOn === "weekday"}">On the ${nthWeekday(v.date)}</button></div></div>`;
+        `<div class="add-part"><span class="field-label">On</span><div class="seg" role="group" aria-label="On">` +
+        segBtn(`data-${p}-monthly="date"`, r.monthlyOn !== "weekday", `On the ${ordinal(dayNum(v.date))}`) +
+        segBtn(`data-${p}-monthly="weekday"`, r.monthlyOn === "weekday", `On the ${nthWeekday(v.date)}`) + `</div></div>`;
     }
     if (r.every === "year") {
       body += `<div class="add-part"><span class="field-label">Repeats until</span><span class="sheet-note">No end: every year on ${esc(MONTH_NAMES[Number(v.date.slice(5, 7)) - 1])} ${dayNum(v.date)}.</span></div>`;
@@ -2432,12 +2553,15 @@ function repeatStep(a, p = "meal") {
   return `<div class="sheet sheet-repeat">${head}${body}${summary}</div>`;
 }
 
+/** One button of a "pick one" control in a sheet: `attr` is its data attribute, `on` whether it is the choice. */
+const segBtn = (attr, on, label) => `<button type="button" class="seg-btn${on ? " on" : ""}" ${attr} aria-pressed="${on}">${label}</button>`;
+
 /** The Repeats step, or its end date as a step inside it, for a meal ("meal") or an event ("add"). */
 function repeatSheets(a, p) {
   const v = a.values;
   if (a.untilMonth && v.repeat) {
     return (
-      `<div class="sheet sheet-small"><header class="sheet-head"><h2>Repeat until</h2><div class="sheet-actions">` +
+      `<div class="sheet sheet-small"><header class="sheet-head"><h2>Repeats until</h2><div class="sheet-actions">` +
       `<button type="button" class="btn" data-${p}-until-close>Back</button></div></header>` +
       `<p class="sheet-note">${esc(describeRepeat(v.repeat, v.date))}</p>${repeatEndPicker(v, a.untilMonth, p)}</div>`
     );
@@ -2465,7 +2589,9 @@ function mealAddForm(meal, people) {
   const chips = list.map((n) => `<button type="button" class="chip" data-meal-person="${esc(n)}" aria-pressed="${v.people.includes(n)}">${esc(n)}</button>`).join("");
   const title = `<button type="button" class="field on" data-meal-field="title"><span class="field-label">Meal</span><span class="field-text">${esc(v.title)}<span class="caret"></span></span></button>`;
   return (
-    `<div class="sheet"><header class="sheet-head"><h2>Add a meal</h2><div class="sheet-actions"><button type="button" class="btn" data-meal-act="back">Back</button>` +
+    // Back only when there is a step to go back to (ux-standards section 3; rubric tracker row 6): from
+    // + Add the form is the first step, so it has Close alone, like Add event.
+    `<div class="sheet"><header class="sheet-head"><h2>Add a meal</h2><div class="sheet-actions">${meal.fromScreen ? "" : `<button type="button" class="btn" data-meal-act="back">Back</button>`}` +
     `<button type="button" class="btn" data-meal-act="close">Close</button></div></header>` +
     (meal.error ? `<div class="banner banner-bad">${esc(mealProblem(meal.error))}</div>` : "") +
     // Rows are shared so the form fits the wall at Large text with the keyboard up (2026-11-22): Day
@@ -2530,7 +2656,7 @@ const MEAL_PROBLEMS = {
   duplicate: "That meal is already planned for that day.",
   unknown_category: "Skylight has no meal kind by that name.",
   unknown_person: "Skylight has no one by that name. Pick people from the list.",
-  ambiguous_person: "Two people in Skylight share a name, so Mantel can't tell which you mean.",
+  ambiguous_person: "Two people in Skylight share a name, so the wall can't tell which you mean.",
   stale: "This meal changed since it was opened. Nothing was changed. Close it and open it again.",
   not_found: "This meal isn't planned any more. Nothing was changed.",
   scope_required: "Choose which days first.",
@@ -2538,10 +2664,10 @@ const MEAL_PROBLEMS = {
   unsupported: "Skylight doesn't allow that change from here. Nothing was changed.",
   nothing_changed: "Nothing has been changed yet.",
   refused: "Skylight refused the change. Nothing was changed.",
-  not_confirmed: "Sent to Skylight, but Mantel couldn't see the change afterwards. Check the meals before trying again.",
+  not_confirmed: "Sent to Skylight, but the wall couldn't see the change afterwards. Check the meals before trying again.",
   outcome_unknown: "Skylight didn't answer clearly. Check the meals before trying again.",
   rate_limited: "Too many changes in the last ten minutes. Wait a few minutes and try again.",
-  not_allowed: "This display isn't allowed to change meals.",
+  not_allowed: "The wall isn't allowed to change meals.",
   signed_out: "The calendar is signed out, so nothing was changed.",
   not_configured: "Changing meals isn't set up.",
   unavailable: "Can't reach the meals right now. Nothing was changed.",
@@ -2691,7 +2817,7 @@ export function renderMealSheet(meal, people = []) {
       })
       .join("");
     return (
-      `<div class="sheet sheet-small">${head(day, false)}${rows ? `<ul class="day-list">${rows}</ul>` : `<p class="sheet-note">Nothing planned.</p>`}` +
+      `<div class="sheet sheet-small">${head(day, false)}${rows ? `<ul class="day-list">${rows}</ul>` : `<p class="sheet-note">Nothing planned</p>`}` +
       `<div class="sheet-actions"><button type="button" class="btn btn-primary" data-meal-act="add">Add a meal</button></div></div>`
     );
   }
@@ -2767,7 +2893,7 @@ export function renderDay(day, tz) {
     return (
       `<div class="sheet sheet-small">${head(title, false)}${error}` +
       (items.some((e) => e.editable) ? `<p class="sheet-note">Tap an event to edit or delete it.</p>` : "") +
-      (rows ? `<ul class="day-list">${rows}</ul>` : `<p class="sheet-note">Nothing on this day.</p>`) +
+      (rows ? `<ul class="day-list">${rows}</ul>` : `<p class="sheet-note">Nothing planned</p>`) +
       `<div class="sheet-actions"><button type="button" class="btn btn-primary" data-day-act="add">Add an event</button></div></div>`
     );
   }

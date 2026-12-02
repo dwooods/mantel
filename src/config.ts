@@ -26,6 +26,8 @@ export interface Config {
   week: { baseUrl: string; clientId: string; clientSecret: string } | null;
   /** The home-network port for phone uploads (src/upload.ts). Null: no upload listener at all. */
   uploadPort: number | null;
+  /** Where USB sticks are mounted (`/media` on the Pi, src/usb.ts). Null: no USB import. */
+  usbRoot: string | null;
 }
 
 function num(
@@ -70,6 +72,12 @@ function workerUrl(value: string): string {
 function tokenPart(value: string, name: string): string {
   if (!/^[\x21-\x7e]{1,256}$/.test(value)) throw new Error(`${name} must be printable text with no spaces`);
   return value;
+}
+
+function usbRoot(value: string | undefined): string | null {
+  if (!value) return null;
+  if (!value.startsWith("/") || value.split("/").includes("..") || value === "/") throw new Error("MANTEL_USB_ROOT must be an absolute folder, not /");
+  return value.replace(/\/+$/, "");
 }
 
 function measureDir(value: string | undefined): string | null {
@@ -140,6 +148,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
             lon: num(lon, 0, -180, 180, "WEATHER_LON"),
           }
         : null,
+    usbRoot: usbRoot(env.MANTEL_USB_ROOT),
     uploadPort: env.MANTEL_UPLOAD_PORT ? num(env.MANTEL_UPLOAD_PORT, 0, 1024, 65535, "MANTEL_UPLOAD_PORT") : null,
     week:
       wUrl && wId && wSecret

@@ -178,14 +178,14 @@ describe("POST /api/week/read-now", () => {
 describe("the Read now button", () => {
   const html = (readingNow: boolean) => R.renderSettings(DEFAULTS, { week: { state: "ok", fetchedAt: null }, photos: 0, persistent: true, readingNow }, "display");
 
-  it("sits next to Last read on the Display tab", () => {
+  it("sits next to the calendar's status on the Display tab, in plain words (rubric tracker row 7)", () => {
     const h = html(false);
-    expect(h).toMatch(/Last read[\s\S]*?<button type="button" class="btn set-readnow" data-read-now>Read now<\/button>/);
+    expect(h).toMatch(/Calendar[\s\S]*?Up to date<\/span><button type="button" class="btn set-readnow" data-read-now>Check now<\/button>/);
     expect(R.renderSettings(DEFAULTS, { week: {}, photos: 0, persistent: true }, "calendar")).not.toContain("data-read-now");
   });
 
   it("shows Reading… and cannot be tapped again while a read is under way", () => {
-    expect(html(true)).toContain('data-read-now disabled>Reading…</button>');
+    expect(html(true)).toContain('data-read-now disabled>Checking…</button>');
   });
 
   it("the page posts, then drops kept weeks and reloads the week, and only one at a time", async () => {
@@ -198,5 +198,20 @@ describe("the Read now button", () => {
     expect(fn).toMatch(/toast\(/);
     expect(src).toMatch(/if \(d\.readNow !== undefined\) \{ void readNow\(\); return; \}/);
     expect(src).toMatch(/readingNow: readNow\.busy === true/);
+  });
+});
+
+describe("the calendar's status in plain words (rubric tracker row 7)", () => {
+  const at = "2026-12-01T15:06:00Z"; // 7:06 AM in Los Angeles
+  const tz = { timezone: "America/Los_Angeles" };
+  it("says up to date and when, or what is wrong, never a technical word", () => {
+    expect(R.calendarStatus({ state: "ok", fetchedAt: at, data: tz })).toBe("Up to date, read at 7:06 AM");
+    expect(R.calendarStatus({ state: "unavailable", fetchedAt: at, data: tz })).toBe("Can't reach it now; last read at 7:06 AM");
+    expect(R.calendarStatus({ state: "unavailable", fetchedAt: null, data: null })).toBe("Can't reach it now");
+    expect(R.calendarStatus({ state: "starting" })).toBe("Starting up…");
+    expect(R.calendarStatus({ state: "signed_out" })).toBe("Signed out of Skylight");
+    expect(R.calendarStatus({})).toBe("Can't reach it now");
+    const all = ["ok", "starting", "unavailable", "signed_out", "access_denied", "not_configured"].map((state) => R.calendarStatus({ state, fetchedAt: at, data: tz }));
+    for (const s of all) expect(s).not.toMatch(/connected|access|refused|backend|sync/i);
   });
 });

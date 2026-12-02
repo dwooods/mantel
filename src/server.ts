@@ -7,7 +7,8 @@ import path from "node:path";
 import { loadConfig, type Config } from "./config.js";
 import { MediaLibrary } from "./media.js";
 import { qrSvg } from "./qr.js";
-import { createUploadServer, lanAddresses } from "./upload.js";
+import { createUploadServer, lanAddresses, PhotoAdder } from "./upload.js";
+import { UsbImport, type ImportResult } from "./usb.js";
 import { wifiNameReader } from "./wifi-name.js";
 import os from "node:os";
 import { WeatherService, type WeatherSource } from "./weather.js";
@@ -98,6 +99,9 @@ export function parseRange(header: string, size: number): { start: number; end: 
   return { start, end };
 }
 
+const HEX16 = /^[0-9a-f]{16}$/;
+const IMPORT_STATUS: Record<ImportResult, number> = { added: 200, already: 409, busy: 503, full: 507, gone: 404, not_a_photo: 415, unreadable: 422, failed: 500 };
+
 function send(res: http.ServerResponse, status: number, body: string | Buffer, type = "text/plain; charset=utf-8") {
   res.writeHead(status, {
     "Content-Type": type,
@@ -157,6 +161,7 @@ export function createServer(
   geo: (q: unknown) => Promise<GeoResult> = (q) => searchTowns(q),
   addresses: () => string[] = () => lanAddresses(),
   wifiName: () => Promise<string | null> = wifiNameReader(),
+  usb?: UsbImport,
 ): http.Server {
   const allowed = new Set([...LOOPBACK, ...config.allowedHosts]);
 
@@ -254,6 +259,36 @@ export function createServer(
       if (r === "removed") console.log("photos: removed one photo from the wall");
       const status = r === "removed" ? 200 : r === "not_found" ? 404 : r === "not_deletable" ? 409 : 500;
       return send(res, status, JSON.stringify(r === "removed" ? { ok: true } : { ok: false, error: r }), "application/json");
+    }
+
+    // Copy one photo from a USB stick into the wall's folder (step 4, David 2026-11-29). By keys only, from the last
+    // listing; this loopback server only, same guards as the delete. One photo per request, so the page shows progress.
+    if (url.pathname === "/api/usb/import") {
+      if (req.method !== "POST") {
+        req.resume();
+        return send(res, 405, "Method not allowed");
+      }
+      if (!usb) {
+        req.resume();
+        return send(res, 404, JSON.stringify({ ok: false, error: "off" }), "application/json");
+      }
+      if (!sameOrigin(req) || !/^application\/json\b/i.test(req.headers["content-type"] ?? "")) {
+        req.resume();
+        return send(res, 403, JSON.stringify({ ok: false, error: "forbidden" }), "application/json");
+      }
+      const body = await readBody(req, 1024);
+      if (body === null) return send(res, 413, JSON.stringify({ ok: false, error: "too_large" }), "application/json");
+      let pick: { stick?: unknown; id?: unknown } | null;
+      try {
+        pick = JSON.parse(body) as { stick?: unknown; id?: unknown } | null;
+      } catch {
+        return send(res, 400, JSON.stringify({ ok: false, error: "invalid" }), "application/json");
+      }
+      if (!pick || !HEX16.test(String(pick.stick)) || !HEX16.test(String(pick.id)) || typeof pick.stick !== "string" || typeof pick.id !== "string") {
+        return send(res, 400, JSON.stringify({ ok: false, error: "invalid" }), "application/json");
+      }
+      const r = await usb.importOne(pick.stick, pick.id);
+      return send(res, IMPORT_STATUS[r], JSON.stringify(r === "added" ? { ok: true } : { ok: false, error: r }), "application/json");
     }
 
     if (url.pathname === "/api/week/read-now") {
@@ -463,18 +498,48 @@ export function createServer(
     // Where a phone on the home Wi-Fi adds photos: for the Photos screen's QR step. Only on this
     // loopback server; the upload listener itself serves nothing but its page and its route.
     if (url.pathname === "/api/upload/info" && req.method === "GET") {
-      if (!config.uploadPort) return send(res, 200, JSON.stringify({ on: false, usb: false }), "application/json");
+      if (!config.uploadPort) return send(res, 200, JSON.stringify({ on: false, usb: !!usb }), "application/json");
       const ip = addresses()[0];
       const address = ip ? `http://${ip}:${config.uploadPort}` : null;
       return send(res, 200, JSON.stringify({
         on: true,
-        // Importing from a USB stick is not built yet (step 4); the wall shows "From a USB stick" only when true.
-        usb: false,
+        // The wall shows "From a USB stick" only when USB import is on (MANTEL_USB_ROOT).
+        usb: !!usb,
         url: address,
         name: `${os.hostname().toLowerCase()}.local:${config.uploadPort}`,
         qr: address ? qrSvg(address) : null,
         wifi: address ? await wifiName() : null,
       }), "application/json");
+    }
+
+    // The USB picker (src/usb.ts): which sticks are in, a stick's photos by key and date, a photo's small copy. Never
+    // a name or a path. All 404 when USB import is off.
+    if (url.pathname === "/api/usb/sticks" && req.method === "GET") {
+      if (!usb) return send(res, 404, JSON.stringify({ error: "off" }), "application/json");
+      return send(res, 200, JSON.stringify({ sticks: await usb.sticks() }), "application/json");
+    }
+    if (url.pathname === "/api/usb/photos" && req.method === "GET") {
+      if (!usb) return send(res, 404, JSON.stringify({ error: "off" }), "application/json");
+      const stick = url.searchParams.get("stick") ?? "";
+      if (!HEX16.test(stick)) return send(res, 400, JSON.stringify({ error: "invalid" }), "application/json");
+      const photos = await usb.photos(stick);
+      if (!photos) return send(res, 404, JSON.stringify({ error: "gone" }), "application/json");
+      return send(res, 200, JSON.stringify({ photos }), "application/json");
+    }
+    if (url.pathname === "/api/usb/thumb" && req.method === "GET") {
+      const stick = url.searchParams.get("stick") ?? "";
+      const id = url.searchParams.get("id") ?? "";
+      if (!usb || !HEX16.test(stick) || !HEX16.test(id)) return send(res, 404, "Not found");
+      const file = await usb.thumb(stick, id);
+      if (!file) return send(res, 404, "Not found");
+      let size: number;
+      try {
+        size = (await stat(file)).size;
+      } catch {
+        return send(res, 404, "Not found");
+      }
+      res.writeHead(200, { "Content-Type": "image/jpeg", "Content-Length": size, "X-Content-Type-Options": "nosniff", "Cache-Control": "private, max-age=600" });
+      return createReadStream(file).pipe(res);
     }
 
     if (url.pathname === "/api/version") {
@@ -622,12 +687,19 @@ async function main() {
   const editor = config.week ? new WorkerEventEditor({ ...config.week, onChanged: () => week?.refresh() }) : undefined;
   const meals = config.week ? new WorkerMealEditor({ ...config.week, onChanged: () => week?.refresh() }) : undefined;
   const measure = config.measureDir ? new MeasureStore(config.measureDir) : undefined;
-  const server = createServer(config, library, weather, week, settings, events, editor, meals, measure, ownPlaces);
+  // One converter lock for phone uploads and USB imports: one photo at a time, whichever way it came.
+  const adder = new PhotoAdder({ dir: config.mediaDir, onAdded: () => void library.refresh().catch(() => undefined), log: (m) => console.log(m) });
+  // The picker's small copies go to the service's private /tmp, never on the stick; emptied at each start.
+  const usb = config.usbRoot ? new UsbImport({ root: config.usbRoot, dir: config.mediaDir, thumbDir: path.join(os.tmpdir(), "mantel-usb-thumbs"), adder, log: (m) => console.log(m) }) : undefined;
+  await usb?.clearThumbs();
+  if (usb) console.log(`usb: photos from sticks under ${config.usbRoot}`);
+  const server = createServer(config, library, weather, week, settings, events, editor, meals, measure, ownPlaces, undefined, undefined, undefined, usb);
   setInterval(() => library.refresh().catch(() => undefined), config.rescanSeconds * 1000).unref();
   if (config.uploadPort) {
     const uploads = createUploadServer({
       dir: config.mediaDir,
       pagePath: path.join(PUBLIC_DIR, "upload.html"),
+      adder,
       onAdded: () => void library.refresh().catch(() => undefined),
       log: (m) => console.log(m),
     });

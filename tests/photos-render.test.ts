@@ -64,7 +64,7 @@ describe("the Add photos from a phone sheet", () => {
   });
 
   it("says plainly when it cannot show a code", () => {
-    expect(R.renderPhoneUpload({ status: "loading" })).toContain("Reading the wall's address...");
+    expect(R.renderPhoneUpload({ status: "loading" })).toContain("Getting the code ready...");
     expect(R.renderPhoneUpload({ status: "off" })).toContain("not turned on for this wall");
     expect(R.renderPhoneUpload({ status: "nonet" })).toContain("not on the Wi-Fi");
     expect(R.renderPhoneUpload({ status: "failed" })).toContain("try again in a minute");

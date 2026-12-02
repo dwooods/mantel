@@ -115,7 +115,7 @@ await tap('#sheet [data-meal-repeat="month"]');
 await tap("#sheet [data-meal-no-end]");
 check("Month, then No end", $("#sheet [data-meal-no-end]")?.getAttribute("aria-pressed") === "true" && MONTHLY.test(sheet().textContent) && !/until/.test($("#sheet .repeat-summary")?.textContent || "x"));
 await tap("#sheet [data-meal-until-open]");
-check("an end date brings the month back, on its own step", sheet().textContent.includes("Repeat until") && !!$("#sheet [data-meal-until-close]"));
+check("an end date brings the month back, on its own step", sheet().textContent.includes("Repeats until") && !!$("#sheet [data-meal-until-close]"));
 await tap("#sheet [data-meal-until-close]");
 check("its Back returns to Repeats", !!$("#sheet [data-meal-repeat-close]"));
 await tap("#sheet [data-meal-no-end]");

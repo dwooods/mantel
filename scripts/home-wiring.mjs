@@ -89,7 +89,7 @@ const check = (ok, what) => { console.log(`${ok ? "ok  " : "FAIL"} ${what}`); if
   const p = await load();
   await p.tap('#rail button[data-view="settings"]');
   await p.tap('[data-settings-tab="display"]');
-  check(/Set by the display/.test(p.$("[data-home-open]")?.textContent || ""), "Display has the Town line, set by the display");
+  check(/Set by the wall/.test(p.$("[data-home-open]")?.textContent || ""), "Display has the Town line, set by the wall");
   await p.tap("[data-home-open]");
   check(!p.$("#sheet").hidden && /Home/.test(p.$("#sheet h2").textContent), "it opens the Home sheet");
   check(p.$('[data-home="search"]').disabled, "Search is off before 2 letters");
@@ -140,7 +140,7 @@ const check = (ok, what) => { console.log(`${ok ? "ok  " : "FAIL"} ${what}`); if
   await p.tap('[data-home="save"]');
   await wait(100);
   check(!p.$("#sheet").hidden && /could not be saved/.test(p.$("#sheet").textContent), "a failed save says so and keeps the sheet");
-  check(/Set by the display/.test(p.$("[data-home-open]")?.textContent || ""), "and the Town line is unchanged");
+  check(/Set by the wall/.test(p.$("[data-home-open]")?.textContent || ""), "and the Town line is unchanged");
   await p.key("Escape");
   await p.key("Escape");
   await p.key("Escape");

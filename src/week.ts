@@ -17,6 +17,7 @@
  *   is logged once, not on every retry; the recovery is logged once, with how many reads failed.
  */
 
+import { readdirSync, readFileSync } from "node:fs";
 import { zone } from "./weather.js";
 
 export type WeekState = "starting" | "ok" | "unavailable" | "signed_out" | "access_denied";
@@ -126,6 +127,26 @@ export interface WeekOptions {
   paused?: () => boolean;
   /** Called with every reading that arrives, this week's and weeks opened on demand (the family's own places). */
   onData?: (data: WeekData) => void;
+  /** The Pi's network links that are up (`wlan0`, `eth0`), for the "could not connect" log line. Read from /sys when not given. */
+  links?: () => string[];
+}
+
+/**
+ * Which network links are up, by name only (never an address): tells a failed connection where the Pi itself was
+ * off the network ("links up: none") from one where it was on Wi-Fi and the router or internet did not answer
+ * (2026-12-01: a DNS timeout, then a connect timeout, about 20 s with no network at all).
+ */
+export function linksUp(dir = "/sys/class/net"): string[] {
+  return readdirSync(dir)
+    .filter((n) => n !== "lo" && /^[a-z0-9]{1,15}$/.test(n))
+    .filter((n) => {
+      try {
+        return readFileSync(`${dir}/${n}/operstate`, "utf8").trim() === "up";
+      } catch {
+        return false;
+      }
+    })
+    .sort();
 }
 
 /** A read's result, with a short reason for the log (an HTTP status or an error name). */
@@ -331,6 +352,16 @@ export class WeekService implements WeekSource {
     this.log = opts.log ?? ((line) => console.warn(line));
   }
 
+  /** The links that are up, for the log: names only, from a fixed pattern; "unknown" if they cannot be read. */
+  private linksNote(): string {
+    try {
+      const up = (this.opts.links ?? linksUp)().filter((n) => /^[a-z0-9]{1,15}$/.test(n));
+      return up.length ? up.join(" ") : "none";
+    } catch {
+      return "unknown";
+    }
+  }
+
   /** Hands a reading to `onData`; a failure there never touches the reading. */
   private seen(data: WeekData): void {
     try {
@@ -381,7 +412,7 @@ export class WeekService implements WeekSource {
         // reads failing with a bare TypeError for 20 s after a restart, and one every 15 to 60 minutes). A timeout or
         // an HTTP error is not retried: the first already waited, and the second is an answer.
         if (!connectionFailed(err)) throw err;
-        this.log(`week: a read could not connect (${errorName(err)}); trying once more`);
+        this.log(`week: a read could not connect (${errorName(err)}; links up: ${this.linksNote()}); trying once more`);
         res = await ask();
       }
       const http = `http ${res.status}`;
