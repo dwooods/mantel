@@ -6,14 +6,18 @@ import {
   createScreenServer,
   hostAllowed,
   isInputEvent,
+  parseConnectStatus,
   parseWlopm,
   RETRY_MS,
+  rpiConnectShare,
+  SHARE_SETTLE_MS,
   ScreenService,
   setVerified,
   TOUCH_SETTLE_MS,
   watchInputs,
   wlopmSwitch,
   type Power,
+  type ScreenShare,
   type ScreenSwitch,
   type Target,
 } from "../src/screen.js";
@@ -308,6 +312,197 @@ describe("a switch that does not take is not hammered (2026-12-01, the white scr
     advance(5_000);
     expect((await service.request("off", 0)).ok).toBe(false);
     expect(switches(screen)).toEqual(["off", "on", "off"]);
+  });
+});
+
+const delay = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+/**
+ * A screen while Raspberry Pi Connect shares it (2026-12-01/03): it reads "off" and ignores every switch
+ * while a session is open. Restarting wayvnc (slowly, as the real one takes time) ends the session.
+ */
+class SharedScreen implements ScreenSwitch, ScreenShare {
+  actual: Target = "on";
+  open = 1;
+  /** A restart that does not end the session (a viewer who reconnects at once). */
+  stubborn = false;
+  restartFails = false;
+  /** null: sessions() cannot read rpi-connect status. */
+  statusReadable = true;
+  calls: string[] = [];
+  restarts = 0;
+  async read(): Promise<Power> {
+    this.calls.push("read");
+    await delay(2);
+    return this.open > 0 ? "off" : this.actual;
+  }
+  async set(t: Target): Promise<void> {
+    this.calls.push(t);
+    await delay(2);
+    if (this.open > 0) throw new Error("output power is held");
+    this.actual = t;
+  }
+  async sessions(): Promise<number | null> {
+    this.calls.push("status");
+    await delay(2);
+    return this.statusReadable ? this.open : null;
+  }
+  async restart(): Promise<void> {
+    this.calls.push("restart");
+    this.restarts += 1;
+    await delay(15);
+    if (this.restartFails) throw new Error("Failed to restart rpi-connect-wayvnc.service");
+    if (!this.stubborn) this.open = 0;
+  }
+}
+
+describe("a Connect screen-sharing session that holds the screen at sleep (2026-12-03)", () => {
+  const make = () => {
+    let t = 1_000_000;
+    const screen = new SharedScreen();
+    const lines: string[] = [];
+    const slept: number[] = [];
+    const service = new ScreenService({
+      screen,
+      share: screen,
+      failSafeMs: 120_000,
+      now: () => t,
+      log: (l) => lines.push(l),
+      sleep: async (ms) => {
+        slept.push(ms);
+        screen.calls.push(`sleep ${ms}`);
+        await delay(5);
+      },
+    });
+    return { screen, service, lines, slept, advance: (ms: number) => (t += ms) };
+  };
+
+  it("a failed off with a session open restarts wayvnc once, waits, then switches and reads once more", async () => {
+    const { screen, service, slept } = make();
+    await service.start();
+    screen.calls = [];
+    const r = await service.request("off", 0);
+    expect(r.ok).toBe(true);
+    expect(r.status.power).toBe("off");
+    expect(screen.actual).toBe("off");
+    expect(screen.restarts).toBe(1);
+    expect(slept).toEqual([SHARE_SETTLE_MS]);
+    const after = screen.calls.slice(screen.calls.indexOf("restart"));
+    expect(after).toEqual(["restart", `sleep ${SHARE_SETTLE_MS}`, "off", "read"]);
+  });
+
+  it("a successful off never asks Connect and never restarts wayvnc", async () => {
+    const { screen, service } = make();
+    screen.open = 0;
+    await service.start();
+    expect((await service.request("off", 0)).ok).toBe(true);
+    expect(screen.restarts).toBe(0);
+    expect(screen.calls).not.toContain("status");
+  });
+
+  it("an on that fails with a session open leaves wayvnc alone", async () => {
+    const { screen, service } = make();
+    await service.start();
+    expect((await service.request("on")).ok).toBe(false);
+    expect(screen.restarts).toBe(0);
+    expect(screen.calls).not.toContain("status");
+  });
+
+  it("no session open: a failed off is only bounded, as before", async () => {
+    const { screen, service } = make();
+    await service.start();
+    screen.open = 0;
+    // The screen is lit but this one ignores the switch for another reason.
+    screen.set = async (t) => {
+      screen.calls.push(t);
+    };
+    screen.read = async () => {
+      screen.calls.push("read");
+      return "on";
+    };
+    expect((await service.request("off", 0)).ok).toBe(false);
+    expect(screen.calls).toContain("status");
+    expect(screen.restarts).toBe(0);
+  });
+
+  it("Connect's status unreadable: wayvnc is left alone and that is logged", async () => {
+    const { screen, service, lines } = make();
+    screen.statusReadable = false;
+    await service.start();
+    expect((await service.request("off", 0)).ok).toBe(false);
+    expect(screen.restarts).toBe(0);
+    expect(lines.some((l) => l.includes("could not read rpi-connect status"))).toBe(true);
+  });
+
+  it("a restart that fails is logged and nothing more is tried", async () => {
+    const { screen, service, lines, slept } = make();
+    screen.restartFails = true;
+    await service.start();
+    screen.calls = [];
+    expect((await service.request("off", 0)).ok).toBe(false);
+    expect(screen.restarts).toBe(1);
+    expect(slept).toEqual([]);
+    expect(screen.calls.slice(screen.calls.indexOf("restart"))).toEqual(["restart"]);
+    expect(lines.some((l) => l.startsWith("screen: restarting wayvnc failed"))).toBe(true);
+  });
+
+  it("at most one restart per try: the page asking every 5 seconds inside RETRY_MS restarts once, the next try once more", async () => {
+    const { screen, service, advance } = make();
+    screen.stubborn = true; // the session survives the restart
+    await service.start();
+    for (let i = 0; i < 12; i += 1) {
+      expect((await service.request("off", 0)).ok).toBe(false);
+      advance(5_000);
+    }
+    expect(screen.restarts).toBe(1);
+    advance(RETRY_MS);
+    await service.request("off", 0);
+    expect(screen.restarts).toBe(2);
+  });
+
+  it("a touch during the restart waits its turn: nothing switches between the restart and the last read", async () => {
+    const { screen, service, advance } = make();
+    await service.start();
+    screen.calls = [];
+    const off = service.request("off", 0);
+    await delay(20); // inside the restart
+    expect(screen.calls).toContain("restart");
+    advance(TOUCH_SETTLE_MS + 1);
+    const touch = service.touched();
+    expect((await off).ok).toBe(true);
+    await touch;
+    const after = screen.calls.slice(screen.calls.indexOf("restart"));
+    expect(after).toEqual(["restart", `sleep ${SHARE_SETTLE_MS}`, "off", "read"]);
+  });
+});
+
+describe("reading Raspberry Pi Connect", () => {
+  const status = (n: string) =>
+    `Signed in: yes\nSubscribed to events: yes\nScreen sharing: allowed (${n} active)\nRemote shell: allowed (0 sessions active)\n`;
+  it("counts the screen-sharing sessions, not the remote shell's", () => {
+    expect(parseConnectStatus(status("1 session"))).toBe(1);
+    expect(parseConnectStatus(status("0 sessions"))).toBe(0);
+    expect(parseConnectStatus(status("2 sessions"))).toBe(2);
+  });
+  it("is null when it cannot tell", () => {
+    expect(parseConnectStatus("")).toBeNull();
+    expect(parseConnectStatus("Signed in: no\nRemote shell: allowed (1 session active)\n")).toBeNull();
+  });
+  it("runs rpi-connect status and restarts the user's wayvnc unit, no sudo", async () => {
+    const seen: string[][] = [];
+    const share = rpiConnectShare(async (cmd, args) => {
+      seen.push([cmd, ...args]);
+      return status("1 session");
+    });
+    expect(await share.sessions()).toBe(1);
+    await share.restart();
+    expect(seen).toEqual([["rpi-connect", "status"], ["systemctl", "--user", "restart", "rpi-connect-wayvnc.service"]]);
+  });
+  it("rpi-connect that fails to run reads as null", async () => {
+    const share = rpiConnectShare(async () => {
+      throw new Error("not found");
+    });
+    expect(await share.sessions()).toBeNull();
   });
 });
 

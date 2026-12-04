@@ -243,3 +243,117 @@ for k,fn in THEMES.items():
     save(f"{k}-left.svg",300,170,l); save(f"{k}-right.svg",300,170,r); save(f"{k}-edge.svg",EW,EH,e)
     html+=f'<div style="display:flex;align-items:flex-end;gap:12px;padding:6px 10px;border-bottom:1px solid #ccd"><b style="width:90px">{k}</b><img src="{k}-left.svg" height="100"><img src="{k}-right.svg" height="100"><div style="flex:1;height:30px;background:url({k}-edge.svg) repeat-x left bottom/auto 30px"></div></div>'
 if "--sheet" in sys.argv: open(os.path.join(OUT,"all.html"),"w").write(html+"</body></html>")
+# ---------- Christmas Day only (David, 2026-12-03): Santa in his sleigh behind two reindeer, flying left over
+# a trail of sparkles. One wide piece (600x170) for the empty space under the Weather screen's detail tiles.
+def reindeer(cx,cy,lead=False):
+    fur,edge,dark="#9a6532","#4e3115","#6b4220"
+    o=""
+    # legs: front pair reaching forward, back pair stretched out behind (a flying gallop)
+    for d in [f"M{f(cx-22)} {f(cy+8)} q-10 6 -20 2",f"M{f(cx-16)} {f(cy+10)} q-6 10 -16 10",
+              f"M{f(cx+22)} {f(cy+8)} q10 8 22 6",f"M{f(cx+16)} {f(cy+10)} q8 10 20 14"]:
+        o+=f'<path d="{d}" stroke="{dark}" stroke-width="5" fill="none" stroke-linecap="round"/>'
+    o+=f'<ellipse cx="{f(cx)}" cy="{f(cy)}" rx="32" ry="13" fill="{fur}" stroke="{edge}" stroke-width="1.8"/>'
+    o+=f'<path d="M{f(cx+30)} {f(cy-6)} q8 -6 10 -2 q-2 6 -9 6z" fill="#fff8ee" stroke="{edge}" stroke-width="1.2"/>'
+    o+=f'<path d="M{f(cx-22)} {f(cy-6)} L{f(cx-36)} {f(cy-24)} L{f(cx-26)} {f(cy-30)} L{f(cx-12)} {f(cy-6)}Z" fill="{fur}" stroke="{edge}" stroke-width="1.8" stroke-linejoin="round"/>'
+    o+=f'<ellipse cx="{f(cx-38)}" cy="{f(cy-30)}" rx="12" ry="8" transform="rotate(-15 {f(cx-38)} {f(cy-30)})" fill="{fur}" stroke="{edge}" stroke-width="1.8"/>'
+    o+=f'<path d="M{f(cx-30)} {f(cy-38)} q4 -6 9 -4 q-4 4 -9 4z" fill="{fur}" stroke="{edge}" stroke-width="1.4"/>'
+    for s in (0,7):
+        b=cx-34+s
+        o+=f'<path d="M{f(b)} {f(cy-36)} q2 -14 12 -20 M{f(b+5)} {f(cy-47)} l8 -2 M{f(b+2)} {f(cy-42)} l-6 -6" stroke="#7a5326" stroke-width="2.6" fill="none" stroke-linecap="round"/>'
+    o+=circle(cx-41,cy-32,1.6,"#2a1a0c","#2a1a0c",0.5)
+    nose=("#e02424","#8a1010") if lead else ("#3a2410","#1e1208")
+    o+=circle(cx-50,cy-27,3.6 if lead else 2.6,nose[0],nose[1],1)
+    if lead: o+=f'<circle cx="{f(cx-50)}" cy="{f(cy-27)}" r="7" fill="#ff6b6b" opacity=".25"/>'
+    o+=f'<path d="M{f(cx-24)} {f(cy-9)} L{f(cx-14)} {f(cy-4)} L{f(cx-17)} {f(cy+3)} L{f(cx-27)} {f(cy-2)}Z" fill="#c62828" stroke="#7f1010" stroke-width="1.2"/>'
+    o+=circle(cx-18,cy+4,2.6,"#f2c230","#a07a10",1)
+    return o
+def santa_sleigh(x,y):
+    o=""
+    # gift sack behind Santa
+    o+=f'<path d="M{f(x+110)} {f(y+8)} q-6 -40 20 -46 q26 4 22 46z" fill="#6b4a2a" stroke="#3a2410" stroke-width="1.8"/>'
+    o+=f'<rect x="{f(x+112)}" y="{f(y-48)}" width="16" height="14" rx="2" fill="#2f8a4a" stroke="#1d5c30" stroke-width="1.4"/><path d="M{f(x+120)} {f(y-48)} v14" stroke="#f2c230" stroke-width="2.4"/>'
+    o+=f'<rect x="{f(x+130)}" y="{f(y-44)}" width="14" height="12" rx="2" fill="#3a6fc4" stroke="#1f3f7a" stroke-width="1.4"/><path d="M{f(x+130)} {f(y-38)} h14" stroke="#f2c230" stroke-width="2.4"/>'
+    # Santa: coat, arm reaching to the reins, head, beard, hat
+    o+=f'<path d="M{f(x+62)} {f(y+6)} q0 -34 22 -36 q22 2 22 36z" fill="#d32f2f" stroke="#7f1010" stroke-width="1.8"/>'
+    o+=f'<path d="M{f(x+70)} {f(y-14)} q-18 4 -24 14" stroke="#d32f2f" stroke-width="9" fill="none" stroke-linecap="round"/>'
+    o+=circle(x+45,y+1,4.6,"#2a2a2a","#111",1)
+    o+=circle(x+84,y-38,10,"#f4c9a0","#a8744a",1.4)
+    o+=f'<path d="M{f(x+73)} {f(y-38)} q-2 18 11 22 q13 -4 11 -22 q-11 7 -22 0z" fill="#ffffff" stroke="#b8b8c8" stroke-width="1.4"/>'
+    o+=f'<path d="M{f(x+74)} {f(y-46)} q6 -22 26 -14 l-6 12z" fill="#d32f2f" stroke="#7f1010" stroke-width="1.6" stroke-linejoin="round"/>'
+    o+=f'<rect x="{f(x+72)}" y="{f(y-49)}" width="24" height="6" rx="3" fill="#ffffff" stroke="#b8b8c8" stroke-width="1.2"/>'
+    o+=circle(x+101,y-33,3.6,"#ffffff","#b8b8c8",1.2)
+    # the sleigh: red body with a curled front and a gold runner
+    o+=(f'<path d="M{f(x+20)} {f(y-6)} q-14 -6 -10 -18 q8 -8 14 2 q2 10 12 14 L{f(x+150)} {f(y-10)} q6 0 6 6 L{f(x+156)} {f(y+18)} q0 10 -12 10 L{f(x+40)} {f(y+28)} q-18 0 -20 -16z" '
+        f'fill="#c62828" stroke="#7f1010" stroke-width="2" stroke-linejoin="round"/>')
+    o+=f'<path d="M{f(x+34)} {f(y+6)} h112" stroke="#f2c230" stroke-width="3"/>'
+    o+=f'<path d="M{f(x+48)} {f(y+28)} v10 M{f(x+132)} {f(y+28)} v10" stroke="#a07a10" stroke-width="3"/>'
+    o+=f'<path d="M{f(x+8)} {f(y+30)} q4 8 16 8 L{f(x+160)} {f(y+38)} q10 0 12 -8" stroke="#d4a017" stroke-width="4" fill="none" stroke-linecap="round"/>'
+    return o
+def sleigh_scene():
+    o=""
+    # sparkle trail from the sleigh back to the right edge
+    for i,(sx,sy,r) in enumerate([(540,118,5),(565,104,4),(585,122,3.5),(555,138,3),(592,96,3)]):
+        o+=star(sx,sy,r*1.6,"#f6d55c","#a07a10",i*12)
+    o+=f'<path d="M520 128 Q560 120 600 108" stroke="#f6d55c" stroke-width="2" fill="none" stroke-dasharray="3 7" stroke-linecap="round"/>'
+    sx,sy=355,112
+    # reins from Santa's hand to each harness
+    o+=f'<path d="M{sx+45} {sy+1} Q300 70 192 84 M{sx+45} {sy+1} Q220 50 82 68" stroke="#5a3a1a" stroke-width="1.8" fill="none"/>'
+    o+=f'<path d="M{sx+14} {sy-4} L232 86" stroke="#5a3a1a" stroke-width="2.4"/><path d="M182 92 L122 76" stroke="#5a3a1a" stroke-width="2.4"/>'
+    o+=reindeer(220,86)+reindeer(110,70,lead=True)+santa_sleigh(sx,sy)
+    return o
+def turkey(cx,base,s):
+    o=""
+    cols=[("#c8452c","#7f2614"),("#e09a2a","#9a6212"),("#b5651d","#6f3c0e"),("#d4702a","#8a4210"),("#8f9a3a","#4e6220")]
+    for i,a in enumerate(range(-80,81,20)):
+        c=cols[i%5]
+        o+=f'<g transform="translate({f(cx+s*0.15)} {f(base-s*0.85)}) rotate({a})"><path d="M0 0 C{f(s*0.32)} {f(-s*0.5)} {f(s*0.2)} {f(-s*1.15)} 0 {f(-s*1.25)} C{f(-s*0.2)} {f(-s*1.15)} {f(-s*0.32)} {f(-s*0.5)} 0 0Z" fill="{c[0]}" stroke="{c[1]}" stroke-width="1.6"/>'
+        o+=f'<path d="M0 {f(-s*0.95)} C{f(s*0.12)} {f(-s*1.05)} {f(s*0.08)} {f(-s*1.18)} 0 {f(-s*1.2)} C{f(-s*0.08)} {f(-s*1.18)} {f(-s*0.12)} {f(-s*1.05)} 0 {f(-s*0.95)}Z" fill="#f2c94c"/></g>'
+    o+=f'<path d="M{f(cx-s*0.1)} {f(base)} l-4 -14 M{f(cx+s*0.3)} {f(base)} l2 -14" stroke="#c98a2a" stroke-width="4" stroke-linecap="round"/>'
+    o+=f'<ellipse cx="{f(cx+s*0.1)}" cy="{f(base-s*0.55)}" rx="{f(s*0.52)}" ry="{f(s*0.5)}" fill="#7a4b22" stroke="#4e2f12" stroke-width="2"/>'
+    o+=oval(cx+s*0.25,base-s*0.55,s*0.55,s*0.3,25,"#9a6532","#4e2f12",False)
+    o+=f'<path d="M{f(cx-s*0.25)} {f(base-s*0.7)} q-6 -20 2 -40" stroke="#7a4b22" stroke-width="{f(s*0.22)}" fill="none" stroke-linecap="round"/>'
+    o+=circle(cx-s*0.2,base-s*1.15,s*0.2,"#9a6532","#4e2f12",1.6)
+    o+=f'<path d="M{f(cx-s*0.38)} {f(base-s*1.17)} l{f(-s*0.16)} {f(s*0.04)} l{f(s*0.15)} {f(s*0.07)}z" fill="#f2b030" stroke="#a87623" stroke-width="1"/>'
+    o+=f'<path d="M{f(cx-s*0.34)} {f(base-s*1.08)} q-6 8 -2 16 q6 -4 4 -14z" fill="#d93a32" stroke="#8a1c16" stroke-width="1"/>'
+    return o+circle(cx-s*0.22,base-s*1.2,s*0.04,"#1a1008","none",0)
+def bunny(cx,base,s):
+    fur,edge="#f4f1ec","#8d8a9a"
+    o=circle(cx+s*0.62,base-s*0.35,s*0.16,"#ffffff",edge,1.4)
+    o+=f'<ellipse cx="{f(cx+s*0.2)}" cy="{f(base-s*0.42)}" rx="{f(s*0.5)}" ry="{f(s*0.42)}" fill="{fur}" stroke="{edge}" stroke-width="1.8"/>'
+    o+=f'<ellipse cx="{f(cx-s*0.12)}" cy="{f(base-s*0.06)}" rx="{f(s*0.2)}" ry="{f(s*0.07)}" fill="{fur}" stroke="{edge}" stroke-width="1.4"/>'
+    for dx,rot in ((-0.42,-12),(-0.2,10)):
+        o+=f'<g transform="rotate({rot} {f(cx+dx*s)} {f(base-s*1.05)})"><ellipse cx="{f(cx+dx*s)}" cy="{f(base-s*1.35)}" rx="{f(s*0.11)}" ry="{f(s*0.36)}" fill="{fur}" stroke="{edge}" stroke-width="1.6"/><ellipse cx="{f(cx+dx*s)}" cy="{f(base-s*1.33)}" rx="{f(s*0.05)}" ry="{f(s*0.26)}" fill="#f6b8c8"/></g>'
+    o+=circle(cx-s*0.3,base-s*0.9,s*0.27,fur,edge,1.8)
+    o+=circle(cx-s*0.4,base-s*0.95,s*0.04,"#2a2a3a","none",0)+circle(cx-s*0.55,base-s*0.86,s*0.04,"#f08aa0","#c8607e",0.8)
+    o+=f'<path d="M{f(cx-s*0.55)} {f(base-s*0.84)} l-12 -3 M{f(cx-s*0.55)} {f(base-s*0.84)} l-12 3" stroke="#a09cae" stroke-width="1"/>'
+    return o
+def pot_gold(cx,base,w):
+    h=w*0.7
+    o=f'<path d="M{f(cx-w/2)} {f(base-h)} Q{f(cx-w*0.62)} {f(base-h*0.4)} {f(cx-w*0.35)} {base} L{f(cx+w*0.35)} {base} Q{f(cx+w*0.62)} {f(base-h*0.4)} {f(cx+w/2)} {f(base-h)}Z" fill="#2b2b33" stroke="#111" stroke-width="1.6"/>'
+    o+="".join(circle(cx+dx,base-h-4+dy,6,"#f5c52a","#a87a00",1.2) for dx,dy in [(-14,2),(-4,-4),(8,0),(16,4),(2,6)])
+    return o+f'<rect x="{f(cx-w/2-3)}" y="{f(base-h-2)}" width="{f(w+6)}" height="7" rx="3" fill="#3a3a44" stroke="#111" stroke-width="1.2"/>'
+def jack2(cx,base,w,h): return jack(cx,base,w,h)
+def day_scenes():
+    H=170; S={}
+    S["christmas"]=sleigh_scene()
+    S["thanksgiving"]=(turkey(250,H-8,76)+pie(420,H-6,110)+pumpkin(110,H-6,100,68)+pumpkin(520,H-6,80,54,"#f2a53e","#bf7419")
+        +wheat(40,H-10,110,-12)+wheat(56,H-10,124,4)+"".join(maple(x,y,s,r,*LEAVES[i%4]) for i,(x,y,s,r) in enumerate([(170,H-120,12,25),(340,H-110,13,-30),(470,H-110,11,40),(580,H-90,12,10),(30,H-140,10,-20)])))
+    cols=["#e2a93b","#7b61d6","#e4567a","#3aa0d8","#45b07c"]
+    S["newyear"]=(burst(110,70,48,"#e2a93b",14)+burst(260,50,34,"#7b61d6")+burst(500,70,50,"#3aa0d8",14)+burst(380,95,28,"#e4567a")+burst(580,30,20,"#45b07c")
+        +f'<g transform="rotate(-12 285 166)">{bottle_glass(285,H-4,80)}</g><g transform="rotate(12 325 166)">{bottle_glass(325,H-4,80)}</g>'
+        +burst(305,76,12,"#f2c94c",10)+"".join(f'<rect x="{x}" y="{y}" width="8" height="3.5" rx="1" fill="{cols[i%5]}" transform="rotate({i*41} {x} {y})"/>' for i,(x,y) in enumerate([(40,150),(80,135),(150,155),(200,140),(230,110),(400,150),(440,130),(470,155),(560,145),(590,120),(30,100),(350,140)])))
+    S["valentines"]=(heart(300,95,62,"#e0405f","#8a1a30",0)
+        +'<path d="M180 120 L420 60" stroke="#8a5a2b" stroke-width="4" stroke-linecap="round"/><path d="M420 60 l-16 -2 l6 10z" fill="#c9a43a" stroke="#7a5a10" stroke-width="1.4"/><path d="M180 120 l-14 -10 m14 10 l-16 2 m24 -4 l-14 -10 m14 10 l-16 2" stroke="#e0405f" stroke-width="3" stroke-linecap="round"/>'
+        +heart(120,70,26,"#f07aa0","#a8304f",-15)+heart(480,110,30,"#c8243f","#7a1428",12)+"".join(heart(x,y,s,"#f7a8bf","#c8607e",r) for x,y,s,r in [(60,130,12,-10),(200,40,10,15),(420,30,11,-20),(560,60,13,10),(540,150,9,0),(380,150,10,-15)]))
+    S["stpatricks"]=("".join(f'<path d="M150 {H} A160 140 0 0 1 470 {H}" transform="translate(0 {i*12}) scale(1 1)" stroke="{c}" stroke-width="12" fill="none"/>' for i,c in enumerate(["#e4567a","#f2a53e","#f2d24a","#45b07c","#3aa0d8","#7b61d6"]))
+        +pot_gold(480,H-4,70)+"".join(clover(x,y,s,"#3aa055","#1f6a35",r,four=(i==2)) for i,(x,y,s,r) in enumerate([(60,H-40,22,-10),(110,H-80,14,20),(560,H-60,20,15),(300,H-30,16,0),(40,60,12,-20),(590,40,12,10)])))
+    S["easter"]=(bunny(300,H-6,84)+egg(150,H-6,44,56,"#f7a8bf","#c8607e","#a8507e")+egg(195,H-6,36,46,"#9cc8ee","#2a6fb8","#2a6fb8")+egg(420,H-6,42,54,"#f7d64a","#e2a93b","#a87a10")+egg(470,H-6,34,44,"#b7e0a8","#45b07c","#3f6e2a")
+        +tulip(60,H-4,70,"#e4567a","#8a1a30")+tulip(90,H-4,58,"#f2c230","#a87a10")+tulip(540,H-4,66,"#b88ae0","#6b3fa0")+tulip(575,H-4,54,"#e4567a","#8a1a30")+chick(360,H-6,26)+daisy(250,H-14,10)+daisy(510,H-16,9))
+    S["july4"]=(burst(100,70,46,"#d93a32",14)+burst(230,45,32,"#3a6fc4")+burst(360,75,50,"#d93a32",16)+burst(360,75,26,"#ffffff",10)+burst(500,50,40,"#3a6fc4",14)+burst(580,110,22,"#d93a32")+burst(30,130,18,"#3a6fc4")
+        +"".join(star(x,y,6,"#f5f5f5","#3a6fc4") for x,y in [(170,120),(290,130),(440,130),(540,150)])
+        +'<path d="M0 158 Q150 140 300 158 T600 158" stroke="#7a6a5a" stroke-width="2" fill="none"/>'
+        +"".join(flag_bunting_tri(x,156+6*math.sin(x/95.5),26,24,c,"#00000044") for x,c in zip(range(10,600,40),["#d93a32","#ffffff","#3a6fc4"]*5)))
+    S["halloween"]=(f'<path d="M520 18 a40 40 0 1 0 38 52 a32 32 0 1 1 -38 -52z" fill="#f6e7a8" stroke="#c9b060" stroke-width="1.6"/>'
+        +jack(200,H-6,110,76)+jack(330,H-6,80,56)+pumpkin(90,H-6,70,48)+ghost(460,H-10,40)+bat(120,50,30)+bat(280,40,24)+bat(380,70,20)+bat(590,110,18)+candy(560,H-16,10,"#f2a53e")+candy(40,H-14,9,"#7b61d6"))
+    return S
+for k,v in day_scenes().items(): save(f"{k}-day.svg",600,170,v)

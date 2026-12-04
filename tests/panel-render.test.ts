@@ -130,13 +130,15 @@ describe("which events land on a day", () => {
     expect(R.timeLabel("2026-11-11T12:00:00-08:00", TZ)).toBe("12p");
     expect(R.timeLabel("2026-11-11T00:05:00-08:00", TZ)).toBe("12:05a");
   });
-  it("says how many more when a day has too many to fit, per text size", () => {
-    // Tomorrow: today is not cut by a row count (it is measured on the page; rubric tracker row 4).
+  it("draws every event of a full day at every text size: the page measures and fits it, not a row count (UI review F1)", () => {
+    // Before 2026-12-02 another day was cut to 5 rows at Medium ("+10 more") however much room it had.
     const many = Array.from({ length: 14 }, (_v, i) => ev({ title: `E${i}`, start: `2026-11-12T${String(8 + i).padStart(2, "0")}:00:00-08:00`, end: null }));
-    const html = R.renderCalendar(week(many), DEFAULTS, NOON);
-    // Fewer, larger rows since the design review: 5 at Medium, 4 at Large (one is "+N more").
-    expect(html).toContain("+10 more");
-    expect(R.renderCalendar(week(many), { ...DEFAULTS, textSize: "large" }, NOON)).toContain("+11 more");
+    for (const textSize of ["small", "medium", "large"]) {
+      const html = R.renderCalendar(week(many), { ...DEFAULTS, textSize }, NOON);
+      const day = /data-day="2026-11-12"[\s\S]*?<\/button>/.exec(html)![0];
+      expect(day.match(/class="ev[ "]/g)).toHaveLength(14);
+      expect(day).not.toContain("ev-more");
+    }
   });
   it("on a full today, hides what is over before what is still to come, and counts it as earlier", () => {
     const mk = (h: number) => ev({ title: `E${h}`, start: `2026-11-11T${String(h).padStart(2, "0")}:00:00-08:00`, end: `2026-11-11T${String(h).padStart(2, "0")}:30:00-08:00` });
@@ -182,14 +184,36 @@ describe("which events land on a day", () => {
     const over = [true, true, false, false];
     const h = [20, 20, 40, 40];
     // Everything fits: nothing hidden.
-    expect(R.todayCardsThatFit(h, over, 120, 10)).toEqual({ kept: [true, true, true, true], earlier: 0, more: 0 });
+    expect(R.todayCardsThatFit(h, over, 120, 10)).toEqual({ kept: [true, true, true, true], compact: [false, false, false, false], earlier: 0, more: 0 });
     // A little short: the earliest over goes first, and the note takes a row.
-    expect(R.todayCardsThatFit(h, over, 115, 10)).toEqual({ kept: [false, true, true, true], earlier: 1, more: 0 });
-    expect(R.todayCardsThatFit(h, over, 100, 10)).toEqual({ kept: [false, false, true, true], earlier: 2, more: 0 });
+    expect(R.todayCardsThatFit(h, over, 115, 10)).toEqual({ kept: [false, true, true, true], compact: [false, false, false, false], earlier: 1, more: 0 });
+    expect(R.todayCardsThatFit(h, over, 100, 10)).toEqual({ kept: [false, false, true, true], compact: [false, false, false, false], earlier: 2, more: 0 });
     // Much shorter: both over go, then the last to come.
-    expect(R.todayCardsThatFit(h, over, 55, 10)).toEqual({ kept: [false, false, true, false], earlier: 2, more: 1 });
+    expect(R.todayCardsThatFit(h, over, 55, 10)).toEqual({ kept: [false, false, true, false], compact: [false, false, false, false], earlier: 2, more: 1 });
     // Counts the drawing already hid are kept, and a note row is already owed.
-    expect(R.todayCardsThatFit([40, 40], [false, false], 50, 10, { earlier: 3, more: 0 })).toEqual({ kept: [true, false], earlier: 3, more: 1 });
+    expect(R.todayCardsThatFit([40, 40], [false, false], 50, 10, { earlier: 3, more: 0 })).toEqual({ kept: [true, false], compact: [false, false], earlier: 3, more: 1 });
+  });
+  it("measured, a busy morning: after what is over, later events become one-line rows before any is hidden (UI review F1)", () => {
+    // One over (a one-line past row, 20), six to come: full cards 40, one-line rows 20. Note row 10.
+    const over = [true, false, false, false, false, false, false];
+    const h = [20, 40, 40, 40, 40, 40, 40];
+    const c = [20, 20, 20, 20, 20, 20, 20];
+    // Room for everything as full cards: nothing changes.
+    expect(R.todayCardsThatFit(h, over, 260, 10, undefined, c)).toEqual({ kept: h.map(() => true), compact: h.map(() => false), earlier: 0, more: 0 });
+    // A little short: the swim that is over goes first, before anything to come is made smaller.
+    expect(R.todayCardsThatFit(h, over, 250, 10, undefined, c)).toEqual({ kept: [false, true, true, true, true, true, true], compact: h.map(() => false), earlier: 1, more: 0 });
+    // Shorter: the latest events become one-line rows, latest first, and every event still shows.
+    expect(R.todayCardsThatFit(h, over, 210, 10, undefined, c)).toEqual({
+      kept: [false, true, true, true, true, true, true], compact: [false, false, false, false, false, true, true], earlier: 1, more: 0,
+    });
+    // Shorter still: every later one is a row, but the next one stays a full card under the now line.
+    expect(R.todayCardsThatFit(h, over, 150, 10, undefined, c)).toEqual({
+      kept: [false, true, true, true, true, true, true], compact: [false, false, true, true, true, true, true], earlier: 1, more: 0,
+    });
+    // Only then is anything to come hidden, from the end, as rows, and counted as "more".
+    expect(R.todayCardsThatFit(h, over, 110, 10, undefined, c)).toEqual({
+      kept: [false, true, true, true, true, false, false], compact: [false, false, true, true, true, false, false], earlier: 1, more: 2,
+    });
   });
   it("dims what is over when asked to, and not otherwise", () => {
     const data = week([ev({ title: "Done", start: "2026-11-11T08:00:00-08:00", end: "2026-11-11T09:00:00-08:00" }), ev({ title: "Later" })]);

@@ -343,8 +343,8 @@ describe("/app/add", () => {
     // width injected (old styles: fields to 868px on a 390px screen; new: none past the edge).
     await boot([]);
     const res = await request("GET", "/app/add");
-    expect(res.text).toMatch(/input\[type=text\],input\[type=date\],input\[type=time\]\{[^}]*min-width:0/);
-    expect(res.text).toContain(".row>div{flex:1;min-width:0}");
+    expect(res.text).toMatch(/input\[type=text\],input\[type=password\],input\[type=date\],input\[type=time\]\{[^}]*min-width:0/);
+    expect(res.text).toContain(".row>*{flex:1;min-width:0}");
   });
 
   it("previews without writing, escaping what was typed", async () => {
@@ -356,7 +356,7 @@ describe("/app/add", () => {
     expect(res.text).not.toContain("Location");
     expect(res.text).not.toContain("<img");
     expect(res.text).not.toContain("<b>Hall");
-    expect(res.text).toContain("2026-11-13, 19:00 to 20:00");
+    expect(res.text).toContain("Fri, Nov 13, 7 \u2013 8 PM");
     expect(res.text).toContain('action="/app/add/commit"');
     expect(writes()).toEqual([]);
   });

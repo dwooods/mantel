@@ -8,12 +8,24 @@
  *   MANTEL_KIOSK_RESTART    a command that restarts the wall's browser (deploy/pi/mantel-kiosk-restart.sh).
  *                           Unset: a silent wall page is only logged.
  *   MANTEL_KIOSK_SILENT_SECONDS     default 120: this long with no question from the wall page restarts it
+ *   MANTEL_LINK_SITES       the link allowlist (src/link-sites.ts), the same file the server reads. Unset: no link opens.
+ *   MANTEL_APPS             Apps: YouTube's picks and the web apps (src/apps.ts), the same file the server reads. Unset: none.
+ *   MANTEL_VIEWER_IDLE_MINUTES      default 30: the link viewer closes after this long with no touch
+ *   MANTEL_VIEWER_ADBLOCK   an unpacked ad blocker folder for the viewer only (deploy/pi/viewer-adblock.sh installs a
+ *                           pinned, checksummed release). Unset or missing: the viewer runs without one.
  */
 import { execFile } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { KioskWatchdog } from "./kiosk-watchdog.js";
-import { createScreenServer, ScreenService, watchInputs, wlopmSwitch } from "./screen.js";
+import os from "node:os";
+import { appsFile, loadApps } from "./apps.js";
+import { loadLinkSites } from "./link-sites.js";
+import { createScreenServer, rpiConnectShare, ScreenService, watchInputs, wlopmSwitch } from "./screen.js";
+import fs from "node:fs";
+import { Viewer } from "./viewer.js";
+import { writeGuard } from "./viewer-guard.js";
+import { squeekboard } from "./os-keyboard.js";
 
 function int(value: string | undefined, fallback: number, min: number, max: number, name: string): number {
   if (value === undefined || value === "") return fallback;
@@ -28,9 +40,24 @@ async function main() {
   const inputs = process.env.MANTEL_SCREEN_INPUTS || "/dev/input/by-id";
   const failSafeMs = int(process.env.MANTEL_SCREEN_FAILSAFE_SECONDS, 120, 30, 3600, "MANTEL_SCREEN_FAILSAFE_SECONDS") * 1000;
   const log = (line: string) => console.log(line);
-  const service = new ScreenService({ screen: wlopmSwitch(), failSafeMs, log });
+  const service = new ScreenService({ screen: wlopmSwitch(), share: rpiConnectShare(), failSafeMs, log });
   await service.start();
-  const watch = watchInputs({ dir: inputs, onInput: () => void service.touched(), log });
+  const linkFile = process.env.MANTEL_LINK_SITES || null;
+  if (linkFile && (!linkFile.startsWith("/") || !linkFile.endsWith(".json"))) throw new Error("MANTEL_LINK_SITES must be an absolute path ending in .json");
+  const sites = loadLinkSites(linkFile, log);
+  const idleMs = int(process.env.MANTEL_VIEWER_IDLE_MINUTES, 30, 5, 240, "MANTEL_VIEWER_IDLE_MINUTES") * 60_000;
+  // The guard is written fresh from the allowlist; it goes into the viewer's profile only, never the kiosk's.
+  // YouTube videos open in the wall's own player page, served by the Pi server at the wall's origin.
+  const playerPage = new URL("/player.html", origin).href;
+  const apps = loadApps(appsFile(process.env.MANTEL_APPS), log);
+  const guardDir = writeGuard(path.join(os.homedir(), ".config", "mantel-viewer-guard"), sites, playerPage, apps.youtube.length > 0, apps.web.flatMap((w) => w.hosts));
+  const adblock = process.env.MANTEL_VIEWER_ADBLOCK || "";
+  if (adblock && (!adblock.startsWith("/") || adblock.includes(","))) throw new Error("MANTEL_VIEWER_ADBLOCK must be an absolute folder path with no comma");
+  const extensions = () => (adblock && fs.existsSync(path.join(adblock, "manifest.json")) ? [guardDir, adblock] : [guardDir]);
+  if (adblock && extensions().length === 1) log("viewer: the ad blocker folder has no manifest.json; the viewer runs without it");
+  const viewer = new Viewer({ sites: () => sites, youtube: () => apps.youtube, web: () => apps.web, profileDir: path.join(os.homedir(), ".config", "mantel-viewer"), extensions, playerPage, idleMs, log });
+  setInterval(() => viewer.tick(), 15_000);
+  const watch = watchInputs({ dir: inputs, onInput: () => { viewer.touched(); void service.touched(); }, log });
   await watch.scan();
   setInterval(() => void service.check(), 5_000);
   const restartCmd = process.env.MANTEL_KIOSK_RESTART || "";
@@ -45,7 +72,7 @@ async function main() {
     log,
   });
   setInterval(() => void watchdog.tick(service.lastAskedAt()), 5_000);
-  createScreenServer(service, { origin, port }).listen(port, "127.0.0.1", () => {
+  createScreenServer(service, { origin, port, viewer, keyboard: squeekboard() }).listen(port, "127.0.0.1", () => {
     console.log(`screen: listening on 127.0.0.1:${port}; the screen reads ${service.status().power}`);
   });
 }

@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { NMCLI_ENV } from "./wifi.js";
 
 /**
  * The name of the Wi-Fi network the Pi is on, for the "Add photos from a phone" sheet ("On a phone on the X
@@ -21,9 +22,10 @@ export function parseActiveSsid(out: string): string | null {
 
 type Run = () => Promise<string>;
 
-const runNmcli: Run = () =>
+/** Exported for the locale test. */
+export const runNmcli: Run = () =>
   new Promise((resolve, reject) => {
-    execFile("nmcli", ["-t", "-f", "ACTIVE,SSID", "dev", "wifi", "list", "--rescan", "no"], { timeout: 2000, maxBuffer: 64 * 1024 }, (err, stdout) =>
+    execFile("nmcli", ["-t", "-f", "ACTIVE,SSID", "dev", "wifi", "list", "--rescan", "no"], { timeout: 2000, maxBuffer: 64 * 1024, env: { ...process.env, ...NMCLI_ENV } }, (err, stdout) =>
       err ? reject(err) : resolve(stdout),
     );
   });

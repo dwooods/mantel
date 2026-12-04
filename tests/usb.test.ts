@@ -202,6 +202,19 @@ describe("UsbImport", () => {
     expect(await usb.importOne(key, a!.id)).toBe("added");
   });
 
+  it("marks and refuses a file already added from a phone (one ledger for both, 2026-12-02)", async () => {
+    const bytes = Buffer.concat([JPEG, Buffer.from("sent from a phone")]);
+    await writeFile(path.join(stick, "a.jpg"), bytes);
+    const fp = await fingerprint(path.join(stick, "a.jpg"), bytes.length);
+    await writeFile(path.join(wall, "upload-20261202-090000-abc123.jpg"), "x");
+    await writeFile(path.join(wall, LEDGER_NAME), JSON.stringify({ v: 1, items: { [fp]: { name: "upload-20261202-090000-abc123.jpg", size: bytes.length } } }));
+    const { usb } = make();
+    const key = (await usb.sticks())[0]!.key;
+    const [a] = (await usb.photos(key))!;
+    expect(a!.added).toBe(true);
+    expect(await usb.importOne(key, a!.id)).toBe("already");
+  });
+
   it("fingerprints by size, head and tail", async () => {
     const big = Buffer.alloc(300 * 1024, 7);
     await writeFile(path.join(stick, "x"), big);

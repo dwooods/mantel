@@ -54,6 +54,21 @@ export interface Settings {
    * Coordinates are kept to 2 decimals (about 1 km): a town, never a house.
    */
   home: Home | null;
+  /**
+   * Which side-rail sections the wall shows (David, 2026-12-03: for a household without those connections).
+   * Calendar and Settings always show. Off goes everywhere the section's data shows: Meals off drops meals from
+   * the calendar and the screensaver too; Weather off drops the weather everywhere and stops its reads; House off
+   * stops its checks. Photos off hides only the Photos screen; the slideshow keeps running.
+   */
+  sections: Sections;
+}
+
+export interface Sections {
+  meals: boolean;
+  weather: boolean;
+  photos: boolean;
+  house: boolean;
+  apps: boolean;
 }
 
 export interface Home {
@@ -79,6 +94,7 @@ export const DEFAULTS: Settings = Object.freeze({
   mealTimes: { breakfast: 600, lunch: 840, snack: 1020, dinner: 1200 },
   themes: true,
   home: null,
+  sections: { meals: true, weather: true, photos: true, house: true, apps: true },
 }) as Settings;
 
 type Check = (value: unknown) => boolean;
@@ -131,6 +147,7 @@ const SCHEMA: Record<string, Check | Record<string, Check>> = {
   mealTimes: { breakfast: quarter(15, 1440), lunch: quarter(15, 1440), snack: quarter(15, 1440), dinner: quarter(15, 1440) },
   themes: bool,
   home: homeOk,
+  sections: { meals: bool, weather: bool, photos: bool, house: bool, apps: bool },
 };
 
 const own = (o: object, k: string): boolean => Object.prototype.hasOwnProperty.call(o, k);

@@ -19,7 +19,7 @@ describe("two-line titles on a day with room", () => {
   });
 
   it("a two-line day lets a live event's title wrap to at most two lines", () => {
-    const r = rule(".evs.two-line .ev:not(.ev-past) .ev-title");
+    const r = rule(".evs.two-line .ev:not(.ev-past):not(.ev-later) .ev-title");
     expect(r).toMatch(/white-space:\s*normal/);
     expect(r).toMatch(/-webkit-line-clamp:\s*2/);
   });

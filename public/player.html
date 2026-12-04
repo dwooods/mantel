@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<title>Video</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; color: #fff; font: 24px system-ui, sans-serif; }
+  iframe { display: block; width: 100%; height: 100%; border: 0; }
+  p { margin: 2em; }
+</style>
+</head>
+<body>
+<script>
+// The wall's video player (David, 2026-12-02): a YouTube link opens here, in the viewer window, and only the
+// video's own player is shown, inside this page. YouTube refuses its player as a page of its own (error 153: it
+// needs to know which page embeds it), so this page is that embedding page. No full screen (it would cover the
+// wall's Close bar). The video id is checked; anything else shows a line of text and loads nothing.
+(() => {
+  const q = new URLSearchParams(location.search);
+  // Or one playlist (Apps > YouTube, David 2026-12-02): a listed playlist, or a channel's uploads ("UU…"). It plays
+  // in the same player, one video after another, with the player's own next and previous.
+  const id = q.get("v") || "";
+  const list = q.get("list") || "";
+  const start = Number.parseInt(q.get("start") || "", 10);
+  const isVideo = /^[A-Za-z0-9_-]{11}$/.test(id);
+  const isList = !id && /^[A-Za-z0-9_-]{10,64}$/.test(list);
+  if (!isVideo && !isList) {
+    const p = document.createElement("p");
+    p.textContent = "This video link can't be shown on the wall.";
+    document.body.append(p);
+    return;
+  }
+  const src = new URL(isVideo ? `https://www.youtube.com/embed/${id}` : "https://www.youtube.com/embed/videoseries");
+  if (isList) src.searchParams.set("list", list);
+  src.searchParams.set("rel", "0");
+  src.searchParams.set("playsinline", "1");
+  if (isVideo && Number.isInteger(start) && start > 0 && start < 86400) src.searchParams.set("start", String(start));
+  const f = document.createElement("iframe");
+  f.src = src.href;
+  f.title = "Video";
+  f.referrerPolicy = "strict-origin-when-cross-origin";
+  f.allow = "autoplay; encrypted-media";
+  document.body.append(f);
+})();
+</script>
+</body>
+</html>

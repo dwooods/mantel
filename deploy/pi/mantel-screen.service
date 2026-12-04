@@ -15,6 +15,13 @@ Environment=WAYLAND_DISPLAY=wayland-0
 # The browser watchdog (docs/runbook.md, "The wall is white"): with this line on, two minutes with no word
 # from the wall page restarts the browser. Off until the restart script has been tried by hand. %h is the home folder.
 #Environment=MANTEL_KIOSK_RESTART=%h/bin/mantel-kiosk-restart.sh
+# Links in meals (README, "Links in meals"): the same allowlist file the Pi server reads; it must be readable by
+# this user. Off until the file exists.
+#Environment=MANTEL_LINK_SITES=/etc/mantel/link-sites.json
+# Apps > YouTube (README, "Apps: YouTube"): the same picks file the Pi server reads; readable by this user. Off until it exists.
+#Environment=MANTEL_APPS=/etc/mantel/apps.json
+# The viewer's ad blocker, installed by deploy/pi/viewer-adblock.sh (a pinned, checksummed release). Off: no ad blocker.
+#Environment=MANTEL_VIEWER_ADBLOCK=%h/.config/mantel-viewer-adblock
 ExecStart=/usr/bin/node /opt/mantel/dist/screen-cli.js
 Restart=always
 RestartSec=5

@@ -113,6 +113,14 @@ describe("5. one bundled font", () => {
     expect(prop("#panel", "font-family")).toMatch(/^"Mantel"/);
     for (const m of CSS.matchAll(/font-family:\s*([^;]+)/g)) expect(m[1]!.trim()).toMatch(/^("Mantel"|inherit)/);
   });
+  it("the screensaver corner uses it too: no Georgia or system font on the clock, date or weather (UI review F3)", () => {
+    const style = readFileSync(new URL("../public/style.css", import.meta.url), "utf8");
+    const families = [...style.matchAll(/font-family:\s*([^;]+)/g)].map((m) => m[1]!.trim());
+    expect(families).toEqual(['"Mantel", sans-serif']);
+    expect(style).toMatch(/body \{[^}]*font-family: "Mantel"/);
+    // Only the weights the bundled font has, so nothing is drawn as a faked bold.
+    for (const m of style.matchAll(/font-weight:\s*(\d+)/g)) expect(["400", "700"]).toContain(m[1]);
+  });
 });
 
 describe("fitting a day without cutting a card", () => {
@@ -182,8 +190,9 @@ describe("three bands in a day: all-day strips, timed events, meals at the botto
     const timed = Array.from({ length: 7 }, (_v, i) => ev({ title: `T${i}`, start: `2026-11-18T${String(13 + i).padStart(2, "0")}:00:00-08:00`, end: `2026-11-18T${String(13 + i).padStart(2, "0")}:30:00-08:00` }));
     // On a day that is not today (today is measured on the page instead: rubric tracker row 4).
     const d = day(R.renderCalendar({ ...week([allDay("Holiday"), ...timed]), today: "2026-11-17", meals: { status: "ok", items: meals([["Dinner", "Pork"], ["Lunch", "Soup"]]) } }, { ...DEFAULTS, calendarMeals: { lunch: true, dinner: true } }, NOON));
-    // Medium shows five rows of timed events: four and "+3 more".
-    expect(d).toContain("+3 more");
+    // All seven are drawn whatever else the day holds; the page then fits them by measuring (UI review F1).
+    expect(d.match(/class="ev[ "]/g)).toHaveLength(7);
+    expect(d).not.toContain("ev-more");
   });
 });
 

@@ -6,7 +6,9 @@
 //      must not light the room);
 //   2. by day, the Sleep button turns the screen off and carries the wake count the page has seen;
 //   3. when the service reports a wake (a touch), the calendar comes back and no off follows;
-//   4. with no screen service at all, Sleep still makes the page dark (the old black page).
+//   4. with no screen service at all, Sleep still makes the page dark (the old black page);
+//   6. Sleep asks for off once even when the screen already reads off (a Connect viewer, 2026-12-03),
+//      and only once.
 // Exit 0 only if every check holds.
 //
 // Not part of `npm test` (it needs jsdom). Run it after changing the dark screen or panel.mjs:
@@ -71,6 +73,8 @@ async function load(sleep, screen) {
       calls.push(`${init && init.method === "POST" ? "POST" : "GET"} ${u.slice("http://127.0.0.1:8788".length)}`);
       if (!screen) throw new TypeError("Failed to fetch");
       if (screen.stuck && init && init.method === "POST") return reply({ ...screen }, 409);
+      // A Connect viewer is sharing the screen: it reads "off" while lit, and an on does not take.
+      if (screen.shared && /\/screen\/on$/.test(u)) return reply({ ...screen }, 409);
       const off = /\/screen\/off(\?seen=(\d+))?$/.exec(u);
       if (off) {
         if (off[2] !== undefined && Number(off[2]) < screen.wakes) return reply(screen, 409);
@@ -181,6 +185,20 @@ const check = (ok, what) => {
   await wait(300);
   check(p.mode() === "sleep", "no service: Sleep still makes the page dark");
   check(p.errors.length === 0, `no service: no page errors (${p.errors.join("; ")})`);
+  p.close();
+}
+
+// 6. A Connect viewer shares the screen: it reads "off" while lit (2026-12-03). Sleep must still ask for off
+// once (the screen service then ends the session), and only once.
+{
+  const p = await load({ enabled: false, from: 1200, to: 420 }, { power: "off", wakes: 0, shared: true });
+  await wait(300);
+  await p.tap("[data-sleep-now]");
+  await wait(6_500);
+  const offs = p.calls.filter((c) => c.startsWith("POST /screen/off"));
+  check(p.mode() === "sleep", "Connect: Sleep makes the page dark");
+  check(offs.length === 1 && offs[0] === "POST /screen/off?seen=0", `Connect: one off asked although it read off (got ${offs.length})`);
+  check(p.errors.length === 0, `Connect: no page errors (${p.errors.join("; ")})`);
   p.close();
 }
 

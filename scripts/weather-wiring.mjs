@@ -89,9 +89,9 @@ const check = (ok, what) => { console.log(`${ok ? "ok  " : "FAIL"} ${what}`); if
   check(/Today, by the hour/.test(p.$(".wx-hours h2").textContent), "it opens on today's hours");
   check(p.$(".wx-hlabel").textContent === "Now", "today's hours start with Now");
   check(p.$(`.wx-day.on`)?.dataset.wxDay === today, "today's card is marked");
-  check([...p.window.document.querySelectorAll(".wx-ev")].map((e) => e.querySelector(".wx-evtitle").textContent).join() === "Game day", "the week's timed event shows, the all-day one does not");
+  check(!p.$(".wx-events") && !/Game day/.test(p.$(".weather").textContent), "no list of the week's events on Weather (David, 2026-12-03)");
   check(/Wind Advisory/.test(p.$(".wx-alerts")?.textContent || ""), "the alert shows");
-  check(!!p.$(".wx-now[data-sky]") && p.window.document.querySelectorAll(".wx-tile").length === 4, "today's card is tinted and four details show");
+  check(!!p.$(".wx-now[data-sky]") && p.window.document.querySelectorAll(".wx-tile").length === 6, "today's card is tinted and six details show");
   await p.tap(`[data-wx-day="${addDays(today, 2)}"]`);
   check(p.$(`.wx-day.on`)?.dataset.wxDay === addDays(today, 2), "the tapped day is marked");
   check(/by the hour/.test(p.$(".wx-hours h2").textContent) && !/Today/.test(p.$(".wx-hours h2").textContent), "the hours name the tapped day");

@@ -94,7 +94,7 @@ const check = (name, ok, detail = "") => {
 
 await tap('#rail [data-view="settings"]');
 check("Settings opens on Screensaver", shown() === "screensaver", String(shown()));
-check("the five tabs are on the page, in order", tabsOnPage().join() === "screensaver,calendar,meals,slideshow,display", tabsOnPage().join());
+check("the six tabs are on the page, in order", tabsOnPage().join() === "screensaver,calendar,meals,slideshow,display,sections", tabsOnPage().join());
 check("the Screensaver tab shows its switches and no other tab's", !!$('[data-set="screensaver.weather"]') && !$('[data-set="calendar.weekStart"]') && !$('[data-step^="mealTimes."]'));
 
 await tap('[data-settings-tab="meals"]');

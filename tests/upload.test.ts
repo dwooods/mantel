@@ -1,4 +1,4 @@
-import { mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -12,6 +12,7 @@ import { sourceOf } from "../src/media.js";
 import { qrMatrix } from "../src/qr.js";
 import { createServer } from "../src/server.js";
 import { createUploadServer, detectImage, lanAddresses, type UploadOptions } from "../src/upload.js";
+import { fingerprint, LEDGER_NAME } from "../src/photo-ledger.js";
 
 const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 16, 0x4a, 0x46, 0x49, 0x46, 0, 1, 1, 0, 0, 1]);
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52]);
@@ -74,7 +75,8 @@ const upload = (port: number, body: Buffer, headers: Record<string, string> = {}
   request(port, { method: "POST", path: "/upload", body, chunked, headers: { "X-Mantel-Upload": "1", "Content-Type": "application/octet-stream", ...headers } });
 
 async function files() {
-  const top = (await readdir(dir)).filter((n) => n !== ".thumbs").sort();
+  // The ledger of what came in (src/photo-ledger.ts) is checked on its own.
+  const top = (await readdir(dir)).filter((n) => n !== ".thumbs" && n !== LEDGER_NAME).sort();
   const thumbs = await readdir(path.join(dir, ".thumbs")).catch(() => [] as string[]);
   return { top, thumbs: thumbs.sort() };
 }
@@ -241,8 +243,109 @@ describe("adding a photo", () => {
     expect(JSON.parse(second.body)).toEqual({ error: "busy" });
     release();
     expect((await first).status).toBe(200);
-    expect((await upload(port, JPEG)).status).toBe(200);
+    expect((await upload(port, Buffer.concat([JPEG, Buffer.from("another photo")]))).status).toBe(200);
     expect((await files()).top).toHaveLength(2);
+  });
+
+  // Stop on the phone page (and a phone that drops off the Wi-Fi) cuts a photo off mid-send. The wall must let
+  // go of it: keep nothing of the half photo and take the next one, never answer "busy" forever.
+  it("lets go of a photo cut off mid-send: keeps nothing of it and takes the next", async () => {
+    const port = await start();
+    await new Promise<void>((resolve) => {
+      const req = http.request({ host: "127.0.0.1", port, method: "POST", path: "/upload",
+        headers: { "X-Mantel-Upload": "1", "Content-Type": "application/octet-stream", "Content-Length": "200000" } });
+      req.on("error", () => resolve());
+      req.on("close", () => resolve());
+      req.write(Buffer.concat([JPEG, Buffer.alloc(4000)]));
+      setTimeout(() => req.destroy(), 80);
+    });
+    await new Promise((r) => setTimeout(r, 100));
+    const next = await upload(port, JPEG);
+    expect(next.status).toBe(200);
+    const left = await files();
+    expect(left.top.filter((n) => n.startsWith(".tmp-"))).toEqual([]);
+    expect(left.top).toHaveLength(1);
+    expect(added).toBe(1);
+  });
+
+  // Stop pressed while the wall converts a photo it has fully received: the phone has gone, so the wall keeps
+  // nothing (Stop means stop), and the next photo goes in.
+  it.each([
+    ["the photo", (input: string) => input.includes(".tmp-up-")],
+    ["its small copy", (input: string) => input.startsWith("jpeg:") && !input.includes(".tmp-up-")],
+  ])("keeps nothing of a photo whose phone pressed Stop while %s was converted", async (_what, gated) => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    let converting!: () => void;
+    const started = new Promise<void>((r) => (converting = r));
+    const slow: UploadOptions["convert"] = async (input, output) => {
+      if (gated(input)) { converting(); await gate; }
+      await writeFile(output, "x");
+    };
+    const port = await start({ convert: slow });
+    const req = http.request({ host: "127.0.0.1", port, method: "POST", path: "/upload",
+      headers: { "X-Mantel-Upload": "1", "Content-Type": "application/octet-stream", "Content-Length": String(JPEG.length) } });
+    req.on("error", () => {});
+    req.end(JPEG);
+    await started;
+    req.destroy();
+    await new Promise((r) => setTimeout(r, 50));
+    release();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(await files()).toEqual({ top: [], thumbs: [] });
+    expect(added).toBe(0);
+    const next = await upload(port, JPEG);
+    expect(next.status).toBe(200);
+    expect((await files()).top).toHaveLength(1);
+  });
+
+  // Phase C duplicate warning (David, 2026-12-01: same file only). The same bytes a second time are refused while
+  // the first one's photo is on the wall, whichever way the first came in; a delete on the wall lets it back.
+  it("refuses the same file a second time, and takes it again once its photo is deleted on the wall", async () => {
+    const port = await start();
+    const photo = Buffer.concat([JPEG, Buffer.from("a family photo")]);
+    expect((await upload(port, photo)).status).toBe(200);
+    const again = await upload(port, photo);
+    expect(again.status).toBe(409);
+    expect(JSON.parse(again.body)).toEqual({ error: "already" });
+    const { top } = await files();
+    expect(top).toHaveLength(1);
+    expect(added).toBe(1);
+    expect(calls.filter((c) => c.includes(".tmp-up-"))).toHaveLength(1); // the second was never converted
+    // A different photo still goes in.
+    expect((await upload(port, Buffer.concat([JPEG, Buffer.from("another")]))).status).toBe(200);
+    // The ledger holds a fingerprint and the wall photo's name: nothing the phone sent.
+    const ledger = await readFile(path.join(dir, LEDGER_NAME), "utf8");
+    expect(ledger).not.toMatch(/family/);
+    expect(Object.values(JSON.parse(ledger).items).map((e) => (e as { name: string }).name)).toContain(top[0]);
+    // Deleted on the wall: the same file can come back.
+    await rm(path.join(dir, top[0]!));
+    expect((await upload(port, photo)).status).toBe(200);
+  });
+
+  it("refuses a file already brought in from a USB stick", async () => {
+    const photo = Buffer.concat([JPEG, Buffer.from("from a stick")]);
+    const stickFile = path.join(dir, "..", `stick-${path.basename(dir)}.jpg`);
+    await writeFile(stickFile, photo);
+    const fp = await fingerprint(stickFile, photo.length);
+    await rm(stickFile);
+    await writeFile(path.join(dir, "usb-20261201-151700-abc123.jpg"), "x");
+    await writeFile(path.join(dir, LEDGER_NAME), JSON.stringify({ v: 1, items: { [fp]: { name: "usb-20261201-151700-abc123.jpg", size: photo.length } } }));
+    const port = await start();
+    expect((await upload(port, photo)).status).toBe(409);
+    expect(added).toBe(0);
+  });
+
+  it("records nothing for a photo that did not go in, so it can be sent again", async () => {
+    let fail = true;
+    const port = await start({ convert: async (input, output) => {
+      if (fail && input.includes(".tmp-up-")) throw new Error("bad file");
+      await writeFile(output, "x");
+    } });
+    const photo = Buffer.concat([JPEG, Buffer.from("try twice")]);
+    expect((await upload(port, photo)).status).toBe(422);
+    fail = false;
+    expect((await upload(port, photo)).status).toBe(200);
   });
 
   it("keeps nothing when the photo cannot be converted", async () => {

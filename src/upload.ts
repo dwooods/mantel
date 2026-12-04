@@ -4,6 +4,7 @@ import { mkdir, open, readFile, rename, statfs, unlink } from "node:fs/promises"
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
+import { fingerprint, PhotoLedger } from "./photo-ledger.js";
 import { imageMagickConverter, THUMBS_DIR, type Converter } from "./photo-sync.js";
 
 /**
@@ -133,8 +134,10 @@ export class PhotoAdder {
   /**
    * Converts `source` (already judged to be `kind` by its bytes) into `<prefix>-<time>-<6 hex>.jpg` with its small
    * copy, through hidden temp names. The caller holds the lock. Returns the new name, or "unreadable".
+   * `stillWanted` is asked before the photo goes in: a phone that pressed Stop (or dropped off the Wi-Fi) while
+   * its photo was being converted gets "abandoned" and nothing is kept, so Stop means stop (2026-12-01).
    */
-  async add(source: string, kind: ImageKind, prefix: "upload" | "usb"): Promise<string | "unreadable"> {
+  async add(source: string, kind: ImageKind, prefix: "upload" | "usb", stillWanted: () => boolean = () => true): Promise<string | "unreadable" | "abandoned"> {
     const convert = this.o.convert ?? imageMagickConverter();
     const name = `${prefix}-${stamp((this.o.now ?? (() => new Date()))())}-${randomBytes(3).toString("hex")}.jpg`;
     const photoTemp = path.join(this.o.dir, `.tmp-${randomBytes(6).toString("hex")}.jpg`);
@@ -156,6 +159,11 @@ export class PhotoAdder {
       } catch {
         this.o.log?.(`${prefix}: no thumbnail for a photo`);
       }
+      if (!stillWanted()) {
+        await unlink(path.join(thumbs, name)).catch(() => {});
+        this.o.log?.(`${prefix}: a photo was stopped before it went in`);
+        return "abandoned";
+      }
       await rename(photoTemp, path.join(this.o.dir, name));
       this.o.log?.(`${prefix}: added ${name}`);
       this.o.onAdded?.();
@@ -169,8 +177,10 @@ export class PhotoAdder {
 
 export class Uploads {
   private readonly adder: PhotoAdder;
+  private readonly ledger: PhotoLedger;
   constructor(private readonly o: UploadOptions) {
     this.adder = o.adder ?? new PhotoAdder(o);
+    this.ledger = new PhotoLedger({ dir: o.dir, log: o.log });
   }
 
   /** Reads one photo from the request body and adds it. Never throws. */
@@ -190,8 +200,16 @@ export class Uploads {
       const kind = detectImage(await readHead(raw));
       if (!kind) return { status: 415, body: { error: "not_a_photo" } };
 
-      const r = await this.adder.add(raw, kind, "upload");
+      // The phone is still there to hear the answer: its connection is open.
+      // The same file already came in (from a phone or a stick) and its photo is still on the wall: refused,
+      // so the wall never shows it twice (David, 2026-12-01: same file only, by the bytes the phone sent).
+      const fp = await fingerprint(raw, size);
+      if ((await this.ledger.entries()).has(fp)) return { status: 409, body: { error: "already" } };
+
+      const r = await this.adder.add(raw, kind, "upload", () => !req.socket.destroyed);
       if (r === "unreadable") return { status: 422, body: { error: "unreadable" } };
+      if (r === "abandoned") return { status: 499, body: { error: "stopped" } };
+      await this.ledger.record(fp, { name: r, size }, "upload");
       return { status: 200, body: { added: 1 } };
     } catch {
       return { status: 500, body: { error: "failed" } };

@@ -9,6 +9,7 @@ html { touch-action: manipulation; overscroll-behavior: none; -webkit-user-selec
 #panel {
   --ts: 2;
   --ink: #23262d; --soft: #5b6270; --line: #dfe3ea; --paper: #eceef2; --card: #ffffff; --accent: #2f5d8a;
+  --warm-bg: #fff0d4; --warm-line: #b87510; --warm-ink: #7a3d00;
   /* The now line's red: "the time now" on today (ux-standards section 9, rubric tracker row 13). The same red
      as Delete; 5.3:1 as text on today's tint (the red before was 4.2:1). */
   --now: #b3261e;
@@ -34,16 +35,16 @@ body.idle #panel button { cursor: none; }
 /* The theme's drawn art (2026-11-28): a border along the bottom edge and a scene in the bottom corners, as
    Skylight does. Small (8.5em, was 15.5em; David, 2026-12-01: "reduce the size of the tree so it doesnt cover
    the full square"; rubric tracker row 10): in Month it takes at most about a third of the corner day, below its
-   number; in Week the Next week box's last rows stay clear. Both corners in Month; in Week and on Meals the right one only, over the Next week box's empty
-   bottom (the left would cover a day's meal line). */
+   number; in Week the Next week box's last rows stay clear. Both corners on every screen with a theme (David, 2026-12-01: "the tree on the left is missing for
+   Meals"); a corner that would cover a card is hidden for that draw (clearTheme), which in Week is usually the left. */
 .ptheme { display: none; position: absolute; pointer-events: none; background-repeat: no-repeat; }
 #panel[data-theme] #pmain { padding-bottom: 1.6em; }
 /* Under the sheets (#sheet is z-index 3), so a scene never sits on a sheet's button (seen at Large 2026-12-01: a
    star on Add a meal's Preview; rubric tracker C11). */
 #panel[data-theme] #ptheme-edge { display: block; left: 0; right: 0; bottom: 0; height: 1.5em; background-image: var(--theme-edge); background-repeat: repeat-x; background-position: left bottom; background-size: auto 1.5em; z-index: 1; }
-#panel[data-theme] #ptheme-right, #panel[data-theme][data-theme-month] #ptheme-left { display: block; bottom: 0; width: 8.5em; aspect-ratio: 300 / 170; background-size: contain; z-index: 2; }
+#panel[data-theme] #ptheme-right, #panel[data-theme] #ptheme-left { display: block; bottom: 0; width: 8.5em; aspect-ratio: 300 / 170; background-size: contain; z-index: 2; }
 #panel[data-theme] #ptheme-right { right: 0; background-image: var(--theme-right); background-position: right bottom; }
-#panel[data-theme][data-theme-month] #ptheme-left { left: 0; background-image: var(--theme-left); background-position: left bottom; }
+#panel[data-theme] #ptheme-left { left: 0; background-image: var(--theme-left); background-position: left bottom; }
 /* Hidden for a draw where it would cover a card (clearTheme in panel.mjs). */
 .ptheme.ptheme-off { visibility: hidden; }
 
@@ -62,6 +63,7 @@ body.idle #panel button { cursor: none; }
 #pweather svg { width: 1.4em; height: 1.4em; fill: currentColor; }
 #pweather .range { font-weight: 400; color: var(--soft); font-size: 0.85em; }
 #pweather { align-self: center; font-size: 1.35em; white-space: nowrap; flex: none; }
+#pweather[hidden] { display: none; }
 
 .banner { margin-top: 0.6em; padding: 0.55em 0.9em; border-radius: 0.6em; font-size: 0.9em; }
 .banner-stale { background: #fff4d6; color: #6b4e00; }
@@ -99,7 +101,7 @@ body.idle #panel button { cursor: none; }
 .who i { display: grid; place-items: center; width: 1.5em; height: 1.5em; border-radius: 50%; background: var(--c); color: var(--t, #fff); font-style: normal; font-size: 0.75em; font-weight: 700; }
 
 /* A day with room: a live event's whole title, on up to two lines (the page decides per day). */
-.evs.two-line .ev:not(.ev-past) .ev-title { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.evs.two-line .ev:not(.ev-past):not(.ev-later) .ev-title { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
 .ev-compact { grid-template-columns: 2.6em minmax(0, 1fr) auto; padding: 0.2em 0.5em; border-radius: 0.45em; font-size: 0.92em; }
 .nw-wx { display: flex; align-items: center; margin-left: 0.3em; }
 .nw-wx .wx { width: 1.45em; height: 1.45em; margin: -0.15em 0; }
@@ -128,30 +130,73 @@ body.idle #panel button { cursor: none; }
 /* Photos */
 .photos { display: grid; grid-template-columns: repeat(auto-fill, minmax(9em, 1fr)); gap: 0.5em; margin-bottom: 0.5em; }
 #panel .photos button { aspect-ratio: 1; border-radius: 0.6em; overflow: hidden; background: #dfe3ea; }
-.photos img { width: 100%; height: 100%; object-fit: cover; display: block; }
+/* A square tile crops a portrait photo top and bottom; frame it a quarter of the way down, where faces
+   usually are, not at the middle (G8, Photos phase C). A landscape photo fills the height, so only its
+   sides are cropped and this changes nothing for it. */
+.photos img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 25%; display: block; }
 .photos-day { height: 2em; margin: 0; padding-bottom: 0.2em; box-sizing: border-box; display: flex; align-items: flex-end; font-size: 1em; font-weight: 600; color: var(--soft); }
+/* Apps (2026-12-02): one heading per app, then its tiles; the grid never scrolls, the header's bar turns pages. */
+/* Every row the same height (room for a title on two lines), so every page holds the same number of tiles. */
+.apps-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-auto-rows: 5.4em; gap: 0.6em; }
+#panel .app-tile { display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto auto; column-gap: 0.7em; align-content: center; align-items: center; text-align: left; height: 100%; box-sizing: border-box; padding: 0.8em 1em; border-radius: 0.7em; background: var(--card); border: 1px solid var(--line); color: var(--ink); }
+.app-tile svg { grid-row: 1 / span 2; width: 2.4em; height: 2.4em; fill: none; stroke: #c4302b; stroke-width: 1.6; stroke-linejoin: round; }
+.app-tile .app-title { font-weight: 600; line-height: 1.2; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
+.app-tile .app-kind { color: var(--soft); font-size: 0.85em; }
+.apps-empty { height: auto; padding-top: 3em; }
+/* Apps home (David, 2026-12-03): phone-style launcher tiles, a square icon with the name under it. */
+/* Apps fills the view and centres its tiles (David, 2026-12-03). The icon size follows the count (up to 4 in one row,
+   5 to 8 in rows of 4, 9 or more in rows of 5) and is capped by the view's own width and height, so no text size and
+   no number of apps pushes a tile out of view. --icon is a registered length, so it is worked out once here in px
+   and the icon, its letter and the name all scale from it. */
+@property --icon { syntax: "<length>"; inherits: true; initial-value: 0px; }
+.apps-home { height: 100%; container-type: size; display: flex; align-items: center; justify-content: center; }
+.apps-row { display: grid; justify-content: center; align-content: center; column-gap: min(3.2em, 3cqw); row-gap: min(2em, 3cqh); --icon: min(18em, 21cqw, 62cqh); grid-auto-flow: column; grid-auto-columns: calc(var(--icon) + 0.8em); }
+.apps-some, .apps-many { grid-auto-flow: row; grid-template-columns: repeat(4, calc(var(--icon) + 0.8em)); }
+.apps-some { --icon: min(13em, 19cqw, 33cqh); }
+.apps-many { --icon: min(10em, 15cqw, 22cqh); grid-template-columns: repeat(5, calc(var(--icon) + 0.8em)); }
+#panel .app-launch { display: flex; flex-direction: column; align-items: center; gap: calc(var(--icon) * 0.07); padding: 0.4em; border: 0; border-radius: 0.7em; background: transparent; color: var(--ink); min-height: 48px; }
+.app-icon { display: flex; align-items: center; justify-content: center; width: var(--icon); height: var(--icon); border-radius: calc(var(--icon) * 0.22); box-shadow: 0 0.15em 0.6em rgba(0, 0, 0, 0.18); overflow: hidden; }
+.app-icon svg { fill: currentColor; stroke: none; }
+/* Each service's own colours: the app-icon role in ux-standards section 9. */
+.app-icon-youtube { background: #fff; color: #ff0000; }
+.app-icon-youtube svg { width: 62%; height: 62%; }
+.app-icon-youtubetv { background: #fff; color: #ff0000; }
+.app-icon-youtubetv svg { width: 66%; height: 66%; }
+.app-icon-plex { background: #1f1f1f; color: #ebaf00; }
+.app-icon-plex svg { width: 78%; height: 78%; }
+.app-icon-primevideo { background: #1a98ff; color: #fff; }
+.app-icon-primevideo .app-word { display: flex; flex-direction: column; align-items: center; font-weight: 700; font-size: calc(var(--icon) * 0.19); line-height: 1; text-align: center; letter-spacing: -0.02em; }
+.app-icon-primevideo .app-smile { width: 2.4em; height: 0.6em; margin-top: 0.15em; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.app-icon-letter { background: var(--accent); color: #fff; font-size: calc(var(--icon) * 0.42); font-weight: 700; }
+.app-name { font-size: max(1em, calc(var(--icon) * 0.095)); font-weight: 600; line-height: 1.2; text-align: center; max-width: 100%; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
 .photos-row { display: flex; align-items: center; gap: 1em; margin: 0 0 0.6em; }
 .photos-row .photos-note { margin: 0; flex: 1; }
 .photos-note { color: var(--soft); margin: 0 0 0.6em; }
 .photos-add .ways { display: flex; flex-direction: column; gap: 0.6em; margin-top: 0.8em; }
 #panel .photos-add .way { width: 100%; min-height: 3em; }
 .phone-sheet { align-items: center; text-align: center; }
+/* Wide enough for "Add photos from a phone" on one line beside Back and Close, at every text size. */
+.sheet.sheet-small.phone-sheet { width: min(40em, 94%); }
 /* The USB picker (step 4): twelve small copies a page, six across; a picked one is outlined and ticked. */
 .sheet.usb-ready { width: min(72em, 94%); }
 /* The small states (no stick, reading, failed) are wide enough for the title on one line beside Back and Close. */
 .sheet.sheet-small.usb-sheet { width: min(42em, 94%); }
 /* Quieter than the instruction above it: it says the sheet is watching, not what to do. */
 .usb-wait { font-size: 0.9em; }
-/* Back and Close sit together at the right of the head (this wide sheet would otherwise put Back in the middle). */
-.usb-sheet .sheet-head { gap: 0.8em; }
-.usb-sheet .sheet-head h2 { margin-right: auto; }
 #panel .usb-arrow { min-width: 2.8em; padding: 0.6em 0.8em; font-size: 1.2em; line-height: 1; }
 #panel .usb-arrow[disabled] { opacity: 0.35; }
 .usb-sticks { display: flex; flex-wrap: wrap; gap: 0.5em; }
 .usb-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 0.5em; }
 #panel .usb-tile { position: relative; aspect-ratio: 1; padding: 0; border-radius: 0.6em; overflow: hidden; background: #dfe3ea; border: 0.2em solid transparent; }
 #panel .usb-tile.on { border-color: var(--accent); }
-.usb-tile img { width: 100%; height: 100%; object-fit: cover; display: block; pointer-events: none; }
+.usb-tile img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 25%; display: block; pointer-events: none; }
+/* Until its small copy arrives the tile says so, and a copy that cannot be made says that (rubric tracker row 21).
+   The words sit under the picture, not instead of it: a re-drawn tile whose copy is already loaded paints the
+   picture over them at once, so picking a photo does not flash every tile back to Loading. */
+.usb-tile img { position: relative; }
+.usb-tile.usb-loading::before, .usb-tile.usb-nopreview::before { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--soft); font-size: 0.9em; }
+.usb-tile.usb-loading::before { content: "Loading…"; }
+.usb-tile.usb-nopreview::before { content: "No preview"; }
 .usb-mark { position: absolute; top: 0.3em; right: 0.3em; width: 1.6em; height: 1.6em; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-weight: 700; background: var(--accent); color: #fff; }
 .usb-mark.usb-done { background: #1f6f3d; }
 .usb-mark.usb-bad { background: #a3271f; }
@@ -162,7 +207,11 @@ body.idle #panel button { cursor: none; }
 .usb-pages { display: flex; align-items: center; gap: 0.6em; }
 .usb-page { min-width: 7em; text-align: center; font-weight: 600; }
 .usb-acts { display: flex; gap: 0.8em; }
+/* The day sheet's page bar sits where the USB picker's does: at the left of the bottom row, Add an event at the right. */
+.sheet-actions.usb-foot { justify-content: space-between; }
 .phone-sheet .sheet-head { align-self: stretch; text-align: left; }
+/* The nav's Photos glyph above the code (Q4): the same drawing and line, in the accent, so the sheet says "photos". */
+.phone-glyph { width: 2.6em; height: 2.6em; fill: none; stroke: var(--accent); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 .phone-qr { width: 14em; height: 14em; }
 .phone-qr svg { width: 100%; height: 100%; display: block; }
 .phone-steps { margin: 0; font-size: 1.1em; }
@@ -230,8 +279,12 @@ body.mode-sleep { background: #000; cursor: none; }
 #sheet { position: absolute; inset: 0; z-index: 3; display: flex; align-items: center; justify-content: center; background: rgba(20, 24, 32, 0.45); }
 #sheet[hidden] { display: none; }
 .sheet { box-sizing: border-box; width: min(60em, 92%); max-height: 96%; overflow: auto; background: var(--card); border-radius: 1em; padding: 1em 1.3em 1.1em; display: flex; flex-direction: column; gap: 0.6em; }
-.sheet-head { display: flex; align-items: center; justify-content: space-between; }
-.sheet-head h2 { margin: 0; font-family: inherit; font-weight: 500; font-size: 1.5em; }
+/* Room between the title and Back / Close, and between the two buttons (David, 2026-12-01, the phone sheet: "buttons
+   seem close together and crunched up"). The title takes what is left and wraps if it must; the buttons never shrink.
+   scripts/sheet-fit.mjs checks the gaps on every sheet with Back and Close. */
+.sheet-head { display: flex; align-items: center; justify-content: space-between; gap: 0.8em; }
+.sheet-head h2 { margin: 0 auto 0 0; min-width: 0; font-family: inherit; font-weight: 500; font-size: 1.5em; }
+.sheet-head > .btn { flex: none; }
 #panel .btn { padding: 0.6em 1.3em; min-height: 2.8em; border-radius: 0.7em; background: #e6edf5; color: var(--accent); font-weight: 600; }
 #panel .btn-primary { background: var(--accent); color: #fff; }
 #panel .btn[disabled] { opacity: 0.6; }
@@ -337,7 +390,9 @@ body.clean-show #clock, body.clean-show #date, body.clean-show #weather, body.cl
 .day-list { list-style: none; margin: 0.2em 0; padding: 0; display: flex; flex-direction: column; gap: 0.5em; }
 #panel .day-row { display: flex; flex-direction: row; align-items: center; gap: 0.6em; width: 100%; padding: 0.7em 0.9em; min-height: 3.2em; border-radius: 0.7em; background: #f2f5f9; text-align: left; }
 #panel .day-row[disabled] { opacity: 0.6; }
-.day-row .ev-title { font-weight: 600; overflow-wrap: anywhere; }
+/* A long title wraps to two lines in the row (it ran past the sheet's edge on one line, seen 2026-12-02); the event
+   step shows it in full. Rows may differ in height: the pages are measured, not counted. */
+.day-row .ev-title { font-weight: 600; white-space: normal; max-width: 100%; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
 .day-row .ev-when { color: var(--soft); font-size: 0.9em; }
 .scope-list { display: flex; flex-direction: column; gap: 0.6em; }
 #panel .btn-danger { background: #b3261e; color: #fff; }
@@ -375,6 +430,11 @@ body.clean-show #clock, body.clean-show #date, body.clean-show #weather, body.cl
 .ev.ev-past .ev-when { color: #3a404c; }
 .ev.ev-past .ev-title { grid-column: auto; font-weight: 400; }
 .ev.ev-past .who { display: none; }
+/* Today's later events on a busy day (UI review F1, 2026-12-02): one line like a past row, but in full colour
+   with the title bold and the people's initials kept, so each person still finds their own. */
+.ev.ev-later { grid-template-columns: minmax(0, 1fr) auto auto; padding: 0.15em 0.6em; font-size: 0.85em; }
+.ev.ev-later .ev-title { grid-column: auto; }
+.ev.ev-later.ev-edge { padding-left: 0.85em; }
 /* The week bar lives in the header. */
 #pweek { display: flex; align-items: center; margin-right: 1em; flex: none; width: var(--bar-w); }
 #pweek .week-bar { margin: 0; min-width: 0; }
@@ -470,8 +530,8 @@ body.clean-show #clock, body.clean-show #date, body.clean-show #weather, body.cl
 .mwx { margin-right: auto; display: flex; align-items: center; }
 .mwx .wx { width: 1.6em; height: 1.6em; margin: -0.15em 0; }
 
-/* The Weather screen (David, 2026-11-28): alerts, today with its advice, the hours, seven days, the family's
-   events in the weather and the day's details, on the usual cards. */
+/* The Weather screen (David, 2026-11-28): alerts, today with its advice, the hours, seven days and the day's
+   details, on the usual cards. */
 .weather { height: 100%; min-height: 0; display: grid; grid-template-columns: minmax(18em, 32%) 1fr; grid-template-rows: minmax(auto, 1fr) auto auto; grid-template-areas: "now hours" "days days" "bottom bottom"; gap: 0.7em; }
 .weather.has-alerts { grid-template-rows: auto minmax(auto, 1fr) auto auto; grid-template-areas: "alerts alerts" "now hours" "days days" "bottom bottom"; }
 .weather section { background: var(--card); border: 1px solid var(--line); border-radius: 0.8em; min-width: 0; }
@@ -499,12 +559,11 @@ body.clean-show #clock, body.clean-show #date, body.clean-show #weather, body.cl
 .wx-say { margin: 0; font-size: 1.3em; line-height: 1.3; font-weight: 600; }
 .wx-tips { display: flex; flex-wrap: wrap; gap: 0.4em; }
 .wx-tip { display: inline-flex; align-items: center; gap: 0.35em; padding: 0.3em 0.75em; border-radius: 999px; background: rgba(255, 255, 255, 0.75); border: 1px solid rgba(35, 38, 45, 0.15); font-weight: 600; font-size: 1.05em; }
-.wx-hours { grid-area: hours; padding: 0.7em 1em; display: flex; flex-direction: column; min-height: 0; }
+.wx-hours { grid-area: hours; padding: 0.7em 1em; display: flex; flex-direction: column; }
 .wx-hhead { display: flex; align-items: baseline; justify-content: space-between; gap: 1em; }
-.wx-hours h2, .wx-events h2, .wx-tlabel { margin: 0; font-size: 1.05em; font-weight: 700; color: #4b5361; }
+.wx-hours h2, .wx-tlabel { margin: 0; font-size: 1.05em; font-weight: 700; color: #4b5361; }
 .wx-hint { margin-left: 0.8em; font-weight: 400; color: var(--soft); white-space: nowrap; }
 .wx-hhead h2 { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.wx-sun { color: #4b5361; white-space: nowrap; }
 .wx-hrow, .wx-rrow { display: grid; grid-template-columns: repeat(var(--n, 8), minmax(0, 1fr)); }
 .wx-hrow { margin-top: 0.6em; }
 .wx-hour { display: flex; flex-direction: column; align-items: center; gap: 0.3em; }
@@ -535,26 +594,19 @@ body.clean-show #clock, body.clean-show #date, body.clean-show #weather, body.cl
 .wx-drange { font-size: 1.2em; white-space: nowrap; } .wx-drange b { font-weight: 700; }
 .wx-bar { position: relative; width: 80%; height: 0.35em; border-radius: 0.2em; background: var(--line); }
 .wx-bar span { position: absolute; top: 0; bottom: 0; border-radius: 0.2em; background: #5b6573; }
-.wx-bottom { grid-area: bottom; display: grid; grid-template-columns: 1.5fr 1fr; gap: 0.7em; min-height: 0; }
-.wx-events { padding: 0.4em 1em; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
-.wx-events ul { list-style: none; margin: 0.3em 0 0; padding: 0; flex: 1; min-height: 0; overflow: hidden; }
-.wx-ev { display: grid; grid-template-columns: 3.6em 3.8em minmax(0, 1fr) 1.9em 2.6em 2.8em; align-items: center; gap: 0.4em; padding: 0.15em 0; border-top: 1px solid var(--line); font-size: 1.05em; }
-.wx-ev:first-child { border-top: 0; }
-.wx-evday { font-weight: 700; }
-.wx-evtime { color: #4b5361; }
-.wx-evtitle { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.wx-ev .wx { width: 1.8em; height: 1.8em; }
-.wx-evtemp { font-weight: 700; text-align: right; }
-.wx-ev .wx-rain { text-align: right; min-height: 0; }
-.wx-ev.wet .wx-evtitle { font-weight: 700; }
-.wx-evmore { color: #4b5361; padding-top: 0.2em; }
-.wx-evmore[hidden], .wx-ev[hidden] { display: none; }
-.wx-tiles { padding: 0.3em 1em; display: flex; flex-direction: column; justify-content: flex-start; align-self: start; }
-.wx-tile { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; column-gap: 0.7em; align-items: baseline; padding: 0.15em 0; border-top: 1px solid var(--line); }
-.wx-tile:first-child { border-top: 0; }
-.wx-tile .wx-tlabel { font-weight: 700; color: var(--ink); white-space: nowrap; }
-.wx-tsub { color: #4b5361; font-size: 0.95em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.wx-tvalue { font-size: 1.35em; font-weight: 700; white-space: nowrap; text-align: right; }
+/* The day's six details in two rows of three across the bottom (David, 2026-12-03: the week's events left Weather, since the
+   calendar already shows the weather on each event). On a holiday its scene sits at the row's right end. */
+.wx-bottom { grid-area: bottom; display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.7em; min-height: 0; }
+.wx-bottom.has-scene { grid-template-columns: minmax(0, 1fr) minmax(0, 0.3fr); }
+.wx-tiles { padding: 0.55em 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); row-gap: 0.5em; }
+/* The holiday's own day on Weather (David, 2026-12-03): a wide drawn scene beside the detail tiles,
+   never over a card. Decorative only. */
+.wx-scene { min-height: 0; background-repeat: no-repeat; background-position: center; background-size: contain; pointer-events: none; }
+.wx-tile { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "label value" "sub value"; column-gap: 0.7em; align-items: center; padding: 0 1em; border-left: 1px solid var(--line); }
+.wx-tile:nth-child(3n + 1) { border-left: 0; }
+.wx-tile .wx-tlabel { grid-area: label; font-weight: 700; color: var(--ink); white-space: nowrap; }
+.wx-tsub { grid-area: sub; color: #4b5361; font-size: 0.95em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wx-tvalue { grid-area: value; font-size: 1.6em; font-weight: 700; white-space: nowrap; text-align: right; }
 
 /* Address search (David, 2026-11-28): a Find button beside Where, and its step's list. */
 #panel .add-find { flex: none; align-self: stretch; min-height: 2.8em; }
@@ -568,3 +620,93 @@ body.clean-show #clock, body.clean-show #date, body.clean-show #weather, body.cl
 .place-suggest-note { flex: none; font-size: 0.75em; font-weight: 500; color: var(--muted); }
 .place-list { display: flex; flex-direction: column; gap: 0.5em; }
 #panel .place-pick { text-align: left; justify-content: flex-start; background: var(--card); border: 1px solid var(--line); color: var(--ink); font-weight: 600; white-space: normal; }
+
+/* Links in family text and the viewer's Close bar (David, 2026-12-02). */
+#panel .link-chip { display: inline-flex; align-items: center; min-height: 48px; margin: 0.15em 0; padding: 0.35em 0.9em; border-radius: 999px; border: 0; background: var(--accent, #3b6ea5); color: #fff; font: inherit; font-weight: 600; vertical-align: middle; cursor: pointer; }
+/* The Close bar under the viewer window: the bottom strip of the screen, above everything on the wall. */
+/* Across the top: the Pi's own keyboard comes up from the bottom and must never cover the way out (2026-12-03). */
+#panel #viewerbar { position: fixed; left: 0; right: 0; top: 0; height: var(--viewer-bar, 120px); z-index: 50; display: flex; align-items: center; gap: 1em; padding: 0 2em; background: var(--card, #fff); border-bottom: 1px solid var(--line, #ddd); box-shadow: 0 4px 16px rgba(0,0,0,0.15); font-size: 1.6em; }
+#panel #viewerbar[hidden] { display: none; }
+#panel #viewerbar .viewer-bar-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; flex: 1; min-width: 0; }
+#panel #viewerbar .viewer-close { height: 88px; min-height: 0; padding-top: 0; padding-bottom: 0; min-width: 240px; font-size: 1.1em; }
+
+/* Wi-Fi (Settings > Display): a network's name on the left, its lock and signal in words on the right; a long name wraps. */
+#panel .wifi-pick { display: flex; justify-content: space-between; align-items: center; gap: 1em; }
+.wifi-name { min-width: 0; overflow-wrap: anywhere; }
+.wifi-meta { color: var(--soft); font-weight: 400; white-space: nowrap; }
+.wifi-pick[aria-disabled="true"] .wifi-name { color: var(--soft); }
+/* A long password wraps inside its box rather than running out of it (63 characters is the most WPA takes). */
+#panel .wifi-field { flex: 1 1 auto; min-width: 0; }
+.wifi-pw { letter-spacing: 0.08em; overflow-wrap: anywhere; white-space: normal; }
+.wifi-show { display: flex; align-items: center; align-self: center; gap: 0.5em; flex: none; }
+.wifi-show .field-label { margin: 0; }
+
+/* Home: thermostats and lights (David, 2026-12-02). A rail button that is not set up stays hidden. */
+#rail button[hidden] { display: none; }
+.house { display: flex; flex-direction: column; gap: 1.2em; padding: 0.4em 0.2em 1em; height: 100%; box-sizing: border-box; }
+/* The lights take whatever height the thermostats leave: tall tiles when More is closed, shorter (never under
+   5.5em) when a card is open, so the screen never scrolls at any text size. */
+.house-section-lights { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; }
+.house-section-lights .house-grid-lights { flex: 1 1 0; min-height: 0; grid-auto-rows: minmax(5.5em, 1fr); align-content: start; }
+.house-section h2 { font-size: 1.15em; margin: 0 0 0.6em; }
+.house-grid { display: grid; gap: 1em; }
+.house-grid-thermostats { grid-template-columns: repeat(auto-fit, minmax(22em, 1fr)); align-items: start; }
+.house-grid-lights { grid-template-columns: repeat(auto-fill, minmax(13em, 1fr)); }
+.house-card { background: var(--card); border: 1px solid var(--line); border-radius: 0.7em; padding: 0.9em 1.1em; display: flex; flex-direction: column; gap: 0.7em; }
+.house-card h3 { font-size: 1.1em; margin: 0; overflow-wrap: anywhere; }
+.house-head { display: flex; align-items: center; justify-content: space-between; gap: 0.8em; }
+/* Warm is its own colour role (ux-standards section 9, David 2026-12-02): heat running, or a light that is on. */
+.house-status { flex: none; padding: 0.2em 0.75em; border-radius: 1em; font-weight: 700; background: var(--paper); color: var(--soft); }
+.house-status-heat { background: var(--warm-bg); color: var(--warm-ink); box-shadow: inset 0 0 0 1px var(--warm-line); }
+.house-status-cool { color: var(--ink); background: var(--paper); }
+.house-status, .house-status-quiet { display: inline-flex; align-items: center; gap: 0.35em; }
+.house-status-quiet { flex: none; color: var(--soft); font-weight: 600; }
+.house-icon { width: 1.2em; height: 1.2em; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.house-step-icon { width: 1.1em; height: 1.1em; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; }
+#panel .house-step { display: inline-flex; align-items: center; justify-content: center; }
+/* Closed: one line for Mode, Eco and the fan, and More. */
+.house-summary { display: flex; align-items: center; justify-content: space-between; gap: 0.8em; border-top: 1px solid var(--line); padding-top: 0.6em; }
+.house-summary-text { color: var(--soft); font-weight: 600; }
+#panel .house-more { border: 1px solid var(--line); border-radius: 0.7em; min-width: 5em; }
+.house-row-end { display: flex; align-items: center; gap: 0.6em; }
+#panel .house-stop { border: 1px solid var(--line); border-radius: 0.7em; }
+.house-off { color: var(--soft); font-style: italic; }
+.house-hero { display: flex; flex-direction: column; align-items: center; gap: 0.35em; padding: 0.2em 0 0.3em; }
+.house-dial { display: flex; align-items: center; gap: 0.6em; }
+.house-target { min-width: 2.6em; text-align: center; font-size: 3.4em; font-weight: 700; line-height: 1; }
+#panel .house-step { width: 3em; height: 3em; border-radius: 50%; border: 1px solid var(--line); background: var(--card); color: var(--ink); font-size: 1.4em; font-weight: 700; line-height: 1; }
+#panel .house-step:disabled { opacity: 0.35; }
+.house-pair { display: flex; justify-content: center; gap: 1.2em; }
+.house-set { display: flex; flex-direction: column; align-items: center; gap: 0.2em; }
+.house-set-pair .house-target { font-size: 2.4em; min-width: 2.2em; }
+.house-set-pair .house-dial { gap: 0.3em; }
+#panel .house-set-pair .house-step { width: 2.5em; height: 2.5em; }
+.house-set-pair .field-label { font-size: 0.9em; }
+.house-hero-word { margin: 0; font-size: 2.6em; font-weight: 700; line-height: 1.1; text-align: center; display: flex; flex-direction: column; align-items: center; }
+.house-eco-range { font-size: 0.42em; font-weight: 600; color: var(--soft); }
+.house-hero-note { margin: 0.6em 0; color: var(--soft); font-size: 1.1em; }
+.house-inside { margin: 0; color: var(--soft); font-size: 1.1em; font-weight: 600; }
+.house-controls { display: flex; flex-direction: column; gap: 0.5em; border-top: 1px solid var(--line); padding-top: 0.6em; }
+.house-row { display: flex; align-items: center; justify-content: space-between; gap: 0.8em; flex-wrap: wrap; }
+.house-row > .field-label { font-size: 0.95em; font-weight: 600; }
+.house-fan-on { display: flex; align-items: center; gap: 0.8em; }
+.house-fan-until { font-weight: 600; }
+.house-light { flex-direction: column; align-items: center; justify-content: center; gap: 0.4em; max-height: 16em; padding: 0.6em 1em; text-align: center; box-sizing: border-box; container-type: size; }
+#panel .house-light { justify-content: center; }
+.house-light-main { display: flex; flex-direction: column; align-items: center; gap: 0.5em; min-width: 0; }
+/* The icon scales with the tile's height (container units), so a short tile keeps the name and state in view. */
+.house-light .house-icon { width: min(4.4em, 34cqh); height: min(4.4em, 34cqh); color: var(--soft); stroke-width: 1.5; }
+.house-light-on .house-icon { color: var(--warm-ink); fill: var(--warm-line); fill-opacity: 0.35; }
+.house-offline .house-light-name, .house-offline .house-icon { color: var(--soft); }
+#panel .house-light-btn { width: 100%; text-align: center; align-items: center; color: var(--ink); background: var(--card); border: 1px solid var(--line); border-radius: 0.7em; padding: 0.7em 1.1em; }
+#panel .house-light-btn.house-busy { border-color: var(--accent); }
+.house-light-name { font-size: 1.2em; font-weight: 700; overflow-wrap: anywhere; }
+.house-light-state { font-size: 1.1em; font-weight: 700; color: var(--soft); }
+#panel .house-light-on { background: var(--warm-bg); border-color: var(--warm-line); box-shadow: inset 0 0 0 1px var(--warm-line); }
+.house-light-on .house-light-state { color: var(--warm-ink); }
+.house-offline { background: #f4f5f7; }
+.house-note { color: var(--soft); margin: 0; }
+/* While a change is out the card stays as tapped; its controls look the same and taps on other cards wait. */
+.house-busy { border-color: var(--accent); }
+.house-failed { display: flex; flex-direction: column; align-items: flex-start; gap: 0.7em; }
+.empty.house-failed { align-items: center; justify-content: center; }

@@ -62,6 +62,8 @@ async function load(view, sleep) {
     if (u.startsWith("/api/week/at") && atMode.delay) await wait(atMode.delay);
     if (u.startsWith("/api/week/at")) return reply({ state: "ok", fetchedAt: new Date().toISOString(), data: week(Number(new URL(u, "http://x").searchParams.get("offset"))) });
     if (u.startsWith("/api/week")) return reply({ state: "ok", fetchedAt: new Date().toISOString(), data: week(0) });
+    // dayMode.fail: the first reads of a day fail as a network error does (UI review F4, 2026-12-02).
+    if (u.startsWith("/api/events/day") && dayMode.fail > 0) { dayMode.fail--; throw new TypeError("Failed to fetch"); }
     if (u.startsWith("/api/events/day")) return reply({ ok: true, items: [] });
     if (u.startsWith("/api/version")) return reply({ build: "aaaabbbbcccc" });
     return reply({}, 503);
@@ -83,6 +85,7 @@ async function load(view, sleep) {
   return { window, $, tap, calls, errors, settings, close: () => window.close() };
 }
 
+const dayMode = { fail: 0 };
 const failures = [];
 const check = (ok, what) => { console.log(`${ok ? "ok  " : "FAIL"} ${what}`); if (!ok) failures.push(what); };
 const atReads = (calls) => calls.filter((c) => c.startsWith("GET /api/week/at")).map((c) => Number(/offset=(-?\d+)/.exec(c)[1])).sort((a, b) => a - b);
@@ -111,6 +114,20 @@ const atReads = (calls) => calls.filter((c) => c.startsWith("GET /api/week/at"))
   await wait(200);
   check(p.calls.some((c) => c.includes("/api/events/day") && c.includes("2026-11-24")), "a day opens its sheet");
   p.$('#sheet [data-day-close], #sheet [data-day-act="close"]')?.dispatchEvent(new p.window.MouseEvent("click", { bubbles: true }));
+  await wait(150);
+  // A day it cannot read: only why and Try again, never "Nothing planned"; Try again reads it again (F4).
+  dayMode.fail = 1;
+  await p.tap('[data-day="2026-11-24"]');
+  await wait(200);
+  const failed = p.$("#sheet").textContent;
+  check(/couldn't read this day/.test(failed) && !/Nothing planned/.test(failed) && !p.$('#sheet [data-day-act="add"]'), `a failed read shows only why: "${failed.trim().slice(0, 90)}"`);
+  check(!/isn't set up/.test(failed), "a network failure does not say the calendar isn't set up");
+  const reads = p.calls.filter((c) => c.includes("/api/events/day")).length;
+  await p.tap('#sheet [data-day-act="retry"]');
+  await wait(200);
+  check(p.calls.filter((c) => c.includes("/api/events/day")).length === reads + 1, "Try again reads the day again");
+  check(/Nothing planned/.test(p.$("#sheet").textContent) && !p.$('#sheet [data-day-act="retry"]'), "and then shows the day as read");
+  p.$('#sheet [data-day-act="close"]')?.dispatchEvent(new p.window.MouseEvent("click", { bubbles: true }));
   await wait(150);
   check(p.errors.length === 0, `no page errors (${p.errors.join("; ")})`);
   p.close();

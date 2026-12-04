@@ -1,0 +1,200 @@
+/**
+ * The link viewer (David, 2026-12-02: "click the link and see the page as a popup and scroll, then close it").
+ *
+ * Most recipe sites refuse to be shown inside another page, and some only let a real browser past their
+ * bot check, so the real page cannot be a popup inside the wall page. Instead the screen service (which
+ * runs in the desktop user's session) opens it in a second Chromium window over the wall, with its own
+ * profile, and closes it again. The wall page shows a Close bar along the bottom while it is open.
+ *
+ * - Only an https link on the allowlist (src/link-sites.ts, the same file the server reads) opens.
+ * - One window at a time: a new link closes the old window first.
+ * - The window closes itself after `idleMs` with no touch on the screen (the screen service sees every
+ *   touch, in either window), and when the screen goes off (sleep).
+ * - Leaving the allowed sites, new tabs and windows, downloads and full screen are stopped by the viewer's
+ *   own extension (src/viewer-guard.ts), loaded into this profile only, never into the kiosk.
+ */
+import { spawn as nodeSpawn, type ChildProcess } from "node:child_process";
+import { pickUrl, type WebApp, type YouTubePick } from "./apps.js";
+import { matchLink, PLAYER_PAGE, viewerUrl, type LinkSite } from "./link-sites.js";
+
+/** What a spawned viewer must offer. Faked in tests. */
+export interface ViewerProcess {
+  pid?: number;
+  once(event: "exit", listener: () => void): unknown;
+}
+
+export interface ViewerOptions {
+  sites: () => readonly LinkSite[];
+  /** Apps > YouTube's picks (src/apps.ts), the same file the Pi server reads. Absent: none. */
+  youtube?: () => readonly YouTubePick[];
+  /** Apps' web apps (Plex; src/apps.ts), from the same file. Absent: none. */
+  web?: () => readonly WebApp[];
+  /** The viewer's own Chromium profile folder (never the kiosk's). */
+  profileDir: string;
+  /** How long with no touch before the window closes itself. */
+  idleMs: number;
+  /** The wall's video page (public/player.html) on the Pi server; default http://127.0.0.1:8787/player.html. */
+  playerPage?: string;
+  /** Unpacked extension folders loaded into the viewer (the guard, and the ad blocker when installed). */
+  extensions?: () => readonly string[];
+  spawn?: (url: string, profileDir: string, extensions: readonly string[], userAgent?: string) => ViewerProcess;
+  /** Ends the viewer's whole process group. */
+  kill?: (pid: number, signal: NodeJS.Signals) => void;
+  now?: () => number;
+  log?: (line: string) => void;
+}
+
+export interface ViewerStatus {
+  open: boolean;
+  /** The site shown, for the Close bar ("example.org"); never the path. */
+  host: string | null;
+}
+
+/** The Chromium arguments for the viewer window. Exported for tests: no flag that weakens the browser. */
+/**
+ * What a web app marked `chromebook` tells the site it is (Prime Video, David 2026-12-02). Amazon refuses copy-protected
+ * video to Chromium on Linux ARM (error 7031, seen on the Pi); told it is a Chromebook (the same processor, and
+ * supported), it plays (seen on the Pi 2026-12-02 7:53 PM). Amazon can stop accepting this at any time.
+ */
+export const CHROMEBOOK_UA = "Mozilla/5.0 (X11; CrOS aarch64 15359.58.0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36";
+
+export function viewerArgs(url: string, profileDir: string, extensions: readonly string[] = [], userAgent?: string): string[] {
+  // Only these extensions, nothing else that may have found its way into the profile. A comma in a path would split it.
+  const ext = extensions.filter((e) => e.startsWith("/") && !e.includes(","));
+  const load = ext.length ? [`--load-extension=${ext.join(",")}`, `--disable-extensions-except=${ext.join(",")}`] : [];
+  return [
+    `--app=${url}`,
+    `--user-data-dir=${profileDir}`,
+    // No --class: on Wayland Chromium names an app window "chrome-<host>__-<profile>" whatever --class says. labwc's
+    // rule (deploy/pi/labwc-rc.xml) matches that name: above the Close bar, no title bar, always on top.
+    "--ozone-platform=wayland",
+    "--no-first-run",
+    "--no-default-browser-check",
+    "--disable-session-crashed-bubble",
+    "--noerrdialogs",
+    "--overscroll-history-navigation=0",
+    "--password-store=basic",
+    "--autoplay-policy=user-gesture-required",
+    // No web notifications or push (David, 2026-12-03): a YouTube notification popped up over the Close bar and
+    // the keyboard arrow. This removes the Notification and Push APIs in the viewer only, even for a site that
+    // was allowed them earlier in this profile.
+    "--disable-notifications",
+    ...load,
+    ...(userAgent ? [`--user-agent=${userAgent}`] : []),
+  ];
+}
+
+const chromium = (url: string, profileDir: string, extensions: readonly string[], userAgent?: string): ViewerProcess => {
+  const child: ChildProcess = nodeSpawn("chromium", viewerArgs(url, profileDir, extensions, userAgent), { detached: true, stdio: "ignore" });
+  child.on("error", () => undefined);
+  child.unref();
+  return child;
+};
+
+export class Viewer {
+  private proc: ViewerProcess | null = null;
+  private host: string | null = null;
+  private lastTouch: number;
+  private readonly opts: ViewerOptions;
+  private readonly spawnFn: (url: string, profileDir: string, extensions: readonly string[], userAgent?: string) => ViewerProcess;
+  private readonly killFn: (pid: number, signal: NodeJS.Signals) => void;
+  private readonly now: () => number;
+  private readonly log: (line: string) => void;
+
+  constructor(opts: ViewerOptions) {
+    this.opts = opts;
+    this.spawnFn = opts.spawn ?? chromium;
+    this.killFn = opts.kill ?? ((pid, sig) => process.kill(-pid, sig));
+    this.now = opts.now ?? Date.now;
+    this.log = opts.log ?? (() => undefined);
+    this.lastTouch = this.now();
+  }
+
+  status(): ViewerStatus {
+    return { open: this.proc !== null, host: this.proc ? this.host : null };
+  }
+
+  /** Opens a link in the viewer window. Refuses anything not on the allowlist. */
+  open(link: unknown): { ok: true } | { ok: false; reason: "not_allowed" | "failed" } {
+    const m = typeof link === "string" ? matchLink(link, this.opts.sites()) : null;
+    const target = m ? viewerUrl(m.url, this.opts.playerPage) : null;
+    if (!m || !target) return { ok: false, reason: "not_allowed" };
+    return this.show(target, m.url.hostname.replace(/^www\./, ""));
+  }
+
+  /**
+   * Opens Apps > YouTube's pick at place `n` (David, 2026-12-02). The page sends only the place; the id comes
+   * from the file this service read, so the wall page can never ask for anything that is not listed.
+   */
+  openPick(n: unknown): { ok: true } | { ok: false; reason: "not_allowed" | "failed" } {
+    const picks = this.opts.youtube?.() ?? [];
+    const pick = typeof n === "number" && Number.isInteger(n) && n >= 0 && n < picks.length ? picks[n] : null;
+    if (!pick) return { ok: false, reason: "not_allowed" };
+    return this.show(pickUrl(pick, this.opts.playerPage ?? PLAYER_PAGE), "YouTube");
+  }
+
+  /** Opens Apps' web app at place `n` (Plex, David 2026-12-02). As with picks, the page sends only the place. */
+  openWeb(n: unknown): { ok: true } | { ok: false; reason: "not_allowed" | "failed" } {
+    const web = this.opts.web?.() ?? [];
+    const app = typeof n === "number" && Number.isInteger(n) && n >= 0 && n < web.length ? web[n] : null;
+    if (!app) return { ok: false, reason: "not_allowed" };
+    return this.show(app.url, app.title, app.chromebook ? CHROMEBOOK_UA : undefined);
+  }
+
+  private show(target: string, host: string, userAgent?: string): { ok: true } | { ok: false; reason: "failed" } {
+    this.close("another link");
+    let proc: ViewerProcess;
+    try {
+      proc = this.spawnFn(target, this.opts.profileDir, this.opts.extensions?.() ?? [], userAgent);
+    } catch {
+      return { ok: false, reason: "failed" };
+    }
+    this.proc = proc;
+    this.host = host;
+    this.lastTouch = this.now();
+    proc.once("exit", () => {
+      // Closed from its own title bar, crashed, or killed by close(): either way it is gone.
+      if (this.proc === proc) {
+        this.proc = null;
+        this.log("viewer: closed");
+      }
+    });
+    // The host only: the log has no need of the path.
+    this.log(`viewer: opened ${this.host}`);
+    return { ok: true };
+  }
+
+  /** Closes the window, if one is open. */
+  close(why: string): void {
+    const proc = this.proc;
+    if (!proc) return;
+    this.proc = null;
+    this.log(`viewer: closing (${why})`);
+    if (proc.pid === undefined) return;
+    const pid = proc.pid;
+    try {
+      this.killFn(pid, "SIGTERM");
+    } catch {
+      return;
+    }
+    // A browser that ignores the polite ask is ended.
+    const t = setTimeout(() => {
+      try {
+        this.killFn(pid, "SIGKILL");
+      } catch {
+        /* already gone */
+      }
+    }, 3000);
+    t.unref?.();
+  }
+
+  /** Any touch on the screen, in either window. */
+  touched(): void {
+    this.lastTouch = this.now();
+  }
+
+  /** Called every few seconds: a window nobody has touched for `idleMs` is closed. */
+  tick(): void {
+    if (this.proc && this.now() - this.lastTouch >= this.opts.idleMs) this.close("nobody touched it");
+  }
+}

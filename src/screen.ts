@@ -18,12 +18,19 @@
  * and prints its default) and cannot switch it, until about a minute after the viewer leaves. Nothing on the
  * Pi tells that apart from a real off (`wlr-randr` says "enabled" either way), so failed switches are
  * bounded instead: see RETRY_MS.
+ *
+ * When the wall goes to sleep and the off does not take while Connect reports a screen-sharing session, the
+ * service restarts the desktop user's `rpi-connect-wayvnc.service` (a user unit: no sudo), which ends the
+ * viewer's session, and then switches and reads once more (David, 2026-12-03). Only after a failed off,
+ * at most once per try, never on an on. Connect stays installed and enabled; the viewer can connect again.
  */
 import { execFile } from "node:child_process";
 import { createReadStream, type ReadStream } from "node:fs";
 import { readdir } from "node:fs/promises";
 import http from "node:http";
 import path from "node:path";
+import type { Viewer } from "./viewer.js";
+import type { OsKeyboard } from "./os-keyboard.js";
 
 export type Power = "on" | "off" | "unknown";
 export type Target = "on" | "off";
@@ -64,6 +71,37 @@ export function wlopmSwitch(run: Run = runFile): ScreenSwitch {
     },
     async set(target) {
       await run("wlopm", [target === "on" ? "--on" : "--off", "*"]);
+    },
+  };
+}
+
+/**
+ * Raspberry Pi Connect's screen sharing, as far as this service needs it. Faked in tests.
+ */
+export interface ScreenShare {
+  /** Screen-sharing sessions open now, or null when that cannot be read. */
+  sessions(): Promise<number | null>;
+  /** Restarts the desktop user's wayvnc, which ends every screen-sharing session. */
+  restart(): Promise<void>;
+}
+
+/** `rpi-connect status` prints, among other lines, `Screen sharing: allowed (1 session active)`. */
+export function parseConnectStatus(out: string): number | null {
+  const m = /^\s*Screen sharing:.*\((\d+) sessions? active\)/im.exec(out);
+  return m ? Number(m[1]) : null;
+}
+
+export function rpiConnectShare(run: Run = runFile): ScreenShare {
+  return {
+    async sessions() {
+      try {
+        return parseConnectStatus(await run("rpi-connect", ["status"]));
+      } catch {
+        return null;
+      }
+    },
+    async restart() {
+      await run("systemctl", ["--user", "restart", "rpi-connect-wayvnc.service"]);
     },
   };
 }
@@ -121,6 +159,9 @@ export interface ScreenStatus {
  */
 export const RETRY_MS = 60_000;
 
+/** After wayvnc restarts, this long before the screen is read and switched again. */
+export const SHARE_SETTLE_MS = 3000;
+
 /** Touches this soon after the page turned the screen off are the finger that pressed Sleep, lifting. */
 export const TOUCH_SETTLE_MS = 1500;
 
@@ -130,6 +171,12 @@ export interface ScreenServiceOptions {
   failSafeMs: number;
   now?: () => number;
   log?: (line: string) => void;
+  /** Raspberry Pi Connect's screen sharing. Absent: a failed off is only bounded, never helped. */
+  share?: ScreenShare;
+  /** Wait after restarting wayvnc; SHARE_SETTLE_MS by default. */
+  shareSettleMs?: number;
+  /** How to wait; a timer by default. Faked in tests. */
+  sleep?: (ms: number) => Promise<void>;
 }
 
 export class ScreenService {
@@ -140,7 +187,16 @@ export class ScreenService {
   /** The last switch that did not take: what, when, and how many times in a row. */
   private failed: { target: Target; at: number; count: number } | null = null;
   private queue: Promise<unknown> = Promise.resolve();
+  /**
+   * The last attempt(): whether it switched (false: it only read, inside RETRY_MS), and whether its own
+   * last `wlopm` switch to the target was refused. A refused off that then reads "off" is what a Connect
+   * screen-sharing session looks like: the lit screen lists as off and cannot be switched.
+   */
+  private last = { switched: false, refused: false };
   private readonly screen: ScreenSwitch;
+  private readonly share: ScreenShare | null;
+  private readonly shareSettleMs: number;
+  private readonly sleep: (ms: number) => Promise<void>;
   private readonly failSafeMs: number;
   private readonly now: () => number;
   private readonly log: (line: string) => void;
@@ -150,6 +206,9 @@ export class ScreenService {
     this.failSafeMs = opts.failSafeMs;
     this.now = opts.now ?? Date.now;
     this.log = opts.log ?? (() => undefined);
+    this.share = opts.share ?? null;
+    this.shareSettleMs = opts.shareSettleMs ?? SHARE_SETTLE_MS;
+    this.sleep = opts.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
     this.lastAsked = this.now();
   }
 
@@ -198,9 +257,12 @@ export class ScreenService {
     return this.serial(async () => {
       if (target === "off" && seen !== undefined && seen < this.wakes) return { ok: false, status: this.status() };
       await this.attempt(target, false);
+      if (target === "off" && this.last.switched && (this.power !== "off" || this.last.refused)) await this.endScreenShare();
       if (target === "off") this.offAt = this.now();
-      if (this.power === target) this.log(`screen: ${target}`);
-      return { ok: this.power === target, status: this.status() };
+      // A refused off that reads "off" did not take (see `last`).
+      const ok = this.power === target && !(target === "off" && this.failed?.target === "off");
+      if (ok) this.log(`screen: ${target}`);
+      return { ok, status: this.status() };
     });
   }
 
@@ -238,13 +300,68 @@ export class ScreenService {
   private async attempt(target: Target, byTouch: boolean): Promise<Power> {
     const f = this.failed !== null && this.failed.target === target ? this.failed : null;
     if (f && !byTouch && this.now() - f.at < RETRY_MS) {
+      this.last = { switched: false, refused: false };
       this.adopt(await this.screen.read());
       return this.power;
     }
-    const result = await setVerified(this.screen, target, this.log, { opposite: f === null });
+    let refused = false;
+    const watched: ScreenSwitch = {
+      read: () => this.screen.read(),
+      set: async (t) => {
+        try {
+          await this.screen.set(t);
+          if (t === target) refused = false;
+        } catch (err) {
+          if (t === target) refused = true;
+          throw err;
+        }
+      },
+    };
+    const result = await setVerified(watched, target, this.log, { opposite: f === null });
+    this.last = { switched: true, refused };
     this.power = result;
-    this.failed = result === target ? null : { target, at: this.now(), count: (f?.count ?? 0) + 1 };
+    // A refused off counts as failed even when it reads "off", so its repeats are bounded too.
+    const took = result === target && !(target === "off" && refused);
+    this.failed = took ? null : { target, at: this.now(), count: (f?.count ?? 0) + 1 };
     return result;
+  }
+
+  /**
+   * An off that was just tried did not take (it was refused, or reads other than off). If Connect reports a screen-sharing session, that session holds
+   * the screen's power control: restart wayvnc to end it, wait, then switch and read once more. Nothing else
+   * changes the RETRY_MS bound: a later repeat inside it still only reads.
+   */
+  private async endScreenShare(): Promise<void> {
+    if (!this.share) return;
+    const open = await this.share.sessions();
+    if (open === null) {
+      this.log("screen: off did not take; could not read rpi-connect status, so wayvnc is left alone");
+      return;
+    }
+    if (open < 1) return;
+    this.log(`screen: off did not take with ${open} Connect screen-sharing session(s) open; restarting wayvnc`);
+    try {
+      await this.share.restart();
+    } catch (err) {
+      this.log(`screen: restarting wayvnc failed: ${err instanceof Error ? err.message : String(err)}`);
+      return;
+    }
+    await this.sleep(this.shareSettleMs);
+    // Switch once, then read. A read alone is not enough: if a session is still open it reads "off" while lit.
+    let refused = false;
+    try {
+      await this.screen.set("off");
+    } catch {
+      refused = true;
+    }
+    const now = await this.screen.read();
+    this.adopt(now);
+    if (now === "off" && !refused) {
+      this.failed = null;
+      this.log("screen: off after wayvnc restarted");
+    } else {
+      this.log(`screen: asked off after wayvnc restarted, reads ${now}${refused ? " (refused)" : ""}`);
+    }
   }
 
   private async wake(why: string): Promise<void> {
@@ -265,6 +382,10 @@ export interface ScreenServerOptions {
   /** The wall page's origin, e.g. http://127.0.0.1:8787. Nothing else may call. */
   origin: string;
   port: number;
+  /** The link viewer (src/viewer.ts). Absent: the /viewer routes answer 404. */
+  viewer?: Viewer;
+  /** The Pi's own on-screen keyboard (src/os-keyboard.ts): Close puts it away. Absent: nothing to put away. */
+  keyboard?: OsKeyboard;
 }
 
 export function createScreenServer(service: ScreenService, opts: ScreenServerOptions): http.Server {
@@ -282,9 +403,45 @@ export function createScreenServer(service: ScreenService, opts: ScreenServerOpt
     if (origin !== undefined && origin !== opts.origin) return send(403);
     const url = new URL(req.url ?? "/", `http://127.0.0.1:${opts.port}`);
     if (req.method === "GET" && url.pathname === "/screen") return send(200, service.asked());
+    // The link viewer (src/viewer.ts). The page sends the link as text/plain JSON, so no preflight is needed;
+    // the Origin check above and below is what keeps other pages out.
+    const viewer = opts.viewer;
+    if (url.pathname === "/viewer" && req.method === "GET") return viewer ? send(200, viewer.status()) : send(404);
+    if (url.pathname === "/viewer/open" && req.method === "POST") {
+      if (!viewer) { req.resume(); return send(404); }
+      if (origin !== opts.origin) { req.resume(); return send(403); }
+      const chunks: Buffer[] = [];
+      let size = 0;
+      req.on("data", (c: Buffer) => { size += c.length; if (size <= 4096) chunks.push(c); });
+      req.on("end", () => {
+        let body: { url?: unknown; youtube?: unknown; app?: unknown } | null = null;
+        try {
+          body = size <= 4096 ? (JSON.parse(Buffer.concat(chunks).toString("utf8")) as { url?: unknown; youtube?: unknown; app?: unknown }) : null;
+        } catch {
+          body = null;
+        }
+        // A link from family text ({url}), Apps > YouTube's pick by its place in the list ({youtube: n}), or an
+        // Apps web app by its place ({app: n}).
+        const b = body && typeof body === "object" && !Array.isArray(body) ? body : null;
+        const r = b && "youtube" in b ? viewer.openPick(b.youtube) : b && "app" in b ? viewer.openWeb(b.app) : viewer.open(b ? b.url : null);
+        send(r.ok ? 200 : r.reason === "not_allowed" ? 403 : 500, r.ok ? viewer.status() : { error: r.reason });
+      });
+      return;
+    }
+    if (url.pathname === "/viewer/close" && req.method === "POST") {
+      req.resume();
+      if (!viewer) return send(404);
+      if (origin !== opts.origin) return send(403);
+      viewer.close("Close tapped");
+      // The keyboard a page in the viewer brought up would stay over the wall.
+      void opts.keyboard?.setVisible(false);
+      return send(200, viewer.status());
+    }
     const act = /^\/screen\/(on|off)$/.exec(url.pathname);
     if (req.method === "POST" && act) {
       if (origin !== opts.origin) return send(403);
+      // Going dark closes the viewer: nothing plays behind a dark screen.
+      if (act[1] === "off") viewer?.close("the screen went off");
       const seenRaw = url.searchParams.get("seen");
       const seen = seenRaw !== null && /^\d{1,9}$/.test(seenRaw) ? Number(seenRaw) : undefined;
       req.resume();

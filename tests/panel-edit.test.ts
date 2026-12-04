@@ -63,6 +63,29 @@ describe("the day sheet", () => {
     expect(R.editProblem("constructor")).toBe(R.editProblem("unavailable"));
     for (const r of ["stale", "not_found", "not_editable", "unsupported", "refused", "nothing_changed", "scope_required"]) expect(R.editProblem(r)).not.toBe(R.editProblem("unavailable"));
   });
+
+  it("a day it could not read shows only why, never \"Nothing planned\" or Add an event (UI review F4)", () => {
+    const html = R.renderDay({ date: "2026-11-12", step: "failed", items: [], index: null, error: "unavailable" }, TZ);
+    expect(html).toContain("The wall couldn&#39;t read this day. Try again.");
+    expect(html).toMatch(/class="btn btn-primary" data-day-act="retry">Try again</);
+    expect(html).toContain('data-day-act="close"');
+    expect(html).not.toContain("Nothing planned");
+    expect(html).not.toContain('data-day-act="add"');
+    expect(html).not.toContain("Nothing was changed");
+    // Signed out or not set up: said plainly, and no Try again, which could not help.
+    for (const r of ["signed_out", "not_configured", "not_allowed"]) {
+      const h = R.renderDay({ date: "2026-11-12", step: "failed", items: [], error: r }, TZ);
+      expect(h).toContain(R.dayReadProblem(r).text.replace(/'/g, "&#39;"));
+      expect(h).not.toContain("retry");
+      expect(h).not.toContain("Nothing planned");
+    }
+    // A network failure, a timeout or anything unknown reads as "couldn't read", never as "not set up".
+    expect(R.dayReadProblem("unavailable")).toEqual({ text: "The wall couldn't read this day. Try again.", retry: true });
+    expect(R.dayReadProblem("<b>")).toEqual(R.dayReadProblem("unavailable"));
+    expect(R.dayReadProblem("constructor")).toEqual(R.dayReadProblem("unavailable"));
+    // A day that was read and is empty still says "Nothing planned".
+    expect(R.renderDay({ date: "2026-11-12", step: "list", items: [] }, TZ)).toContain("Nothing planned");
+  });
 });
 
 describe("editing", () => {

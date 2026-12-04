@@ -71,10 +71,11 @@ describe("the switch", () => {
     expect(html).toContain('class="seg-btn on" data-set="themes" data-value="true" aria-pressed="true">On');
     expect(R.renderSettings({ ...DEFAULTS, themes: false }, { week: {}, photos: 0, persistent: true }, "display")).toContain('class="seg-btn on" data-set="themes" data-value="false" aria-pressed="true">Off');
   });
-  it("the page draws a theme only on Calendar and Meals, only when the setting is on", () => {
+  it("the page draws a theme only on Calendar, Meals and Apps (David, 2026-12-03), only when the setting is on", () => {
     const src = readFileSync("public/panel.mjs", "utf8");
     const fn = src.slice(src.indexOf("function drawTheme("), src.indexOf("function draw() {"));
-    expect(fn).toMatch(/state\.settings\.themes !== false && \(state\.view === "calendar" \|\| state\.view === "meals"\) \? R\.themeFor\(today\) : null/);
+    expect(fn).toMatch(/state\.settings\.themes !== false && THEME_VIEWS\.includes\(state\.view\) \? R\.themeFor\(today\) : null/);
+    expect(src).toContain('const THEME_VIEWS = ["calendar", "meals", "apps"];');
     expect(src).toMatch(/drawTheme\(b\.today\);/);
     const html = readFileSync("public/index.html", "utf8");
     expect(html).toContain('<div id="rail-theme" aria-hidden="true"></div>');
@@ -83,17 +84,17 @@ describe("the switch", () => {
     expect(fn).not.toMatch(/themeEdge|innerHTML.*ptheme/);
     expect(fn).toMatch(/if \(t && monthShown\(\)\) panel\.dataset\.themeMonth = "1"; else delete panel\.dataset\.themeMonth;/);
   });
-  it("shows the left scene only in Month; the border and the right scene with any theme", () => {
+  it("shows both scenes and the border with any theme, on Week and Meals too (David, 2026-12-01; fails if the left went back to Month only)", () => {
     const css = readFileSync("public/panel.css", "utf8");
     expect(css).toMatch(/\.ptheme \{ display: none;/);
-    expect(css).toContain("#panel[data-theme][data-theme-month] #ptheme-left { left: 0;");
-    expect(css).not.toMatch(/#panel\[data-theme\] #ptheme-left\b/);
+    expect(css).toContain("#panel[data-theme] #ptheme-left { left: 0;");
+    expect(css).not.toMatch(/\[data-theme-month\] #ptheme-left/);
     expect(css).toMatch(/#panel\[data-theme\] #ptheme-edge \{ display: block;/);
   });
 
   it("the scenes are small and sit under the sheets (rubric tracker row 10 and C11; fails at the old 15.5em or z-index 5)", () => {
     const css = readFileSync("public/panel.css", "utf8");
-    const rule = /#panel\[data-theme\] #ptheme-right, #panel\[data-theme\]\[data-theme-month\] #ptheme-left \{([^}]*)\}/.exec(css)![1]!;
+    const rule = /#panel\[data-theme\] #ptheme-right, #panel\[data-theme\] #ptheme-left \{([^}]*)\}/.exec(css)![1]!;
     expect(Number(/width:\s*([\d.]+)em/.exec(rule)![1])).toBeLessThanOrEqual(8.5);
     const sheetZ = Number(/#sheet \{[^}]*z-index:\s*(\d+)/.exec(css)![1]);
     expect(Number(/z-index:\s*(\d+)/.exec(rule)![1])).toBeLessThan(sheetZ);
@@ -115,7 +116,7 @@ describe("the switch", () => {
 describe("the drawn art", () => {
   it("the Pi serves art for exactly the page's themes, and every file exists and is a plain SVG", () => {
     expect([...THEME_KEYS].sort()).toEqual(Object.keys(R.THEMES).sort());
-    for (const k of THEME_KEYS) for (const part of ["left", "right", "edge"]) {
+    for (const k of THEME_KEYS) for (const part of ["left", "right", "edge", "day"]) {
       const file = `public/themes/${k}-${part}.svg`;
       expect(existsSync(file), file).toBe(true);
       const svg = readFileSync(file, "utf8");
@@ -157,5 +158,75 @@ describe("the Pi serves the art", () => {
       server.close();
       await rm(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("holidays on the Weather screen (David, 2026-12-03)", () => {
+  it.each([
+    ["2026-12-25", "christmas"], ["2027-01-01", "newyear"], ["2027-02-14", "valentines"], ["2027-03-17", "stpatricks"],
+    ["2027-03-28", "easter"], ["2026-04-05", "easter"], ["2027-07-04", "july4"], ["2026-11-26", "thanksgiving"], ["2027-11-25", "thanksgiving"], ["2027-10-31", "halloween"],
+  ])("%s is the %s day itself", (d, k) => {
+    expect(R.holidayDay(d)).toBe(k);
+  });
+  it.each(["2026-12-24", "2026-12-26", "2026-12-31", "2027-01-02", "2027-02-13", "2027-03-27", "2026-11-27", "2027-05-10", "nope", undefined])("%s is no holiday's own day", (d) => {
+    expect(R.holidayDay(d)).toBeNull();
+  });
+  it("every holiday's own day falls inside its season, so its scene and its touches come together", () => {
+    for (const d of ["2026-12-25", "2027-01-01", "2027-02-14", "2027-03-17", "2027-03-28", "2027-07-04", "2026-11-26", "2027-10-31"]) expect(R.themeFor(d)?.key, d).toBe(R.holidayDay(d));
+  });
+  it("every theme dresses a sun or a moon, never a cloud, rain or snow icon; no theme, no touches", () => {
+    const sky = ["clear", "partly", "night", "nightPartly"];
+    for (const key of Object.keys(R.THEMES)) for (const kind of Object.keys(R.WEATHER_ICONS)) {
+      if (sky.includes(kind)) expect(R.holidayAccent(key, kind), `${key} ${kind}`).toMatch(/^<g class="wx-holiday">/);
+      else expect(R.holidayAccent(key, kind), `${key} ${kind}`).toBe("");
+    }
+    // A hat or a badge, never both.
+    expect(R.holidayAccent("christmas", "clear")).not.toContain("#2f8a4a");
+    expect(R.holidayAccent("valentines", "clear")).not.toContain("<g transform=");
+    expect(R.holidayAccent(null, "clear")).toBe("");
+    expect(R.holidayAccent("nope", "clear")).toBe("");
+    expect(R.holidayAccent("christmas", "nope")).toBe("");
+  });
+  it("Christmas puts a hat on the sun and moon only; the icon's words do not change", () => {
+    const t = R.themeFor("2026-12-03");
+    expect(R.holidayAccent(t, "clear")).toContain("<g transform=");
+    expect(R.holidayAccent(t, "night")).toContain("<g transform=");
+    expect(R.holidayAccent(t, "rain")).toBe("");
+    const plain = R.weatherIcon({ kind: "clear", highF: 60 });
+    const dressed = R.weatherIcon({ kind: "clear", highF: 60 }, t);
+    expect(plain).not.toContain("wx-holiday");
+    expect(dressed).toContain("wx-holiday");
+    expect(dressed.match(/aria-label="[^"]*"/)?.[0]).toBe(plain.match(/aria-label="[^"]*"/)?.[0]);
+  });
+  it("the touches are fixed drawings: no script, links or outside images", () => {
+    for (const key of Object.keys(R.THEMES)) for (const kind of Object.keys(R.WEATHER_ICONS)) expect(R.holidayAccent(key, kind)).not.toMatch(/<script|href|url\(|on[a-z]+=/i);
+  });
+
+  const reading = (today: string) => ({
+    tempF: 53, highF: 57, lowF: 45, kind: "drizzle", tz: "America/Los_Angeles",
+    days: [0, 1, 2].map((i) => ({ date: `${today.slice(0, 8)}${String(Number(today.slice(8)) + i).padStart(2, "0")}`, kind: "clear", highF: 58, lowF: 44, rainPct: 0 })),
+    hours: [],
+  });
+  const opts = { nowHour: "2026-12-25T09", now: Date.parse("2026-12-25T17:29:00Z") };
+  it("renderWeather: in season every sun is dressed and the drizzle is not; on the day the scene shows beside the tiles", () => {
+    const html = R.renderWeather(reading("2026-12-25"), { ...opts, theme: R.themeFor("2026-12-25"), scene: "christmas" });
+    const icons = html.match(/<svg class="wx"[\s\S]*?<\/svg>/g) ?? [];
+    expect(icons.length).toBeGreaterThan(3);
+    for (const i of icons) expect(i.includes("wx-holiday"), i.slice(0, 80)).toBe(/aria-label="Sunny/.test(i));
+    expect(html).toMatch(/<div class="wx-bottom has-scene"><section class="wx-tiles"[\s\S]*<\/section><div class="wx-scene" data-scene="christmas" style="background-image:url\(\/themes\/christmas-day.svg\)" aria-hidden="true"><\/div><\/div>/);
+  });
+  it("renderWeather: no theme, plain icons and no scene; an unknown key is never put in the page", () => {
+    const plain = R.renderWeather(reading("2026-12-25"), opts);
+    expect(plain).not.toContain("wx-holiday");
+    expect(plain).not.toContain("wx-scene");
+    expect(plain).not.toContain("has-scene");
+    const bad = R.renderWeather(reading("2026-12-25"), { ...opts, theme: { key: "x\"><script>" }, scene: "x\"><script>" });
+    expect(bad).not.toContain("<script>");
+    expect(bad).not.toContain("wx-scene");
+  });
+  it("the page passes the theme and the day only when Settings > Holiday themes is on", () => {
+    const src = readFileSync("public/panel.mjs", "utf8");
+    expect(src).toMatch(/theme: on \? R\.themeFor\(today\) : null, scene: on \? R\.holidayDay\(today\) : null/);
+    expect(src).toMatch(/const on = state\.settings\.themes !== false;/);
   });
 });

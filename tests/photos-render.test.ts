@@ -1,6 +1,7 @@
 /**
  * The Photos screen's row and the "Add from phone" sheet (David, 2026-11-29). Pure renders: no DOM.
  */
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 // @ts-expect-error plain .mjs module without types
 import * as R from "../public/panel-render.mjs";
@@ -73,6 +74,21 @@ describe("the Add photos from a phone sheet", () => {
     expect(bad).toContain("try again in a minute");
     expect(bad).not.toContain("onload");
     for (const s of ["loading", "off", "nonet", "failed"]) expect(R.renderPhoneUpload({ status: s })).not.toContain("<svg");
+  });
+
+  it("shows the nav's Photos drawing above the code, so the sheet reads as being about photos (Q4)", async () => {
+    const html = R.renderPhoneUpload(ready);
+    const nav = (await import("node:fs")).readFileSync(new URL("../public/index.html", import.meta.url), "utf8");
+    expect(nav).toContain(`data-view="photos"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${R.PHOTO_GLYPH}"/>`);
+    expect(html).toContain(`<svg class="phone-glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="${R.PHOTO_GLYPH}"/></svg><div class="phone-qr">`);
+  });
+
+  it("frames portrait photos a quarter of the way down in the grid and the USB picker, where faces are (G8)", async () => {
+    const css = (await import("node:fs")).readFileSync(new URL("../public/panel.css", import.meta.url), "utf8");
+    for (const sel of [".photos img", ".usb-tile img"]) {
+      const rule = css.split("\n").find((l) => l.startsWith(`${sel} {`) && l.includes("object-fit: cover"));
+      expect(rule, sel).toContain("object-position: 50% 25%");
+    }
   });
 
   it("escapes the address", () => {
@@ -409,5 +425,19 @@ describe("Delete this photo?", () => {
     const bad = R.renderPhotoDelete({ item: { source: "upload" }, error: true });
     expect(bad).toContain("Couldn't delete the photo. Try again.");
     expect(bad).not.toMatch(/error|Error|failed|HTTP/);
+  });
+});
+
+describe("the USB picker's tiles (rubric tracker row 21)", () => {
+  const K = (i: number) => i.toString(16).padStart(16, "0");
+  const u = { status: "ready", stick: K(1), photos: [{ id: K(2), at: Date.UTC(2024, 5, 1) }], picked: [], page: 0 };
+  it("each tile starts with the loading look and its words come from the stylesheet (fails if a tile were a plain grey square again)", () => {
+    expect(R.renderUsbImport(u)).toContain('class="usb-tile usb-loading"');
+    const css = readFileSync("public/panel.css", "utf8");
+    expect(css).toContain('.usb-tile.usb-loading::before { content: "Loading…"; }');
+    expect(css).toContain('.usb-tile.usb-nopreview::before { content: "No preview"; }');
+    // The words sit under the picture: the picture is never hidden, so a re-draw does not flash Loading.
+    expect(css).toContain(".usb-tile img { position: relative; }");
+    expect(css).not.toMatch(/usb-loading img[^{]*\{[^}]*opacity/);
   });
 });

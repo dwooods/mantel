@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Do the add-meal and add-event forms (and the Home, phone-upload and USB sheets) fit the wall's screen? Renders the real form (public/panel-render.mjs with the
+// Do the add-meal and add-event forms (and the Home, Wi-Fi, phone-upload and USB sheets) fit the wall's screen? Renders the real form (public/panel-render.mjs with the
 // real CSS) in Chrome at 1920x1080 for every text size, with and without a repeat, with the keyboard up
 // and put away, and with 4 and 12 people. A case fails if the sheet is taller than the screen, if its
 // content needs scrolling, if Preview is below the screen, or if the Repeats box cuts its rule off.
@@ -253,6 +253,33 @@ for (const [size, ts] of [["small", 1.75], ["medium", 2], ["large", 2.3]]) for (
   if (!fits) bad++;
   console.log(`${fits ? "fits" : "FAIL"}  ${size.padEnd(6)} home ${step.padEnd(7)}  sheet ${r.top}-${r.bottom} of ${r.vh}, over ${r.over}, last button ends ${r.end}, smallest target ${r.small} px`);
 }
+// Wi-Fi (2026-12-02): a full page of six networks with 32-character names (the SSID maximum), the password step
+// with the keyboard (letters and symbols pages) and a 63-character password shown, joining, and a failure naming two long networks.
+for (const [size, ts] of [["small", 1.75], ["medium", 2], ["large", 2.3]]) for (const step of ["list", "password", "symbols", "joining", "failed"]) {
+  const r = await tab.evaluate(async ({ ts, step }) => {
+    const R = await import("/panel-render.mjs");
+    document.getElementById("panel").style.setProperty("--ts", String(ts));
+    const host = document.getElementById("sheet");
+    const name = (i) => `WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW${i}`;
+    const nets = Array.from({ length: 9 }, (_v, i) => ({ ssid: name(i), signal: 90 - i * 9, secure: i !== 3, enterprise: i === 4, current: i === 1 }));
+    const w = { ...R.newWifi(name(1)), ...R.wifiResults({ ok: true, networks: nets }) };
+    if (step !== "list") { w.pick = w.networks[0]; w.step = step === "failed" ? "done" : step === "symbols" ? "password" : step; w.text = "M".repeat(63); w.show = true; w.sym = step === "symbols"; }
+    if (step === "failed") w.result = { ok: false, reason: "wrong_password", back: null, tried: true, previous: name(1) };
+    host.innerHTML = R.renderWifi(w);
+    await document.fonts.ready;
+    const s = host.querySelector(".sheet");
+    const box = s.getBoundingClientRect();
+    const btns = [...s.querySelectorAll("button")];
+    const last = btns.length ? btns.pop().getBoundingClientRect() : box;
+    const small = Math.min(...[...s.querySelectorAll("[data-wifi-pick], .key, [data-wifi-show], [data-wifi]")].map((b) => b.getBoundingClientRect().height).concat([999]));
+    const wide = Math.max(...[...s.querySelectorAll("*")].map((e) => e.getBoundingClientRect().right));
+    return { top: Math.round(box.top), bottom: Math.round(box.bottom), over: s.scrollHeight - s.clientHeight, end: Math.round(last.bottom), small: Math.round(small), vh: innerHeight, right: Math.round(wide), boxRight: Math.round(box.right) };
+  }, { ts, step });
+  const fits = r.top >= 0 && r.bottom <= r.vh && r.over <= 0 && r.end <= r.bottom && r.small >= 48 && r.right <= r.boxRight;
+  if (!fits) bad++;
+  if (shots) await tab.screenshot({ path: path.join(shots, `wifi-${size}-${step}.png`) });
+  console.log(`${fits ? "fits" : "FAIL"}  ${size.padEnd(6)} wifi ${step.padEnd(8)} sheet ${r.top}-${r.bottom} of ${r.vh}, over ${r.over}, last button ends ${r.end}, smallest target ${r.small} px, right edge ${r.right} of ${r.boxRight}`);
+}
 // Add photos from a phone (2026-11-29): the ready sheet with the QR code (a long address, the largest code
 // the Pi would draw), and the failure note. The code must stay a square at least 8 em wide, fully on screen.
 for (const [size, ts] of [["small", 1.75], ["medium", 2], ["large", 2.3]]) for (const status of ["ready", "named", "failed"]) {
@@ -364,6 +391,38 @@ for (const [size, ts] of [["small", 1.75], ["medium", 2], ["large", 2.3]]) for (
   if (!fits) bad++;
   console.log(`${fits ? "fits" : "FAIL"}  ${size.padEnd(6)} usb ${which.padEnd(9)}  sheet ${r.top}-${r.bottom} of ${r.vh}, over ${r.over}, ${r.tiles} tiles of ${r.tile} px${r.square ? "" : " NOT SQUARE"}, smallest button ${r.small} px, head ${r.headOver}, foot ${r.footOver}, title lines ${r.titleLines}`);
 }
+// Room in the head (David, 2026-12-01: the phone sheet's title ran into Back, and Back into Close): on every small
+// sheet with Back and Close, the title is one line, at least 0.6em (in the sheet's own font) clear of the first
+// button, and the buttons at least 0.6em apart.
+for (const [size, ts] of [["small", 1.75], ["medium", 2], ["large", 2.3]]) for (const which of ["phone-back", "phone", "phone-off", "usb-none-back", "photos-add"]) {
+  const r = await tab.evaluate(async ({ ts, which, qr }) => {
+    const R = await import("/panel-render.mjs");
+    document.getElementById("panel").style.setProperty("--ts", String(ts));
+    const host = document.getElementById("sheet");
+    const u = R.newUsbImport(true); u.status = "none";
+    host.innerHTML = which === "phone-back" ? R.renderPhoneUpload({ status: "ready", url: "http://192.168.250.250:65535", qr, wifi: "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW", back: true })
+      : which === "phone" ? R.renderPhoneUpload({ status: "ready", url: "http://192.168.250.250:65535", qr, wifi: null })
+      : which === "phone-off" ? R.renderPhoneUpload({ status: "failed", back: true })
+      : which === "usb-none-back" ? R.renderUsbImport(u) : R.renderPhotosAdd({ phone: true, usb: true });
+    await document.fonts.ready;
+    const s = host.querySelector(".sheet");
+    const h2 = s.querySelector(".sheet-head h2");
+    const btns = [...s.querySelectorAll(".sheet-head button")].map((b) => b.getBoundingClientRect());
+    const em = parseFloat(getComputedStyle(s).fontSize);
+    const t = h2.getBoundingClientRect();
+    const range = document.createRange(); range.selectNodeContents(h2);
+    const lines = new Set([...range.getClientRects()].map((x) => Math.round(x.top))).size;
+    // The title's text, not its box (the box stretches to the buttons by design).
+    const textRight = Math.max(...[...range.getClientRects()].map((x) => x.right));
+    const titleGap = Math.round(btns[0].left - textRight);
+    const btnGap = btns.length > 1 ? Math.round(Math.min(...btns.slice(1).map((b, i) => b.left - btns[i].right))) : null;
+    return { lines, titleGap, btnGap, need: Math.round(0.6 * em), n: btns.length, t: Math.round(t.width) };
+  }, { ts, which, qr: phoneQr });
+  const fits = r.lines === 1 && r.titleGap >= r.need && (r.btnGap === null || r.btnGap >= r.need);
+  if (!fits) bad++;
+  console.log(`${fits ? "fits" : "FAIL"}  ${size.padEnd(6)} head ${which.padEnd(13)}  title lines ${r.lines}, title to button ${r.titleGap} px, between buttons ${r.btnGap ?? "-"} px (need ${r.need})`);
+}
+
 await browser.close();
 srv.close();
 console.log(bad ? `sheet-fit: ${bad} case(s) do not fit` : "sheet-fit: every case fits");

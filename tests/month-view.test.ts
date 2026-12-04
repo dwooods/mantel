@@ -143,11 +143,31 @@ describe("drawing the month", () => {
     expect(cell(out, "2026-11-23")).toContain("+1 more");
     expect(cell(out, "2026-11-25")).not.toContain("more");
   });
-  it("lists a day's meals, then its timed events with their start, one line each", () => {
+  it("lists a day's timed events with their start, then its meals last, one line each (UI review F2)", () => {
     const out = html(data([ev("Practice", "2026-11-24", 12)], [{ title: "Tacos", category: "Dinner", dates: ["2026-11-24"], recurring: false }]));
     const c = cell(out, "2026-11-24");
-    expect(c.indexOf("Tacos")).toBeLessThan(c.indexOf("Practice"));
+    expect(c.indexOf("Practice")).toBeLessThan(c.indexOf("Tacos"));
     expect(c).toMatch(/<span class="mev-time">12 PM<\/span><span class="ev-title">Practice<\/span>/);
+  });
+  it("pins dinner, and only dinner, so the page never hides it behind \"+N more\" (David, 2026-12-02)", () => {
+    const d = data([ev("Practice", "2026-11-24", 12)], [
+      { title: "Tacos", category: "Dinner", dates: ["2026-11-24"], recurring: false },
+      { title: "Eggs", category: "Breakfast", dates: ["2026-11-24"], recurring: false },
+    ]);
+    const out = R.renderMonth(d, { ...SETTINGS, calendarMeals: { ...SETTINGS.calendarMeals, breakfast: true } }, Date.parse("2026-11-27T16:00:00-08:00"), 0) as string;
+    const c = cell(out, "2026-11-24");
+    expect(c).toMatch(/<li class="mmeal" style="[^"]*"><span class="ev-title">Eggs</);
+    expect(c).toMatch(/<li class="mmeal" data-pin="1"[^>]*><span class="ev-title">Tacos</);
+    expect(c.match(/data-pin/g)).toHaveLength(1);
+    expect(c).not.toContain("data-pin=\"1\" style=\"--bg");
+  });
+  it("marks today's events already over, and only today's, so the page hides them first (UI review F2)", () => {
+    // 4 PM on today: the 6 AM swim is over, the 5 PM practice is not; yesterday's 6 AM is over but not today.
+    const out = html(data([ev("Swim", TODAY, 6), ev("Practice", TODAY, 17), ev("Old", "2026-11-26", 6)]));
+    const today = cell(out, TODAY);
+    expect(today).toMatch(/class="mev[^"]*" data-over="1"[^>]*><span class="mev-time">6 AM<\/span><span class="ev-title">Swim</);
+    expect(today.match(/data-over/g)).toHaveLength(1);
+    expect(cell(out, "2026-11-26")).not.toContain("data-over");
   });
   it("marks today, and every day opens its sheet", () => {
     const out = html(data([]));

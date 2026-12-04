@@ -7,8 +7,9 @@
   "durable_objects": {
     "bindings": [
       { "name": "SESSION", "class_name": "TestSession" },
-      { "name": "GOOGLE", "class_name": "TestGoogle" }
+      { "name": "GOOGLE", "class_name": "TestGoogle" },
+      { "name": "HOME", "class_name": "TestHome" }
     ]
   },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["TestSession", "TestGoogle"] }]
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["TestSession", "TestGoogle", "TestHome"] }]
 }

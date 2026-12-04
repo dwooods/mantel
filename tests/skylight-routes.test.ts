@@ -6,6 +6,7 @@
  * Each test names the production change that would make it fail.
  */
 import { webcrypto } from "node:crypto";
+import { readFileSync } from "node:fs";
 import type { Miniflare } from "miniflare";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import { ACCESS_HOST, build, CATEGORIES, FakeGoogle, FakeSkylight, GOOGLE_CALENDAR, SERVICE_ACCOUNT_KEY, SOURCE_CALENDARS, start, type Built } from "./helpers/workerd";
@@ -309,7 +310,7 @@ describe("/app/add on skylight", () => {
     const form = { title: "Dentist", date: "2026-11-20", startTime: "15:00", endTime: "16:00", location: "" };
     const pages = [(await send("GET", "/app/add")).text, (await send("POST", "/app/add/preview", { form })).text, (await send("POST", "/app/add/commit", { form })).text];
     for (const page of pages) expect(page).not.toMatch(/within a few minutes|Adds one event to the|shows on Skylight|Skylight shows it/);
-    expect(pages[1]).toContain('<button type="submit">Back</button>');
+    expect(pages[1]).toContain('<button type="submit" class="btn">Back</button>');
     expect(pages[1]).not.toContain("Change it");
   });
 
@@ -350,16 +351,19 @@ describe("setup page", () => {
     expect(page.text).not.toContain("<i>Mine</i>");
   });
 
-  it("draws each choice as one line, radio then name, with no list bullets (David, 2026-11-24: the radio sat on its own line)", async () => {
+  it("draws each choice as a chip, the default filled, with no list bullets (David, 2026-12-02: the same look as the phone page)", async () => {
     await boot(SKY);
     const html = (await send("GET", "/app/setup/skylight")).text;
-    // The full-width input rule is for the pasted address only: a bare input{...width:100%} stretched every radio.
+    // The full-width input rule is for text fields only: a bare input{...width:100%} stretched every radio.
     expect(html).not.toMatch(/[}>]input\{/);
-    expect(html).toMatch(/input\[type=password\]\{[^}]*width:100%/);
+    expect(html).toMatch(/input\[type=password\][^{]*\{[^}]*width:100%/);
+    expect(html).toContain("--accent:#2f5d8a");
+    expect(html).toContain('src:url("/app/font/400.woff2")');
     const form = html.slice(html.indexOf('action="/app/setup/skylight/default"'));
     expect(form).not.toMatch(/<ul|<li/);
-    const rows = [...form.matchAll(/<label class="check"><input type="radio" name="calendar" value="[^"]+"(?: checked)? required>([^<]+)/g)].map((m) => m[1]);
-    expect(rows).toEqual(["Mantel example calendar (default)", "No calendar "]);
+    const rows = [...form.matchAll(/<label class="chip"><input type="radio" name="calendar" value="[^"]+"(?: data-kind="skylight")?( checked)? required>([^<]+)/g)].map((m) => [m[2], Boolean(m[1])]);
+    expect(rows).toEqual([["Mantel example calendar (default)", true], ["No calendar", false]]);
+    expect(form).toContain('<button type="submit" class="btn main">Save default</button>');
   });
 
   it("lists the calendars Mantel can add to and No calendar, with no id, and not the others (fails if non-writable ones were listed or an id shown)", async () => {
@@ -368,7 +372,7 @@ describe("setup page", () => {
     expect(page.status).toBe(200);
     expect(page.text).toContain("Mantel example calendar (default)");
     expect(page.text).toContain("No calendar");
-    expect(page.text).toContain("Stays in Skylight only");
+    expect(page.text).toContain("stays in Skylight only");
     expect(page.text).not.toMatch(/\b21\b|\b31\b|SKYLIGHT_WRITE_CALENDAR/);
     expect(page.text).not.toContain("Team schedule");
     expect(page.text).not.toContain("Shared with us");
@@ -462,7 +466,7 @@ describe("the calendar choices route", () => {
 });
 
 describe("the phone page's calendar choice", () => {
-  const radios = (html: string) => [...html.matchAll(/<input type="radio" name="calendar" value="([^"]+)"( checked)? required> ([^<]+)/g)].map((m) => ({ key: m[1]!, checked: Boolean(m[2]), label: m[3]! }));
+  const radios = (html: string) => [...html.matchAll(/<label class="chip"><input type="radio" name="calendar" value="([^"]+)"(?: data-kind="skylight")?( checked)? required>([^<]+)/g)].map((m) => ({ key: m[1]!, checked: Boolean(m[2]), label: m[3]! }));
 
   it("opens on the default, lists No calendar with its note, and shows no id", async () => {
     await boot(SKY);
@@ -476,11 +480,11 @@ describe("the phone page's calendar choice", () => {
   it("says Where, as the wall does, and shows No calendar's note only while No calendar is picked (2026-11-28)", async () => {
     await boot(SKY);
     const html = (await send("GET", "/app/add")).text;
-    expect(html).toContain('<label for="location">Where (optional)</label>');
+    expect(html).toContain('<span class="field-label">Where (optional)</span>');
     expect(html).not.toContain("Location");
-    // The note sits right after No calendar's own label, and the page hides it unless that radio is checked.
-    expect(html).toMatch(/> No calendar<\/label><span class="note cal-note">Stays in Skylight only\. It does not reach Google\.<\/span>/);
-    expect(html).toContain(".check:not(:has(input:checked))+.cal-note{display:none}");
+    // The note sits right after the calendar chips, and the page hides it unless No calendar's chip is checked.
+    expect(html).toMatch(/data-kind="skylight"(?: checked)? required>No calendar<\/label><\/div><p class="note cal-note">Stays in Skylight only\. It does not reach Google\.<\/p>/);
+    expect(html).toContain(".chips:not(:has(input[data-kind=skylight]:checked))+.cal-note{display:none}");
   });
 
   it("with no default, nothing is checked and the note says to pick", async () => {
@@ -526,7 +530,7 @@ describe("the phone page's calendar choice", () => {
     await boot(SKY, (f) => f.failing.add("/source_calendars"));
     const html = (await send("GET", "/app/add")).text;
     expect(html).toContain("cannot read your calendar list right now");
-    expect(html).not.toContain('<button type="submit">Preview</button>');
+    expect(html).not.toMatch(/<button type="submit"[^>]*>Preview<\/button>/);
   });
 
   it("on Google there is no calendar choice", async () => {
@@ -645,3 +649,88 @@ describe("skylight backend: edit and delete", () => {
     expect(fake.updates).toEqual([]);
   });
 });
+
+describe("the phone page looks like the wall (rubric tracker row 22, ux-standards section 12)", () => {
+  it("serves the wall's own font, behind Access, and the page may load only that (fails if the font drifted from public/fonts or were open)", async () => {
+    await boot(SKY);
+    for (const w of ["400", "700"]) {
+      const res = await mf!.dispatchFetch(`${ORIGIN}/app/font/${w}.woff2`, { headers: { "Cf-Access-Jwt-Assertion": await accessToken() } });
+      expect(res.status).toBe(200);
+      expect(res.headers.get("Content-Type")).toBe("font/woff2");
+      expect(res.headers.get("Cache-Control")).toMatch(/^private/);
+      const bytes = Buffer.from(await res.arrayBuffer());
+      expect(bytes.equals(readFileSync(`public/fonts/atkinson-hyperlegible-latin-${w}-normal.woff2`)), w).toBe(true);
+    }
+    expect((await mf!.dispatchFetch(`${ORIGIN}/app/font/400.woff2`)).status).not.toBe(200);
+    const page = await mf!.dispatchFetch(`${ORIGIN}/app/add`, { headers: { "Cf-Access-Jwt-Assertion": await accessToken() } });
+    expect(page.headers.get("Content-Security-Policy")).toContain("font-src 'self'");
+    expect(page.headers.get("Content-Security-Policy")).toContain("default-src 'none'");
+    expect(await page.text()).toContain('src:url("/app/font/400.woff2")');
+  });
+
+  it("has the wall's words, order and controls: Title, Where, Date, All day Off / On, Starts, Ends, For, Calendar, then one main Preview (fails on 'Who is it for?', a checkbox list or a switch)", async () => {
+    await boot(SKY);
+    const html = (await send("GET", "/app/add")).text;
+    const order = ["Title", "Where (optional)", "Date", "All day", "Starts", "Ends", "For (optional)", "Calendar"].map((w) => html.indexOf(`class="field-label">${w}<`));
+    expect(order.every((i) => i > 0)).toBe(true);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+    expect(html).not.toContain("Who is it for");
+    expect(html).toMatch(/<div class="seg"><label class="seg-btn"><input type="radio" name="allDay" value="off" checked>Off<\/label><label class="seg-btn"><input type="radio" name="allDay" value="on">On<\/label><\/div>/);
+    expect(html).toMatch(/<label class="chip"><input type="checkbox" name="people" value="[^"]+">[^<]+<\/label>/);
+    expect(html).not.toMatch(/<label class="check">/);
+    expect(html.match(/class="btn main"/g)).toHaveLength(1);
+    expect(html).toContain('<div class="bar"><button type="submit" class="btn main">Preview</button></div>');
+    // Chosen chips and Off / On are filled with the wall's accent; All day hides the times.
+    expect(html).toContain(".chip:has(input:checked),.seg-btn:has(input:checked){background:var(--accent)");
+    expect(html).toContain("--accent:#2f5d8a");
+    expect(html).toContain("form:has(input[name=allDay][value=on]:checked) .times{display:none}");
+  });
+
+  it("All day On posts as all day, the same as before (fails if the radio's value were not read)", async () => {
+    await boot(SKY);
+    const res = await send("POST", "/app/add/preview", { form: { title: "Holiday", date: "2026-11-26", allDay: "on", startTime: "", endTime: "" } });
+    expect(res.status, res.text).toBe(200);
+    expect(res.text).toContain("all day");
+    const off = await send("POST", "/app/add/preview", { form: { title: "Holiday", date: "2026-11-26", allDay: "off", startTime: "", endTime: "" } });
+    expect(off.text).toContain("Check the date and times.");
+  });
+
+  it("the preview has the wall's title and order, Add it as the one main button; the result says Added in large type with Add another as the main button", async () => {
+    await boot(SKY);
+    const form = { title: "Dentist", date: "2026-11-20", startTime: "15:00", endTime: "16:00", location: "Main St" };
+    const preview = (await send("POST", "/app/add/preview", { form })).text;
+    expect(preview).toContain("<h1>Add this event?</h1>");
+    expect(preview).toContain("<dd>Fri, Nov 20, 3 \u2013 4 PM</dd>");
+    expect(preview.indexOf("<dt>Where</dt>")).toBeLessThan(preview.indexOf("<dt>Calendar</dt>"));
+    expect(preview).toContain('<div class="bar"><button type="submit" class="btn main">Add it</button></div>');
+    const across = (await send("POST", "/app/add/preview", { form: { ...form, startTime: "11:30", endTime: "13:00" } })).text;
+    expect(across).toContain("<dd>Fri, Nov 20, 11:30 AM \u2013 1 PM</dd>");
+    const done = (await send("POST", "/app/add/commit", { form })).text;
+    expect(done).toContain('<p class="done">Added.</p>');
+    expect(done).toContain('<a class="btn main" href="/app/add">Add another</a>');
+  });
+
+  it("worker/font.ts matches public/fonts (fails until scripts/make-worker-font.mjs is run after a font change)", async () => {
+    const src = readFileSync("worker/font.ts", "utf8");
+    for (const [w, name] of [["400", "FONT_400"], ["700", "FONT_700"]] as const) {
+      const b64 = new RegExp(`export const ${name} = "([^"]+)"`).exec(src)![1]!;
+      expect(Buffer.from(b64, "base64").equals(readFileSync(`public/fonts/atkinson-hyperlegible-latin-${w}-normal.woff2`)), w).toBe(true);
+    }
+  });
+});
+
+describe("the phone page starts filled in (David's Safari screenshot, 2026-12-02)", () => {
+  it("opens on today in the household's timezone with a start and an end an hour later (fails if the fields were empty again)", async () => {
+    await boot(SKY);
+    const html = (await send("GET", "/app/add")).text;
+    const today = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Los_Angeles", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+    const value = (id: string) => new RegExp(`id="${id}" name="${id}"[^>]*value="([^"]*)"`).exec(html)?.[1];
+    expect([today, addDay(today)]).toContain(value("date"));
+    const mins = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3));
+    expect(value("startTime")).toMatch(/^\d{2}:(00|30)$/);
+    expect(mins(value("endTime")!) - mins(value("startTime")!)).toBe(60);
+  });
+});
+function addDay(d: string): string {
+  return new Date(Date.parse(d + "T12:00:00Z") + 864e5).toISOString().slice(0, 10);
+}

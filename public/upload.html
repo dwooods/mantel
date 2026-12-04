@@ -10,6 +10,7 @@
   @font-face { font-family: "Atkinson Hyperlegible"; font-weight: 700; font-display: swap; src: url("/font-700.woff2") format("woff2"); }
   :root { --ink: #23262d; --soft: #5f6672; --line: #dfe3ea; --paper: #eceef2; --card: #fff; --accent: #2f5d8a; }
   * { box-sizing: border-box; }
+  [hidden] { display: none !important; } /* .btn's flex would otherwise show a hidden Stop */
   body { margin: 0; background: var(--paper); color: var(--ink); font: 18px/1.4 "Atkinson Hyperlegible", -apple-system, system-ui, sans-serif; }
   main { max-width: 34rem; margin: 0 auto; padding: 1.2rem 1rem 6rem; }
   h1 { font-size: 1.5rem; margin: 0.2rem 0 0.4rem; }
@@ -24,16 +25,36 @@
   input[type=file] { position: absolute; width: 1px; height: 1px; opacity: 0; }
   .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.35rem; margin: 0.9rem 0; }
   .grid div { position: relative; aspect-ratio: 1; border-radius: 0.4em; background: var(--line) center / cover no-repeat; }
-  .grid div.sending { opacity: 0.55; }
+  /* The photo on its way: a ring and an arrow, so the person can see which one is going (P6, 2026-12-01). */
+  .grid div.sending { outline: 3px solid var(--accent); outline-offset: -3px; }
+  .grid div.sending::after { content: "\2191"; background: var(--accent); }
   .grid div::after { position: absolute; right: 0.25rem; bottom: 0.25rem; width: 1.6rem; height: 1.6rem; border-radius: 50%;
     display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 1rem; color: #fff; }
   .grid div.ok::after { content: "\2713"; background: #1f7a3d; }
   .grid div.bad::after { content: "\2715"; background: #9b1c1c; }
+  /* Already on the wall (P7, 2026-12-02): a grey tick, the photo faded; not an error. */
+  .grid div.dup { opacity: 0.6; }
+  .grid div.dup::after { content: "\2713"; background: var(--soft); }
+  /* Remove before upload (P5, 2026-12-01): a full-size touch target in the corner, drawing a small round x. */
+  .grid .drop { position: absolute; top: 0; right: 0; width: 2.75rem; height: 2.75rem; padding: 0; border: 0;
+    background: none; display: flex; align-items: flex-start; justify-content: flex-end; font: inherit; cursor: pointer; }
+  .grid .drop::before { content: "\2715"; width: 1.6rem; height: 1.6rem; margin: 0.25rem; border-radius: 50%;
+    display: flex; align-items: center; justify-content: center; font-size: 0.85rem; font-weight: 700;
+    color: #fff; background: rgba(35, 38, 45, 0.72); }
   .done { font-size: 1.4rem; font-weight: 700; margin: 1rem 0 0; }
   .fine { font-size: 0.85rem; margin-top: 2rem; }
   .bar { position: fixed; left: 0; right: 0; bottom: 0; padding: 0.8rem 1rem calc(0.8rem + env(safe-area-inset-bottom));
     background: var(--paper); border-top: 1px solid var(--line); }
-  .bar > * { max-width: 32rem; margin: 0 auto; }
+  .bar > div { display: flex; gap: 0.6rem; max-width: 32rem; margin: 0 auto; }
+  .bar .main { flex: 1; }
+  #stop { width: auto; flex: 0 0 auto; padding: 0 1.2rem; }
+  /* A phone turned sideways has little height: a slimmer bar, so the photos keep the room (P8, 2026-12-01). */
+  @media (orientation: landscape) and (max-height: 32rem) {
+    main { padding-bottom: 4.2rem; }
+    .grid { grid-template-columns: repeat(6, 1fr); }
+    .bar { padding: 0.4rem 1rem calc(0.4rem + env(safe-area-inset-bottom)); }
+    .bar .btn { min-height: 2.75rem; }
+  }
   #status { min-height: 1.4em; margin: 0.8rem 0 0; }
   #status.bad { color: #9b1c1c; }
 </style>
@@ -49,7 +70,7 @@
   <p id="status" role="status" aria-live="polite"></p>
   <p class="soft fine">Anyone on this Wi-Fi can add photos. The browser calls this page "Not Secure" because it only works at home, on this network; the photos go straight to the wall.</p>
 </main>
-<div class="bar"><button id="go" class="btn main" type="button" disabled>Upload photos</button></div>
+<div class="bar"><div><button id="go" class="btn main" type="button" disabled>Upload photos</button><button id="stop" class="btn" type="button" hidden>Stop</button></div></div>
 <script>
 (function () {
   "use strict";
@@ -58,6 +79,7 @@
   var pick = document.getElementById("pick");
   var grid = document.getElementById("grid");
   var go = document.getElementById("go");
+  var stopBtn = document.getElementById("stop");
   var status = document.getElementById("status");
   var done = document.getElementById("done");
   var files = [];
@@ -65,6 +87,8 @@
   var urls = [];
   var sending = false;
   var finished = false;
+  var stopped = false;
+  var inFlight = null; // the AbortController of the photo being sent
 
   function say(text, bad) { status.textContent = text; status.className = bad ? "bad" : ""; }
   function plural(n) { return n === 1 ? "1 photo" : n + " photos"; }
@@ -74,15 +98,35 @@
     urls = [];
     tiles = [];
     grid.textContent = "";
-    files.slice(0, MAX_FILES).forEach(function (f) {
+    files.slice(0, MAX_FILES).forEach(function (f, i) {
       var d = document.createElement("div");
       var u = URL.createObjectURL(f);
       urls.push(u);
       d.style.backgroundImage = "url(\"" + u + "\")";
+      var x = document.createElement("button");
+      x.type = "button";
+      x.className = "drop";
+      x.setAttribute("aria-label", "Remove photo " + (i + 1));
+      x.addEventListener("click", function () { drop(f); });
+      d.appendChild(x);
       grid.appendChild(d);
       tiles.push(d);
     });
     button();
+  }
+
+  // Remove a photo before upload: it leaves the list, the rest move up, the button counts again.
+  function drop(f) {
+    if (sending || finished) return;
+    files = files.filter(function (g) { return g !== f; });
+    say("", false);
+    show();
+    if (!files.length) pick.value = "";
+  }
+
+  // The x on each preview only while choosing: never while sending or once the marks show what landed.
+  function drops(on) {
+    Array.prototype.forEach.call(grid.querySelectorAll(".drop"), function (b) { if (on) b.hidden = false; else b.remove(); });
   }
 
   // The one main button: Upload N photos, then "Uploading 4 of 8…", then Add more photos.
@@ -108,15 +152,21 @@
     show();
   });
 
-  function wait(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+  // A wait that Stop ends at once.
+  var wake = null;
+  function wait(ms) { return new Promise(function (r) { var t = setTimeout(r, ms); wake = function () { clearTimeout(t); r(); }; }); }
 
   // One photo per request. "busy" means another phone is adding photos: wait and try again.
+  // Stop aborts the photo being sent ("cut": it may already be on the wall) or ends a wait ("stopped": not sent).
   async function send(file) {
     for (var tries = 0; tries < 40; tries++) {
+      if (stopped) return "stopped";
       var r;
+      inFlight = new AbortController();
       try {
-        r = await fetch("/upload", { method: "POST", body: file, headers: { "X-Mantel-Upload": "1", "Content-Type": "application/octet-stream" } });
-      } catch (e) { return "offline"; }
+        r = await fetch("/upload", { method: "POST", body: file, signal: inFlight.signal, headers: { "X-Mantel-Upload": "1", "Content-Type": "application/octet-stream" } });
+      } catch (e) { return stopped ? "cut" : "offline"; }
+      finally { inFlight = null; }
       if (r.status === 503) { await wait(3000); continue; }
       if (r.ok) return "ok";
       var body = {};
@@ -130,40 +180,68 @@
     if (finished) { pick.click(); return; }
     if (sending || !files.length) return;
     sending = true;
+    stopped = false;
     go.disabled = true;
     pick.disabled = true;
+    drops(false);
+    stopBtn.hidden = false;
+    stopBtn.disabled = false;
     say("", false);
     var list = files.slice();
     var added = 0;
     var notPhotos = 0;
+    var already = 0;
     var failed = 0;
     var stop = "";
+    var unsure = false;
+    var left = 0;
     for (var i = 0; i < list.length; i++) {
       go.textContent = "Uploading " + (i + 1) + " of " + list.length + "…";
       var tile = tiles[i];
       if (tile) tile.className = "sending";
       var out = await send(list[i]);
-      if (tile) tile.className = out === "ok" ? "ok" : (out === "offline" || out === "busy" || out === "full") ? "" : "bad";
+      // Only what landed or was refused is marked; a photo never sent, or cut off, is left plain.
+      if (tile) tile.className = out === "ok" ? "ok" : out === "already" ? "dup" : (out === "offline" || out === "busy" || out === "full" || out === "cut" || out === "stopped") ? "" : "bad";
       if (out === "ok") added++;
+      else if (out === "already") already++;
       else if (out === "not_a_photo" || out === "unreadable" || out === "empty") notPhotos++;
       else if (out === "full") { stop = "The wall is out of room for photos."; break; }
       else if (out === "offline") { stop = "Lost the connection to the wall. Check you are on the home Wi-Fi and try again."; break; }
       else if (out === "busy") { stop = "The wall is busy. Try again in a few minutes."; break; }
+      else if (out === "cut") { unsure = true; left = list.length - i - 1; break; }
+      else if (out === "stopped") { left = list.length - i; break; }
       else failed++;
     }
-    done.textContent = added ? "Added " + plural(added) + " to the wall." : "No photos were added.";
+    // Every photo sent was already there: say that, not "No photos were added." (David, 2026-12-02), which read as a failure.
+    var allThere = already > 0 && !added && !notPhotos && !failed && !stop && !unsure && !left && !stopped;
+    done.textContent = allThere ? "Already on the wall." : (stopped ? "Stopped. " : "") + (added ? "Added " + plural(added) + " to the wall." : "No photos were added.");
     done.hidden = false;
     var notes = [];
+    if (already && !allThere) notes.push(already === 1 ? "1 photo was already on the wall." : already + " photos were already on the wall.");
     if (notPhotos) notes.push(notPhotos === 1 ? "1 file was not a photo." : notPhotos + " files were not photos.");
     if (failed) notes.push(plural(failed) + " did not go in; try them again.");
     if (stop) notes.push(stop);
-    say(notes.join(" "), notes.length > 0);
+    // The wall drops a photo whose phone stopped before it went in (src/upload.ts; seen on the Pi 2026-12-02).
+    if (unsure) notes.push("The photo that was sending was not added.");
+    if (left) notes.push(plural(left) + (left === 1 ? " was" : " were") + " not sent.");
+    // Red only for what went wrong; what Stop left behind is plain (ux-standards: red is for an error).
+    say(notes.join(" "), Boolean(notPhotos || failed || stop));
     files = [];
     pick.value = "";
     sending = false;
     finished = true;
+    stopBtn.hidden = true;
     pick.disabled = false;
     button();
+  });
+
+  stopBtn.addEventListener("click", function () {
+    if (!sending || stopped) return;
+    stopped = true;
+    stopBtn.disabled = true;
+    go.textContent = "Stopping…";
+    if (inFlight) inFlight.abort();
+    if (wake) wake();
   });
 })();
 </script>

@@ -4,7 +4,11 @@
 // each photo goes alone with the upload header; the button counts "Uploading 2 of 3…"; each preview ends with
 // a tick or a cross; the end says "Added N photos to the wall." in large type and turns the button into
 // "Add more photos", which opens the phone's picker; a busy wall is waited for; a lost connection stops
-// with a plain sentence and marks nothing as failed. Exit 0 only if every check holds.
+// with a plain sentence and marks nothing as failed. Phase C (2026-12-01): an x on each preview removes it
+// before upload (and is gone while sending and at the end); the photo on its way is marked; Stop cuts off the
+// photo being sent and sends no more, says how many went in, that the cut-off one may still show and how many
+// were not sent; Stop during a busy wait sends nothing more. A photo the wall already has (409 "already") gets a
+// grey tick, is not counted as added and is named in plain text. Exit 0 only if every check holds.
 //
 // Not part of `npm test` (it needs jsdom):
 //   npm i --no-save jsdom puppeteer-core && node scripts/upload-page-wiring.mjs
@@ -29,9 +33,14 @@ function load(replies) {
       w.URL.createObjectURL = () => "blob:x";
       w.URL.revokeObjectURL = () => {};
       w.__sent = [];
+      w.__aborted = 0;
       w.fetch = async (url, init) => {
         w.__sent.push({ url, headers: init.headers, body: init.body });
-        await new Promise((r) => setTimeout(r, 30)); // a real upload takes a moment
+        // A real upload takes a moment, and a real fetch lets go when its signal is aborted.
+        await new Promise((r, reject) => {
+          const t = setTimeout(r, w.__delay ?? 30);
+          init.signal?.addEventListener("abort", () => { clearTimeout(t); w.__aborted++; reject(new w.DOMException("Aborted", "AbortError")); });
+        });
         const next = replies.shift() ?? 200;
         if (next === "offline") throw new TypeError("Failed to fetch");
         const status = typeof next === "number" ? next : next.status;
@@ -101,6 +110,111 @@ const check = (ok, what) => { console.log(`${ok ? "ok  " : "FAIL"} ${what}`); if
   check(p.w.__sent.length === 2, "a lost connection stops the rest");
   check(JSON.stringify(marks) === JSON.stringify(["ok", "", ""]), `and marks nothing as failed (${marks})`);
   check(/Lost the connection to the wall/.test(p.$("#status").textContent) && p.$("#done").textContent === "Added 1 photo to the wall.", "it says so plainly, with what did go in");
+  p.close();
+}
+
+{
+  // Remove before upload.
+  const p = load([200, 200, 200]);
+  const go = p.$("#go");
+  const a = p.file("a.jpg"), b = p.file("b.jpg"), c = p.file("c.jpg");
+  await p.choose([a, b, c]);
+  const xs = () => [...p.w.document.querySelectorAll("#grid .drop")];
+  check(xs().length === 3 && xs()[1].getAttribute("aria-label") === "Remove photo 2", "each preview has an x named for a screen reader");
+  xs()[1].dispatchEvent(new p.w.MouseEvent("click"));
+  await wait(5);
+  check(p.w.document.querySelectorAll("#grid div").length === 2 && go.textContent === "Upload 2 photos", "the x removes that photo and the button counts again");
+  check(p.$("#stop").hidden, "no Stop before sending");
+  go.dispatchEvent(new p.w.MouseEvent("click"));
+  await wait(5);
+  check(xs().length === 0, "no x while sending");
+  check(!p.$("#stop").hidden && !p.$("#stop").disabled, "Stop shows while sending");
+  check(p.w.document.querySelector("#grid div").className === "sending", "the photo on its way is marked");
+  await wait(200);
+  check(p.w.__sent.length === 2 && p.w.__sent[0].body === a && p.w.__sent[1].body === c, "the removed photo is not sent");
+  check(xs().length === 0 && p.$("#stop").hidden, "at the end: no x on the marked photos, no Stop");
+  check(p.$("#done").textContent === "Added 2 photos to the wall.", "and the end counts the two");
+  p.close();
+}
+
+{
+  // Removing every photo leaves the quiet button.
+  const p = load([]);
+  await p.choose([p.file("a.jpg")]);
+  p.$("#grid .drop").dispatchEvent(new p.w.MouseEvent("click"));
+  await wait(5);
+  check(p.$("#go").disabled && p.$("#go").textContent === "Upload photos" && !p.w.document.querySelector("#grid div"), "removing the last photo: no previews, a quiet Upload photos");
+  p.close();
+}
+
+{
+  // Stop mid-send.
+  const p = load([200, 200, 200, 200]);
+  p.w.__delay = 150;
+  await p.choose([p.file("a.jpg"), p.file("b.jpg"), p.file("c.jpg"), p.file("d.jpg")]);
+  const go = p.$("#go");
+  go.dispatchEvent(new p.w.MouseEvent("click"));
+  await wait(220); // the first is in, the second is on its way
+  p.$("#stop").dispatchEvent(new p.w.MouseEvent("click"));
+  await wait(5);
+  await wait(300);
+  const marks = [...p.w.document.querySelectorAll("#grid div")].map((d) => d.className);
+  check(p.w.__aborted === 1 && p.w.__sent.length === 2, `Stop cuts off the photo being sent and sends no more (${p.w.__sent.length} sent, ${p.w.__aborted} cut off)`);
+  check(JSON.stringify(marks) === JSON.stringify(["ok", "", "", ""]), `only what landed is marked (${marks})`);
+  check(p.$("#done").textContent === "Stopped. Added 1 photo to the wall.", `the end says it stopped and what went in ("${p.$("#done").textContent}")`);
+  const st = p.$("#status").textContent;
+  check(/was not added\./.test(st) && /2 photos were not sent\./.test(st), `and that the cut-off one was not added, and how many were not sent ("${st}")`);
+  check(go.textContent === "Add more photos" && !go.disabled && p.$("#stop").hidden, "then Add more photos, and Stop is gone");
+  check(p.$("#status").className === "", "what Stop left behind is said plainly, not in red");
+  p.close();
+}
+
+{
+  // Stop while waiting for a busy wall: nothing more is sent.
+  const p = load([503, 200]);
+  await p.choose([p.file("a.jpg"), p.file("b.jpg")]);
+  p.$("#go").dispatchEvent(new p.w.MouseEvent("click"));
+  await wait(100);
+  p.$("#stop").dispatchEvent(new p.w.MouseEvent("click"));
+  await wait(200);
+  check(p.$("#go").textContent === "Add more photos", "Stop ends a busy wait at once, not after it");
+  await wait(3400);
+  check(p.w.__sent.length === 1, `Stop during a busy wait sends nothing more (${p.w.__sent.length} sent)`);
+  check(p.$("#done").textContent === "Stopped. No photos were added." && /2 photos were not sent\./.test(p.$("#status").textContent), `and says so ("${p.$("#done").textContent}" / "${p.$("#status").textContent}")`);
+  p.close();
+}
+
+{
+  // Already on the wall.
+  const p = load([200, { status: 409, body: { error: "already" } }, { status: 409, body: { error: "already" } }]);
+  await p.choose([p.file("a.jpg"), p.file("b.jpg"), p.file("c.jpg")]);
+  p.$("#go").dispatchEvent(new p.w.MouseEvent("click"));
+  await wait(300);
+  const marks = [...p.w.document.querySelectorAll("#grid div")].map((d) => d.className);
+  check(JSON.stringify(marks) === JSON.stringify(["ok", "dup", "dup"]), `a photo already on the wall gets its own mark, not a cross (${marks})`);
+  check(p.$("#done").textContent === "Added 1 photo to the wall.", `and is not counted as added ("${p.$("#done").textContent}")`);
+  check(p.$("#status").textContent === "2 photos were already on the wall." && p.$("#status").className === "", `it is said plainly, not in red ("${p.$("#status").textContent}")`);
+  p.close();
+}
+
+{
+  // Every photo sent was already there: the heading says so, not "No photos were added." (David, 2026-12-02).
+  const p = load([{ status: 409, body: { error: "already" } }]);
+  await p.choose([p.file("a.jpg")]);
+  p.$("#go").dispatchEvent(new p.w.MouseEvent("click"));
+  await wait(300);
+  check(p.$("#done").textContent === "Already on the wall.", `an all-duplicate send is headed "Already on the wall." ("${p.$("#done").textContent}")`);
+  check(p.$("#status").textContent === "" && p.$("#status").className === "", `and the heading is not repeated below it ("${p.$("#status").textContent}")`);
+  p.close();
+}
+
+{
+  // A duplicate beside a photo that was not a photo keeps the old heading: something else needs saying.
+  const p = load([{ status: 409, body: { error: "already" } }, { status: 415, body: { error: "not_a_photo" } }]);
+  await p.choose([p.file("a.jpg"), p.file("b.jpg")]);
+  p.$("#go").dispatchEvent(new p.w.MouseEvent("click"));
+  await wait(300);
+  check(p.$("#done").textContent === "No photos were added." && /1 photo was already on the wall\./.test(p.$("#status").textContent), `a mixed send keeps "No photos were added." and the note ("${p.$("#done").textContent}" / "${p.$("#status").textContent}")`);
   p.close();
 }
 

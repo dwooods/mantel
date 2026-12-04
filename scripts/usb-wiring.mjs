@@ -148,6 +148,13 @@ const mainBtn = (p) => p.$(".usb-acts .btn:last-child");
   check(p.box.stickAsks === asked, "once the photos show, it stops asking for sticks");
   check(p.box.photoAsks[0] === `/api/usb/photos?stick=${STICK.key}`, "the photos are read by the stick's key only");
   check(tiles(p).every((t) => /^\/api\/usb\/thumb\?stick=[0-9a-f]{16}&id=[0-9a-f]{16}$/.test(t.querySelector("img").getAttribute("src"))), "each tile's small copy is asked for by keys only");
+  // Rubric tracker row 21: a tile says Loading until its small copy arrives, and No preview if it fails.
+  check(tiles(p).every((t) => t.classList.contains("usb-loading")), "each tile starts with the loading look");
+  tiles(p)[0].querySelector("img").dispatchEvent(new p.window.Event("load"));
+  tiles(p)[1].querySelector("img").dispatchEvent(new p.window.Event("error"));
+  check(!tiles(p)[0].classList.contains("usb-loading") && !tiles(p)[0].classList.contains("usb-nopreview"), "a loaded tile drops the loading look");
+  check(!tiles(p)[1].classList.contains("usb-loading") && tiles(p)[1].classList.contains("usb-nopreview"), "a tile whose copy fails says No preview");
+  check(tiles(p)[2].classList.contains("usb-loading"), "the others keep the loading look until theirs arrive");
   check(/Page 1 of 2/.test(p.$(".usb-pages").textContent), "a page bar when there are more than twelve");
   check(mainBtn(p).disabled && /Pick photos/.test(mainBtn(p).textContent), "nothing picked: the main button is not ready and says what to do");
   await p.tap('[data-usb="next"]');

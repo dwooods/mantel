@@ -1,5 +1,5 @@
 /**
- * Settings in five tabs (David, 2026-11-22): Screensaver, Calendar, Meals, Slideshow, Display (Sleep,
+ * Settings in six tabs (David, 2026-11-22; Sections 2026-12-03): Screensaver, Calendar, Meals, Slideshow, Display (Sleep,
  * Text size, Status). One group shows at a time, and Settings always opens on Screensaver. Same
  * controls and same saving: only the layout changes. The meal-time steppers share the clock width.
  *
@@ -12,7 +12,7 @@ import * as R from "../public/panel-render.mjs";
 
 const STATUS = { week: { state: "ok", fetchedAt: null }, photos: 3, persistent: true };
 const page = (tab?: string) => R.renderSettings(DEFAULTS, STATUS, tab) as string;
-const TABS = ["screensaver", "calendar", "meals", "slideshow", "display"] as const;
+const TABS = ["screensaver", "calendar", "meals", "slideshow", "display", "sections"] as const;
 
 // What each tab must hold, as markup the wall's wiring depends on (a switch, a stepper, a segment).
 const OWN: Record<(typeof TABS)[number], string[]> = {
@@ -20,16 +20,17 @@ const OWN: Record<(typeof TABS)[number], string[]> = {
   calendar: ['data-set="calendar.weekStart"', 'data-set="calendar.dimPast"', 'data-set="calendar.shadeWeekends"', 'data-set="schedule.enabled"', 'data-win-add="weekdays"', 'data-win-add="weekends"'],
   meals: ['data-set="calendarMeals.breakfast"', 'data-set="calendarMeals.lunch"', 'data-set="calendarMeals.snack"', 'data-set="calendarMeals.dinner"', 'data-step="mealTimes.breakfast"', 'data-step="mealTimes.dinner"'],
   slideshow: ['data-set="slideshow.order"', 'data-set="slideshow.fit"', 'data-set="slideshow.blur"', 'data-step="slideshow.seconds"'],
-  display: ['data-set="sleep.enabled"', 'data-clock="sleep.from"', 'data-clock="sleep.to"', 'data-set="textSize"', "Kept when the wall restarts", "Check now", "Photos"],
+  display: ['data-set="sleep.enabled"', 'data-clock="sleep.from"', 'data-clock="sleep.to"', 'data-set="textSize"', "Kept when the wall restarts", "Check now", "3 on the wall"],
+  sections: ['data-set="sections.meals"', 'data-set="sections.weather"', 'data-set="sections.photos"', 'data-set="sections.house"', 'data-set="sections.apps"'],
 };
 
 describe("the tab bar", () => {
-  it("is one row of five tabs, in this order, with these names (fails if a tab were added, dropped or reordered)", () => {
+  it("is one row of six tabs, in this order, with these names (fails if a tab were added, dropped or reordered)", () => {
     const html = page();
     const bar = /<div class="seg set-tabs" role="tablist">([\s\S]*?)<\/div>/.exec(html);
     expect(bar).not.toBeNull();
     const tabs = [...bar![1]!.matchAll(/<button[^>]*data-settings-tab="(\w+)"[^>]*>([^<]*)<\/button>/g)].map((m) => [m[1], m[2]]);
-    expect(tabs).toEqual([["screensaver", "Screensaver"], ["calendar", "Calendar"], ["meals", "Meals"], ["slideshow", "Slideshow"], ["display", "Display"]]);
+    expect(tabs).toEqual([["screensaver", "Screensaver"], ["calendar", "Calendar"], ["meals", "Meals"], ["slideshow", "Slideshow"], ["display", "Display"], ["sections", "Sections"]]);
   });
 
   it("marks the shown tab and only that one (fails if the selection ignored the tab)", () => {
@@ -37,7 +38,7 @@ describe("the tab bar", () => {
       const html = page(t);
       const selected = [...html.matchAll(/data-settings-tab="(\w+)"[^>]*aria-selected="true"/g)].map((m) => m[1]);
       expect(selected).toEqual([t]);
-      expect(html.match(/aria-selected="false"/g)?.length).toBe(4);
+      expect(html.match(/aria-selected="false"/g)?.length).toBe(TABS.length - 1);
     }
   });
 
@@ -66,7 +67,7 @@ describe("what each tab holds", () => {
     });
   }
 
-  it("Display shows Sleep, Home, then Text size, then Status (David: Sleep under Display; Home 2026-11-28)", () => {
+  it("Display shows Sleep, Home, Text size, then Status (David: Sleep under Display; Home 2026-11-28)", () => {
     const html = page("display");
     const heads = [...html.matchAll(/<h2>([^<]*)<\/h2>/g)].map((m) => m[1]);
     expect(heads).toEqual(["Sleep", "Home", "Text", "Status"]);

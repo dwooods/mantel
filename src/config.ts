@@ -28,6 +28,12 @@ export interface Config {
   uploadPort: number | null;
   /** Where USB sticks are mounted (`/media` on the Pi, src/usb.ts). Null: no USB import. */
   usbRoot: string | null;
+  /** The wall's link allowlist file (src/link-sites.ts). Null: no link in family text opens. */
+  linkSitesFile: string | null;
+  /** Apps > YouTube's picks (src/apps.ts). Null: the Apps screen says there are none. */
+  appsFile: string | null;
+  /** Wi-Fi settings on the wall (src/wifi.ts): on only with `MANTEL_WIFI=on`, once the polkit rule is installed. */
+  wifi: boolean;
 }
 
 function num(
@@ -83,6 +89,16 @@ function usbRoot(value: string | undefined): string | null {
 function measureDir(value: string | undefined): string | null {
   if (!value) return null;
   if (!value.startsWith("/") || value.split("/").includes("..")) throw new Error("MANTEL_MEASURE_DIR must be an absolute path");
+  return value;
+}
+
+import { appsFile } from "./apps.js";
+
+function linkSitesFile(value: string | undefined): string | null {
+  if (!value) return null;
+  if (!value.startsWith("/") || !value.endsWith(".json") || value.split("/").includes("..")) {
+    throw new Error("MANTEL_LINK_SITES must be an absolute path ending in .json");
+  }
   return value;
 }
 
@@ -149,6 +165,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
           }
         : null,
     usbRoot: usbRoot(env.MANTEL_USB_ROOT),
+    linkSitesFile: linkSitesFile(env.MANTEL_LINK_SITES),
+    appsFile: appsFile(env.MANTEL_APPS),
+    wifi: env.MANTEL_WIFI === "on",
     uploadPort: env.MANTEL_UPLOAD_PORT ? num(env.MANTEL_UPLOAD_PORT, 0, 1024, 65535, "MANTEL_UPLOAD_PORT") : null,
     week:
       wUrl && wId && wSecret

@@ -5,15 +5,19 @@ import http from "node:http";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 import { loadConfig, type Config } from "./config.js";
+import { loadLinkSites, type LinkSite } from "./link-sites.js";
+import { loadApps, picksForPage, webForPage, type WebApp, type YouTubePick } from "./apps.js";
 import { MediaLibrary } from "./media.js";
 import { qrSvg } from "./qr.js";
 import { createUploadServer, lanAddresses, PhotoAdder } from "./upload.js";
 import { UsbImport, type ImportResult } from "./usb.js";
 import { wifiNameReader } from "./wifi-name.js";
+import { WifiControl } from "./wifi.js";
 import os from "node:os";
 import { WeatherService, type WeatherSource } from "./weather.js";
 import { WorkerEventEditor, type EventEditor } from "./edits.js";
 import { WorkerMealEditor, type MealEditor } from "./meal-edits.js";
+import { WorkerHome, type HomeControl } from "./home.js";
 import { cleanBatch, MeasureStore } from "./measure.js";
 import { WorkerEventWriter, type EventWriter } from "./events.js";
 import { SettingsStore, readsPaused } from "./settings.js";
@@ -31,6 +35,8 @@ const STATIC: Record<string, { file: string; mime: string }> = {
   "/panel.mjs": { file: "panel.mjs", mime: "text/javascript; charset=utf-8" },
   "/panel-render.mjs": { file: "panel-render.mjs", mime: "text/javascript; charset=utf-8" },
   "/measure.mjs": { file: "measure.mjs", mime: "text/javascript; charset=utf-8" },
+  // The viewer's video page (David, 2026-12-02): holds YouTube's player in a frame (src/link-sites.ts viewerUrl).
+  "/player.html": { file: "player.html", mime: "text/html; charset=utf-8" },
   // The one bundled font (Atkinson Hyperlegible, SIL OFL 1.1), so the Pi shows the designed face.
   "/fonts/atkinson-hyperlegible-latin-400-normal.woff2": { file: "fonts/atkinson-hyperlegible-latin-400-normal.woff2", mime: "font/woff2" },
   "/fonts/atkinson-hyperlegible-latin-700-normal.woff2": { file: "fonts/atkinson-hyperlegible-latin-700-normal.woff2", mime: "font/woff2" },
@@ -39,11 +45,12 @@ const STATIC: Record<string, { file: string; mime: string }> = {
 
 /**
  * Holiday art (David, 2026-11-28): original drawings made by `scripts/holiday-art.py`, for each theme the page
- * knows (`THEMES` in panel-render.mjs; a test keeps the two lists equal): two corner scenes and a border tile.
+ * knows (`THEMES` in panel-render.mjs; a test keeps the two lists equal): two corner scenes, a border tile, and
+ * the wide scene the Weather screen shows on the holiday itself (2026-12-03).
  */
 export const THEME_KEYS = ["thanksgiving", "christmas", "newyear", "valentines", "stpatricks", "easter", "july4", "halloween"];
 for (const key of THEME_KEYS) {
-  for (const part of ["left", "right", "edge"]) STATIC[`/themes/${key}-${part}.svg`] = { file: `themes/${key}-${part}.svg`, mime: "image/svg+xml" };
+  for (const part of ["left", "right", "edge", "day"]) STATIC[`/themes/${key}-${part}.svg`] = { file: `themes/${key}-${part}.svg`, mime: "image/svg+xml" };
 }
 
 /**
@@ -147,6 +154,22 @@ export function homePoint(settings: SettingsStore, config: Config): { lat: numbe
   return p ? { lat: Math.round(p.lat * 100) / 100, lon: Math.round(p.lon * 100) / 100 } : null;
 }
 
+/** The point the weather reads, or null with Weather off in Settings: then no read goes out and nothing is kept (David, 2026-12-03). */
+export function weatherPoint(settings: SettingsStore, config: Config): { lat: number; lon: number } | null {
+  return settings.current().sections.weather ? homePoint(settings, config) : null;
+}
+
+/**
+ * The week as the page may see it: with Meals turned off in Settings (David, 2026-12-03), no meal leaves the
+ * server, so the calendar, the screensaver and the day sheets show none. The status stays as read.
+ */
+export function withoutMeals<T>(data: T, settings: SettingsStore): T {
+  if (settings.current().sections.meals !== false || !data || typeof data !== "object") return data;
+  const d = data as Record<string, unknown>;
+  const meals = d.meals && typeof d.meals === "object" ? (d.meals as Record<string, unknown>) : null;
+  return meals ? ({ ...d, meals: { ...meals, items: [] } } as T) : data;
+}
+
 export function createServer(
   config: Config,
   library: MediaLibrary,
@@ -162,6 +185,9 @@ export function createServer(
   addresses: () => string[] = () => lanAddresses(),
   wifiName: () => Promise<string | null> = wifiNameReader(),
   usb?: UsbImport,
+  wifi?: WifiControl,
+  homeControl?: HomeControl,
+  links?: { sites: () => readonly LinkSite[]; youtube?: () => readonly YouTubePick[]; web?: () => readonly WebApp[]; youtubeAt?: () => number },
 ): http.Server {
   const allowed = new Set([...LOOPBACK, ...config.allowedHosts]);
 
@@ -189,11 +215,14 @@ export function createServer(
       } catch {
         return send(res, 400, JSON.stringify({ error: "invalid" }), "application/json");
       }
-      const homeBefore = JSON.stringify(settings.current().home);
+      const before = settings.current();
       const r = await settings.update(patch);
       if (!r.ok) return send(res, r.error === "invalid" ? 400 : 500, JSON.stringify({ error: r.error }), "application/json");
-      // Home moved: read the weather for the new place now rather than at the next 15-minute read.
-      if (JSON.stringify(r.settings.home) !== homeBefore) void weather?.refresh?.();
+      // Home moved, or Weather turned on or off: read for the new place now rather than at the next 15-minute
+      // read (turned off, the read finds no place, drops what it held and fetches nothing).
+      if (JSON.stringify(r.settings.home) !== JSON.stringify(before.home) || r.settings.sections.weather !== before.sections.weather) {
+        void weather?.refresh?.();
+      }
       return send(res, 200, JSON.stringify({ settings: r.settings, persistent: settings.persistent }), "application/json");
     }
 
@@ -355,6 +384,68 @@ export function createServer(
       return send(res, 200, JSON.stringify(out), "application/json");
     }
 
+    // Wi-Fi settings (Settings > Display, src/wifi.ts). This loopback server only. The join's body carries the
+    // password: it goes to nmcli and nowhere else; no answer, log line or error repeats it.
+    if (url.pathname === "/api/wifi" || url.pathname === "/api/wifi/networks" || url.pathname === "/api/wifi/join") {
+      const json = (status: number, body: unknown) => send(res, status, JSON.stringify(body), "application/json");
+      if (url.pathname === "/api/wifi/join") {
+        if (req.method !== "POST") {
+          req.resume();
+          return send(res, 405, "Method not allowed");
+        }
+        if (!sameOrigin(req) || !/^application\/json\b/i.test(req.headers["content-type"] ?? "")) {
+          req.resume();
+          return json(403, { ok: false, reason: "not_allowed", back: null, tried: false, previous: null });
+        }
+        if (!wifi) {
+          req.resume();
+          return json(404, { ok: false, reason: "unavailable", back: null, tried: false, previous: null });
+        }
+        const body = await readBody(req, 1024);
+        if (body === null) return json(413, { ok: false, reason: "invalid", back: null, tried: false, previous: null });
+        let ask: { ssid?: unknown; password?: unknown } = {};
+        try {
+          ask = JSON.parse(body) ?? {};
+        } catch {
+          return json(400, { ok: false, reason: "invalid", back: null, tried: false, previous: null });
+        }
+        return json(200, await wifi.join(ask.ssid, ask.password));
+      }
+      if (req.method !== "GET") return send(res, 405, "Method not allowed");
+      if (!wifi) return json(404, { error: "off" });
+      if (url.pathname === "/api/wifi") return json(200, await wifi.status());
+      return json(200, await wifi.scan());
+    }
+
+    // Home control (thermostats and lights, David 2026-12-02): read while the Home screen is open; a switch or a
+    // set point on one tap. The Worker holds every vendor key; this server passes on checked fields only.
+    if (url.pathname === "/api/control" || url.pathname === "/api/control/thermostat" || url.pathname === "/api/control/switch") {
+      const json = (status: number, body: unknown) => send(res, status, JSON.stringify(body), "application/json");
+      if (url.pathname === "/api/control") {
+        if (req.method !== "GET") return send(res, 405, "Method not allowed");
+        if (!homeControl) return json(200, { ok: false, reason: "not_configured" });
+        return json(200, await homeControl.read());
+      }
+      if (req.method !== "POST") {
+        req.resume();
+        return send(res, 405, "Method not allowed");
+      }
+      if (!sameOrigin(req) || !/^application\/json\b/i.test(req.headers["content-type"] ?? "")) {
+        req.resume();
+        return json(403, { ok: false, reason: "not_allowed" });
+      }
+      const body = await readBody(req, 512);
+      if (body === null) return json(413, { ok: false, reason: "invalid" });
+      let ask: unknown = null;
+      try {
+        ask = JSON.parse(body);
+      } catch {
+        return json(400, { ok: false, reason: "invalid" });
+      }
+      if (!homeControl) return json(200, { ok: false, reason: "not_set_up" });
+      return json(200, url.pathname.endsWith("/thermostat") ? await homeControl.setThermostat(ask) : await homeControl.setLight(ask));
+    }
+
     // The family's own places, for Where's type-ahead: event locations the wall has read, most used first.
     if (url.pathname === "/api/places/mine") {
       if (req.method !== "GET") return send(res, 405, "Method not allowed");
@@ -495,6 +586,17 @@ export function createServer(
       return send(res, 200, JSON.stringify(measure ? measure.status() : { on: false, drive: false }), "application/json");
     }
 
+    // Links in family text (David, 2026-12-02): which sites the wall may open (the screen service opens
+    // them, src/viewer.ts). The allowlist is a file on the Pi (src/link-sites.ts); none set: no link opens.
+    if (url.pathname === "/api/links" && req.method === "GET") {
+      const sites = links ? links.sites().map((s) => ({ host: s.host, kind: s.kind })) : [];
+      return send(res, 200, JSON.stringify({ sites }), "application/json");
+    }
+    // Apps > YouTube (David, 2026-12-02): the picks' titles and kinds, in the file's order. Never an id: the
+    // page opens a pick by its place, and the screen service finds the id in the same file.
+    if (url.pathname === "/api/apps" && req.method === "GET") {
+      return send(res, 200, JSON.stringify({ youtube: picksForPage(links?.youtube?.() ?? []), web: webForPage(links?.web?.() ?? []), youtubeAt: links?.youtubeAt?.() ?? 0 }), "application/json");
+    }
     // Where a phone on the home Wi-Fi adds photos: for the Photos screen's QR step. Only on this
     // loopback server; the upload listener itself serves nothing but its page and its route.
     if (url.pathname === "/api/upload/info" && req.method === "GET") {
@@ -603,7 +705,7 @@ export function createServer(
       // and the service token never do.
       const r = week?.current();
       const out = r
-        ? { state: r.state, fetchedAt: r.fetchedAt, data: r.data }
+        ? { state: r.state, fetchedAt: r.fetchedAt, data: withoutMeals(r.data, settings) }
         : { state: "not_configured", fetchedAt: null, data: null };
       return send(res, 200, JSON.stringify(out), "application/json");
     }
@@ -616,7 +718,7 @@ export function createServer(
         return send(res, 400, JSON.stringify({ state: "bad_range", fetchedAt: null, data: null }), "application/json");
       }
       const r = week?.weekAt ? await week.weekAt(offset) : null;
-      const out = r ? { state: r.state, fetchedAt: r.fetchedAt, data: r.data } : { state: "not_configured", fetchedAt: null, data: null };
+      const out = r ? { state: r.state, fetchedAt: r.fetchedAt, data: withoutMeals(r.data, settings) } : { state: "not_configured", fetchedAt: null, data: null };
       return send(res, 200, JSON.stringify(out), "application/json");
     }
 
@@ -668,7 +770,7 @@ async function main() {
   const settings = new SettingsStore(config.settingsFile);
   await settings.load();
   // Weather follows Home (Settings, Display) when set, else the Pi's WEATHER_LAT and WEATHER_LON; neither: none.
-  const weather = new WeatherService({ place: () => homePoint(settings, config) });
+  const weather = new WeatherService({ place: () => weatherPoint(settings, config) });
   weather.start(15 * 60_000);
   const ownPlaces = new LocalPlaces(placesFileFor(config.settingsFile));
   await ownPlaces.load();
@@ -693,7 +795,17 @@ async function main() {
   const usb = config.usbRoot ? new UsbImport({ root: config.usbRoot, dir: config.mediaDir, thumbDir: path.join(os.tmpdir(), "mantel-usb-thumbs"), adder, log: (m) => console.log(m) }) : undefined;
   await usb?.clearThumbs();
   if (usb) console.log(`usb: photos from sticks under ${config.usbRoot}`);
-  const server = createServer(config, library, weather, week, settings, events, editor, meals, measure, ownPlaces, undefined, undefined, undefined, usb);
+  const linkSites = loadLinkSites(config.linkSitesFile, (m) => console.log(m));
+  const apps = loadApps(config.appsFile, (m) => console.log(m));
+  const links = { sites: () => linkSites, youtube: () => apps.youtube, web: () => apps.web, youtubeAt: () => apps.youtubeAt };
+  const wifi = config.wifi ? new WifiControl({ log: (m) => console.log(m) }) : undefined;
+  if (wifi) {
+    console.log("wifi: settings on the wall");
+    // The reconnect watchdog: NetworkManager can stop retrying after a few refusals (see WifiControl.watch).
+    setInterval(() => void wifi.watch().catch(() => undefined), 60_000).unref();
+  }
+  const homeControl = config.week ? new WorkerHome(config.week) : undefined;
+  const server = createServer(config, library, weather, week, settings, events, editor, meals, measure, ownPlaces, undefined, undefined, undefined, usb, wifi, homeControl, links);
   setInterval(() => library.refresh().catch(() => undefined), config.rescanSeconds * 1000).unref();
   if (config.uploadPort) {
     const uploads = createUploadServer({

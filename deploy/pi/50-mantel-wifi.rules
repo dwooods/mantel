@@ -1,0 +1,21 @@
+// Lets the wall change its Wi-Fi from Settings (src/wifi.ts; David chose this over a root helper on 2026-12-02).
+// Only the `mantel` user (the screensaver server), and only these three NetworkManager actions:
+//   wifi.scan                  look for networks nearby
+//   network-control            join a network, or go back to the old one
+//   settings.modify.system     save the new network's profile, or delete it when the join fails
+// Everything else, for every user, is left to the usual rules (NOT_HANDLED). Trade-off: settings.modify.system lets
+// that user change any saved network profile, not only Wi-Fi ones; the server only ever adds a Wi-Fi profile through
+// `nmcli device wifi connect` and deletes the profiles its own failed join made.
+//
+// Install once on the Pi (root-owned, not world-writable), then polkit picks it up by itself:
+//   sudo install -m 644 -o root -g root deploy/pi/50-mantel-wifi.rules /etc/polkit-1/rules.d/50-mantel-wifi.rules
+// Steps and checks: docs/runbook.md, "Change the Wi-Fi from the wall".
+polkit.addRule(function (action, subject) {
+  if (subject.user !== "mantel") return polkit.Result.NOT_HANDLED;
+  if (action.id === "org.freedesktop.NetworkManager.wifi.scan" ||
+      action.id === "org.freedesktop.NetworkManager.network-control" ||
+      action.id === "org.freedesktop.NetworkManager.settings.modify.system") {
+    return polkit.Result.YES;
+  }
+  return polkit.Result.NOT_HANDLED;
+});

@@ -350,6 +350,11 @@ The service reads the screen again every 5 seconds; `screen: reads on (was off)`
 If the screen stays dark: from ssh, `export XDG_RUNTIME_DIR=/run/user/$(id -u) WAYLAND_DISPLAY=wayland-0; wlopm --on '*'`.
 
 If the log says `screen: asked on, still reads off` (or off, still reads on) while the wall is lit: a Raspberry Pi Connect screen-sharing session probably holds the screen. Close it (Disconnect); the service tries again at most once a minute, so the screen comes right within about two minutes. Connect shows the desktop whether or not the monitor is on, so ask what the wall itself shows.
+
+**Going dark ends a Connect screen-sharing session (2026-12-03).** When the wall goes to sleep and the off is refused while `rpi-connect status` reports a screen-sharing session, the service restarts `rpi-connect-wayvnc.service` (the desktop user's unit) and tries once more. The viewer's Connect window drops; connecting again works and shows the dark desktop. The nightly 3 AM page reload starts the page dark, which counts as going to sleep, so a session open at that moment drops too. A session opened while the wall is already dark is left alone (the page asks for off once per sleep). The log shows:
+- `screen: off did not take with 1 Connect screen-sharing session(s) open; restarting wayvnc`, then `screen: off after wayvnc restarted` (it worked), or `screen: asked off after wayvnc restarted, reads ...` (it did not);
+- `screen: off did not take; could not read rpi-connect status, so wayvnc is left alone`: `rpi-connect status` failed or printed no `Screen sharing: ... (N sessions active)` line. Run `rpi-connect status` as the desktop user and compare;
+- `screen: restarting wayvnc failed: ...`: try `systemctl --user restart rpi-connect-wayvnc.service` by hand and read its error.
 To go back to the black page: `systemctl --user disable --now mantel-screen.service` (the page carries on without it).
 If the page stops asking for two minutes while the screen is off, the service turns the screen on by itself.
 
@@ -400,6 +405,153 @@ way is waited for. If the read fails the wall says so and keeps the last week it
    the mount is not reaching the service's namespace (note it in the build log).
 4. **One photo marked with a cross:** the photo's bytes are not a JPEG, PNG or HEIC, or ImageMagick could not read it.
    "Out of room" is the 2 GB free-space floor, the same as phone uploads.
+
+### A link in a meal does not open, or is plain text
+1. **Is the allowlist loaded?** `ssh pi 'journalctl -u mantel-screensaver.service -b --no-pager | grep links:'` should
+   show `links: N sites allowed`, and `ssh pi 'journalctl --user -u mantel-screen.service -b --no-pager | grep -e links: -e viewer:'`
+   the same for the screen service. No line: `MANTEL_LINK_SITES` is missing (from `/etc/mantel-screensaver.env`, or
+   commented out in the screen service). A "cannot be read" line on the screen service: `sudo chmod 644 /etc/mantel/link-sites.json`.
+   Fix the file (README, "Links in meals"), restart both services, and reload the wall (or wait for the 3 AM reload).
+2. **Plain text on the meal:** the link is not https, or its host is not on the list (or is on it with a typo).
+3. **"Couldn't open …" on the Close bar:** the screen service refused it or is down. `grep viewer:` in its log.
+4. **The window opens but shows "blocked":** the page sent the viewer to a host not on the list (a redirect to
+   another domain). Add that host only if the household trusts it.
+5. **The window stays open after Close:** `ssh pi 'pkill -f "[m]antel-viewer"'` closes it; then check the screen
+   service's log.
+6. **The window has a title bar, or covers the Close bar:** the window rule is missing. See "The viewer's window rule".
+
+### The viewer's window rule
+labwc keeps the viewer above the wall with no title bar, at 1920x960 from 120 px down, so the wall's 120 px Close
+bar along the top stays visible, out of reach of the Pi's own keyboard (moved from the bottom 2026-12-03; reinstall
+the file after that change) (`deploy/pi/labwc-rc.xml`). Raspberry Pi OS starts labwc with `-m`, so the user file is merged with
+`/etc/xdg/labwc/rc.xml`, not used instead of it. The rule matches `chrome-*`: on Wayland Chromium names an app
+window `chrome-<host>__-<profile>` and ignores `--class`. The kiosk runs with `--kiosk`, not `--app`, so the rule does
+not reach it; `tests/viewer.test.ts` fails if either changes. Install, from the Mac in the repo (it keeps a backup):
+
+```
+scp deploy/pi/labwc-rc.xml pi:/tmp/labwc-rc.xml
+ssh pi 'cp -a ~/.config/labwc/rc.xml ~/.config/labwc/rc.xml.before-viewer 2>/dev/null; python3 -c "import xml.etree.ElementTree as E; E.parse(\"/tmp/labwc-rc.xml\")" && mv /tmp/labwc-rc.xml ~/.config/labwc/rc.xml && pkill -HUP -x labwc && echo reloaded'
+```
+
+Undo: `ssh pi 'cp -a ~/.config/labwc/rc.xml.before-viewer ~/.config/labwc/rc.xml && pkill -HUP -x labwc'`. A rule applies
+when a window opens, so a running kiosk is never moved by a reload.
+
+Raspberry Pi OS runs `/usr/bin/autotouch` at each login. It copies `rc.xml` to `rc.bak` and pipes it through
+`xmlstarlet` to add a `<touch>` element under `openbox_config`. Our file's root is `labwc_config`, so nothing is added
+and the rule comes back unchanged, only reformatted (seen after the 2026-12-02 9:52 PM reboot). An empty or broken
+`rc.xml` comes back empty, which is why the file was 0 bytes before. Do not rename the root to `openbox_config`:
+`autotouch` would then add touch mouse emulation, which turns a finger swipe into a mouse drag and stops scrolling.
+
+### The viewer's ad blocker
+uBlock Origin Lite, in the viewer's profile only, from a pinned release checked against its SHA-256
+(`deploy/pi/viewer-adblock.sh`, which says where it comes from). Install or update, from the Mac in the repo:
+
+```
+scp deploy/pi/viewer-adblock.sh pi:/tmp/viewer-adblock.sh
+ssh pi 'bash /tmp/viewer-adblock.sh'
+```
+
+Then, once: uncomment the `MANTEL_VIEWER_ADBLOCK` line in `~/.config/systemd/user/mantel-screen.service` on the Pi and
+`systemctl --user daemon-reload && systemctl --user restart mantel-screen.service`. A hash mismatch stops the script
+and leaves the installed copy as it was. To update: pick a release on github.com/uBlockOrigin/uBOL-home, put its
+version and the `sha256sum` of its `.chromium.zip` in the script, commit, and run the two lines above again. To turn it
+off, comment the line out again and restart the service.
+
+### Apps shows no tiles, or a tile does not open
+1. **Is the file loaded?** `ssh pi 'journalctl -u mantel-screensaver.service -b --no-pager | grep apps:'` should show
+   `apps: N YouTube picks, M web apps`, and `ssh pi 'journalctl --user -u mantel-screen.service -b --no-pager | grep apps:'` the
+   same for the screen service. No line: `MANTEL_APPS` is missing (from `/etc/mantel-screensaver.env`, or commented out
+   in the screen service). "cannot be read" on the screen service: `ssh pi 'sudo chmod 644 /etc/mantel/apps.json'`.
+   A "dropped" line names the entry by its number and says what is wrong with it.
+2. **The two services disagree** (tiles show, but a tap says "Couldn't open YouTube"): one of them was not restarted
+   after the file changed. Restart both (README, "Apps: YouTube").
+3. **The window opens but shows "blocked":** the guard was written before the file existed. Restart the screen service.
+4. **A web app (Plex) shows "blocked":** its sign-in or a page moved to a host not in its `hosts`. Add that host to
+   the entry only if you trust it, then restart the screen service.
+5. **A web app asks to sign in again:** the viewer's profile was reset (`~/.config/mantel-viewer`). Sign in over Pi
+   Connect with email and password.
+6. **YouTube's own "unavailable" in the player:** the owner turned off playing on other sites, or the playlist is
+   private. Pick another, or the channel's own playlist.
+
+### Change the Wi-Fi from the wall
+Off until these steps are done (README, "Wi-Fi from the wall"). Do the first test at the wall with a phone hotspot,
+not the home network, and with Pi Connect open in case the wall drops off.
+
+1. **NetworkManager runs the Wi-Fi** (on the Pi): `nmcli -t -f DEVICE,TYPE,STATE device status` should show a line
+   like `wlan0:wifi:connected`. If there is no `wifi` line, stop: the wall cannot use this.
+2. **Install the polkit rule** (on the Mac, in the repo):
+   ```sh
+   scp deploy/pi/50-mantel-wifi.rules pi:/tmp/
+   ssh -t pi 'sudo install -m 644 -o root -g root /tmp/50-mantel-wifi.rules /etc/polkit-1/rules.d/50-mantel-wifi.rules && rm /tmp/50-mantel-wifi.rules'
+   ```
+3. **Check the rule took, without joining anything** (on the Pi): `sudo -u mantel nmcli -t -f SSID,SIGNAL device wifi list --rescan yes | head -3`
+   should list networks. "Not authorized" means polkit did not load the rule: `journalctl -u polkit -n 20 --no-pager`.
+4. **Turn it on** (on the Pi):
+   ```sh
+   echo 'MANTEL_WIFI=on' | sudo tee -a /etc/mantel-screensaver.env
+   sudo systemctl restart mantel-screensaver.service
+   journalctl -u mantel-screensaver.service -n 5 --no-pager
+   ```
+   The journal should say `wifi: settings on the wall`.
+5. **First test at the wall**, with a phone hotspot on: Settings > Display > Wi-Fi. Pick the hotspot, type a wrong
+   password, Join. Expect "The wall couldn't join" and "The wall is back on" the home network within about two and a
+   half minutes ("still getting back on" means NetworkManager had not finished; the Settings line shows when it has). Then join the hotspot with the right password; then join the home network again from the wall.
+6. **The new profile keeps its password:** while the wall is on the hotspot (joined from the sheet), reboot the Pi
+   (`sudo reboot`) with the hotspot still on, then check what it came back on:
+   `nmcli -t -f NAME,DEVICE connection show --active`. On the hotspot or the home network is fine. If it comes back
+   with no Wi-Fi and asks for nothing, NetworkManager did not save the password with the profile: note it in the build
+   log, and do not use this for a real change until it is fixed. Then join the home network again from the wall.
+7. **If Pi Connect stays offline after a switch** (ssh works): `ssh pi 'rpi-connect status'`; "Subscribed to events:
+   no" clears with `ssh pi 'systemctl --user restart rpi-connect'`.
+8. **The log:** `journalctl -u mantel-screensaver.service --since today --no-pager | grep wifi:` shows only
+   `joined a new network` or `join failed (reason)`, never a name or password.
+
+**Turn it off:** remove the `MANTEL_WIFI=on` line from `/etc/mantel-screensaver.env` and restart the service. To take
+the permission away too: `sudo rm /etc/polkit-1/rules.d/50-mantel-wifi.rules`.
+
+### The Pi's Wi-Fi profiles and DNS
+These live in NetworkManager on the Pi, not in the repo, and a deploy does not touch them (set 2026-12-03).
+
+- **DNS:** each Wi-Fi profile the wall uses has a public resolver (Cloudflare: 1.1.1.1 and 1.0.0.1, IPv6
+  2606:4700:4700::1111) with the router's DNS ignored. Why: some routers' DNS rebind protection refuses names that
+  point at a home address, such as Plex's `*.plex.direct` name for a NAS, so Plex on the wall said "unable to connect
+  securely" while it worked on other computers. The setting belongs to the profile: on a new network, set it again.
+- **Priorities:** the main network's profile has `connection.autoconnect-priority` 10 (and stays pinned to the main
+  router's access point); a backup network has 0, so NetworkManager prefers the main one and falls back when it is gone.
+  Failover has not been tested at the wall.
+- **A network joined from the wall** gets a bare profile: priority 0 and the router's DNS. After such a join, while the
+  wall is on that network, set its DNS on the Pi (`ssh -t pi`, then run these on the Pi):
+  ```sh
+  u=$(nmcli -g UUID,TYPE connection show --active | grep ':802-11-wireless$' | cut -d: -f1)
+  sudo nmcli connection modify "$u" ipv4.dns "1.1.1.1,1.0.0.1" ipv4.ignore-auto-dns yes ipv6.dns "2606:4700:4700::1111" ipv6.ignore-auto-dns yes
+  sudo nmcli device reapply wlan0
+  ```
+  If this network is the new main one, also `sudo nmcli connection modify "$u" connection.autoconnect-priority 10`, and
+  set the old main one to 0. Check: `nmcli -f NAME,AUTOCONNECT-PRIORITY connection show` and
+  `resolvectl status wlan0 2>/dev/null || cat /etc/resolv.conf`.
+
+### Home control: set up (thermostats and lights)
+
+Once, after the change that adds it is deployed. Every key goes into the setup page, never a chat, a file or a
+Wrangler var.
+
+1. **Config first.** `wrangler.local.jsonc` is a full copy of `wrangler.jsonc`: add the `HOME` binding
+   (`{ "name": "HOME", "class_name": "HomeSession" }`) and the `v3` migration (`{ "tag": "v3", "new_sqlite_classes":
+   ["HomeSession"] }`) exactly as `wrangler.example.jsonc` has them, then deploy the Worker as usual.
+2. **Google.** On the Google web client, add the redirect URI the setup page shows
+   (`https://<your-worker-host>/app/setup/home/nest/done`). Open `/app/setup/home`, fill in the client ID, the
+   client secret and the Device Access project ID, **Save Google keys**, then **Connect Nest**, follow the link, sign
+   in with the account the thermostats are in, pick the home and turn on each thermostat. The page should say
+   **Connected**; the wall's rail shows **Home** within 30 minutes (or open Home after a reload).
+3. **Google's 7-day limit.** A client whose consent screen is in Testing loses its sign-in after 7 days (the wall
+   then says the thermostats are signed out). Either make a Personal-mode client (Google Auth Platform, Personal;
+   only the account that made it can sign in; no 7-day limit, no verification), put its ID in the Device Access
+   project and on this page, and connect again; or publish the app.
+4. **Tuya.** Fill in the Access ID and Access secret from the Tuya Cloud project's overview, **Save Tuya keys** (it
+   checks them with Tuya first). Then save the date the free plan ends (Tuya site: Cloud, Cloud Services, IoT Core).
+   The setup page and the wall's Home screen warn two weeks before it.
+5. **Renewing Tuya's free plan.** Tuya site: Cloud, Cloud Services, IoT Core, View Details, apply to extend (approval
+   took about 10 minutes for others). Then save the new date here.
 
 ### Not yet checked on the Pi
 Seen working on the Pi on 2026-11-15: the calendar with the real service token, the settings file under systemd,

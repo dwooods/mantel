@@ -23,6 +23,8 @@
  * - Titles and locations are whatever the family typed. The page escapes them; the JSON
  *   routes return them as JSON strings and the screen must escape them too.
  */
+import { PAGE_STYLE } from "./page-style";
+import { freshWhen } from "./fresh-when";
 import type { Env } from "./env";
 import { isSignedOut } from "./errors";
 import { googleFor, type GoogleEventDto } from "./google";
@@ -451,20 +453,18 @@ const PAGE_HEADERS: Record<string, string> = {
   // Not no-referrer: with it, browsers send "Origin: null" on form POSTs and the Origin check refuses them.
   "Referrer-Policy": "same-origin",
   "X-Content-Type-Options": "nosniff",
-  "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+  "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; font-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
 };
+
 
 const escape = (text: string): string =>
   text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 
-function page(status: number, body: string): Response {
+function page(status: number, body: string, heading = "Add event"): Response {
   const html =
     `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Add an event</title>` +
-    // The date and time rules exist for iOS: WebKit gives those inputs an intrinsic minimum width
-    // that ignores width:100%, and flex children cannot shrink below their content by default, so
-    // without min-width:0 on both the fields run off the right edge of a phone (seen 2026-11-12).
-    `<style>body{font:17px/1.5 system-ui,sans-serif;max-width:30rem;margin:1.5rem auto;padding:0 1rem}label{display:block;margin:.75rem 0 .25rem}input[type=text],input[type=date],input[type=time]{display:block;width:100%;min-width:0;box-sizing:border-box;padding:.6rem;font:inherit;color:inherit;background:#fff;border:1px solid #767676;border-radius:4px}input[type=date],input[type=time]{-webkit-appearance:none;appearance:none;min-height:2.75rem}input::-webkit-date-and-time-value{text-align:left;min-height:1.5em}.check{display:block;margin:.35rem 0}fieldset{border:0;padding:0;margin:1rem 0 0}legend{padding:0}.row{display:flex;gap:.75rem}.row>div{flex:1;min-width:0}button{padding:.7rem 1.2rem;font:inherit;margin:1rem .5rem 0 0}.note{color:#555}.cal-note{display:block;margin:-.2rem 0 .35rem 1.6rem}.check:not(:has(input:checked))+.cal-note{display:none}.error{color:#a00}.offscreen{position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden}.find{display:block;margin:.5rem 0 0}.pick{display:block;width:100%;text-align:left;margin:.5rem 0 0}dt{font-weight:600}dd{margin:0 0 .5rem}</style>` +
-    `</head><body><h1>Add an event</h1>${body}</body></html>`;
+    `<style>${PAGE_STYLE}</style>` +
+    `</head><body><main><h1>${heading}</h1>${body}</main></body></html>`;
   return new Response(html, { status, headers: PAGE_HEADERS });
 }
 
@@ -507,6 +507,7 @@ interface FormValues {
 }
 
 const EMPTY: FormValues = { title: "", date: "", startTime: "", endTime: "", allDay: false, location: "", people: [], calendar: "" };
+
 
 /** What the page needs to show a calendar picker: null on the Google backend (no picker), "unreadable" when Skylight cannot be asked. */
 type Picker = CalendarChoices | "unreadable" | null;
@@ -570,22 +571,26 @@ function calendarPicker(v: FormValues, picker: Picker, fresh: boolean): string {
     (picker.defaultState === "missing" ? `<p class="note">The default calendar is gone. Pick one for this event, and set a new default on the setup page.</p>` : "") +
     (picker.defaultState === "unset" ? `<p class="note">No default calendar is set. Pick one for this event; set a default on the setup page.</p>` : "") +
     (picker.sameLabels ? `<p class="note">Two calendars have the same name, so they look alike here. Rename one in the Skylight app.</p>` : "");
+  const sky = picker.choices.some((c) => c.kind === "skylight");
   return (
-    `<fieldset><legend>Calendar</legend>${notes}` +
+    `<fieldset><legend class="field-label">Calendar</legend>${notes}<div class="chips">` +
     picker.choices
-      .map((c) => `<label class="check"><input type="radio" name="calendar" value="${escape(c.key)}"${c.key === chosen ? " checked" : ""} required> ${escape(c.label)}</label>${c.kind === "skylight" ? `<span class="note cal-note">${NO_CALENDAR_NOTE}</span>` : ""}`)
+      .map((c) => `<label class="chip"><input type="radio" name="calendar" value="${escape(c.key)}"${c.kind === "skylight" ? ` data-kind="skylight"` : ""}${c.key === chosen ? " checked" : ""} required>${escape(c.label)}</label>`)
       .join("") +
-    `</fieldset>`
+    `</div>${sky ? `<p class="note cal-note">${NO_CALENDAR_NOTE}</p>` : ""}</fieldset>`
   );
 }
 
 function form(v: FormValues, error?: string, people: string[] = [], backend: Backend = "google", calendars: Picker = null, fresh = false, find = false): string {
   const val = (s: string) => `value="${escape(s)}"`;
+  // The same words and order as the wall's add form (ux-standards section 6): Title and Where, then the
+  // day and times, then who, then which calendar, then Preview.
   const picker = people.length
-    ? `<fieldset><legend>Who is it for? (optional)</legend>` +
-      people.map((name) => `<label class="check"><input type="checkbox" name="people" value="${escape(name)}"${v.people.includes(name) ? " checked" : ""}> ${escape(name)}</label>`).join("") +
-      `</fieldset>`
+    ? `<fieldset><legend class="field-label">For (optional)</legend><div class="chips">` +
+      people.map((name) => `<label class="chip"><input type="checkbox" name="people" value="${escape(name)}"${v.people.includes(name) ? " checked" : ""}>${escape(name)}</label>`).join("") +
+      `</div></fieldset>`
     : "";
+  const allDay = (value: "off" | "on", word: string, on: boolean) => `<label class="seg-btn"><input type="radio" name="allDay" value="${value}"${on ? " checked" : ""}>${word}</label>`;
   return (
     (error ? `<p class="error">${escape(error)}</p>` : "") +
     `<p class="note">You will see the event before it is added.</p>` +
@@ -593,16 +598,18 @@ function form(v: FormValues, error?: string, people: string[] = [], backend: Bac
     // Enter in a field means Preview: the first submit button is the default, so a Preview sits first,
     // off screen, ahead of Find address (which only searches).
     (find ? `<button type="submit" class="offscreen" tabindex="-1" aria-hidden="true">Preview</button>` : "") +
-    `<label for="title">Title</label><input type="text" id="title" name="title" maxlength="200" required ${val(v.title)}>` +
-    `<label for="date">Date</label><input type="date" id="date" name="date" required ${val(v.date)}>` +
-    `<label><input type="checkbox" name="allDay"${v.allDay ? " checked" : ""}> All day</label>` +
-    `<div class="row"><div><label for="startTime">Starts</label><input type="time" id="startTime" name="startTime" ${val(v.startTime)}></div>` +
-    `<div><label for="endTime">Ends</label><input type="time" id="endTime" name="endTime" ${val(v.endTime)}></div></div>` +
-    `<label for="location">Where (optional)</label><input type="text" id="location" name="location" maxlength="200" ${val(v.location)}>` +
-    (find ? `<button type="submit" formaction="/app/add/find" formnovalidate class="find">Find address</button>` : "") +
-    picker +
-    calendarPicker(v, calendars, fresh) +
-    (calendars === "unreadable" ? "" : `<button type="submit">Preview</button></form>`)
+    `<div class="card">` +
+    `<label class="field" for="title"><span class="field-label">Title</span></label><input type="text" id="title" name="title" maxlength="200" required ${val(v.title)}>` +
+    `<label class="field" for="location"><span class="field-label">Where (optional)</span></label><input type="text" id="location" name="location" maxlength="200" ${val(v.location)}>` +
+    (find ? `<button type="submit" formaction="/app/add/find" formnovalidate class="btn find">Find address</button>` : "") +
+    `</div><div class="card">` +
+    `<label class="field" for="date"><span class="field-label">Date</span></label><input type="date" id="date" name="date" required ${val(v.date)}>` +
+    `<fieldset><legend class="field-label">All day</legend><div class="seg">${allDay("off", "Off", !v.allDay)}${allDay("on", "On", v.allDay)}</div></fieldset>` +
+    `<div class="row times"><div><label class="field" for="startTime"><span class="field-label">Starts</span></label><input type="time" id="startTime" name="startTime" ${val(v.startTime)}></div>` +
+    `<div><label class="field" for="endTime"><span class="field-label">Ends</span></label><input type="time" id="endTime" name="endTime" ${val(v.endTime)}></div></div>` +
+    `</div>` +
+    (picker || calendars !== null ? `<div class="card">${picker}${calendarPicker(v, calendars, fresh)}</div>` : "") +
+    (calendars === "unreadable" ? `</form>` : `<div class="bar"><button type="submit" class="btn main">Preview</button></div></form>`)
   );
 }
 
@@ -611,19 +618,38 @@ function hidden(v: FormValues): string {
   return field("calendar", v.calendar) + field("title", v.title) + field("date", v.date) + field("startTime", v.startTime) + field("endTime", v.endTime) + field("location", v.location) + (v.allDay ? field("allDay", "on") : "") + v.people.map((name) => field("people", name)).join("");
 }
 
+const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/**
+ * The preview's times are local ISO in the household's timezone; read them as written, in the wall's words
+ * ("Fri, Nov 20, 3 – 4 PM", "Fri, Nov 20, all day"). Anything unreadable is shown as it came.
+ */
 function when(p: { start: string; end: string; allDay: boolean }): string {
-  // The preview's times are local ISO in the household's timezone; show them as they are written.
-  const day = p.start.slice(0, 10);
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(p.start);
+  if (!m) return p.start;
+  const dt = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
+  const day = `${DAYS[dt.getUTCDay()]}, ${MONTHS[dt.getUTCMonth()]} ${dt.getUTCDate()}`;
   if (p.allDay) return `${day}, all day`;
-  return `${day}, ${p.start.slice(11, 16)} to ${p.end.slice(11, 16)}`;
+  const clock = (iso: string) => {
+    const t = /T(\d{2}):(\d{2})/.exec(iso);
+    if (!t) return null;
+    const h = Number(t[1]);
+    return { text: `${h % 12 || 12}${t[2] === "00" ? "" : `:${t[2]}`}`, period: h < 12 ? "AM" : "PM" };
+  };
+  const a = clock(p.start);
+  const b = clock(p.end);
+  if (!a || !b) return `${p.start} to ${p.end}`;
+  return a.period === b.period ? `${day}, ${a.text} \u2013 ${b.text} ${b.period}` : `${day}, ${a.text} ${a.period} \u2013 ${b.text} ${b.period}`;
 }
 
 function describe(p: { title: string; start: string; end: string; allDay: boolean; location: string | null; profiles?: string[]; calendar?: string }): string {
   return (
     `<dl><dt>Title</dt><dd>${escape(p.title)}</dd><dt>When</dt><dd>${escape(when(p))}</dd>` +
-    (typeof p.calendar === "string" ? `<dt>Calendar</dt><dd>${escape(p.calendar)}</dd>` : "") +
+    // The wall's preview order: Title, When, Where, For, Calendar.
     (p.location ? `<dt>Where</dt><dd>${escape(p.location)}</dd>` : "") +
     (p.profiles?.length ? `<dt>For</dt><dd>${escape(p.profiles.join(", "))}</dd>` : "") +
+    (typeof p.calendar === "string" ? `<dt>Calendar</dt><dd>${escape(p.calendar)}</dd>` : "") +
     `</dl>`
   );
 }
@@ -632,7 +658,7 @@ export async function handleAdd(request: Request, env: Env, pathname: string, us
   if (pathname === "/app/add") {
     if (request.method !== "GET") return new Response("Method not allowed", { status: 405, headers: { "Cache-Control": "no-store", Allow: "GET" } });
     if (user === null) return page(403, `<p class="error">${message("person_required")}</p>`);
-    return page(200, form(EMPTY, undefined, await peopleOf(env), backendOf(env) ?? "google", await pickerOf(env), true, placesReady(env)));
+    return page(200, form({ ...EMPTY, ...freshWhen(env.SKYLIGHT_TIMEZONE ?? "") }, undefined, await peopleOf(env), backendOf(env) ?? "google", await pickerOf(env), true, placesReady(env)));
   }
   if (pathname !== "/app/add/preview" && pathname !== "/app/add/commit" && pathname !== "/app/add/find") return new Response("Not found", { status: 404, headers: { "Cache-Control": "no-store" } });
   if (request.method !== "POST") return new Response("Method not allowed", { status: 405, headers: { "Cache-Control": "no-store", Allow: "POST" } });
@@ -652,9 +678,10 @@ export async function handleAdd(request: Request, env: Env, pathname: string, us
     const preview = result.body.data as { title: string; start: string; end: string; allDay: boolean; location: string | null; profiles?: string[]; calendar?: string };
     return page(
       200,
-      `<p>This will be added to the family calendar:</p>${describe(preview)}` +
-        `<form method="post" action="/app/add/commit">${hidden(values)}<button type="submit">Add it</button></form>` +
-        `<form method="post" action="/app/add/edit">${hidden(values)}<button type="submit">Back</button></form>`,
+      `<div class="card">${describe(preview)}</div>` +
+        `<form method="post" action="/app/add/edit">${hidden(values)}<button type="submit" class="btn">Back</button></form>` +
+        `<form method="post" action="/app/add/commit">${hidden(values)}<div class="bar"><button type="submit" class="btn main">Add it</button></div></form>`,
+      "Add this event?",
     );
   }
 
@@ -663,8 +690,8 @@ export async function handleAdd(request: Request, env: Env, pathname: string, us
   const outcome = result.body.data as { event: { title: string; start: string; end: string; allDay: boolean; location: string | null; profiles?: string[] }; confirmed: boolean };
   return page(
     200,
-    `<p><strong>${outcome.confirmed ? "Added." : "Sent, but Mantel could not read it back. Check the calendar before adding it again."}</strong></p>${describe(outcome.event)}` +
-      `<p><a href="/app/add">Add another</a></p>`,
+    `<p class="done">${outcome.confirmed ? "Added." : "Sent, but Mantel could not read it back. Check the calendar before adding it again."}</p><div class="card">${describe(outcome.event)}</div>` +
+      `<div class="bar"><a class="btn main" href="/app/add">Add another</a></div>`,
   );
 }
 
@@ -697,12 +724,13 @@ async function findAddress(env: Env, values: FormValues, pick: string | null): P
   if (query === null) return page(400, await again(values, PLACE_PROBLEMS.invalid_query));
   const result = await searchPlaces(env, query);
   if (!result.ok) return page(result.code === "over_limit" ? 429 : 503, await again(values, PLACE_PROBLEMS[result.code] ?? PLACE_PROBLEMS.unavailable));
-  const back = `<form method="post" action="/app/add/edit">${hidden(values)}<button type="submit">Back</button></form>`;
-  if (result.suggestions.length === 0) return page(200, `<h2>Pick the address</h2><p>No addresses found for \u201c${escape(query)}\u201d. Go back and type more of it.</p>${back}`);
+  const back = `<form method="post" action="/app/add/edit">${hidden(values)}<div class="bar"><button type="submit" class="btn">Back</button></div></form>`;
+  if (result.suggestions.length === 0) return page(200, `<p>No addresses found for \u201c${escape(query)}\u201d. Go back and type more of it.</p>${back}`, "Pick the address");
   return page(
     200,
-    `<h2>Pick the address</h2><p class="note">Matches for \u201c${escape(query)}\u201d:</p>` +
-      result.suggestions.map((t) => `<form method="post" action="/app/add/find">${hidden(values)}<button type="submit" class="pick" name="pick" value="${escape(t)}">${escape(t)}</button></form>`).join("") +
+    `<p class="note">Matches for \u201c${escape(query)}\u201d:</p>` +
+      result.suggestions.map((t) => `<form method="post" action="/app/add/find">${hidden(values)}<button type="submit" class="btn pick" name="pick" value="${escape(t)}">${escape(t)}</button></form>`).join("") +
       back,
+    "Pick the address",
   );
 }

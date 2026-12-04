@@ -108,18 +108,26 @@ describe("the Weather screen", () => {
     expect(bars).toEqual([[0, 50], [25, 75]]);
   });
 
-  it("today's details: rain, now's wind, UV and feels like; four, no more", () => {
+  it("today's details: rain, now's wind, UV, feels like, now's humidity and daylight; six, no more", () => {
     const t = tiles(html(W));
-    expect(Object.keys(t)).toEqual(["Chance of rain", "Wind", "UV index", "Feels like"]);
+    expect(Object.keys(t)).toEqual(["Chance of rain", "Wind", "UV index", "Feels like", "Humidity", "Daylight"]);
+    expect(t["Humidity"]).toEqual(["64%", "Now"]);
+    expect(t["Daylight"]).toEqual(["9h 53m", "6:58 AM to 4:51 PM"]);
     expect(t["Wind"]).toEqual(["7 mph", "From the west"]);
     expect(t["UV index"]).toEqual(["2", "Low"]);
     expect(t["Feels like"]).toEqual(["53°", "High 58°, low 39°"]);
-    expect(t["Chance of rain"]).toEqual(["None", "Under 10%"]);
+    expect(t["Chance of rain"]).toEqual(["23%", "Rest of today"]);
   });
 
-  it("sunrise and sunset sit in the hours' heading, for the day shown", () => {
-    expect(html(W)).toContain('<span class="wx-sun">Sunrise 6:58 AM&ensp;Sunset 4:51 PM</span>');
-    expect(html({ ...W, days: [day(0, { sunrise: null, sunset: null })] })).not.toContain("wx-sun");
+  it("sunrise and sunset sit in the Daylight tile, not the hours' heading (David, 2026-12-03)", () => {
+    expect(html(W)).not.toContain("wx-sun");
+    expect(tiles(html({ ...W, days: [day(0, { sunrise: null, sunset: null })] }))["Daylight"]).toEqual(["–", "Not available"]);
+    expect(tiles(html({ ...W, days: [day(0, { sunrise: "17:00", sunset: "07:00" })] }))["Daylight"]).toEqual(["–", "Not available"]);
+  });
+  it("on another day, humidity is that day's hourly average", () => {
+    const t = tiles(html(W, { selected: DAYS[1].date }));
+    expect(t["Humidity"]).toEqual(["62%", "Average that day"]);
+    expect(tiles(html({ ...W, humidity: null, hours: [] }))["Humidity"]).toEqual(["–", "Not available"]);
   });
 
   it("the tap hint shows on today only", () => {
@@ -140,7 +148,7 @@ describe("the Weather screen", () => {
   });
 
   it("a missing detail shows a dash and says so, never a guess", () => {
-    const t = tiles(html({ ...W, windMph: null, days: [day(0, { sunrise: null, sunset: null, uvMax: null, windMaxMph: null, rainPct: null })] }));
+    const t = tiles(html({ ...W, windMph: null, hours: [], days: [day(0, { sunrise: null, sunset: null, uvMax: null, windMaxMph: null, rainPct: null })] }));
     expect(t["UV index"]).toEqual(["–", "Not available"]);
     expect(t["Wind"]).toEqual(["–", "Not available"]);
     expect(t["Chance of rain"]).toEqual(["–", "Not available"]);
@@ -192,7 +200,8 @@ describe("the rail", () => {
   it("has Weather after Meals and before Photos, with a word under its icon", () => {
     const page = readFileSync(new URL("../public/index.html", import.meta.url), "utf8");
     const views = [...page.matchAll(/data-view="([a-z]+)"/g)].map((m) => m[1]);
-    expect(views).toEqual(["calendar", "meals", "weather", "photos", "settings"]);
+    // Apps below Photos and Home (David, 2026-12-02).
+    expect(views).toEqual(["calendar", "meals", "weather", "photos", "house", "apps", "settings"]);
     expect(page).toMatch(/data-view="weather"><svg[^>]*aria-hidden="true">[\s\S]*?<span>Weather<\/span>/);
   });
 });
@@ -243,8 +252,17 @@ describe("the summary sentence (David, 2026-11-28)", () => {
 
 describe("the rain tile", () => {
   it("under 10% says None, not a small number", () => {
-    expect(tiles(html({ ...W, days: [day(0, { rainPct: 1 })] }))["Chance of rain"]).toEqual(["None", "Under 10%"]);
-    expect(tiles(html({ ...W, days: [day(0, { rainPct: 10 })] }))["Chance of rain"]).toEqual(["10%", "Today"]);
+    expect(tiles(html({ ...W, hours: [], days: [day(0, { rainPct: 1 })] }))["Chance of rain"]).toEqual(["None", "Today, under 10%"]);
+    expect(tiles(html({ ...W, hours: [], days: [day(0, { rainPct: 10 })] }))["Chance of rain"]).toEqual(["10%", "Today"]);
+  });
+  it("today's chance of rain covers only the hours still ahead (David, 2026-12-03)", () => {
+    // A wet morning (99% for the day) and a dry evening: at 5 PM the tile follows the evening.
+    const hours = hoursOf(TODAY).map((h, i) => ({ ...h, rainPct: i < 12 ? 99 : 3 }));
+    const wet = { ...W, hours, days: [day(0, { rainPct: 99 }), ...W.days.slice(1)] };
+    expect(tiles(html(wet, { nowHour: `${TODAY}T17` }))["Chance of rain"]).toEqual(["None", "Rest of today, under 10%"]);
+    expect(tiles(html(wet, { nowHour: `${TODAY}T09` }))["Chance of rain"]).toEqual(["99%", "Rest of today"]);
+    // Another day keeps the day's own figure.
+    expect(tiles(html(wet, { nowHour: `${TODAY}T17`, selected: W.days[1].date }))["Chance of rain"][1]).toMatch(/^That day/);
   });
 });
 
@@ -283,38 +301,15 @@ describe("what to wear and take (David, 2026-11-28)", () => {
   });
 });
 
-describe("the family's week in the weather (David, 2026-11-28)", () => {
-  const NOW = Date.parse(`${TODAY}T10:30:00-08:00`);
-  const ev = (title: string, dayOff: number, h: number, extra: Record<string, unknown> = {}) => ({ title, start: `${addDays(TODAY, dayOff)}T${String(h).padStart(2, "0")}:00:00-08:00`, allDay: false, ...extra });
-  const rows = (events: unknown[]) => R.eventsInWeather(W, events, "America/Los_Angeles", NOW) as { title: string; when: string; key: string }[];
-
-  it("lists timed events from now on, in order, with the weather at their hour", () => {
-    const out = rows([ev("Game", 1, 17), ev("Practice", 0, 18), ev("Earlier", 0, 9)]);
-    expect(out.map((r) => r.title)).toEqual(["Practice", "Game"]);
-    expect(out[0]).toMatchObject({ when: "6 PM", key: `${TODAY}T18` });
-  });
-  it("leaves out all-day events, events past the forecast and nonsense", () => {
-    expect(rows([ev("No school", 1, 0, { allDay: true }), ev("Far", 9, 12), { title: "x", start: "soon" }, null])).toEqual([]);
-  });
-  it("reads the time in the household's zone", () => {
-    const out = rows([{ title: "Call", start: `${addDays(TODAY, 1)}T22:00:00Z`, allDay: false }]);
-    expect(out[0]).toMatchObject({ key: `${addDays(TODAY, 1)}T14`, when: "2 PM" });
-  });
-  it("escapes the title and marks a likely-wet event", () => {
-    const hours = W.hours.map((h) => (h.time === `${addDays(TODAY, 1)}T17:00` ? { ...h, rainPct: 80 } : h));
-    const out = R.renderWeather({ ...W, hours }, { nowHour: `${TODAY}T10`, events: [ev("<b>Game</b>", 1, 17)], tz: "America/Los_Angeles", now: NOW }) as string;
-    expect(out).toContain("&lt;b&gt;Game&lt;/b&gt;");
-    expect(out).not.toContain("<b>Game</b>");
-    expect(out).toContain('<li class="wx-ev wet">');
-    expect(out).toContain('<span class="wx-rain">80%</span>');
-  });
-  it("draws at most 8, says how many more, and says so when there are none", () => {
-    const many = Array.from({ length: 10 }, (_v, i) => ev(`E${i}`, 1, 8 + i));
-    const out = R.renderWeather(W, { nowHour: `${TODAY}T10`, events: many, tz: "America/Los_Angeles", now: NOW }) as string;
-    expect([...out.matchAll(/class="wx-ev"/g)]).toHaveLength(8);
-    expect(out).toContain('<ul data-total="10">');
-    expect(out).toContain('<li class="wx-evmore">+2 more</li>');
-    expect(R.renderWeather(W, { nowHour: `${TODAY}T10`, events: [], now: NOW })).toContain("No timed events in the next 7 days.");
+describe("no list of the week's events on Weather (David, 2026-12-03)", () => {
+  it("draws no events card, even when the calendar has timed events this week", () => {
+    const events = [{ title: "Game", start: `${addDays(TODAY, 1)}T17:00:00-08:00`, allDay: false }];
+    const out = R.renderWeather(W, { nowHour: `${TODAY}T10`, events, tz: "America/Los_Angeles" } as never) as string;
+    expect(out).not.toContain("wx-events");
+    expect(out).not.toContain("Your week in the weather");
+    expect(out).not.toContain("Game");
+    expect(out).toMatch(/<div class="wx-bottom"><section class="wx-tiles"/);
+    expect((R as Record<string, unknown>).eventsInWeather).toBeUndefined();
   });
 });
 

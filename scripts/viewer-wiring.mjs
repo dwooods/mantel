@@ -1,0 +1,180 @@
+#!/usr/bin/env node
+// Is a link in a meal wired to the viewer window right on the real page (David, 2026-12-02)? Bundles
+// public/panel.mjs (with the real panel-render.mjs) and runs it in jsdom against the real public/index.html, with
+// /api/* and the screen service (127.0.0.1:8788) answered by a small fake. Then it taps the way a person does:
+//   - a meal whose instructions hold an allowlisted link shows a "Recipe on ..." button; another link stays text;
+//   - the button asks the screen service to open that link (the address the meal's text holds, as text/plain);
+//   - the Close bar shows the site, never the path; Close asks the service to close and the bar goes;
+//   - a tap just after the viewer goes is dropped (nothing under the finger is pressed);
+//   - a viewer that closes by itself (idle, crash) takes the bar with it;
+//   - a refused open says so and clears; the wall never goes idle while the viewer is up;
+//   - a page loaded while the viewer is already up (a deploy's reload) shows the Close bar again;
+//   - the bar has no keyboard button and the page never asks about the Pi's keyboard (David, 2026-12-03).
+// Exit 0 only if every check holds. Touch is proven only in Chrome on the Pi; this checks the wiring.
+//
+// Not part of `npm test` (it needs jsdom). Run it after changing the meal sheet, the Close bar or panel.mjs:
+//   npm i --no-save jsdom && node scripts/viewer-wiring.mjs
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+let JSDOM, esbuild;
+try {
+  ({ JSDOM } = await import("jsdom"));
+  esbuild = await import("esbuild");
+} catch {
+  console.error("viewer-wiring: needs jsdom (npm i --no-save jsdom); esbuild comes with vite");
+  process.exit(2);
+}
+const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "public");
+const publicRoot = {
+  name: "public-root",
+  setup(build) {
+    build.onResolve({ filter: /^\/[^/]+\.mjs$/ }, (a) => ({ path: path.join(root, a.path) }));
+  },
+};
+const bundle = await esbuild.build({ entryPoints: [path.join(root, "panel.mjs")], bundle: true, format: "iife", write: false, plugins: [publicRoot] });
+const code = bundle.outputFiles[0].text;
+const html = fs.readFileSync(path.join(root, "index.html"), "utf8").replace(/<script[\s\S]*?<\/script>/g, "").replace(/<link[^>]*>/g, "");
+
+const SETTINGS = {
+  screensaver: { weather: true, clock: true, events: true, meals: true },
+  schedule: { enabled: false, weekdays: [], weekends: [] },
+  sleep: { enabled: false, from: 1200, to: 420 },
+  idleSeconds: 30,
+  slideshow: { order: "shuffle", fit: "fit", blur: true, seconds: 10 },
+  calendar: { weekStart: "sunday", dimPast: true, shadeWeekends: false },
+  calendarMeals: { breakfast: false, lunch: false, dinner: true, snack: false },
+  mealsFilter: { breakfast: true, lunch: true, dinner: true, snack: true },
+  mealTimes: { breakfast: 600, lunch: 840, snack: 1020, dinner: 1200 },
+  textSize: "medium",
+};
+const TODAY = "2026-11-24";
+const LINK = "https://www.example.org/2019/11/30/sliders/";
+const week = {
+  today: TODAY, timezone: "America/Los_Angeles",
+  events: { status: "ok", items: [] },
+  meals: { status: "ok", items: [
+    { dates: [TODAY], title: "Sliders", category: "Dinner", recurring: false, profiles: [], description: `Leftovers night.\n${LINK}\nAlso https://example.com/other\nOr https://www.example.org/blocked` , note: "Double the glaze." },
+  ] },
+  profiles: { status: "ok", items: [] }, labels: { status: "ok", items: [] }, chores: { status: "ok", items: [] },
+  sources: { skylight: "ok", google: "ok" },
+};
+const opened = [];
+let closes = 0;
+let viewerOpen = false;
+let kbAsks = 0;
+const reply = (body, status = 200) => ({ ok: status < 400, status, json: async () => body });
+const fakeFetch = async (url, init = {}) => {
+  const u = String(url);
+  if (u === "http://127.0.0.1:8788/viewer/open") {
+    const ct = (init.headers || {})["Content-Type"];
+    const link = JSON.parse(init.body).url;
+    opened.push(`${ct} ${link}`);
+    if (link !== LINK) return reply({ error: "not_allowed" }, 403);
+    viewerOpen = true;
+    return reply({ open: true, host: "example.org" });
+  }
+  if (u === "http://127.0.0.1:8788/viewer/close") { closes++; viewerOpen = false; return reply({ open: false, host: null }); }
+  if (u.startsWith("http://127.0.0.1:8788/viewer/keyboard")) { kbAsks++; return reply({ visible: true }); }
+  if (u === "http://127.0.0.1:8788/viewer") return reply({ open: viewerOpen, host: viewerOpen ? "example.org" : null });
+  if (u.startsWith("http://127.0.0.1:8788/screen")) return reply({ power: "on", wakes: 0 });
+  if (u.startsWith("/api/links")) return reply({ sites: [{ host: "example.org", kind: "recipe" }] });
+  if (u.startsWith("/api/meals/day")) return reply({ ok: false, reason: "unavailable" }, 503);
+  if (u.startsWith("/api/week")) return reply({ state: "ok", fetchedAt: new Date().toISOString(), data: week });
+  if (u.startsWith("/api/settings")) return reply({ settings: SETTINGS, persistent: true });
+  if (u.startsWith("/api/version")) return reply({ build: "aaaabbbbcccc" });
+  return reply({}, 503);
+};
+
+const dom = new JSDOM(html, { url: "http://127.0.0.1:8787/", runScripts: "outside-only", pretendToBeVisual: true });
+const { window } = dom;
+window.fetch = fakeFetch;
+const errors = [];
+window.addEventListener("error", (e) => errors.push(e.message));
+window.eval(code);
+
+const tick = (ms = 40) => new Promise((r) => setTimeout(r, ms));
+await tick(150);
+const $ = (sel) => window.document.querySelector(sel);
+const tap = async (sel) => {
+  const el = typeof sel === "string" ? $(sel) : sel;
+  if (!el) throw new Error("nothing to tap: " + sel);
+  el.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+  await tick();
+};
+const sheet = () => ($("#sheet") || { textContent: "" }).textContent;
+const bar = () => $("#viewerbar");
+let failed = 0;
+const check = (name, ok, detail = "") => {
+  if (!ok) failed++;
+  console.log(`${ok ? "ok  " : "FAIL"} ${name}${ok ? "" : detail ? "  (" + detail + ")" : ""}`);
+};
+const openMeal = async () => {
+  await tap('[data-view="meals"]');
+  const card = [...window.document.querySelectorAll("[data-meal-open]")].find((b) => b.textContent.includes("Sliders"));
+  if (!card) throw new Error("no meal card: " + ($(".meals") || {}).innerHTML);
+  await tap(card);
+  await tick(60);
+};
+
+check("no Close bar before any link is tapped", bar() && bar().hidden);
+await openMeal();
+const chips = [...window.document.querySelectorAll("#sheet .link-chip")];
+check("the meal shows a button for each allowlisted link", chips.length === 2 && chips[0].textContent.includes("Recipe on example.org"), chips.map((c) => c.textContent).join("|"));
+check("...a link not on the list stays text", sheet().includes("Also https://example.com/other"));
+check("...and no address is in the markup", !$("#sheet").innerHTML.includes(LINK) && !$("#sheet a"));
+await tap(chips[0]);
+await tick(60);
+check("the button asks the screen service to open that link, as text/plain", opened.join() === `text/plain ${LINK}`, opened.join());
+check("...and the Close bar shows the site, not the path", !bar().hidden && bar().textContent.includes("Showing example.org") && !bar().innerHTML.includes("sliders"), bar().innerHTML);
+check("the meal stays open under the viewer", sheet().includes("Leftovers night."));
+await tick(1200);
+check("no keyboard button on the bar, only Close (David, 2026-12-03)", !$('#viewerbar [data-viewer="keyboard"]') && !!$('#viewerbar [data-viewer="close"]'), bar().innerHTML);
+check("...and the page never asks the service about the keyboard", kbAsks === 0, `asks ${kbAsks}`);
+// Ten minutes pass with no touch the wall can see (the idle limit here is 30 s).
+const realNow = window.Date.now.bind(window.Date);
+let skew = 0;
+window.Date.now = () => realNow() + skew;
+skew = 10 * 60_000;
+await tick(5600);
+check("...and the wall does not go idle while the viewer is up: the meal stays, the viewer stays", !bar().hidden && sheet().includes("Leftovers night.") && window.document.body.classList.contains("mode-panel") && closes === 0, `sheet ${sheet().slice(0, 40)}, mode-panel ${window.document.body.classList.contains("mode-panel")}, closes ${closes}`);
+await tap('#viewerbar [data-viewer="close"]');
+check("Close asks the service to close, and the bar goes", closes === 1 && bar().hidden, `closes ${closes}`);
+const before = sheet();
+await tap(window.document.querySelector('#sheet [data-meal-act="close"]'));
+check("a tap just after the viewer goes is dropped", sheet() === before && !!$("#sheet .sheet"));
+await tick(600);
+
+// The viewer closes by itself (idle on the Pi, or it crashed): the bar goes with it.
+await tap(window.document.querySelectorAll("#sheet .link-chip")[0]);
+await tick(60);
+check("open again", !bar().hidden && viewerOpen);
+viewerOpen = false;
+await tick(3400);
+check("a viewer that closed by itself takes the bar with it", bar().hidden, bar().innerHTML);
+await tick(600);
+
+// A link the service refuses says so, then clears.
+await tap(window.document.querySelectorAll("#sheet .link-chip")[1]);
+await tick(60);
+check("a refused link says it couldn't open", !bar().hidden && bar().textContent.includes("Couldn't open example.org"), bar().textContent);
+check("...and asked for the second address", opened[opened.length - 1] === "text/plain https://www.example.org/blocked", opened.join());
+
+// The page reloads (a deploy) while the viewer is up: the new page finds it and shows Close again (2026-12-03).
+viewerOpen = true;
+const dom2 = new JSDOM(html, { url: "http://127.0.0.1:8787/", runScripts: "outside-only", pretendToBeVisual: true });
+dom2.window.fetch = fakeFetch;
+dom2.window.addEventListener("error", (e) => errors.push(e.message));
+dom2.window.eval(code);
+await tick(300);
+const bar2 = dom2.window.document.querySelector("#viewerbar");
+check("a page loaded while the viewer is up shows the Close bar again", bar2 && !bar2.hidden && bar2.textContent.includes("Showing example.org") && !!bar2.querySelector('[data-viewer="close"]'), bar2 && bar2.outerHTML);
+bar2.querySelector('[data-viewer="close"]').dispatchEvent(new dom2.window.MouseEvent("click", { bubbles: true }));
+await tick(60);
+check("...and its Close closes the viewer", !viewerOpen && bar2.hidden, `open ${viewerOpen}`);
+dom2.window.close();
+
+check("nothing threw", errors.length === 0, errors.join("; "));
+console.log(failed === 0 ? "viewer-wiring: all checks hold" : `viewer-wiring: ${failed} failed`);
+process.exit(failed === 0 ? 0 : 1);

@@ -1,5 +1,7 @@
 html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
-body { color: #ddd; font-family: system-ui, sans-serif; }
+/* The wall's one font, the corner too (UI review F3, 2026-12-02): the clock and date were Georgia, which the Pi
+   does not have. The faces are declared in panel.css, which this page also loads. */
+body { color: #ddd; font-family: "Mantel", sans-serif; }
 body.idle { cursor: none; }
 #stage { position: fixed; inset: 0; transition: filter 2s ease; touch-action: none; }
 /* A swipe moves through the photos (2026-11-29): the browser must not take the move for a pan or start
@@ -33,9 +35,9 @@ body { --u: 0.85vh; }
   content: ""; position: fixed; left: 0; bottom: 0; width: 62vw; height: 46vh; z-index: -1;
   background: radial-gradient(ellipse farthest-side at bottom left, rgba(0, 0, 0, 0.78), rgba(0, 0, 0, 0.35) 50%, rgba(0, 0, 0, 0) 100%);
 }
-#weather { display: flex; align-items: baseline; gap: calc(1.2 * var(--u)); font-size: calc(3.4 * var(--u)); font-weight: 600; }
+#weather { display: flex; align-items: baseline; gap: calc(1.2 * var(--u)); font-size: calc(3.4 * var(--u)); font-weight: 700; }
 #weather[hidden] { display: none; }
 #wicon svg { width: calc(3.8 * var(--u)); height: calc(3.8 * var(--u)); fill: currentColor; align-self: center; }
-#wrange { font-size: calc(3 * var(--u)); font-weight: 500; opacity: 0.92; }
-#clock { font-family: Georgia, "Times New Roman", serif; font-size: calc(8.5 * var(--u)); line-height: 1.05; font-weight: 500; }
-#date { font-family: Georgia, "Times New Roman", serif; font-size: calc(4 * var(--u)); line-height: 1.2; }
+#wrange { font-size: calc(3 * var(--u)); font-weight: 400; opacity: 0.92; }
+#clock { font-size: calc(8.5 * var(--u)); line-height: 1.05; font-weight: 400; }
+#date { font-size: calc(4 * var(--u)); line-height: 1.2; }

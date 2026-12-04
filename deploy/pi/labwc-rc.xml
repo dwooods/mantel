@@ -1,0 +1,21 @@
+<?xml version="1.0"?>
+<!--
+  The wall's link viewer: no title bar, always on top, 1920x960 from 120 px down, so the wall's 120 px Close bar
+  stays visible above it, where the Pi's own on-screen keyboard (which comes up from the bottom) never reaches. Install as ~/.config/labwc/rc.xml for the desktop user (docs/runbook.md, "The viewer's
+  window rule"). Raspberry Pi OS starts labwc with -m, so this file is merged with /etc/xdg/labwc/rc.xml rather
+  than replacing it.
+
+  Chromium names an app window (the viewer is one) "chrome-HOST__-PROFILE" on Wayland and ignores its class
+  flag, so the rule matches chrome-*. The kiosk runs in kiosk mode, not as an app window
+  (deploy/pi/mantel-kiosk.sh), so it is a normal browser window and the rule never reaches it.
+  tests/viewer.test.ts holds both facts. (An XML comment may not hold two hyphens in a row.)
+-->
+<labwc_config>
+  <windowRules>
+    <windowRule identifier="chrome-*" serverDecoration="no" skipTaskbar="yes">
+      <action name="MoveTo" x="0" y="120" />
+      <action name="ResizeTo" width="1920" height="960" />
+      <action name="ToggleAlwaysOnTop" />
+    </windowRule>
+  </windowRules>
+</labwc_config>

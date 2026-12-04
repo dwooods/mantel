@@ -11,6 +11,7 @@
  */
 import type { Env as RealEnv } from "../../worker/env";
 import { GoogleSession, googleFor, type GoogleToken } from "../../worker/google";
+import { HomeSession, homeFor } from "../../worker/home";
 import worker from "../../worker/index";
 import { SkylightSession, sessionFor } from "../../worker/session";
 import { pendingStore, type StoredCredential } from "../../worker/stores";
@@ -54,6 +55,23 @@ export class TestGoogle extends GoogleSession {
   }
 }
 
+/** The real HomeSession plus what a test needs: put a value in storage, read one, and time travel for the read cache. */
+export class TestHome extends HomeSession {
+  put(key: string, value: unknown): void {
+    this.ctx.storage.kv.put(key, value);
+  }
+  get(key: string): unknown {
+    return this.ctx.storage.kv.get(key) ?? null;
+  }
+  /** Two calls started together, as two taps or two screens would be. */
+  async both(a: [string, unknown[]], b: [string, unknown[]]): Promise<unknown[]> {
+    const t = this as unknown as Record<string, (...x: unknown[]) => Promise<unknown>>;
+    return Promise.all([t[a[0]]!(...a[1]), t[b[0]]!(...b[1])]);
+  }
+}
+
+const HOME_OPS = new Set(["put", "get", "both", "setupStatus", "saveNestClient", "saveTuyaKeys", "setTuyaRenewBy", "beginNest", "completeNest", "home", "setThermostat", "setLight"]);
+
 type Env = Omit<RealEnv, "SESSION" | "GOOGLE"> & { SESSION: DurableObjectNamespace<TestSession>; GOOGLE: DurableObjectNamespace<TestGoogle> };
 
 type Op = { op: string; args?: unknown[] };
@@ -74,6 +92,13 @@ export default {
     // Anything that is not a test operation goes through the real Worker, unchanged.
     if (new URL(request.url).pathname !== "/__test") return worker.fetch(request, env as unknown as RealEnv);
     const { op, args = [] } = (await request.json()) as Op;
+    if (op.startsWith("home:")) {
+      const home = homeFor(env as unknown as RealEnv) as unknown as Record<string, (...a: unknown[]) => Promise<unknown>> | null;
+      if (!home) return Response.json({ configured: false });
+      const name = op.slice("home:".length);
+      if (!HOME_OPS.has(name)) return new Response("unknown op", { status: 400 });
+      return Response.json({ configured: true, result: (await home[name]!(...args)) ?? null });
+    }
     // Operations on the Google object are named "google:<method>".
     if (op.startsWith("google:")) {
       const google = googleFor(env as unknown as RealEnv) as unknown as DurableObjectStub<TestGoogle> | null;

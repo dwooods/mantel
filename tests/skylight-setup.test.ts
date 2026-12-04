@@ -188,6 +188,19 @@ describe("signing in", () => {
     expect((await call("GET", SETUP)).text).toContain("Signed in");
   });
 
+  it("shows sign-in state as a status line, not a heading, and says when signing in again is needed", async () => {
+    boot();
+    const out = (await call("GET", SETUP)).text;
+    expect(out).toContain('<p class="status warn">Signed out</p>');
+    expect(out).toContain("you only need to do it once");
+    await op("seed", [fake.credential(HOUR)]);
+    const signedIn = (await call("GET", SETUP)).text;
+    expect(signedIn).toContain('<p class="status ok">Signed in</p>');
+    expect(signedIn).not.toContain('<p class="done">Signed in');
+    expect(signedIn).toContain("<h2>Sign in again</h2><p>Only needed if Mantel says it is signed out");
+    expect(signedIn).not.toContain("you only need to do it once");
+  });
+
   it("uses the new sign-in straight away, even when an older one was already loaded", async () => {
     boot();
     await op("seed", [fake.credential(HOUR)]);

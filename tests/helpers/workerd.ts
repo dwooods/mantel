@@ -703,7 +703,7 @@ export class FakePlaces {
 
 export function start(
   built: Built,
-  options: { fake: FakeSkylight; google?: FakeGoogle; places?: FakePlaces; bindings?: Record<string, string>; sessionClass: string; googleClass?: string; logs?: string[] },
+  options: { fake: FakeSkylight; google?: FakeGoogle; places?: FakePlaces; bindings?: Record<string, string>; sessionClass: string; googleClass?: string; logs?: string[]; home?: { handles(host: string): boolean; handle(request: Request): Promise<MfResponse> } },
 ): Miniflare {
   const logs = options.logs;
   return new Miniflare({
@@ -716,10 +716,13 @@ export function start(
     durableObjects: {
       SESSION: { className: options.sessionClass, useSQLite: true },
       GOOGLE: { className: options.googleClass ?? "TestGoogle", useSQLite: true },
+      HOME: { className: "TestHome", useSQLite: true },
     },
     outboundService: (request) => {
       const google = options.google;
       const places = options.places;
+      const home = options.home;
+      if (home && home.handles(new URL(request.url).host)) return home.handle(request as unknown as Request);
       if (places && places.handles(new URL(request.url).host)) return places.handle(request as unknown as Request);
       if (google && google.handles(new URL(request.url).host)) return google.handle(request as unknown as Request);
       return options.fake.handle(request as unknown as Request);

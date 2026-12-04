@@ -64,6 +64,20 @@ describe("what the page asks of the screen", () => {
     expect(R.screenAskDue(failedOn, "off", t + 5_000)).toBe(true);
     expect(R.screenAskDue({ request: "on", at: t, ok: true }, "on", t + 5_000)).toBe(true);
   });
+  it("each sleep asks for off once even when the screen reads off (a Connect viewer makes a lit screen read off)", () => {
+    expect(R.screenAction("sleep", { power: "off", wakes: 0 }, 0, false)).toEqual({ wake: false, request: "off" });
+    expect(R.screenAction("sleep", { power: "off", wakes: 0 }, 0, true)).toEqual({ wake: false, request: null });
+    // Only for off: an awake wall that reads on asks nothing, sent or not.
+    expect(R.screenAction("panel", { power: "on", wakes: 0 }, 0, false)).toEqual({ wake: false, request: null });
+    // A touch it has not seen still wins.
+    expect(R.screenAction("sleep", { power: "off", wakes: 3 }, 2, false)).toEqual({ wake: true, request: null });
+  });
+  it("the page resets the ask on every change into sleep and marks it when it sends off", () => {
+    const page = readFileSync("public/panel.mjs", "utf8");
+    expect(page).toContain('if (changed && mode === "sleep") state.screenOffSent = false;');
+    expect(page).toContain("R.screenAction(state.mode, status, state.screenWakes, state.screenOffSent === true)");
+    expect(page).toContain('if (act.request === "off") state.screenOffSent = true;');
+  });
   it("on its first answer it has seen nothing yet, so it does not wake", () => {
     expect(R.screenAction("sleep", { power: "off", wakes: 5 }, null)).toEqual({ wake: false, request: null });
   });

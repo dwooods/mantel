@@ -1,4 +1,5 @@
 import type { GoogleSession } from "./google";
+import type { HomeSession } from "./home";
 import type { SkylightSession } from "./session";
 
 /** Bindings and variables. Real values live in wrangler.local.jsonc (gitignored). */
@@ -31,6 +32,8 @@ export interface Env {
   /** The write trace's end time in UTC ("2026-11-25T03:00:00Z", at most 24 hours ahead): until then each event write call is logged for a live test (see trace-window.ts). Anything else: off. */
   LOG_WRITE_RESULTS?: string;
   GOOGLE?: DurableObjectNamespace<GoogleSession>;
+  /** Home control (Nest and Smart Life). Its keys are typed on /app/setup/home and live only in this object. */
+  HOME?: DurableObjectNamespace<HomeSession>;
   /** The one Google calendar Mantel reads and writes: the family's shared calendar. Personal config; never in the repo. */
   GOOGLE_CALENDAR_ID?: string;
   /**

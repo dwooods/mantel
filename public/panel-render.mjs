@@ -233,25 +233,40 @@ export function hiddenNote(earlier, more) {
 
 /**
  * Today's cards after the page measures them (the week grid's `fitDays`): which to keep so the list fits
- * `room` with one note row of `labelHeight` once anything is hidden. Hides what is over first (earliest
- * first, counted in `earlier`), then cuts from the end (`more`). `had` carries the counts the drawing
- * already hid. The same rule as `fitEvents`, by height instead of rows.
+ * `room` with one note row of `labelHeight` once anything is hidden. Three steps, each only while the list
+ * still does not fit:
+ *   1. hide what is over, earliest first (counted in `earlier`);
+ *   2. turn events still to come into one-line rows (`compact`), the latest first, never the next one:
+ *      it stays a full card under the now line (UI review F1, 2026-12-02: at 7:45 AM today showed two
+ *      cards and "+4 more" with room to spare, hiding the whole afternoon);
+ *   3. cut from the end (counted in `more`).
+ * `compactHeights` are each card's height as a one-line row (the same as `heights` when not measured).
+ * `had` carries the counts the drawing already hid.
  */
-export function todayCardsThatFit(heights, over, room, labelHeight, had = { earlier: 0, more: 0 }) {
+export function todayCardsThatFit(heights, over, room, labelHeight, had = { earlier: 0, more: 0 }, compactHeights = heights) {
   const kept = heights.map(() => true);
+  const compact = heights.map(() => false);
   let earlier = had.earlier || 0;
   let more = had.more || 0;
-  const used = () => heights.reduce((a, h, i) => a + (kept[i] ? h : 0), 0) + (earlier + more > 0 ? labelHeight : 0);
-  const order = [
-    ...heights.map((_h, i) => i).filter((i) => over[i]),
-    ...heights.map((_h, i) => i).filter((i) => !over[i]).reverse(),
-  ];
-  for (const i of order) {
+  const used = () =>
+    heights.reduce((a, h, i) => a + (kept[i] ? (compact[i] ? compactHeights[i] : h) : 0), 0) + (earlier + more > 0 ? labelHeight : 0);
+  const idx = heights.map((_h, i) => i);
+  const toCome = idx.filter((i) => !over[i]);
+  for (const i of idx.filter((i) => over[i])) {
     if (used() <= room) break;
     kept[i] = false;
-    if (over[i]) earlier++; else more++;
+    earlier++;
   }
-  return { kept, earlier, more };
+  for (const i of toCome.slice(1).reverse()) {
+    if (used() <= room) break;
+    compact[i] = true;
+  }
+  for (const i of toCome.slice().reverse()) {
+    if (used() <= room) break;
+    kept[i] = false;
+    more++;
+  }
+  return { kept, compact: compact.map((c, i) => c && kept[i]), earlier, more };
 }
 
 /** How strongly a person's colour fills an event card. The rest is white, so dark text stays readable. */
@@ -431,10 +446,12 @@ function dayCell(date, data, settings, now, wx = {}) {
   const meals = mealsOn(data.meals.items, date, settings.calendarMeals || { dinner: true });
   const allDayAll = events.filter((e) => e.allDay);
   // Rows are for timed events only: all-day strips and the meals line have their own bands.
-  // Today is not cut by a row count: the page measures it and hides what is over first (`fitToday` in
-  // panel.mjs), so the room a row count would leave empty is used (rubric tracker row 4, 2026-12-01).
+  // No day is cut by a row count: the page measures each one (`fitDay` in panel.mjs), turns later events
+  // into one-line rows and only then cuts, so the room a row count would leave empty is used (today since
+  // rubric tracker row 4, 2026-12-01; every day since UI review F1, 2026-12-02: Fri showed three cards and
+  // "+4 more" over 80 px of empty space on the Pi).
   const timedAll = events.filter((e) => !e.allDay);
-  const { shown, more, earlier } = fitEvents(timedAll, date === data.today ? Math.max(size, timedAll.length) : size, date === data.today, now);
+  const { shown, more, earlier } = fitEvents(timedAll, Math.max(size, timedAll.length), date === data.today, now);
   const weekend = dayOfWeek(date) === 0 || dayOfWeek(date) === 6;
   const cls = [
     "day",
@@ -508,12 +525,16 @@ export function photoStep(from, to) {
  * black page. `status` is what the screen service on the Pi says ({power, wakes}), or null when it cannot
  * be reached (not installed, or down): then nothing is asked and the black page stays as before.
  * A wake the page has not seen yet (a touch, or the service's fail-safe) brings the panel back; otherwise
- * the screen is set to match the mode.
+ * the screen is set to match the mode, and each sleep asks for off at least once.
  */
-export function screenAction(mode, status, seenWakes) {
+export function screenAction(mode, status, seenWakes, offSent = true) {
   if (!status || typeof status.wakes !== "number") return { wake: false, request: null };
   if (seenWakes !== null && status.wakes > seenWakes) return { wake: true, request: null };
   const want = mode === "sleep" ? "off" : "on";
+  // Going dark asks for off once even when the screen already reads off (2026-12-03): while a Raspberry Pi
+  // Connect viewer shares the screen, the lit screen reads "off", and only an off request lets the screen
+  // service find that out and end the session (src/screen.ts). `offSent`: this sleep has already asked.
+  if (want === "off" && status.power === "off" && !offSent) return { wake: false, request: "off" };
   return { wake: false, request: status.power === want ? null : want };
 }
 
@@ -745,8 +766,47 @@ export const WEATHER_TONES = {
   };
 const WEATHER_WORDS = { clear: "Sunny", night: "Clear", partly: "Partly cloudy", nightPartly: "Partly cloudy", cloudy: "Cloudy", fog: "Fog", drizzle: "Drizzle", rain: "Rain", heavy: "Heavy rain", sleet: "Sleet", snow: "Snow", thunder: "Thunderstorms", hail: "Hail" };
 
-/** A day's weather as a small coloured icon, with its words for a screen reader; "" when there is none. */
-export function weatherIcon(day) {
+/**
+ * Holiday touches on the Weather screen's icons (David, 2026-12-03: "special holiday icons"). Drawn here, fixed
+ * markup, never family text. Every icon keeps its own drawing and colours; only a sun or a moon is dressed:
+ * Christmas, New Year and Halloween put a hat on it, the others a small white-edged badge in its corner.
+ * Decoration only: the icon's words for a screen reader do not change.
+ */
+const HAT_AT = {
+  clear: "translate(12 7.6) scale(0.95)", partly: "translate(9 4.6) scale(0.78)",
+  night: "translate(8.6 6.4) rotate(-28) scale(0.72)", nightPartly: "translate(6.2 3.6) rotate(-28) scale(0.55)",
+};
+const HATS = {
+  christmas: '<path d="M-4.2 -0.6C-3 -5 0 -7.6 4.6 -7.2L4 -0.6Z" fill="#d32f2f" stroke="#7f1010" stroke-width="0.6" stroke-linejoin="round"/><rect x="-5" y="-1.4" width="10" height="2.4" rx="1.2" fill="#fff" stroke="#9aa0aa" stroke-width="0.5"/><circle cx="4.6" cy="-7.2" r="1.4" fill="#fff" stroke="#9aa0aa" stroke-width="0.5"/>',
+  newyear: '<path d="M-3.6 0L0 -8.4L3.6 0Z" fill="#7b61d6" stroke="#3f2f8a" stroke-width="0.6" stroke-linejoin="round"/><path d="M-2.4 -2.6L2.4 -2.6M-1.3 -5.4L1.3 -5.4" stroke="#f2c230" stroke-width="0.9"/><circle cx="0" cy="-8.6" r="1.2" fill="#f2c230" stroke="#a07a10" stroke-width="0.5"/>',
+  halloween: '<path d="M-5.6 0.2Q0 -1.4 5.6 0.2Q0 1.4 -5.6 0.2Z" fill="#3b2e4a" stroke="#1d1626" stroke-width="0.5"/><path d="M-3 -0.4L0.4 -8.6L1.6 -6.8L3 -0.4Z" fill="#3b2e4a" stroke="#1d1626" stroke-width="0.5" stroke-linejoin="round"/><path d="M-2.8 -1.4L2.8 -1.4" stroke="#f08a24" stroke-width="0.9"/>',
+};
+const BADGE_EDGE = 'stroke="#fff" stroke-width="1.1" paint-order="stroke" stroke-linejoin="round"';
+const BADGES = {
+  christmas: `<path d="M19.6 20.2C18 19.4 16.4 19.6 15.2 18.2C16.8 17.2 18.6 17.8 19.6 20.2Z" fill="#2f8a4a" ${BADGE_EDGE}/><path d="M19.6 20.2C21.2 19.4 22.8 19.6 23.6 18C22 17.2 20.4 17.8 19.6 20.2Z" fill="#2f8a4a" ${BADGE_EDGE}/><circle cx="18.9" cy="20.6" r="1.25" fill="#d93a32" ${BADGE_EDGE}/><circle cx="20.6" cy="21" r="1.25" fill="#d93a32" ${BADGE_EDGE}/>`,
+  newyear: `<path d="M19.8 15.6L20.9 18.3L23.7 18.4L21.5 20.2L22.3 22.9L19.8 21.4L17.3 22.9L18.1 20.2L15.9 18.4L18.7 18.3Z" fill="#f2c230" ${BADGE_EDGE}/>`,
+  valentines: `<path d="M19.8 23C19.2 22.4 16 20.4 16 18.3C16 16.6 18.4 16 19.8 17.8C21.2 16 23.6 16.6 23.6 18.3C23.6 20.4 20.4 22.4 19.8 23Z" fill="#e0405f" ${BADGE_EDGE}/>`,
+  stpatricks: `<circle cx="19.8" cy="17.4" r="1.6" fill="#3aa055" ${BADGE_EDGE}/><circle cx="18.2" cy="19.8" r="1.6" fill="#3aa055" ${BADGE_EDGE}/><circle cx="21.4" cy="19.8" r="1.6" fill="#3aa055" ${BADGE_EDGE}/><path d="M19.8 19.4Q20.4 21.6 21.6 23" stroke="#1f6a35" stroke-width="0.8" fill="none"/>`,
+  easter: `<path d="M19.8 15.8C22.2 15.8 23.2 19.4 22.8 21C22.4 22.6 21.2 23.4 19.8 23.4C18.4 23.4 17.2 22.6 16.8 21C16.4 19.4 17.4 15.8 19.8 15.8Z" fill="#f7a8bf" ${BADGE_EDGE}/><path d="M17 19.6Q18.4 18.8 19.8 19.6T22.6 19.6" stroke="#2a6fb8" stroke-width="0.8" fill="none"/>`,
+  july4: `<path d="M19.8 15.6L20.9 18.3L23.7 18.4L21.5 20.2L22.3 22.9L19.8 21.4L17.3 22.9L18.1 20.2L15.9 18.4L18.7 18.3Z" fill="#3a6fc4" ${BADGE_EDGE}/><circle cx="19.8" cy="19.4" r="0.9" fill="#d93a32"/>`,
+  thanksgiving: `<path d="M19.8 15.4L20.6 17.4L22.6 16.8L22 18.8L23.8 19.6L21.8 20.6L22.2 22.4L19.8 21.4L17.4 22.4L17.8 20.6L15.8 19.6L17.6 18.8L17 16.8L19 17.4Z" fill="#e0782a" ${BADGE_EDGE}/><path d="M19.8 21L19.8 23.6" stroke="#8a4210" stroke-width="0.8"/>`,
+  halloween: `<ellipse cx="19.8" cy="20.2" rx="3.6" ry="2.9" fill="#ec8a2c" ${BADGE_EDGE}/><path d="M18.4 20.2Q19.8 18.8 21.2 20.2M17.8 19.8Q19.8 22.8 21.8 19.8" stroke="#b85b12" stroke-width="0.6" fill="none"/><path d="M19.8 17.4Q19.6 16.4 20.6 16" stroke="#4e6220" stroke-width="0.9" fill="none" stroke-linecap="round"/>`,
+};
+
+/** The holiday's touches for one icon kind: a hat on a sun or moon where the theme has one, then the badge. */
+export function holidayAccent(theme, kind) {
+  const key = theme && typeof theme === "object" ? theme.key : theme;
+  // Sun and moon only (David, 2026-12-03, on the wall: "not sure we need the icons next to the cloud"): a hat
+  // where the theme has one, otherwise its badge; a cloud, rain or snow icon stays as it is.
+  if (!BADGES[key] || !HAT_AT[kind]) return "";
+  return `<g class="wx-holiday">${HATS[key] ? `<g transform="${HAT_AT[kind]}">${HATS[key]}</g>` : BADGES[key]}</g>`;
+}
+
+/**
+ * A day's weather as a small coloured icon, with its words for a screen reader; "" when there is none.
+ * `theme` (the Weather screen only) adds that holiday's touches.
+ */
+export function weatherIcon(day, theme = null) {
   const parts = day && WEATHER_ICONS[day.kind];
   if (!parts) return "";
   const paths = parts
@@ -756,7 +816,7 @@ export function weatherIcon(day) {
     })
     .join("");
   const hi = Number.isInteger(day.highF) ? `, high ${day.highF}°` : "";
-  return `<svg class="wx" viewBox="0 0 24 24" role="img" aria-label="${WEATHER_WORDS[day.kind]}${hi}">${paths}</svg>`;
+  return `<svg class="wx" viewBox="0 0 24 24" role="img" aria-label="${WEATHER_WORDS[day.kind]}${hi}">${paths}${theme ? holidayAccent(theme, day.kind) : ""}</svg>`;
 }
 
 /**
@@ -814,6 +874,19 @@ export function themeFor(today) {
     ["halloween", dateOf(y, 10, 18), dateOf(y, 10, 31)],
   ];
   for (const [key, from, to] of ranges) if (today >= from && today <= to) return { key, ...THEMES[key] };
+  return null;
+}
+
+/**
+ * The holiday itself (David, 2026-12-03): the theme's key when `today` is the day, or null. Christmas Day,
+ * New Year's Day, Valentine's Day, St. Patrick's Day, Easter Sunday, July 4th, Thanksgiving and Halloween.
+ * On that day the Weather screen shows the theme's wide scene (`/themes/<key>-day.svg`).
+ */
+export function holidayDay(today) {
+  if (typeof today !== "string" || !DATE.test(today)) return null;
+  const y = Number(today.slice(0, 4));
+  const days = { christmas: dateOf(y, 12, 25), newyear: dateOf(y, 1, 1), valentines: dateOf(y, 2, 14), stpatricks: dateOf(y, 3, 17), easter: easterDate(y), july4: dateOf(y, 7, 4), thanksgiving: thanksgivingDate(y), halloween: dateOf(y, 10, 31) };
+  for (const [key, d] of Object.entries(days)) if (today === d) return key;
   return null;
 }
 
@@ -988,12 +1061,17 @@ function monthWeek(dates, ym, data, settings, now, read, wx = {}) {
     }
     const meals = mealsOn(data.meals.items, date, settings.calendarMeals || { dinner: true });
     const timed = eventsOn(data.events.items, date, tz).filter((e) => !e.allDay);
+    // Events first, then meals (UI review F2, 2026-12-02): dinner took the first line of every cell. Dinner
+    // stays last but is never hidden; a full day's events go into "+N more" instead (David, 2026-12-02). Today's
+    // events already over carry data-over, so the page hides them before anything still to come.
     const items = [
-      ...meals.map((m) => `<li class="mmeal" style="--mc:${mealKind(m).color}"><span class="ev-title">${esc(m.title)}</span></li>`),
       ...timed.map((e) => {
-        const past = settings.calendar.dimPast && Date.parse(e.end || e.start) < now;
-        return `<li class="mev${past ? " mev-past" : ""}" style="--bg:${fillFor(e, data.profiles.items)}"><span class="mev-time">${esc(timeRange({ start: e.start }, tz))}</span><span class="ev-title">${esc(e.title)}</span></li>`;
+        const ended = Date.parse(e.end || e.start) < now;
+        const past = settings.calendar.dimPast && ended;
+        return `<li class="mev${past ? " mev-past" : ""}"${isToday && ended ? ` data-over="1"` : ""} style="--bg:${fillFor(e, data.profiles.items)}"><span class="mev-time">${esc(timeRange({ start: e.start }, tz))}</span><span class="ev-title">${esc(e.title)}</span></li>`;
       }),
+      // Dinner is pinned: the page never hides it behind "+N more" (David, 2026-12-02).
+      ...meals.map((m) => `<li class="mmeal"${mealKind(m).key === "dinner" ? ` data-pin="1"` : ""} style="--mc:${mealKind(m).color}"><span class="ev-title">${esc(m.title)}</span></li>`),
     ];
     const more = hiddenOn[i] > 0 ? `<li class="ev-more">+${hiddenOn[i]} more</li>` : "";
     const weekend = dayOfWeek(date) === 0 || dayOfWeek(date) === 6;
@@ -1168,7 +1246,7 @@ export function renderUpcoming(data, now, opts = { events: true }) {
   const meals = opts.meals ? upcomingMeals(data, minutesNow(now, data.timezone), opts.shown, opts.times) : [];
   return (
     events
-      .map((e) => `<div class="up" style="--c:${colorFor(e, data.profiles.items)}"><span class="up-time">${esc(timeLabel(e.start, data.timezone))}</span><span class="up-title">${esc(e.title)}</span></div>`)
+      .map((e) => `<div class="up" style="--c:${colorFor(e, data.profiles.items)}"><span class="up-time">${esc(timeRange({ start: e.start }, data.timezone))}</span><span class="up-title">${esc(e.title)}</span></div>`)
       .join("") +
     meals
       .map((m) => { const k = mealKind(m); return `<div class="up up-meal" style="--c:${k.color}">${mealMark(k)}<span class="up-time">${k.label}</span><span class="up-title">${esc(m.title)}</span></div>`; })
@@ -1287,7 +1365,27 @@ export const SETTINGS_TABS = [
   { key: "meals", label: "Meals" },
   { key: "slideshow", label: "Slideshow" },
   { key: "display", label: "Display" },
+  { key: "sections", label: "Sections" },
 ];
+
+/**
+ * The side rail's sections a household can turn off (David, 2026-12-03), in the rail's order. Calendar and
+ * Settings are not here: they always show.
+ */
+export const SECTIONS = [
+  { key: "meals", label: "Meals" },
+  { key: "weather", label: "Weather" },
+  { key: "photos", label: "Photos" },
+  { key: "house", label: "House" },
+  { key: "apps", label: "Apps" },
+];
+
+/** True unless Settings has turned this section off. Anything that is not a section (Calendar, Settings) shows. */
+export function sectionShown(settings, key) {
+  if (!SECTIONS.some((x) => x.key === key)) return true;
+  const s = settings && settings.sections;
+  return !(s && s[key] === false);
+}
 
 /** A tab's key, or the first tab for anything that is not one. */
 export function settingsTab(value) {
@@ -1295,7 +1393,7 @@ export function settingsTab(value) {
 }
 
 /**
- * The settings view. `status` is {week, photos, persistent, readingNow}; nothing in it is family text. `tab`
+ * The settings view. `status` is {week, photos, persistent, readingNow, wifi}; nothing in it is family text but `wifi`'s network name, which is escaped. `tab`
  * names the group shown; anything else shows the first.
  */
 /** The Home line's words: the town picked on the wall, or the display's own setting. */
@@ -1472,6 +1570,109 @@ export function photosBar(page, pages) {
   );
 }
 
+/**
+ * Apps (David, 2026-12-02: "a section for Apps and have YouTube on there, below Photos"). One heading per app;
+ * YouTube's tiles are the picks listed in the Pi's apps file (David chose picks only: no search, feed or Shorts).
+ * `youtube` is the list from /api/apps ({title, kind}), or null while it is read. A tile carries only its place in
+ * the list; the screen service finds what to play. Titles are the household's text, escaped. The grid never
+ * scrolls: `perPage` tiles show and the page bar in the header turns pages, as on Photos.
+ */
+export const APP_KINDS = { channel: "Channel", playlist: "Playlist", video: "Video" };
+const YT_ICON = `<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="5" width="19" height="14" rx="4"/><path d="M10 9.200v5.600l4.800-2.800Z"/></svg>`;
+
+/**
+ * App icons (David, 2026-12-03: "app blocks/tiles, with a image icon as if we were clicking apps on a phone").
+ * The marks are Simple Icons' (simple-icons 16.39.0, CC0; the trademarks are their owners', shown only to name the
+ * service), bundled here so the wall never loads anything from the services' sites. Amazon has no mark there, so
+ * Prime Video is its name in Amazon's blue. YouTube TV's mark is a wordmark that is unreadable in a square, so its
+ * icon is drawn here: a TV with YouTube's play triangle (2026-12-03). Any other app gets its first letter on the accent.
+ */
+const APP_LOGOS = {
+  youtube: { cls: "youtube", svg: `<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z"/></svg>` },
+  youtubetv: { cls: "youtubetv", svg: `<svg aria-hidden="true" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M5 3.500h14a3 3 0 0 1 3 3v9a3 3 0 0 1-3 3H5a3 3 0 0 1-3-3v-9a3 3 0 0 1 3-3Zm4.800 4.300v6.400l5.600-3.200Z"/><rect x="7" y="19.800" width="10" height="1.700" rx="0.850"/></svg>` },
+  plex: { cls: "plex", svg: `<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3.987 8.409c-.96 0-1.587.28-2.12.933v-.72H0v8.88s.038.018.127.037c.138.03.821.187 1.331-.249.441-.377.542-.814.542-1.318v-1.283c.533.573 1.147.813 2 .813 1.84 0 3.253-1.493 3.253-3.48 0-2.12-1.36-3.613-3.266-3.613Zm16.748 5.595.406.591c.391.614.894.906 1.492.908.621-.012 1.064-.562 1.226-.755 0 0-.307-.27-.686-.72-.517-.614-1.214-1.755-1.24-1.803l-1.198 1.779Zm-3.205-1.955c0-2.08-1.52-3.64-3.52-3.64s-3.467 1.587-3.467 3.573a3.48 3.48 0 0 0 3.507 3.52c1.413 0 2.626-.84 3.253-2.293h-2.04l-.093.093c-.427.4-.72.533-1.227.533-.787 0-1.373-.506-1.453-1.266h4.986c.04-.214.054-.307.054-.52Zm-7.671-.219c0 .769.11 1.701.868 2.722l.056.069c-.306.526-.742.88-1.248.88-.399 0-.814-.211-1.138-.579a2.177 2.177 0 0 1-.538-1.441V6.409H9.86l-.001 5.421Zm9.283 3.46h-2.39l2.247-3.332-2.247-3.335h2.39l2.248 3.335-2.248 3.332Zm1.593-1.286Zm-17.162-.342c-.933 0-1.68-.773-1.68-1.72s.76-1.666 1.68-1.666c.92 0 1.68.733 1.68 1.68 0 .946-.733 1.706-1.68 1.706Zm18.361-1.974L24 8.622h-2.391l-.87 1.293 1.195 1.773Zm-9.404-.466c.16-.706.72-1.133 1.493-1.133.773 0 1.373.467 1.507 1.133h-3Z"/></svg>` },
+  primevideo: { cls: "primevideo", svg: `<span class="app-word">prime<br>video<svg class="app-smile" viewBox="0 0 40 10" aria-hidden="true"><path d="M3 2.500q17 9 34 0"/><path d="M32 1.500l5.500 1-2 4.500"/></svg></span>` },
+};
+
+function appIcon(key, title) {
+  const logo = APP_LOGOS[key];
+  if (logo) return `<span class="app-icon app-icon-${logo.cls}">${logo.svg}</span>`;
+  const first = Array.from(String(title || "").trim())[0] || "?";
+  return `<span class="app-icon app-icon-letter">${esc(first.toUpperCase())}</span>`;
+}
+
+/**
+ * The Apps screen (David, 2026-12-02; phone-style tiles 2026-12-03): a square icon per app with its name under
+ * it. YouTube picks (when the Pi lists any) open one step in; a web app (Plex, YouTube) opens in the viewer
+ * window, signed in to the household's account. `apps` is {youtube: [{title, kind}], web: [{title, icon}]} from
+ * /api/apps, or null while it is read. A web tile carries only its place; the screen service finds the address.
+ * Titles are the household's text, escaped.
+ */
+export function renderAppsHome(apps) {
+  if (apps === null) return `<div class="empty apps-empty">Reading the list...</div>`;
+  const youtube = apps && Array.isArray(apps.youtube) ? apps.youtube : [];
+  const web = apps && Array.isArray(apps.web) ? apps.web : [];
+  if (!youtube.length && !web.length) return `<div class="empty apps-empty">No apps on the wall yet.</div>`;
+  const yt = youtube.length
+    ? `<button type="button" class="app-launch" data-apps-open="youtube" aria-label="YouTube picks, ${youtube.length} to choose from">${appIcon("youtube", "YouTube")}<span class="app-name">YouTube picks</span></button>`
+    : "";
+  const tiles = web.map((w, i) => {
+    const raw = w && typeof w.title === "string" ? w.title : "";
+    const title = esc(raw);
+    return `<button type="button" class="app-launch" data-app="${i}" aria-label="${title}">${appIcon(w && w.icon, raw)}<span class="app-name">${title}</span></button>`;
+  });
+  // The picks tile goes where the Pi's file places it among the others (first when it says nothing).
+  const at = Number.isInteger(apps && apps.youtubeAt) ? Math.min(Math.max(apps.youtubeAt, 0), tiles.length) : 0;
+  const all = [...tiles.slice(0, at), yt, ...tiles.slice(at)].filter(Boolean);
+  // Big tiles centred on the screen (David, 2026-12-03: "we have a lot of space"): one row up to 4 apps, then
+  // smaller tiles in rows of 4 (5 to 8) or 5 (9 or more), so added apps never push a tile off the screen.
+  const fit = all.length <= 4 ? "few" : all.length <= 8 ? "some" : "many";
+  return `<div class="apps-home"><div class="apps-row apps-${fit}">${all.join("")}</div></div>`;
+}
+
+/** Back from YouTube's picks to Apps, in the slot Week and Month use on the calendar. */
+export function appsBack() {
+  return `<button type="button" class="btn apps-back" data-apps-back="1">&lsaquo; Apps</button>`;
+}
+export function renderApps(youtube, { page = 0, perPage = 16 } = {}) {
+  const head = `<h3 class="photos-day apps-head">YouTube</h3>`;
+  if (youtube === null) return `${head}<div class="empty apps-empty">Reading the list...</div>`;
+  const list = Array.isArray(youtube) ? youtube : [];
+  if (!list.length) return `${head}<div class="empty apps-empty">No YouTube channels on the wall yet.</div>`;
+  const per = Math.max(1, Number.isInteger(perPage) ? perPage : 16);
+  const pages = Math.ceil(list.length / per);
+  const at = Math.min(Math.max(Number.isInteger(page) ? page : 0, 0), pages - 1);
+  const tiles = list.slice(at * per, at * per + per).map((p, i) => {
+    const n = at * per + i;
+    const kind = APP_KINDS[p && p.kind] || "Video";
+    const title = esc(p && typeof p.title === "string" ? p.title : "");
+    return `<button type="button" class="app-tile" data-youtube="${n}" aria-label="${title}, ${kind.toLowerCase()} on YouTube">` +
+      YT_ICON +
+      `<span class="app-title">${title}</span><span class="app-kind">${kind}</span></button>`;
+  }).join("");
+  return `${head}<div class="apps-grid">${tiles}</div>`;
+}
+
+/** How many pages Apps > YouTube takes. */
+export function appsPageCount(youtube, perPage) {
+  const n = Array.isArray(youtube) ? youtube.length : 0;
+  const per = Math.max(1, Number.isInteger(perPage) ? perPage : 16);
+  return Math.max(1, Math.ceil(n / per));
+}
+
+/** The page bar for Apps: the same bar as Photos, its arrows naming what they do. */
+export function appsBar(page, pages) {
+  if (!Number.isInteger(pages) || pages < 2) return "";
+  const at = Math.min(Math.max(Number.isInteger(page) ? page : 0, 0), pages - 1);
+  const back = at <= 0 ? " disabled" : "";
+  const fwd = at >= pages - 1 ? " disabled" : "";
+  return (
+    `<div class="week-bar"><div class="week-step"><button type="button" class="week-arrow" data-apps-page="-1" aria-label="Previous page"${back}>&lsaquo;</button>` +
+    `<span class="week-range page-name" aria-live="polite">Page ${at + 1} of ${pages}</span>` +
+    `<button type="button" class="week-arrow" data-apps-page="1" aria-label="Next page"${fwd}>&rsaquo;</button></div></div>`
+  );
+}
+
 /** True for a photo that can be deleted from the wall: any picture (David, 2026-11-30). How a NAS photo is dealt with (hidden for the photo job) is the back end's business; the screen is the same. */
 export function canDeletePhoto(item) {
   return !!item && item.type === "image";
@@ -1509,6 +1710,12 @@ export function renderPhotosAdd(ways) {
   return `<div class="sheet sheet-small photos-add">${head}<div class="ways">${w.phone === true ? way("phone", "From a phone") : ""}${w.usb === true ? way("usb", "From a USB stick") : ""}</div></div>`;
 }
 
+/**
+ * The Photos glyph from the left nav (public/index.html), so the phone sheet reads as being about photos at a
+ * glance (Q4, Photos phase C). Drawn, never filled, like the nav.
+ */
+export const PHOTO_GLYPH = "M4.500 4h15A1.500 1.500 0 0 1 21 5.500v13a1.500 1.500 0 0 1-1.500 1.500h-15A1.500 1.500 0 0 1 3 18.500v-13A1.500 1.500 0 0 1 4.500 4ZM3.500 17l5-5 4 4 3-3 5 5M15.500 9.500a1 1 0 1 0 0-.010";
+
 export function newPhoneUpload() {
   return { status: "loading" };
 }
@@ -1531,7 +1738,8 @@ export function renderPhoneUpload(p) {
   const qr = p.status === "ready" ? safeQr(p.qr) : null;
   const body = p.status === "loading" ? note("Getting the code ready...")
     : p.status === "ready" && qr && typeof p.url === "string"
-      ? `<div class="phone-qr">${qr}</div>` +
+      ? `<svg class="phone-glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="${PHOTO_GLYPH}"/></svg>` +
+        `<div class="phone-qr">${qr}</div>` +
         `<p class="phone-steps">On a phone on the ${typeof p.wifi === "string" && p.wifi ? `<span class="phone-wifi">${esc(p.wifi)}</span>` : "home"} Wi-Fi, point the camera at the code, or open <span class="phone-url">${esc(p.url)}</span></p>` +
         note("Pick the photos on the phone, then tap Upload. They show in the slideshow within a minute.")
       : p.status === "off" ? note("Adding photos from a phone is not turned on for this wall.")
@@ -1594,7 +1802,9 @@ export function renderUsbImport(u) {
     const said = marks[p.id] === "done" ? ", added" : was ? ", already on the wall" : marks[p.id] === "bad" ? ", could not be added" : "";
     const src = `/api/usb/thumb?stick=${encodeURIComponent(u.stick)}&id=${encodeURIComponent(p.id)}`;
     const tag = was ? `<span class="usb-added-tag" aria-hidden="true">Added</span>` : "";
-    return `<button type="button" class="usb-tile${on ? " on" : ""}${was ? " usb-added" : ""}" data-usb-photo="${esc(p.id)}" aria-pressed="${on}"${was ? ` aria-disabled="true"` : ""} aria-label="Photo from ${esc(when)}${said}"${busy ? " disabled" : ""}><img src="${esc(src)}" alt="" draggable="false">${mark}${tag}</button>`;
+    // "usb-loading" until the small copy arrives (panel.mjs takes it off on load): the stick's copies are made on
+    // request and can take a few seconds, and a plain grey tile read as broken (rubric tracker row 21).
+    return `<button type="button" class="usb-tile usb-loading${on ? " on" : ""}${was ? " usb-added" : ""}" data-usb-photo="${esc(p.id)}" aria-pressed="${on}"${was ? ` aria-disabled="true"` : ""} aria-label="Photo from ${esc(when)}${said}"${busy ? " disabled" : ""}><img src="${esc(src)}" alt="" draggable="false">${mark}${tag}</button>`;
   }).join("");
   const bar = pages > 1
     ? `<div class="usb-pages"><button type="button" class="btn usb-arrow" data-usb="prev" aria-label="Previous page"${page === 0 || busy ? " disabled" : ""}>‹</button><span class="usb-page">Page ${page + 1} of ${pages}</span><button type="button" class="btn usb-arrow" data-usb="next" aria-label="Next page"${page === pages - 1 || busy ? " disabled" : ""}>›</button></div>`
@@ -1640,18 +1850,141 @@ export function renderHome(h) {
     keyboard(h.shift) + `</div>`;
 }
 
+/*
+ * Wi-Fi (David, 2026-11-29 and 2026-12-02): change the network the wall is on, from Settings > Display. A sheet:
+ * the networks nearby (strongest first, six a page), a network's password with the wall keyboard, Join, then the
+ * result. If the join fails the server has already gone back to the old network, and the sheet says which. Network
+ * names come from the air: escaped, never markup. The password shows as dots unless Show is On; it is never put in
+ * an attribute, a toast or a log, and the sheet forgets it when it closes.
+ * `w` is {step: "list" | "password" | "joining" | "done", status: "loading" | "ok" | "failed", reason, networks,
+ *  page, current, pick: network | null, text, shift, show, result: {ok, current} | {ok: false, reason, back, tried, previous} | null}.
+ */
+export const WIFI_PAGE = 6;
+const WIFI_PROBLEMS = {
+  // NetworkManager asks for the password again both when it is wrong and when the access point never let the
+  // wall in (2026-12-02, a band the Pi could not use), so this does not blame the password alone.
+  wrong_password: (n) => `The wall couldn't join ${n}. The password may be wrong, or the wall can't connect to that network.`,
+  not_found: (n) => `${n} isn't in range now. Look again.`,
+  stale: () => "This list is out of date. Look again.",
+  failed: (n) => `The wall couldn't join ${n}.`,
+  busy: () => "The wall is already joining a network. Wait a minute, then try again.",
+  not_allowed: () => "The wall isn't set up to change Wi-Fi yet.",
+  unavailable: () => "The wall can't reach its Wi-Fi settings right now.",
+  unsupported: (n) => `${n} needs a work sign-in the wall can't do.`,
+  invalid: () => "That password can't be used. Check it and try again.",
+};
+/** The sentence for a reason; `name` is already escaped. Anything unknown reads as "unavailable". */
+export function wifiProblem(reason, name) {
+  const f = Object.prototype.hasOwnProperty.call(WIFI_PROBLEMS, reason) ? WIFI_PROBLEMS[reason] : WIFI_PROBLEMS.unavailable;
+  return f(name);
+}
+export function newWifi(current) {
+  return { step: "list", status: "loading", reason: null, networks: [], page: 0, current: typeof current === "string" ? current : null, pick: null, text: "", shift: false, sym: false, show: false, result: null };
+}
+/** A scan's answer as the list's state; anything malformed is "unavailable", never a partial list. */
+export function wifiResults(answer) {
+  if (!answer || answer.ok !== true || !Array.isArray(answer.networks)) {
+    return { status: "failed", reason: answer && typeof answer.reason === "string" ? answer.reason : "unavailable", networks: [], page: 0 };
+  }
+  const networks = answer.networks.filter((n) => n && typeof n.ssid === "string" && n.ssid !== "" && typeof n.signal === "number")
+    .map((n) => ({ ssid: n.ssid, signal: n.signal, secure: n.secure === true, enterprise: n.enterprise === true, current: n.current === true, saved: n.saved === true }));
+  return { status: "ok", reason: null, networks, page: 0 };
+}
+/** A password NetworkManager can take: 8 to 63 printable characters, or 64 hex digits; none for an open or saved network. */
+export function wifiCanJoin(w) {
+  if (!w || !w.pick) return false;
+  if (!w.pick.secure || w.pick.saved) return true;
+  const t = w.text;
+  return /^[0-9a-fA-F]{64}$/.test(t) || (t.length >= 8 && t.length <= 63 && /^[\x20-\x7e]+$/.test(t));
+}
+/**
+ * Where the wall is after a failed join. Refused before trying: nothing changed, so it is where it was.
+ * After a try: back on a network, still getting back on the old one, or on none.
+ */
+export function wifiWhere(r, current) {
+  if (r.tried !== true) return current ? `Nothing changed. The wall is still on ${esc(current)}.` : "";
+  if (r.back) return r.back === r.previous ? `The wall is back on ${esc(r.back)}.` : `The wall is on ${esc(r.back)} now.`;
+  if (r.previous) return `The wall is still getting back on ${esc(r.previous)}. Check the Wi-Fi line in Settings in a minute.`;
+  return "The wall isn't on Wi-Fi now. Pick a network to join.";
+}
+const signalWord = (s) => (s >= 67 ? "Strong" : s >= 34 ? "Good" : "Weak");
+export function renderWifi(w) {
+  if (!w) return "";
+  const head = (title, back, close = true) => `<header class="sheet-head"><h2>${title}</h2>${back ? `<button type="button" class="btn" data-wifi="back">Back</button>` : ""}${close ? `<button type="button" class="btn" data-wifi="close">Close</button>` : ""}</header>`;
+  const name = w.pick ? esc(w.pick.ssid) : "";
+  if (w.step === "joining" && w.pick) {
+    return `<div class="sheet sheet-small wifi-sheet">${head(`Joining ${name}`, false, false)}` +
+      `<p class="sheet-note">Joining ${name}... This can take up to 3 minutes. If it doesn't work, the wall goes back to ${w.current ? esc(w.current) : "the network it was on"}.</p></div>`;
+  }
+  if (w.step === "done" && w.pick && w.result) {
+    const r = w.result;
+    if (r.ok) {
+      return `<div class="sheet sheet-small wifi-sheet">${head("Wi-Fi", false)}<div class="banner">The wall is on ${esc(r.current)} now.</div>` +
+        `<div class="sheet-actions"><button type="button" class="btn btn-primary" data-wifi="close">Done</button></div></div>`;
+    }
+    const where = wifiWhere(r, w.current);
+    const again = r.reason === "not_found" || r.reason === "stale" ? `<button type="button" class="btn" data-wifi="list">Look again</button>`
+      : `<button type="button" class="btn btn-primary" data-wifi="retry">Try again</button>`;
+    return `<div class="sheet sheet-small wifi-sheet">${head("Wi-Fi", false)}<div class="banner banner-bad">${wifiProblem(r.reason, name)}</div>` +
+      `${where ? `<p class="sheet-note">${where}</p>` : ""}<div class="sheet-actions">${again}</div></div>`;
+  }
+  if (w.step === "password" && w.pick) {
+    const shown = w.show ? esc(w.text) : "\u2022".repeat(Array.from(w.text).length);
+    const can = wifiCanJoin(w);
+    return `<div class="sheet wifi-sheet">${head(`Join ${name}`, true)}` +
+      `<div class="add-row add-row-fields"><button type="button" class="field on wifi-field" data-wifi="field"><span class="field-label">Password</span><span class="field-text wifi-pw">${shown}<span class="caret"></span></span></button>` +
+      `<div class="wifi-show"><span class="field-label">Show</span><div class="seg" role="group" aria-label="Show the password">${segBtn(`data-wifi-show="off"`, !w.show, "Off")}${segBtn(`data-wifi-show="on"`, w.show, "On")}</div></div>` +
+      `<button type="button" class="btn btn-primary add-find" data-wifi="join"${can ? "" : " disabled"}>Join</button></div>` +
+      keyboard(w.shift, w.sym === true) + `</div>`;
+  }
+  const now = `<p class="sheet-note">${w.current ? `Now on ${esc(w.current)}.` : "The wall isn't on Wi-Fi now."} Tap a network to join it.</p>`;
+  const again = `<button type="button" class="btn" data-wifi="list"${w.status === "loading" ? " disabled" : ""}>Look again</button>`;
+  if (w.status !== "ok") {
+    const body = w.status === "loading" ? `<p class="sheet-note">Looking for networks...</p>` : `<div class="banner banner-bad">${wifiProblem(w.reason, "")}</div>`;
+    return `<div class="sheet sheet-small wifi-sheet">${head("Wi-Fi", false)}${now}${body}<div class="sheet-actions">${again}</div></div>`;
+  }
+  if (w.networks.length === 0) {
+    return `<div class="sheet sheet-small wifi-sheet">${head("Wi-Fi", false)}${now}<p class="sheet-note">No networks found nearby.</p><div class="sheet-actions">${again}</div></div>`;
+  }
+  const pages = Math.max(1, Math.ceil(w.networks.length / WIFI_PAGE));
+  const page = Math.min(Math.max(0, w.page | 0), pages - 1);
+  const list = w.networks.slice(page * WIFI_PAGE, page * WIFI_PAGE + WIFI_PAGE).map((n, j) => {
+    const i = page * WIFI_PAGE + j;
+    const tag = n.current ? "On now" : n.enterprise ? "Can't join from the wall" : n.saved ? "Saved" : n.secure ? "Password" : "Open";
+    const off = n.current || n.enterprise;
+    return `<button type="button" class="btn place-pick wifi-pick" data-wifi-pick="${i}"${off ? ` aria-disabled="true"` : ""}>` +
+      `<span class="wifi-name">${esc(n.ssid)}</span><span class="wifi-meta">${tag} \u00b7 ${signalWord(n.signal)}</span></button>`;
+  }).join("");
+  const bar = pages > 1
+    ? `<div class="usb-pages"><button type="button" class="btn usb-arrow" data-wifi="prev" aria-label="Previous page"${page === 0 ? " disabled" : ""}>\u2039</button><span class="usb-page">Page ${page + 1} of ${pages}</span><button type="button" class="btn usb-arrow" data-wifi="next" aria-label="Next page"${page === pages - 1 ? " disabled" : ""}>\u203a</button></div>`
+    : `<div class="usb-pages"></div>`;
+  return `<div class="sheet wifi-sheet">${head("Wi-Fi", false)}${now}<div class="place-list">${list}</div><div class="usb-foot">${bar}<div class="usb-acts">${again}</div></div></div>`;
+}
+
+/** The Settings line's words: the network the wall is on, "Not on Wi-Fi", or "Joining..." while a join runs. */
+export function wifiLabel(info) {
+  if (!info) return "";
+  if (info.busy) return "Joining...";
+  if (info.available === false) return "No Wi-Fi on the wall";
+  return typeof info.current === "string" && info.current ? info.current : "Not on Wi-Fi";
+}
+
 export function renderSettings(settings, status, tab) {
   const s = settings;
   const week = status.week || {};
-  const shown = settingsTab(tab);
+  // With Meals off, its tab goes too, and the screensaver's Weather and Meals rows follow their sections.
+  const tabs = SETTINGS_TABS.filter((t) => t.key !== "meals" || sectionShown(s, "meals"));
+  const picked = settingsTab(tab);
+  const shown = tabs.some((t) => t.key === picked) ? picked : tabs[0].key;
+  const sectionHint = { photos: "the slideshow keeps running", house: "once a thermostat or light is set up" };
   const photoCount = (n) => { const k = Number(n) || 0; return k === 0 ? "None on the wall yet" : k === 1 ? "1 on the wall" : `${k} on the wall`; };
   const groups = {
     screensaver:
       `<section><h2>Screensaver</h2>` +
-      row("Weather", toggle("screensaver.weather", s.screensaver.weather, "Weather")) +
+      (sectionShown(s, "weather") ? row("Weather", toggle("screensaver.weather", s.screensaver.weather, "Weather")) : "") +
       row("Time and date", toggle("screensaver.clock", s.screensaver.clock, "Time and date")) +
       row("Upcoming events", toggle("screensaver.events", s.screensaver.events, "Upcoming events")) +
-      row("Meals", toggle("screensaver.meals", s.screensaver.meals !== false, "Meals"), "today's, until their time") +
+      (sectionShown(s, "meals") ? row("Meals", toggle("screensaver.meals", s.screensaver.meals !== false, "Meals"), "today's, until their time") : "") +
       row("Start after", stepper("idleSeconds", s.idleSeconds, 60, 3600, 60, `${Math.round(s.idleSeconds / 60)} min`), "with no touch") +
       `</section>`,
     calendar:
@@ -1689,19 +2022,27 @@ export function renderSettings(settings, status, tab) {
       `<section><h2>Home</h2>` +
       row("Town", `<button type="button" class="btn set-home" data-home-open>${esc(homeLabel(s.home))} \u203a</button>`, "the weather and address search use it") +
       `</section>` +
+      (status.wifi ? `<section><h2>Wi-Fi</h2>` +
+        row("Network", `<button type="button" class="btn set-home" data-wifi-open${status.wifi.available === false ? " disabled" : ""}>${esc(wifiLabel(status.wifi))} \u203a</button>`, "the wall's connection to the internet") +
+        `</section>` : "") +
       `<section><h2>Text</h2>` +
       row("Text size", seg("textSize", s.textSize, [["small", "Small"], ["medium", "Medium"], ["large", "Large"]])) +
-      row("Holiday themes", toggle("themes", s.themes !== false, "Holiday themes"), "on Calendar and Meals, by date") +
+      row("Holiday themes", toggle("themes", s.themes !== false, "Holiday themes"), "on Calendar, Meals, Apps and Weather, by date") +
       `</section>` +
       `<section><h2>Status</h2>` +
       row("Calendar", `<div class="set-read"><span class="set-fixed">${esc(calendarStatus(week))}</span><button type="button" class="btn set-readnow" data-read-now${status.readingNow ? " disabled" : ""}>${status.readingNow ? "Checking\u2026" : "Check now"}</button></div>`) +
       row("Photos", `<span class="set-fixed">${photoCount(status.photos)}</span>`) +
       row("Settings", `<span class="set-fixed">${status.persistent ? "Kept when the wall restarts" : "Lost when the wall restarts"}</span>`) +
       `</section>`,
+    // Its own tab (David, 2026-12-03): on Display it pushed Status off the screen at Large.
+    sections:
+      `<section><h2>Sections</h2>` +
+      SECTIONS.map((x) => row(x.label, toggle(`sections.${x.key}`, sectionShown(s, x.key), x.label), sectionHint[x.key] || "")).join("") +
+      `<p class="set-hint">Off takes a section off the rail and off the rest of the wall. Calendar always shows.</p></section>`,
   };
   const bar =
     `<div class="seg set-tabs" role="tablist">` +
-    SETTINGS_TABS.map((t) => `<button type="button" class="seg-btn set-tab${t.key === shown ? " on" : ""}" role="tab" data-settings-tab="${t.key}" aria-selected="${t.key === shown}">${t.label}</button>`).join("") +
+    tabs.map((t) => `<button type="button" class="seg-btn set-tab${t.key === shown ? " on" : ""}" role="tab" data-settings-tab="${t.key}" aria-selected="${t.key === shown}">${t.label}</button>`).join("") +
     `</div>`;
   return `<div class="settings">${bar}<div class="set-body">${groups[shown]}</div></div>`;
 }
@@ -1930,16 +2271,29 @@ function timePicker(add) {
 
 const KEY_ROWS = ["1234567890", "qwertyuiop", "asdfghjkl'", "zxcvbnm,.-", ":&@!?/()+#"];
 
-function keyboard(shift) {
-  const rows = KEY_ROWS.map((row, i) => {
+/*
+ * The symbols page, for the Wi-Fi password only (2026-12-02): every printable symbol a password may hold that the
+ * letters page lacks (" $ % * ; < = > [ \ ] ^ _ ` { | } ~), with the ones it has, so nothing typed needs the other page.
+ */
+const SYM_ROWS = ["1234567890", "!@#$%^&*()", "-_=+[]{};:", "'\"`~\\|<>,.", "/?"];
+
+/**
+ * The wall keyboard. `sym` is undefined on every sheet but the Wi-Fi password: there it is false (letters, with a
+ * "#+=" key by the space bar) or true (symbols, with "ABC" back to letters, and no Shift).
+ */
+function keyboard(shift, sym) {
+  const page = sym === true ? SYM_ROWS : KEY_ROWS;
+  const up = shift && sym !== true;
+  const rows = page.map((row, i) => {
     const keys = Array.from(row)
-      .map((k) => `<button type="button" class="key" data-key="${esc(k)}">${esc(shift ? k.toUpperCase() : k)}</button>`)
+      .map((k) => `<button type="button" class="key" data-key="${esc(k)}">${esc(up ? k.toUpperCase() : k)}</button>`)
       .join("");
-    const lead = i === 3 ? `<button type="button" class="key key-wide${shift ? " on" : ""}" data-key-act="shift" aria-pressed="${shift}">Shift</button>` : "";
+    const lead = i === 3 && sym !== true ? `<button type="button" class="key key-wide${shift ? " on" : ""}" data-key-act="shift" aria-pressed="${shift}">Shift</button>` : "";
     const tail = i === 3 ? `<button type="button" class="key key-wide" data-key-act="back" aria-label="Delete">&#9003;</button>` : "";
     return `<div class="key-row">${lead}${keys}${tail}</div>`;
   }).join("");
-  return `<div class="keys">${rows}<div class="key-row"><button type="button" class="key key-space" data-key-act="space">space</button></div></div>`;
+  const toggle = sym === undefined ? "" : `<button type="button" class="key key-wide" data-key-act="sym" aria-label="${sym ? "Letters" : "Symbols"}">${sym ? "ABC" : "#+="}</button>`;
+  return `<div class="keys">${rows}<div class="key-row">${toggle}<button type="button" class="key key-space" data-key-act="space">space</button></div></div>`;
 }
 
 const longDate = (ymd) => `${dayName(ymd)}, ${monthDay(ymd)}`;
@@ -2789,14 +3143,86 @@ function mealPreview(meal, head) {
   );
 }
 
+/*
+ * Links in family text (David, 2026-12-02). A link in a meal's instructions or note opens on the wall
+ * only if it is https, has no user name, password or port, and its host is on the Pi's allowlist
+ * (/api/links; src/link-sites.ts holds the same rule and the server checks again). It becomes a
+ * button naming the site, never an <a>, and its address never goes into the markup: a tap finds it
+ * again from the meal's own text by its number. Anything else stays plain text, escaped.
+ */
+const URL_IN_TEXT = /https?:\/\/[^\s<>"'`]+/gi;
+const LINK_KINDS = ["recipe", "video", "doc"];
+
+/** The site a link belongs to, or null. `sites` is [{host, kind}] from /api/links. */
+export function linkSite(value, sites) {
+  if (!Array.isArray(sites) || !sites.length) return null;
+  let u;
+  try { u = new URL(value); } catch { return null; }
+  if (u.protocol !== "https:" || u.username || u.password || u.port) return null;
+  const host = u.hostname;
+  const site = sites.find((s) => s && typeof s.host === "string" && LINK_KINDS.includes(s.kind) && (host === s.host || host.endsWith("." + s.host)));
+  return site ? { url: u.href, host: host.replace(/^www\./, ""), kind: site.kind } : null;
+}
+
+/** Text split into plain pieces and openable links: [{text} | {url, host, kind}]. */
+export function linkPieces(text, sites) {
+  const out = [];
+  const s = typeof text === "string" ? text : "";
+  let at = 0;
+  for (const m of s.matchAll(URL_IN_TEXT)) {
+    // A sentence's full stop or a closing bracket is not part of the address.
+    const raw = m[0].replace(/[.,;:!?)\]}]+$/, "");
+    const site = linkSite(raw, sites);
+    if (!site) continue;
+    if (m.index > at) out.push({ text: s.slice(at, m.index) });
+    out.push(site);
+    at = m.index + raw.length;
+  }
+  if (at < s.length) out.push({ text: s.slice(at) });
+  return out;
+}
+
+/** The nth openable link in a text, or null. */
+export function nthLink(text, sites, n) {
+  const links = linkPieces(text, sites).filter((p) => p.url);
+  return Number.isInteger(n) && n >= 0 && n < links.length ? links[n] : null;
+}
+
+const LINK_LABEL = { recipe: (h) => `Recipe on ${h}`, video: (h) => `Video on ${h}`, doc: (h) => `Doc on ${h}` };
+
+/** Escaped text with its openable links as buttons. `field` names the text for the tap ("description" or "note"). */
+export function linkedText(text, sites, field) {
+  let n = 0;
+  return linkPieces(text, sites)
+    .map((p) => (p.url ? `<button type="button" class="link-chip" data-meal-link="${n++}" data-meal-link-field="${field}">${esc(LINK_LABEL[p.kind](p.host))} &rsaquo;</button>` : esc(p.text)))
+    .join("");
+}
+
+/**
+ * The Close bar across the top of the wall while a link is open in the viewer window (David, 2026-12-02; moved to
+ * the top 2026-12-03 so the Pi's own keyboard, which comes up from the bottom, can never cover it). The page itself
+ * is a second browser window below the bar, run by the screen service; the bar is the only way out on a touch
+ * screen. `v` is {status: "opening"|"open"|"failed", host}. The host is shown, never the path.
+ *
+ * No keyboard button (David, 2026-12-03: "i do not want a keyboard button"). The Pi's own keyboard has no key to
+ * put itself away; Close puts it away with the window.
+ */
+export function renderViewerBar(v) {
+  if (!v) return "";
+  const host = v.host ? esc(v.host) : "the site";
+  const text = v.status === "failed" ? `Couldn't open ${host}. Try again in a moment.` : v.status === "opening" ? `Opening ${host}...` : `Showing ${host}`;
+  return `<div class="viewer-bar-text" aria-live="polite">${text}</div><button type="button" class="btn btn-primary viewer-close" data-viewer="close">Close</button>`;
+}
+
 /**
  * The meal sheet (David, 2026-11-19): one meal shows its details straight away; several are listed in
  * the day's order and a tap opens one. Back goes one step back, Close to the calendar. Edit and Delete
  * show once the day's meals have been read fresh and name this meal once. `meal` is {date, items,
  * index, live, step, action, scope, target, form, preview, error, busy}; `people` are the names
- * Skylight lists. Titles, instructions and notes are family text, escaped; links stay text.
+ * Skylight lists. Titles, instructions and notes are family text, escaped; a link stays text unless its site is
+ * on the wall's allowlist (`sites`, from /api/links), when it is a button that opens the page in the viewer window.
  */
-export function renderMealSheet(meal, people = []) {
+export function renderMealSheet(meal, people = [], sites = [], textSize = "medium") {
   if (!meal) return "";
   if (meal.step === "add" && meal.add) return mealAddForm(meal, people);
   if (meal.step === "add-preview" && meal.preview) return mealAddPreview(meal);
@@ -2847,9 +3273,9 @@ export function renderMealSheet(meal, people = []) {
   const repeats = item.recurring || item.repeat ? `<p class="meal-fact">${esc(describeRepeat(item.repeat, meal.date))}</p>` : "";
   const names = Array.isArray(item.profiles) ? item.profiles.filter((p) => typeof p === "string" && p) : [];
   const who = names.length ? `<p class="meal-fact">For ${esc(names.join(", "))}</p>` : "";
-  // Person-written text: escaped, shown with its line breaks, links left as plain text (never <a>).
-  const block = (label, value) =>
-    typeof value === "string" && value.trim() ? `<section class="meal-block"><h3>${label}</h3><p class="meal-text-block">${esc(value)}</p></section>` : "";
+  // Person-written text: escaped, shown with its line breaks; an allowlisted link is a button (never <a>).
+  const block = (label, value, field) =>
+    typeof value === "string" && value.trim() ? `<section class="meal-block"><h3>${label}</h3><p class="meal-text-block">${linkedText(value, sites, field)}</p></section>` : "";
   const live = liveFor(item, meal.live);
   const addBtn = `<button type="button" class="btn meal-add-other" data-meal-act="add">Add a meal</button>`;
   const actions = live
@@ -2864,8 +3290,22 @@ export function renderMealSheet(meal, people = []) {
     `<div class="sheet ${hasText ? "sheet-meal" : "sheet-small"}">${head(item.title || "", !one)}${error}` +
     `<p class="meal-fact meal-kind">${kindRow(item.category)}</p>` +
     `<p class="meal-fact">${esc(day)}</p>${repeats}${who}` +
-    `${block("Instructions", item.description)}${block("Note", item.note)}${actions}</div>`
+    `${block("Instructions", item.description, "description")}${block("Note", item.note, "note")}${actions}</div>`
   );
+}
+
+// Why a day's events could not be read, in words. Network trouble, a timeout and anything unknown read as
+// "couldn't read" (the Pi's server and this page both map them to "unavailable"), and only that can be tried
+// again; signed out or not set up stay so until someone fixes them.
+const DAY_READ_PROBLEMS = {
+  signed_out: "The calendar is signed out, so the wall can't read this day.",
+  not_configured: "The calendar isn't set up on the wall yet.",
+  not_allowed: "The wall isn't allowed to read the calendar.",
+};
+export function dayReadProblem(reason) {
+  return Object.prototype.hasOwnProperty.call(DAY_READ_PROBLEMS, reason)
+    ? { text: DAY_READ_PROBLEMS[reason], retry: false }
+    : { text: "The wall couldn't read this day. Try again.", retry: true };
 }
 
 export function renderDay(day, tz) {
@@ -2879,9 +3319,27 @@ export function renderDay(day, tz) {
   const item = typeof day.index === "number" ? items[day.index] : null;
   const title = DATE.test(day.date) ? longDate(day.date) : "";
   if (day.step === "loading") return `<div class="sheet sheet-small">${head(title, false)}<p class="sheet-note">Reading the calendar...</p></div>`;
+  // The read failed (UI review F4, 2026-12-02): only the reason, never "Nothing planned" over a grid full of
+  // events, and Try again when trying again can help.
+  if (day.step === "failed") {
+    const why = dayReadProblem(day.error);
+    return (
+      `<div class="sheet sheet-small">${head(title, false)}<div class="banner banner-bad">${esc(why.text)}</div>` +
+      (why.retry ? `<div class="sheet-actions"><button type="button" class="btn btn-primary" data-day-act="retry">Try again</button></div>` : "") + `</div>`
+    );
+  }
   if (day.step === "list" || !item) {
+    // Paged, never scrolled (ux-standards sections 4 and 10; David 2026-12-02, "yes" to paging a busy day). The
+    // page sets day.pages from measured row heights (dayPages); until it has, every row is drawn, with the page bar,
+    // so the page can measure them.
+    const measured = Array.isArray(day.pages) && day.pages.length > 0;
+    const pages = measured ? day.pages : [0];
+    const page = measured ? Math.min(Math.max(0, day.page | 0), pages.length - 1) : 0;
+    const from = measured ? pages[page] : 0;
+    const to = measured && page + 1 < pages.length ? pages[page + 1] : items.length;
     const rows = items
       .map((e, i) => {
+        if (i < from || i >= to) return "";
         const when = e.allDay ? "All day" : timeRange(e, tz);
         return (
           `<li><button type="button" class="day-row" data-day-item="${i}"${e.editable ? "" : " disabled"}><span class="row-text"><span class="ev-title">${esc(e.title)}</span>` +
@@ -2890,11 +3348,18 @@ export function renderDay(day, tz) {
         );
       })
       .join("");
+    const add = `<button type="button" class="btn btn-primary" data-day-act="add">Add an event</button>`;
+    const paged = measured ? pages.length > 1 : items.length > 1;
+    const bar = paged
+      ? `<div class="usb-pages day-pages"><button type="button" class="btn usb-arrow" data-day-page="-1" aria-label="Previous page"${page === 0 ? " disabled" : ""}>‹</button>` +
+        `<span class="usb-page" aria-live="polite">Page ${page + 1} of ${measured ? pages.length : 9}</span>` +
+        `<button type="button" class="btn usb-arrow" data-day-page="1" aria-label="Next page"${measured && page === pages.length - 1 ? " disabled" : ""}>›</button></div>`
+      : "";
     return (
       `<div class="sheet sheet-small">${head(title, false)}${error}` +
       (items.some((e) => e.editable) ? `<p class="sheet-note">Tap an event to edit or delete it.</p>` : "") +
-      (rows ? `<ul class="day-list">${rows}</ul>` : `<p class="sheet-note">Nothing planned</p>`) +
-      `<div class="sheet-actions"><button type="button" class="btn btn-primary" data-day-act="add">Add an event</button></div></div>`
+      (rows ? `<ul class="day-list"${measured ? "" : " data-measure"}>${rows}</ul>` : `<p class="sheet-note">Nothing planned</p>`) +
+      (bar ? `<div class="sheet-actions usb-foot">${bar}${add}</div></div>` : `<div class="sheet-actions">${add}</div></div>`)
     );
   }
   if (day.step === "scope") {
@@ -2925,6 +3390,30 @@ export function renderDay(day, tz) {
       : `<p class="sheet-note">This event can't be changed from here.</p>`) +
     `</div>`
   );
+}
+
+/**
+ * The day sheet's pages (David, 2026-12-02: a busy day pages, never scrolls): where each page starts, given each
+ * row's measured height (its gap included) and the room the list has. Rows fill a page in order; a page always
+ * takes at least one row, so a row taller than the room still gets a page of its own. [0] when everything fits.
+ */
+export function dayPages(heights, room) {
+  const list = Array.isArray(heights) ? heights : [];
+  const starts = [0];
+  let used = 0;
+  for (let i = 0; i < list.length; i++) {
+    const h = Math.max(0, Number(list[i]) || 0);
+    if (used > 0 && used + h > room) { starts.push(i); used = 0; }
+    used += h;
+  }
+  return starts;
+}
+
+/** The page of `pages` (from dayPages) that holds row `index`. */
+export function dayPageOf(pages, index) {
+  let p = 0;
+  for (let i = 0; i < (Array.isArray(pages) ? pages.length : 0); i++) if (pages[i] <= index) p = i;
+  return p;
 }
 
 /**
@@ -3046,7 +3535,7 @@ function tile(label, value, sub) {
 }
 
 /** The four detail tiles for a day: now's values on today, the day's on another. */
-function detailTiles(w, day, isToday) {
+function detailTiles(w, day, isToday, nowHour = null) {
   const from = windFrom(w.windDeg);
   const wind = isToday && num(w.windMph)
     ? tile("Wind", `${Math.round(w.windMph)} mph`, from ? `From the ${from}` : "")
@@ -3055,13 +3544,39 @@ function detailTiles(w, day, isToday) {
     ? tile("Feels like", deg(w.feelsF), num(day.feelsHighF) && num(day.feelsLowF) ? `High ${deg(day.feelsHighF)}, low ${deg(day.feelsLowF)}` : "")
     : tile("Feels like", num(day.feelsHighF) ? deg(day.feelsHighF) : "–", num(day.feelsLowF) ? `Low ${deg(day.feelsLowF)}` : "Not available");
   return `<section class="wx-tiles" aria-label="${isToday ? "Today" : WEEKDAY_LONG[dayOfWeek(day.date)]}, details">${[
-    !num(day.rainPct) ? tile("Chance of rain", "–", "Not available")
-      : day.rainPct < 10 ? tile("Chance of rain", "None", "Under 10%")
-      : tile("Chance of rain", `${Math.round(day.rainPct)}%`, isToday ? "Today" : "That day"),
+    rainTile(w, day, isToday, nowHour),
     wind,
     tile("UV index", num(day.uvMax) ? String(Math.round(day.uvMax)) : "–", uvWord(num(day.uvMax) ? Math.round(day.uvMax) : null) || "Not available"),
     feels,
+    humidityTile(w, day, isToday),
+    daylightTile(day),
   ].join("")}</section>`;
+}
+
+/**
+ * Chance of rain. On today it covers the hours still ahead (David, 2026-12-03: at 5 PM the tile said 99% from a
+ * wet morning beside "No rain expected"); with no hours left, the whole day's figure. Another day: the day's.
+ */
+function rainTile(w, day, isToday, nowHour) {
+  const rest = isToday ? nextHours(w, nowHour, 48).filter((h) => h.time.slice(0, 10) === day.date && num(h.rainPct)) : [];
+  const pctv = rest.length ? Math.max(...rest.map((h) => h.rainPct)) : day.rainPct;
+  const when = rest.length ? "Rest of today" : isToday ? "Today" : "That day";
+  if (!num(pctv)) return tile("Chance of rain", "–", "Not available");
+  return pctv < 10 ? tile("Chance of rain", "None", `${when}, under 10%`) : tile("Chance of rain", `${Math.round(pctv)}%`, when);
+}
+/** Humidity (David, 2026-12-03): now on today; that day's hourly average on another day. */
+function humidityTile(w, day, isToday) {
+  if (isToday && num(w.humidity)) return tile("Humidity", `${Math.round(w.humidity)}%`, "Now");
+  const vals = validHours(w).filter((h) => h.time.slice(0, 10) === day.date && num(h.humidity)).map((h) => h.humidity);
+  return vals.length ? tile("Humidity", `${Math.round(vals.reduce((a, b) => a + b, 0) / vals.length)}%`, "Average that day") : tile("Humidity", "–", "Not available");
+}
+/** Daylight (David, 2026-12-03): how long the sun is up, with sunrise and sunset under it. */
+function daylightTile(day) {
+  if (!HHMM.test(day.sunrise || "") || !HHMM.test(day.sunset || "")) return tile("Daylight", "–", "Not available");
+  const mins = (t) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3));
+  const len = mins(day.sunset) - mins(day.sunrise);
+  if (len <= 0) return tile("Daylight", "–", "Not available");
+  return tile("Daylight", `${Math.floor(len / 60)}h ${len % 60}m`, `${clockLabel(day.sunrise)} to ${clockLabel(day.sunset)}`);
 }
 
 /*
@@ -3097,51 +3612,8 @@ export function weatherAdvice(weather, nowHour) {
   return out;
 }
 
-/*
- * The family's week in the weather (David, 2026-11-28): each timed event from now through the forecast's
- * last day, with the weather at its starting hour. The title is family-typed: escaped, never markup.
- */
-/** At most this many events are drawn; the page hides the ones that do not fit and counts them in "+N more". */
-export const EVENTS_SHOWN = 8;
 /** "6p" or "6:30a" (the calendar's short form) as "6 PM" or "6:30 AM", as on the rest of the Weather screen. */
 const clockWords = (t) => (typeof t === "string" && /[ap]$/.test(t) ? `${t.slice(0, -1)} ${t.endsWith("p") ? "PM" : "AM"}` : "");
-function hourKeyIn(iso, tz) {
-  const t = Date.parse(iso);
-  if (Number.isNaN(t)) return null;
-  try {
-    const p = Object.fromEntries(new Intl.DateTimeFormat("en-CA", { timeZone: tz || undefined, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", hourCycle: "h23" }).formatToParts(new Date(t)).map((x) => [x.type, x.value]));
-    return `${p.year}-${p.month}-${p.day}T${p.hour}`;
-  } catch {
-    return null;
-  }
-}
-export function eventsInWeather(weather, events, tz, now) {
-  const byKey = new Map(validHours(weather).map((h) => [h.time.slice(0, 13), h]));
-  const out = [];
-  for (const e of Array.isArray(events) ? events : []) {
-    if (!e || e.allDay || typeof e.start !== "string") continue;
-    const t = Date.parse(e.start);
-    if (Number.isNaN(t) || t < now) continue;
-    const key = hourKeyIn(e.start, tz);
-    const h = key && byKey.get(key);
-    if (!h) continue;
-    out.push({ t, key, title: typeof e.title === "string" ? e.title : "", when: clockWords(timeLabel(e.start, tz)), hour: h });
-  }
-  return out.sort((a, b) => a.t - b.t);
-}
-function eventsCard(rows, today) {
-  const shown = rows.slice(0, EVENTS_SHOWN);
-  const extra = rows.length - shown.length;
-  const body = shown.length
-    ? shown.map((r) => {
-      const d = r.key.slice(0, 10);
-      const wet = num(r.hour.rainPct) && r.hour.rainPct >= RAIN_LIKELY;
-      return `<li class="wx-ev${wet ? " wet" : ""}"><span class="wx-evday">${d === today ? "Today" : dayName(d)}</span><span class="wx-evtime">${esc(r.when)}</span><span class="wx-evtitle">${esc(r.title)}</span>${weatherIcon({ kind: r.hour.kind })}<span class="wx-evtemp">${deg(r.hour.tempF)}</span><span class="wx-rain">${rainText(r.hour.rainPct)}</span></li>`;
-    }).join("") + `<li class="wx-evmore"${extra > 0 ? "" : " hidden"}>+${extra} more</li>`
-    : `<li class="wx-none">No timed events in the next 7 days.</li>`;
-  return `<section class="wx-events"><h2>Your week in the weather</h2><ul data-total="${rows.length}">${body}</ul></section>`;
-}
-
 /* Alerts from the National Weather Service: a strip across the top, in warning colours (an exception). */
 function alertsStrip(alerts, tz, today) {
   const list = (Array.isArray(alerts) ? alerts : []).filter((a) => a && typeof a.event === "string" && a.event);
@@ -3235,12 +3707,12 @@ export function hourPoints(temps) {
   const lo = Math.min(...temps), hi = Math.max(...temps), span = Math.max(1, hi - lo);
   return temps.map((t, i) => ({ x: ((i + 0.5) / temps.length) * 100, y: 95 - ((t - lo) / span) * 90 }));
 }
-function hourChart(hours, isToday) {
+function hourChart(hours, isToday, theme = null) {
   const pts = hourPoints(hours.map((h) => h.tempF));
   const line = pts.map((p) => `${p.x.toFixed(2)},${p.y.toFixed(2)}`).join(" ");
   const first = hours[0] ? hours[0].time.slice(0, 10) : "";
   const nextAt = isToday ? hours.findIndex((h) => h.time.slice(0, 10) !== first) : -1;
-  const cols = hours.map((h, i) => `<div class="wx-hour${i === nextAt ? " wx-next" : ""}">${nextAt >= 0 ? `<div class="wx-hday">${i === nextAt ? "Tomorrow" : ""}</div>` : ""}<div class="wx-hlabel">${isToday && i === 0 ? "Now" : hourLabel(h.time)}</div>${weatherIcon({ kind: h.kind })}</div>`).join("");
+  const cols = hours.map((h, i) => `<div class="wx-hour${i === nextAt ? " wx-next" : ""}">${nextAt >= 0 ? `<div class="wx-hday">${i === nextAt ? "Tomorrow" : ""}</div>` : ""}<div class="wx-hlabel">${isToday && i === 0 ? "Now" : hourLabel(h.time)}</div>${weatherIcon({ kind: h.kind }, theme)}</div>`).join("");
   const temps = hours.map((h, i) => `<span class="wx-htemp" style="left:${pts[i].x.toFixed(2)}%;top:${pts[i].y.toFixed(2)}%">${deg(h.tempF)}</span>`).join("");
   const rain = hours.map((h) => {
     const p = num(h.rainPct) ? Math.max(0, Math.min(100, h.rainPct)) : 0;
@@ -3254,7 +3726,12 @@ function hourChart(hours, isToday) {
  * The Weather screen. `selected` is the day tapped (YYYY-MM-DD) or null for today; `nowHour` is the
  * place's current "YYYY-MM-DDTHH".
  */
-export function renderWeather(weather, { selected = null, nowHour = null, events = [], tz = null, now = Date.now() } = {}) {
+export function renderWeather(weather, { selected = null, nowHour = null, tz = null, theme = null, scene = null } = {}) {
+  // A holiday (David, 2026-12-03): `theme` adds its touches to every icon here; `scene` is the holiday's own day,
+  // whose wide picture sits beside the detail tiles. Both are fixed keys, checked against the lists.
+  const th = theme && BADGES[theme.key || theme] ? theme : null;
+  const sc = scene && BADGES[scene] ? scene : null;
+  const icon = (d) => weatherIcon(d, th);
   if (!weather || !num(weather.tempF)) return `<div class="empty">Reading the weather...</div>`;
   const days = (Array.isArray(weather.days) ? weather.days : []).filter((d) => d && typeof d.date === "string" && DATE.test(d.date) && WEATHER_ICONS[d.kind] && num(d.highF) && num(d.lowF)).slice(0, 7);
   const today = days[0] ? days[0].date : null;
@@ -3265,7 +3742,7 @@ export function renderWeather(weather, { selected = null, nowHour = null, events
   const say = weatherSummary(weather, nowHour);
   const tips = weatherAdvice(weather, nowHour);
   const nowCard = `<section class="wx-now" data-sky="${skyGroup(weather.kind)}">
-    <div class="wx-now-main">${weatherIcon({ kind: weather.kind })}<div class="wx-now-temp">${deg(weather.tempF)}</div>
+    <div class="wx-now-main">${icon({ kind: weather.kind })}<div class="wx-now-temp">${deg(weather.tempF)}</div>
       <div class="wx-now-side"><div class="wx-now-word">${esc(word || "")}</div><div class="wx-now-range">H: ${deg(weather.highF)}&ensp;L: ${deg(weather.lowF)}</div>
       ${num(weather.feelsF) ? `<div class="wx-now-line">Feels like ${deg(weather.feelsF)}</div>` : ""}</div></div>
     ${say.length ? `<p class="wx-say">${say.map(esc).join(" ")}</p>` : ""}
@@ -3275,9 +3752,7 @@ export function renderWeather(weather, { selected = null, nowHour = null, events
 
   const hours = sel ? hoursFor(weather, sel.date, isToday, nowHour) : [];
   const title = !sel ? "By the hour" : isToday ? "Today, by the hour" : `${WEEKDAY_LONG[dayOfWeek(sel.date)]}, ${monthDay(sel.date)}, by the hour`;
-  const sun = sel && (HHMM.test(sel.sunrise || "") || HHMM.test(sel.sunset || ""))
-    ? `<span class="wx-sun">Sunrise ${clockLabel(sel.sunrise)}&ensp;Sunset ${clockLabel(sel.sunset)}</span>` : "";
-  const hourly = `<section class="wx-hours"><div class="wx-hhead"><h2>${esc(title)}${isToday ? `<span class="wx-hint">Tap a day below for its hours</span>` : ""}</h2>${sun}</div>${hours.length ? hourChart(hours, isToday) : `<div class="wx-none">No hours for this day.</div>`}</section>`;
+  const hourly = `<section class="wx-hours"><div class="wx-hhead"><h2>${esc(title)}${isToday ? `<span class="wx-hint">Tap a day below for its hours</span>` : ""}</h2></div>${hours.length ? hourChart(hours, isToday, th) : `<div class="wx-none">No hours for this day.</div>`}</section>`;
 
   const lo = Math.min(...days.map((d) => d.lowF)), hi = Math.max(...days.map((d) => d.highF));
   const span = Math.max(1, hi - lo);
@@ -3286,13 +3761,214 @@ export function renderWeather(weather, { selected = null, nowHour = null, events
     const on = sel && d.date === sel.date;
     return `<button type="button" class="wx-day${on ? " on" : ""}" data-wx-day="${d.date}" aria-pressed="${on ? "true" : "false"}">
       <span class="wx-dhead"><span class="wx-dname">${d.date === today ? "Today" : dayName(d.date)}</span> <span class="wx-ddate">${monthDay(d.date)}</span></span>
-      ${weatherIcon(d)}<span class="wx-drange"><b>${deg(d.highF)}</b> ${deg(d.lowF)}</span>
+      ${icon(d)}<span class="wx-drange"><b>${deg(d.highF)}</b> ${deg(d.lowF)}</span>
       <span class="wx-bar" aria-hidden="true"><span style="left:${left.toFixed(1)}%;width:${Math.min(width, 100 - left).toFixed(1)}%"></span></span>
       <span class="wx-rain">${rainText(d.rainPct)}</span></button>`;
   }).join("");
   const week = days.length ? `<section class="wx-days">${cards}</section>` : "";
-  const evs = eventsCard(eventsInWeather(weather, events, tz || weather.tz, now), today);
 
   const strip = alertsStrip(weather.alerts, tz || weather.tz, today);
-  return `<div class="weather${strip ? " has-alerts" : ""}">${strip}${nowCard}${hourly}${week}<div class="wx-bottom">${evs}${sel ? detailTiles(weather, sel, isToday) : ""}</div></div>`;
+  return `<div class="weather${strip ? " has-alerts" : ""}">${strip}${nowCard}${hourly}${week}${sel || sc ? `<div class="wx-bottom${sc ? " has-scene" : ""}">${sel ? detailTiles(weather, sel, isToday, nowHour) : ""}${sc ? `<div class="wx-scene" data-scene="${sc}" style="background-image:url(/themes/${sc}-day.svg)" aria-hidden="true"></div>` : ""}</div>` : ""}</div>`;
+}
+
+// ---- Home: thermostats and lights (David, 2026-12-02, Phase 1) ----
+// A switch, a set point, Eco or a fan timer applies on one tap, with no preview (David: "Direct tap, no preview"): these
+// reach only the family's own devices and the next tap undoes them. ux-standards section 7 says so.
+// Names come from Google Home and Smart Life, typed by the family: escaped like any family text.
+
+const HOUSE_MODE_WORDS = { heat: "Heat", cool: "Cool", heatcool: "Heat · Cool", off: "Off" };
+const HOUSE_KEY = /^[0-9a-f]{16}$/;
+const houseNum = (v) => typeof v === "number" && Number.isFinite(v);
+
+/** Degrees as the thermostat shows them: whole in °F, halves in °C. */
+export function houseDeg(value, scale) {
+  if (!houseNum(value)) return "–";
+  const text = scale === "C" ? (Math.round(value * 2) / 2).toFixed(value % 1 === 0 ? 0 : 1) : String(Math.round(value));
+  return `${text}°`;
+}
+
+/**
+ * What a thermostat is doing now, as one word and its colour role: "heat" (warm, the system is heating),
+ * "cool" (cooling), "idle" (on and waiting), "quiet" (off, Eco or offline). Warm is its own colour role
+ * (ux-standards section 9, David 2026-12-02): it means heat running or a light on, nothing else.
+ */
+/** Line icons for the House screen, drawn like the rail's (stroke, currentColor). Decorative: the words beside them say it. */
+const HOUSE_ICONS = {
+  bulb: "M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2V17h5v-1.1c0-.8.4-1.5 1-2A6 6 0 0 0 12 3Z",
+  flame: "M12 3c1 3 4.5 5 4.5 9.5a4.5 4.5 0 0 1-9 0c0-2 1-3.5 2-4.5.3 1.5 1 2.5 2 3 0-3 .5-5.5.5-8Z",
+  snow: "M12 2v20M3.3 7l17.4 10M3.3 17 20.7 7M9.5 4 12 5.5 14.5 4M9.5 20 12 18.5 14.5 20",
+  leaf: "M5 19C5 11 10 6 19 5c0 9-5 14-13 14ZM5 19l7-7",
+  fan: "M12 12c0-3 1-6 4-6s3 4 0 5-4 1-4 1Zm0 0c-2.6 1.5-5.6 2.2-7.1-.4s1.8-4.6 3.6-2.3S12 12 12 12Zm0 0c2.6 1.5 4.7 3.8 3.2 6.4s-4.9.6-4.2-2.2S12 12 12 12Z",
+  plug: "M9 2v5M15 2v5M6 7h12v3a6 6 0 0 1-12 0V7ZM12 16v6",
+  minus: "M5 12h14",
+  plus: "M12 5v14M5 12h14",
+};
+const houseIcon = (name, cls = "house-icon") => `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true"><path d="${HOUSE_ICONS[name]}"/></svg>`;
+
+export function thermostatStatus(t) {
+  if (!t.online) return { word: "Offline", kind: "quiet" };
+  if (t.mode === "off") return { word: "Off", kind: "quiet" };
+  if (t.hvac === "heating") return { word: "Heating", kind: "heat" };
+  if (t.hvac === "cooling") return { word: "Cooling", kind: "cool" };
+  if (t.eco) return { word: "Eco", kind: "quiet" };
+  return { word: "Idle", kind: "idle" };
+}
+
+const SECTION_WORDS = {
+  thermostats: {
+    signed_out: "The thermostats are signed out. Connect Nest again on the setup page.",
+    unavailable: "Couldn't reach the thermostats just now.",
+    rate_limited: "Google asked the wall to slow down. Try again in a minute.",
+    busy: "Couldn't reach the thermostats just now.",
+  },
+  lights: {
+    signed_out: "Smart Life turned down the wall's keys. Save them again on the setup page.",
+    unavailable: "Couldn't reach the lights just now.",
+    rate_limited: "Couldn't reach the lights just now.",
+    busy: "The lights have reached today's limit on the free plan. They come back tomorrow.",
+  },
+};
+
+/** − 68° +: the set point the family changes, as the biggest thing on the card. */
+function houseSetpoint(t, which, pending, small) {
+  const value = pending && houseNum(pending[which]) ? pending[which] : t[which];
+  const label = which === "heat" ? "Heat to" : "Cool to";
+  const at = (by) => Math.min(t.max, Math.max(t.min, (houseNum(value) ? value : t.min) + by));
+  const canDown = houseNum(value) && value > t.min;
+  const canUp = houseNum(value) && value < t.max;
+  const btn = (by, sign, can) =>
+    `<button type="button" class="house-step" data-house-set="${which}" data-house-key="${t.key}" data-house-to="${at(by)}" aria-label="${label} ${houseDeg(at(by), t.scale)}"${can ? "" : " disabled"}>${houseIcon(sign, "house-step-icon")}</button>`;
+  return `<div class="house-set${small ? " house-set-pair" : ""}">${small ? `<span class="field-label">${which === "heat" ? "Heat" : "Cool"}</span>` : ""}` +
+    `<div class="house-dial">${btn(-t.step, "minus", canDown)}<span class="house-target">${houseDeg(value, t.scale)}</span>${btn(t.step, "plus", canUp)}</div></div>`;
+}
+
+/** "Until 10:52 PM" for a fan timer, in the household's zone. */
+function houseUntil(ms, tz) {
+  const d = new Date(ms);
+  try {
+    return new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit", timeZone: tz || undefined }).format(d);
+  } catch {
+    return new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit" }).format(d);
+  }
+}
+
+const FAN_CHOICES = [[15, "15 min"], [30, "30 min"], [60, "1 hour"]];
+
+/** The chip in a thermostat's corner: a pill with an icon only while it is heating or cooling; otherwise quiet words. */
+function houseStatusChip(status) {
+  if (status.kind === "heat") return `<span class="house-status house-status-heat">${houseIcon("flame")}${status.word}</span>`;
+  if (status.kind === "cool") return `<span class="house-status house-status-cool">${houseIcon("snow")}${status.word}</span>`;
+  if (status.word === "Eco") return `<span class="house-status-quiet">${houseIcon("leaf")}Eco</span>`;
+  return `<span class="house-status-quiet">${status.word}</span>`;
+}
+
+/**
+ * A thermostat: the set point and Inside are the card; Mode, Eco and the fan sit behind More (David, 2026-12-03),
+ * because they change rarely. Closed, one line says how they stand ("Heat · Fan until 8:27 AM").
+ * `opts.open` is the key of the one card whose More is open.
+ */
+function thermostatCard(t, pending, opts) {
+  const p = pending && pending.key === t.key ? pending : null;
+  const status = thermostatStatus(t);
+  const head = `<div class="house-head"><h3>${esc(t.label)}</h3>${houseStatusChip(status)}</div>`;
+  const inside = `<p class="house-inside">Inside ${houseDeg(t.ambient, t.scale)}${houseNum(t.humidity) ? ` · Humidity ${Math.round(t.humidity)}%` : ""}</p>`;
+  if (!t.online) return `<section class="house-card house-thermo" data-house-card="${t.key}">${head}${inside}<p class="house-note">The wall can't reach this thermostat. Check it in the Google Home app.</p></section>`;
+  const mode = p && p.mode ? p.mode : t.mode;
+  const eco = p && typeof p.eco === "boolean" ? p.eco : t.eco;
+  let hero;
+  if (p && p.mode && p.mode !== t.mode && p.mode !== "off") hero = `<p class="house-hero-note">Changing the mode…</p>`;
+  else if (mode === "off") hero = `<p class="house-hero-word">Off</p>`;
+  else if (eco) {
+    const range = houseNum(t.ecoHeat) || houseNum(t.ecoCool)
+      ? `<span class="house-eco-range">Keeps ${[houseNum(t.ecoHeat) ? `above ${houseDeg(t.ecoHeat, t.scale)}` : "", houseNum(t.ecoCool) ? `below ${houseDeg(t.ecoCool, t.scale)}` : ""].filter(Boolean).join(" and ")}</span>`
+      : "";
+    hero = `<p class="house-hero-word">Eco${range}</p>`;
+  } else if (mode === "heat") hero = houseSetpoint(t, "heat", p, false);
+  else if (mode === "cool") hero = houseSetpoint(t, "cool", p, false);
+  else if (mode === "heatcool") hero = `<div class="house-pair">${houseSetpoint(t, "heat", p, true)}${houseSetpoint(t, "cool", p, true)}</div>`;
+  else hero = "";
+  const now = opts.now || Date.now();
+  const until = t.fan ? (p && p.fan !== undefined ? (p.fan === 0 ? null : now + p.fan * 60000) : t.fanUntil) : null;
+  const fanOn = !!until && until > now;
+  const open = opts.open === t.key;
+  const more = `<button type="button" class="seg-btn house-more" data-house-more="${open ? "close" : "open"}" data-house-key="${t.key}" aria-expanded="${open}">${open ? "Less" : "More"}</button>`;
+  if (!open) {
+    const bits = [mode ? HOUSE_MODE_WORDS[mode] : "", t.canEco ? (eco ? "Eco on" : "") : "", fanOn ? `Fan until ${houseUntil(until, opts.tz)}` : ""].filter(Boolean);
+    return `<section class="house-card house-thermo${p ? " house-busy" : ""}" data-house-card="${t.key}">${head}<div class="house-hero">${hero}${inside}</div>` +
+      `<div class="house-summary"><span class="house-summary-text">${bits.join(" · ")}</span>${more}</div></section>`;
+  }
+  // Each row is [label, control]; Less sits at the end of the last row, so opening adds no row of its own.
+  const rows = [];
+  if (t.modes.length) rows.push(["Mode", `<div class="seg" role="group" aria-label="Mode">${t.modes.map((m) => segBtn(`data-house-mode="${m}" data-house-key="${t.key}"`, m === mode, HOUSE_MODE_WORDS[m])).join("")}</div>`]);
+  if (t.canEco) rows.push(["Eco", `<div class="seg" role="group" aria-label="Eco">${segBtn(`data-house-eco="off" data-house-key="${t.key}"`, !eco, "Off")}${segBtn(`data-house-eco="on" data-house-key="${t.key}"`, eco, "On")}</div>`]);
+  if (t.fan) {
+    rows.push(fanOn
+      ? ["Fan", `<div class="house-fan-on"><span class="house-fan-until">On until ${houseUntil(until, opts.tz)}</span><button type="button" class="seg-btn house-stop" data-house-fan="0" data-house-key="${t.key}">Stop</button></div>`]
+      : ["Run the fan", `<div class="seg" role="group" aria-label="Run the fan">${FAN_CHOICES.map(([m, w]) => segBtn(`data-house-fan="${m}" data-house-key="${t.key}"`, false, w)).join("")}</div>`]);
+  }
+  if (!rows.length) rows.push(["", ""]);
+  const body = rows.map(([label, control], i) =>
+    `<div class="house-row"><span class="field-label">${label}</span><div class="house-row-end">${control}${i === rows.length - 1 ? more : ""}</div></div>`).join("");
+  return `<section class="house-card house-thermo house-open${p ? " house-busy" : ""}" data-house-card="${t.key}">${head}<div class="house-hero">${hero}${inside}</div>` +
+    `<div class="house-controls">${body}</div></section>`;
+}
+
+/**
+ * A light or plug is one big tile: tap anywhere to switch it. Icon, name and state stacked, so a few devices
+ * fill the screen's lower half. Warm when on; offline ones are quiet and go last. Plugs (Tuya's socket and
+ * power-strip types, unless named for a light) get a plug icon; everything else a bulb.
+ */
+function lightCard(d, pending) {
+  const p = pending && pending.key === d.key ? pending : null;
+  const on = p ? p.on : d.on;
+  const icon = d.kind === "plug" ? "plug" : "bulb";
+  const name = `<span class="house-light-name">${esc(d.label)}</span>`;
+  if (!d.online) return `<section class="house-card house-light house-offline" data-house-card="${d.key}"><span class="house-light-main">${houseIcon(icon)}${name}</span><span class="house-light-state house-off">Offline</span></section>`;
+  if (!d.canSwitch) return `<section class="house-card house-light house-offline" data-house-card="${d.key}"><span class="house-light-main">${houseIcon(icon)}${name}</span><span class="house-light-state">Can't be switched here</span></section>`;
+  const next = on === true ? "off" : "on";
+  return `<button type="button" class="house-card house-light house-light-btn${on === true ? " house-light-on" : ""}${p ? " house-busy" : ""}" data-house-card="${d.key}" data-house-light="${next}" data-house-key="${d.key}" aria-pressed="${on === true}" aria-label="${esc(d.label)}: ${on === true ? "on, tap to turn off" : on === false ? "off, tap to turn on" : "tap to turn on"}">` +
+    `<span class="house-light-main">${houseIcon(icon)}${name}</span><span class="house-light-state">${on === true ? "On" : on === false ? "Off" : "–"}</span></button>`;
+}
+
+/** Lights that can be switched first, in Smart Life's order; offline or unswitchable ones after. */
+const houseLightOrder = (devices) => [...devices.filter((d) => d.online && d.canSwitch), ...devices.filter((d) => !(d.online && d.canSwitch))];
+
+/**
+ * The House screen. `read` is the Pi's answer from /api/control: { ok, data } or { ok: false, reason }.
+ * `pending` is the one change waiting for its answer: { key, heat?, cool?, mode?, eco?, fan?, on? }.
+ * `opts` is { tz, now, open }: the household's zone and the time, for when a fan timer ends, and the key of the
+ * thermostat whose More is open.
+ * A section that is not set up is left out; a section that could not be read says only that, with Try again.
+ */
+export function renderHouse(read, pending = null, opts = {}) {
+  if (!read) return `<div class="empty">Reading the thermostats and lights...</div>`;
+  if (read.ok !== true || !read.data) return `<div class="empty house-failed"><p>Couldn't reach the thermostats and lights just now.</p><button type="button" class="btn btn-primary" data-house-retry>Try again</button></div>`;
+  const { nest, lights } = read.data;
+  const parts = [];
+  for (const [kind, section, title] of [["thermostats", nest, "Heating and cooling"], ["lights", lights, "Lights and plugs"]]) {
+    if (!section || section.state === "not_set_up") continue;
+    const items = kind === "thermostats" ? section.thermostats : section.devices;
+    let body;
+    if (section.state !== "ok") body = `<div class="house-failed"><p>${SECTION_WORDS[kind][section.state] || SECTION_WORDS[kind].unavailable}</p><button type="button" class="btn btn-primary" data-house-retry>Try again</button></div>`;
+    else if (!items.length) body = `<p class="house-note">${kind === "thermostats" ? "No thermostats found in Google Home." : "No lights or plugs found in Smart Life."}</p>`;
+    else body = `<div class="house-grid house-grid-${kind}">${(kind === "lights" ? houseLightOrder(items) : items).filter((x) => HOUSE_KEY.test(x.key)).map((x) => (kind === "thermostats" ? thermostatCard(x, pending, opts) : lightCard(x, pending))).join("")}</div>`;
+    parts.push(`<section class="house-section house-section-${kind}"><h2>${title}</h2>${body}</section>`);
+  }
+  if (!parts.length) return `<div class="empty">Nothing is set up yet.</div>`;
+  return `<div class="house">${parts.join("")}</div>`;
+}
+
+const MONTHS_SHORT = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+/** The row under the header: a warning before the lights' free plan ends. Fixed words, the date as "Jan 2". */
+export function houseBanner(read) {
+  const l = read && read.ok && read.data && read.data.lights;
+  if (!l || !l.renewSoon || typeof l.renewBy !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(l.renewBy)) return "";
+  const [, m, d] = l.renewBy.split("-").map(Number);
+  return `<div class="banner banner-stale">Light control stops on ${MONTHS_SHORT[m - 1]} ${d} unless the free plan is renewed on the Tuya site.</div>`;
+}
+
+/** True when the wall has anything to show on Home: the rail button shows only then (ux-standards section 10, Off). */
+export function houseSetUp(read) {
+  if (!read || read.ok !== true || !read.data) return false;
+  return (read.data.nest && read.data.nest.state !== "not_set_up") || (read.data.lights && read.data.lights.state !== "not_set_up");
 }

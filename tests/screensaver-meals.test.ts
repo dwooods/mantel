@@ -61,6 +61,12 @@ describe("the screensaver box", () => {
     expect(html.indexOf("Practice")).toBeGreaterThan(-1);
     expect(html.indexOf("Practice")).toBeLessThan(html.indexOf("up-meal"));
   });
+  it("an event's time reads as the rest of the wall writes it, \"3 PM\" and \"4:30 PM\", not \"3p\" (David, 2026-12-02)", () => {
+    const half = { ...ev, title: "Game", start: "2026-11-22T16:30:00-08:00", end: "2026-11-22T18:00:00-08:00" };
+    const html = R.renderUpcoming(data([], [ev, half]), at("13:00"));
+    expect(html).toContain('<span class="up-time">3 PM</span><span class="up-title">Practice</span>');
+    expect(html).toContain('<span class="up-time">4:30 PM</span><span class="up-title">Game</span>');
+  });
   it("no meals when the switch is off, and none after the time (household clock)", () => {
     expect(R.renderUpcoming(both, at("13:00"), { events: true, meals: false, shown: ALL, times: T })).not.toContain("up-meal");
     expect(R.renderUpcoming(both, at("20:00"), { events: true, meals: true, shown: ALL, times: T })).not.toContain("up-meal");

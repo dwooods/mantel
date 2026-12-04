@@ -13,6 +13,7 @@
  * - The page is static HTML with no script; a strict CSP keeps it that way. Referrer-Policy is
  *   same-origin (nothing goes to other sites; the outbound link also has noreferrer).
  */
+import { PAGE_STYLE } from "./page-style";
 import type { Env } from "./env";
 import { sessionFor } from "./session";
 
@@ -24,14 +25,15 @@ const HEADERS: Record<string, string> = {
   // "same-origin", not "no-referrer": with no-referrer browsers send "Origin: null" on form POSTs, which the Origin check must refuse.
   "Referrer-Policy": "same-origin",
   "X-Content-Type-Options": "nosniff",
-  "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+  "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; font-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
 };
 
 const escape = (text: string): string =>
   text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 
+// The same look as the phone's Add event page (worker/page-style.ts): David, 2026-12-02, "are you fixing this one as well".
 function page(status: number, body: string): Response {
-  const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Mantel sign-in</title><style>body{font:16px/1.5 system-ui,sans-serif;max-width:34rem;margin:2rem auto;padding:0 1rem}input[type=password]{display:block;width:100%;box-sizing:border-box;padding:.5rem;margin:.5rem 0}button{padding:.5rem 1rem}.note{color:#555}.check{display:block;margin:.4rem 0}.check input{margin:0 .5rem 0 0}fieldset{border:0;padding:0;margin:.5rem 0 1rem}</style></head><body><h1>Skylight sign-in</h1>${body}</body></html>`;
+  const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Mantel sign-in</title><style>${PAGE_STYLE}ol{padding-left:1.3rem}.status{display:flex;align-items:center;gap:.5em;font-weight:700;margin:.2rem 0 .2rem}.status::before{content:"";width:.7em;height:.7em;border-radius:50%;background:var(--status,var(--soft))}.status.ok{--status:var(--accent)}.status.warn{--status:var(--bad)}main>h2{margin-top:1.8rem}li{margin:.4rem 0}code{font-size:.9em;overflow-wrap:anywhere}a{color:var(--accent);font-weight:700}</style></head><body><main><h1>Skylight sign-in</h1>${body}</main></body></html>`;
   return new Response(html, { status, headers: HEADERS });
 }
 
@@ -45,21 +47,21 @@ const MESSAGES: Record<string, string> = {
 };
 
 function statusBlock(signedIn: boolean, expired: boolean): string {
-  if (!signedIn) return "<p><strong>Signed out.</strong> Mantel has no Skylight sign-in.</p>";
+  if (!signedIn) return `<p class="status warn">Signed out</p><p>Mantel has no Skylight sign-in.</p>`;
   return expired
-    ? "<p><strong>Signed in, token expired.</strong> It refreshes itself on the next read; sign in again only if reads fail.</p>"
-    : "<p><strong>Signed in.</strong></p>";
+    ? `<p class="status warn">Signed in, token expired</p><p class="note">It refreshes itself on the next read; sign in again only if reads fail.</p>`
+    : `<p class="status ok">Signed in</p>`;
 }
 
-const startForm =
-  `<p>Do this in a desktop browser, in two tabs of the same browser. It takes a few minutes and you only need to do it once.</p>` +
-  `<form method="post" action="/app/setup/skylight/begin"><button type="submit">Start sign-in</button></form>`;
+const startForm = (again: boolean) =>
+  `<div class="card"><h2>${again ? "Sign in again" : "Sign in"}</h2><p>${again ? "Only needed if Mantel says it is signed out, or reads keep failing. " : ""}Do this in a desktop browser, in two tabs of the same browser. It takes a few minutes${again ? "." : " and you only need to do it once."}</p>` +
+  `<form method="post" action="/app/setup/skylight/begin"><button type="submit" class="btn">Start sign-in</button></form></div>`;
 
 const pasteForm = (loginUrl: string) =>
   `<p>Use a desktop browser. The Skylight phone app is not involved. This page and the Skylight page are both web pages; keep them in two tabs of the same browser.</p>` +
   `<ol><li><a href="${escape(loginUrl)}" target="_blank" rel="noopener noreferrer">Open Skylight and sign in</a> (opens a new tab). Sign in with the account you use for Skylight.</li>` +
   `<li>Skylight then loads a page at an address starting <code>https://ourskylight.com/welcome?code=</code>. If you were already signed in to Skylight in this browser it may skip the sign-in screen, and it may move on to its main page so fast that the address bar no longer shows it. If the address bar still shows it, click it, select all and copy. If not, open your browser history (Cmd-Y on a Mac, Ctrl-H on Windows), search for <code>welcome?code</code>, and right-click the newest Skylight entry, dated today and at the top of the list. Choose Copy link address. Older entries are earlier, used sign-ins and will not work.</li><li>Come back to this tab, paste into the field below (it is hidden as dots), and press Finish sign-in.</li></ol>` +
-  `<form method="post" action="/app/setup/skylight/complete" autocomplete="off"><label>Address<input type="password" name="redirect" autocomplete="off" required></label><button type="submit">Finish sign-in</button></form>` +
+  `<form method="post" action="/app/setup/skylight/complete" autocomplete="off"><div class="card"><label class="field" for="redirect"><span class="field-label">Address</span></label><input type="password" id="redirect" name="redirect" autocomplete="off" required></div><button type="submit" class="btn main">Finish sign-in</button></form>` +
   `<p class="note">The address works once and expires 10 minutes after you pressed Start sign-in. If you cannot find the address, or anything fails, press Start sign-in again for a fresh one.</p>`;
 
 function sameOrigin(request: Request): boolean {
@@ -86,13 +88,15 @@ async function defaultForm(stub: NonNullable<ReturnType<typeof sessionFor>>, mes
     const state =
       defaultState === "set" ? "" : defaultState === "missing" ? `<p class="note"><strong>The saved default is gone from Skylight.</strong> Add forms open with no calendar chosen until you pick a new one.</p>` : `<p class="note">No default is set. Add forms open with no calendar chosen until you pick one.</p>`;
     const rows = choices
-      .map((c) => `<label class="check"><input type="radio" name="calendar" value="${escape(c.key)}"${c.key === defaultKey ? " checked" : ""} required>${escape(c.label)}${c.key === defaultKey ? " (default)" : ""}${c.kind === "skylight" ? ` <span class="note">Stays in Skylight only. It does not reach Google.</span>` : ""}</label>`)
+      .map((c) => `<label class="chip"><input type="radio" name="calendar" value="${escape(c.key)}"${c.kind === "skylight" ? ` data-kind="skylight"` : ""}${c.key === defaultKey ? " checked" : ""} required>${escape(c.label)}${c.key === defaultKey ? " (default)" : ""}</label>`)
       .join("");
+    const sky = choices.some((c) => c.kind === "skylight");
     return (
-      (message ? `<p><strong>${escape(message)}</strong></p>` : "") +
+      (message ? `<p class="done">${escape(message)}</p>` : "") +
       `<h2>Default calendar</h2><p>New events open on this calendar, on the wall and on the phone. Calendars you add in Skylight show up here by themselves.</p>${state}` +
       (sameLabels ? `<p class="note">Two calendars have the same name, so their rows look alike. Rename one in the Skylight app.</p>` : "") +
-      `<form method="post" action="/app/setup/skylight/default"><fieldset><legend class="note">Pick one, then Save default.</legend>${rows}</fieldset><button type="submit">Save default</button></form>`
+      `<form method="post" action="/app/setup/skylight/default"><div class="card"><fieldset><legend class="field-label">Pick one, then Save default.</legend><div class="chips">${rows}</div>` +
+      `${sky ? `<p class="note cal-note">No calendar stays in Skylight only. It does not reach Google.</p>` : ""}</fieldset></div><button type="submit" class="btn main">Save default</button></form>`
     );
   } catch {
     return "";
@@ -111,7 +115,7 @@ export async function handleSetup(request: Request, env: Env, pathname: string):
 
   if (route === "") {
     const status = await stub.status();
-    return page(200, statusBlock(status.signedIn, status.expired) + (status.signedIn ? await defaultForm(stub) : "") + startForm);
+    return page(200, statusBlock(status.signedIn, status.expired) + (status.signedIn ? await defaultForm(stub) : "") + startForm(status.signedIn));
   }
 
   if (route === "/default") {
@@ -128,7 +132,7 @@ export async function handleSetup(request: Request, env: Env, pathname: string):
 
   if (route === "/begin") {
     const begun = await stub.beginLogin();
-    if (!begun.ok) return page(500, `<p>${escape(MESSAGES[begun.error.code] ?? "Could not start a sign-in.")}</p>` + startForm);
+    if (!begun.ok) return page(500, `<p>${escape(MESSAGES[begun.error.code] ?? "Could not start a sign-in.")}</p>` + startForm(false));
     return page(200, pasteForm(begun.data.loginUrl));
   }
 
@@ -139,8 +143,8 @@ export async function handleSetup(request: Request, env: Env, pathname: string):
     const text = await request.text();
     if (text.length <= MAX_BODY) redirect = new URLSearchParams(text).get("redirect");
   }
-  if (!redirect) return page(400, `<p>${escape(MESSAGES.bad_redirect_url!)}</p>` + startForm);
+  if (!redirect) return page(400, `<p>${escape(MESSAGES.bad_redirect_url!)}</p>` + startForm(false));
   const done = await stub.completeLogin(redirect);
-  if (!done.ok) return page(400, `<p>${escape(MESSAGES[done.error.code] ?? "Sign-in failed. Start again.")}</p>` + startForm);
-  return page(200, statusBlock(true, false) + "<p>Mantel can now read Skylight.</p>");
+  if (!done.ok) return page(400, `<p>${escape(MESSAGES[done.error.code] ?? "Sign-in failed. Start again.")}</p>` + startForm(false));
+  return page(200, `<p class="done">Signed in.</p><p>Mantel can now read Skylight.</p>`);
 }

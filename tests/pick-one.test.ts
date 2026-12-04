@@ -81,8 +81,8 @@ describe("one look for pick one", () => {
   it("the Settings tabs are a .seg like Week / Month and Text size (fails if the tabs went back to separate buttons)", () => {
     const html = R.renderSettings(DEFAULTS, STATUS, "display") as string;
     const tabs = segs(html).find((g) => g.html.includes('role="tablist"'));
-    expect(tabs?.words).toEqual(["Screensaver", "Calendar", "Meals", "Slideshow", "Display"]);
-    expect(tabs?.pressed).toEqual([false, false, false, false, true]);
+    expect(tabs?.words).toEqual(["Screensaver", "Calendar", "Meals", "Slideshow", "Display", "Sections"]);
+    expect(tabs?.pressed).toEqual([false, false, false, false, true, false]);
     expect(html).not.toMatch(/class="btn set-tab/);
     expect(segs(html).find((g) => g.html.includes('data-set="textSize"'))?.words).toEqual(["Small", "Medium", "Large"]);
     expect(segs(R.viewSwitch("month") as string)[0]?.pressed).toEqual([false, true]);

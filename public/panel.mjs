@@ -28,11 +28,23 @@ const DEFAULTS = {
   mealsFilter: { breakfast: true, lunch: true, dinner: true, snack: true },
   textSize: "medium",
   themes: true,
+  sections: { meals: true, weather: true, photos: true, house: true, apps: true },
 };
 const TEXT = { small: 1.75, medium: 2, large: 2.3 };
 
 const state = {
   settings: DEFAULTS,
+  // The sites a link in a meal's text may open (/api/links; David, 2026-12-02). Empty: none.
+  links: [],
+  // The link viewer window over the wall (src/viewer.ts): {status: "opening"|"open"|"failed", host} or null.
+  viewer: null,
+  // Apps > YouTube's picks (/api/apps; David, 2026-12-02): [{title, kind}], or null until read. The page, and
+  // how many tiles fit one (measured, as on Photos).
+  apps: null,
+  // null: the Apps screen's tiles; "youtube": YouTube's picks, one step in.
+  appsOpen: null,
+  appsPage: 0,
+  appsPer: 16,
   persistent: false,
   reading: { state: "starting", fetchedAt: null, data: null },
   // When reads began failing (the page's own start counts), or null while they succeed. A
@@ -100,7 +112,69 @@ function applySettings() {
   document.body.classList.toggle("no-weather", !s.screensaver.weather);
   document.body.classList.toggle("no-events", !s.screensaver.events);
   if (show) show.configure({ ...s.slideshow, textSize: s.textSize });
+  drawSections();
   drawUpcoming();
+}
+
+/**
+ * The rail's sections as Settings has them (David, 2026-12-03). A section turned off loses its button; if it is
+ * the screen being shown, the wall goes back to Calendar. House turned back on is checked again at once.
+ */
+let houseWasOn = null;
+function drawSections() {
+  for (const b of document.querySelectorAll("#rail button[data-view]")) {
+    if (b.dataset.view !== "house") b.hidden = !R.sectionShown(state.settings, b.dataset.view);
+  }
+  const houseOn = R.sectionShown(state.settings, "house");
+  if (!houseOn) { house.setUp = false; stopHouse(); }
+  else if (houseWasOn === false) void loadHouse();
+  houseWasOn = houseOn;
+  drawHouseRail();
+  if (!R.sectionShown(state.settings, state.view)) { state.view = "calendar"; state.appsOpen = null; draw(); }
+}
+
+// The link allowlist is read once at start; the nightly reload picks up a change to the Pi's file.
+async function loadLinks() {
+  try {
+    const r = await getJson("/api/links");
+    state.links = r && Array.isArray(r.sites) ? r.sites : [];
+  } catch {
+    state.links = [];
+  }
+}
+
+// Apps > YouTube's picks, read when Apps opens (the list is a file on the Pi; a change shows the next time).
+async function loadApps() {
+  let apps = { youtube: [], web: [] };
+  try {
+    const r = await getJson("/api/apps");
+    apps = { youtube: r && Array.isArray(r.youtube) ? r.youtube : [], web: r && Array.isArray(r.web) ? r.web : [], youtubeAt: r && Number.isInteger(r.youtubeAt) ? r.youtubeAt : 0 };
+  } catch {
+    /* none */
+  }
+  state.apps = apps;
+  if (state.view === "apps" && state.mode === "panel") draw();
+}
+
+/**
+ * How many tiles fit on one Apps page: the grid's columns times the rows that fit under the heading. Measured
+ * from the real tiles, so it follows the text size; drawn again when the count changes.
+ */
+function fitApps() {
+  const grid = view.querySelector(".apps-grid");
+  const tile = grid && grid.querySelector(".app-tile");
+  if (!grid || !tile) return;
+  const cols = getComputedStyle(grid).gridTemplateColumns.split(" ").filter(Boolean).length || 1;
+  const gap = parseFloat(getComputedStyle(grid).rowGap) || 0;
+  // The room from the grid's top to the bottom of the screen's area (inside its padding), from the real layout.
+  const room = view.getBoundingClientRect().bottom - (parseFloat(getComputedStyle(view).paddingBottom) || 0) - grid.getBoundingClientRect().top;
+  const rows = Math.max(1, Math.floor((room + gap) / (tile.offsetHeight + gap)));
+  const per = cols * rows;
+  if (per !== state.appsPer) { state.appsPer = per; draw(); }
+}
+function goAppsPage(by) {
+  state.appsPage += by;
+  draw();
 }
 
 async function loadSettings() {
@@ -148,13 +222,16 @@ async function loadWeek() {
 }
 
 /**
- * "Read now" in Settings (David, 2026-11-27): ask the Pi for a fresh read (it reads at most once in
+ * "Check now" in Settings (David, 2026-11-27): load a deploy if one is waiting, else ask the Pi for a fresh read (it reads at most once in
  * 30 s however often this is tapped), then drop the other weeks kept here and redraw from the new one.
  */
 async function readNow() {
   if (readNow.busy) return;
   readNow.busy = true;
   if (state.view === "settings") draw();
+  // A deploy waiting to show loads now: the tap is the person asking for the newest (David, 2026-12-03).
+  const build = await readBuild();
+  if (R.shouldReload(loadedBuild, build, false)) { location.reload(); return; }
   const r = await postJson("/api/week/read-now", {});
   readNow.busy = false;
   forgetWeeks();
@@ -243,20 +320,6 @@ function zone() {
   const d = state.reading.data;
   const w = show && show.weather();
   return (d && d.timezone) || (w && w.tz) || undefined;
-}
-
-/** The Weather screen's event list: hide the rows that do not fit, last first, and count them in "+N more". */
-function fitWeatherEvents() {
-  const ul = view.querySelector(".wx-events ul");
-  if (!ul) return;
-  const rows = [...ul.querySelectorAll(".wx-ev")];
-  const more = ul.querySelector(".wx-evmore");
-  const total = Number(ul.dataset.total) || rows.length;
-  let shown = rows.length;
-  while (shown > 1 && ul.scrollHeight > ul.clientHeight + 1) {
-    rows[--shown].hidden = true;
-    if (more) { more.hidden = false; more.textContent = `+${total - shown} more`; }
-  }
 }
 
 /** The weather place's hour now, "YYYY-MM-DDTHH", for the Weather screen's "Now". */
@@ -572,6 +635,7 @@ function localNow() {
 
 function drawAdd() {
   const sheet = $("sheet");
+  if (state.wifi) { sheet.hidden = false; sheet.innerHTML = R.renderWifi(state.wifi); return; }
   if (state.home) { sheet.hidden = false; sheet.innerHTML = R.renderHome(state.home); return; }
   if (state.phone) { sheet.hidden = false; sheet.innerHTML = R.renderPhoneUpload(state.phone); return; }
   if (state.usb) { sheet.hidden = false; sheet.innerHTML = R.renderUsbImport(state.usb); return; }
@@ -583,7 +647,31 @@ function drawAdd() {
     state.add.noFind = placesOff;
     if (state.add.mine === undefined) { state.add.mine = []; void loadMine(state.add); }
   }
-  sheet.innerHTML = state.add ? R.renderAdd(state.add, zone(), names) : state.meal ? R.renderMealSheet(state.meal, names) : R.renderDay(state.day, zone());
+  sheet.innerHTML = state.add ? R.renderAdd(state.add, zone(), names) : state.meal ? R.renderMealSheet(state.meal, names, state.links, state.settings.textSize) : R.renderDay(state.day, zone());
+  if (!state.add && !state.meal && state.day) pageDay(sheet, state.day);
+}
+
+/**
+ * The day sheet's list, split into pages that fit (David, 2026-12-02): renderDay draws every row once, with the
+ * page bar, when the pages are not known; this measures the rows and the room left for them, sets the pages and
+ * draws again at the page holding the event last opened. A list that fits is one page, with no bar.
+ */
+function pageDay(sheet, day) {
+  const list = sheet.querySelector(".day-list[data-measure]");
+  const box = sheet.querySelector(".sheet");
+  if (!list || !box) return;
+  const gap = parseFloat(getComputedStyle(list).rowGap) || 0;
+  const heights = [...list.children].map((li) => li.getBoundingClientRect().height + gap);
+  // Everything fits with the bar there: one page. Else the sheet is at its tallest, and the room is what is left of it.
+  let room = box.scrollHeight <= box.clientHeight ? Infinity : box.clientHeight - (box.scrollHeight - list.getBoundingClientRect().height) + gap;
+  for (let tries = 0; tries < 12; tries++) {
+    day.pages = R.dayPages(heights, room);
+    day.page = typeof day.from === "number" ? R.dayPageOf(day.pages, day.from) : Math.min(day.page | 0, day.pages.length - 1);
+    sheet.innerHTML = R.renderDay(day, zone());
+    const now = sheet.querySelector(".sheet");
+    if (!now || now.scrollHeight <= now.clientHeight) return;
+    room -= 8; // Rounding left the page a little over: take a row less where it is tight.
+  }
 }
 
 // Home (Settings, Display; David 2026-11-28): type a town, pick it, Save. One request at a time; an answer
@@ -643,6 +731,256 @@ function onHome(d) {
   drawAdd();
 }
 
+// Wi-Fi (Settings > Display, src/wifi.ts). `wifiInfo` is the server's {available, current, busy}, or null when the
+// wall has no Wi-Fi settings (MANTEL_WIFI off): then Settings shows no Wi-Fi line. The sheet's password lives only
+// in `state.wifi.text`, goes out only in the join's body, and is dropped when the sheet closes.
+let wifiInfo = null;
+async function refreshWifi() {
+  let info = null;
+  try {
+    const r = await fetch("/api/wifi", { cache: "no-store" });
+    // Read the body even on a 404 (Wi-Fi off), so the request finishes.
+    const body = await r.json().catch(() => null);
+    if (r.ok) info = body;
+  } catch {
+    info = null;
+  }
+  const next = info && typeof info === "object" ? info : null;
+  if (JSON.stringify(next) !== JSON.stringify(wifiInfo)) {
+    wifiInfo = next;
+    if (state.view === "settings") draw();
+  }
+}
+function openWifi() {
+  if (!wifiInfo || wifiInfo.available === false) return;
+  state.wifi = R.newWifi(wifiInfo.current);
+  drawAdd();
+  void wifiScan(state.wifi);
+}
+async function wifiScan(w) {
+  w.step = "list"; w.status = "loading"; w.reason = null; w.pick = null; w.text = ""; w.result = null;
+  drawAdd();
+  let answer;
+  try {
+    answer = await (await fetch("/api/wifi/networks", { cache: "no-store" })).json();
+  } catch {
+    answer = { ok: false, reason: "unavailable" };
+  }
+  if (state.wifi !== w || w.step !== "list") return;
+  Object.assign(w, R.wifiResults(answer));
+  const on = w.networks.find((n) => n.current);
+  if (on) w.current = on.ssid;
+  drawAdd();
+}
+async function wifiJoin(w) {
+  if (!R.wifiCanJoin(w) || w.step !== "password") return;
+  w.step = "joining";
+  drawAdd();
+  const result = await postJson("/api/wifi/join", { ssid: w.pick.ssid, password: w.pick.secure && !w.pick.saved ? w.text : "" });
+  const ok = result && result.ok === true && typeof result.current === "string";
+  w.result = ok ? { ok: true, current: result.current }
+    : {
+      ok: false,
+      reason: reasonOf(result),
+      back: result && typeof result.back === "string" ? result.back : null,
+      tried: !!result && result.tried === true,
+      previous: result && typeof result.previous === "string" ? result.previous : null,
+    };
+  // A wrong password stays to be fixed; anything else starts clean.
+  if (ok || w.result.reason !== "wrong_password") w.text = "";
+  // Refused before trying: the wall is where it was. Tried: wherever the undo left it (the Settings line reads it again).
+  if (ok) w.current = result.current;
+  else if (w.result.tried) w.current = w.result.back;
+  void refreshWifi();
+  if (state.wifi !== w) { if (ok) toast(`The wall is on ${result.current} now.`); return; }
+  w.step = "done";
+  drawAdd();
+}
+function closeWifi() {
+  if (!state.wifi || state.wifi.step === "joining") return;
+  state.wifi = null;
+  drawAdd();
+  void refreshWifi();
+}
+function onWifi(d) {
+  const w = state.wifi;
+  if (!w || w.step === "joining") return;
+  if (d.wifi === "close") { closeWifi(); return; }
+  if (d.wifi === "list") { void wifiScan(w); return; }
+  if (w.step === "list" && w.status === "ok") {
+    const pages = Math.ceil(w.networks.length / R.WIFI_PAGE);
+    if (d.wifi === "prev" && w.page > 0) w.page -= 1;
+    else if (d.wifi === "next" && w.page < pages - 1) w.page += 1;
+    else if (d.wifiPick !== undefined) {
+      const n = w.networks[Number(d.wifiPick)];
+      if (!n || n.current || n.enterprise) return;
+      w.pick = n; w.text = ""; w.show = false; w.shift = false; w.sym = false;
+      // A saved network joins with the password the Pi already has; only a new secured one asks for it.
+      if (n.secure && !n.saved) w.step = "password";
+      else { w.step = "password"; void wifiJoin(w); return; }
+    }
+  } else if (w.step === "password") {
+    if (d.wifi === "back") { w.step = "list"; w.pick = null; w.text = ""; }
+    else if (d.wifi === "join") { void wifiJoin(w); return; }
+    else if (d.wifiShow) w.show = d.wifiShow === "on";
+    else if (d.keyAct === "shift") w.shift = !w.shift;
+    else if (d.keyAct === "sym") { w.sym = !w.sym; w.shift = false; }
+    else if (d.key || d.keyAct) {
+      w.text = R.typeKey(w.text, d.keyAct || d.key, w.shift && !w.sym).slice(0, 64);
+      if (d.key) w.shift = false;
+    }
+  } else if (w.step === "done") {
+    if (d.wifi === "retry") {
+      // A saved network the router turned away by its password: ask for the password this time.
+      if (w.pick.saved && w.result && w.result.reason === "wrong_password") w.pick = { ...w.pick, saved: false };
+      w.step = "password"; w.result = null;
+      if (!w.pick.secure || w.pick.saved) { void wifiJoin(w); return; }
+    }
+  }
+  drawAdd();
+}
+
+// ---- Home: thermostats and lights (David, 2026-12-02) ----
+// Read when the House screen opens and once a minute while it is open; otherwise once every 30 minutes, only to
+// know whether to show the rail button (a feature not set up shows no control). The Worker also caps reads.
+// A switch, a set point, Eco or a fan timer applies on one tap (David: "Direct tap, no preview"). The control
+// shows the new state at once and holds it while the request is out; taps made meanwhile go as one follow-up.
+const house = { read: null, pending: null, sending: false, timer: 0, setUp: false, open: null };
+const HOUSE_FAIL = {
+  offline: "That one is offline, so nothing changed.",
+  eco: "Eco is on. Turn Eco off first.",
+  off: "The thermostat is off. Pick a mode first.",
+  no_fan: "This thermostat can't run its fan from the wall.",
+  rate_limited: "Too many changes just now. Try again in a minute.",
+  busy: "The lights have reached today's limit. They come back tomorrow.",
+  signed_out: "The wall is signed out of that. Set it up again on the setup page.",
+};
+const houseFailText = (reason) => HOUSE_FAIL[reason] || "That change didn't reach the device. Nothing changed.";
+
+function drawHouseRail() {
+  const btn = document.querySelector('#rail button[data-view="house"]');
+  if (btn) btn.hidden = !house.setUp || !R.sectionShown(state.settings, "house");
+}
+
+async function loadHouse() {
+  // House off in Settings: no read at all, and no button.
+  if (!R.sectionShown(state.settings, "house")) return;
+  let r;
+  try {
+    r = await getJson("/api/control");
+  } catch {
+    r = { ok: false, reason: "unavailable" };
+  }
+  // Turned off while the read was out: it counts for nothing.
+  if (!R.sectionShown(state.settings, "house")) return;
+  // A failed read keeps the button as it was: a passing failure must not hide the screen being used.
+  if (r && r.ok === true) house.setUp = R.houseSetUp(r);
+  else if (r && r.reason === "not_configured") house.setUp = false;
+  house.read = r;
+  drawHouseRail();
+  if (state.view === "house" && state.mode === "panel") draw();
+}
+
+function houseItem(key) {
+  const d = house.read && house.read.ok && house.read.data;
+  if (!d) return null;
+  return d.nest.thermostats.find((t) => t.key === key) || d.lights.devices.find((x) => x.key === key) || null;
+}
+
+function houseReplace(item) {
+  const d = house.read && house.read.ok && house.read.data;
+  if (!d) return;
+  d.nest.thermostats = d.nest.thermostats.map((t) => (t.key === item.key ? item : t));
+  d.lights.devices = d.lights.devices.map((x) => (x.key === item.key ? item : x));
+}
+
+async function sendHouse() {
+  const p = house.pending;
+  if (!p || house.sending) return;
+  house.sending = true;
+  const light = typeof p.on === "boolean";
+  const body = light ? { key: p.key, on: p.on }
+    : p.mode ? { key: p.key, mode: p.mode }
+    : typeof p.eco === "boolean" ? { key: p.key, eco: p.eco }
+    : p.fan !== undefined ? { key: p.key, fan: p.fan }
+    : { key: p.key, ...(p.heat !== undefined ? { heat: p.heat } : {}), ...(p.cool !== undefined ? { cool: p.cool } : {}) };
+  const r = await postJson(light ? "/api/control/switch" : "/api/control/thermostat", body);
+  house.sending = false;
+  // Taps that came in while this was out are a newer change: send that one next.
+  const newer = house.pending !== p;
+  if (r && r.ok === true) houseReplace(light ? r.light : r.thermostat);
+  else toast(houseFailText(reasonOf(r)));
+  if (!newer) house.pending = null;
+  if (state.view === "house") draw();
+  if (newer && house.pending) void sendHouse();
+}
+
+function onHouse(d) {
+  if (d.houseRetry !== undefined) { house.read = null; draw(); void loadHouse(); return; }
+  const key = d.houseKey;
+  // More and Less on a thermostat: one card open at a time; nothing is sent.
+  if (d.houseMore) { house.open = d.houseMore === "open" ? key : null; draw(); return; }
+  const item = key && houseItem(key);
+  if (!item) return;
+  // One change at a time: a tap on another device waits for the one being sent.
+  if (house.pending && house.pending.key !== key) return;
+  if (d.houseLight) {
+    const on = d.houseLight === "on";
+    if ((house.pending ? house.pending.on : item.on) === on) return;
+    house.pending = { key, on };
+    draw();
+    void sendHouse();
+    return;
+  }
+  if (d.houseMode) {
+    if (d.houseMode === (house.pending && house.pending.mode ? house.pending.mode : item.mode)) return;
+    house.pending = { key, mode: d.houseMode };
+    draw();
+    void sendHouse();
+    return;
+  }
+  if (d.houseEco) {
+    const on = d.houseEco === "on";
+    if (on === (house.pending && typeof house.pending.eco === "boolean" ? house.pending.eco : item.eco)) return;
+    if (house.pending) return;
+    house.pending = { key, eco: on };
+    draw();
+    void sendHouse();
+    return;
+  }
+  if (d.houseFan !== undefined) {
+    const fan = Number(d.houseFan);
+    if (![0, 15, 30, 60].includes(fan) || house.pending) return;
+    house.pending = { key, fan };
+    draw();
+    void sendHouse();
+    return;
+  }
+  if (d.houseSet === "heat" || d.houseSet === "cool") {
+    const to = Number(d.houseTo);
+    if (!Number.isFinite(to)) return;
+    // A run of + taps builds on the set point being sent; anything else being sent for this thermostat waits.
+    if (house.pending && (house.pending.mode || house.pending.eco !== undefined || house.pending.fan !== undefined)) return;
+    const base = house.pending && house.pending.key === key ? house.pending : { key };
+    house.pending = { ...base, [d.houseSet]: to };
+    draw();
+    // Sent at once, like a switch (David, 2026-12-02: a wait reads as broken). Taps that land while it is out
+    // become one follow-up change, so a run of taps on + is at most two commands.
+    void sendHouse();
+  }
+}
+
+function startHouse() {
+  clearInterval(house.timer);
+  house.open = null;
+  house.timer = setInterval(() => { if (state.view === "house" && state.mode === "panel") void loadHouse(); else stopHouse(); }, 60000);
+  void loadHouse();
+}
+function stopHouse() {
+  clearInterval(house.timer);
+  house.timer = 0;
+}
+
 async function postJson(url, body) {
   try {
     const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
@@ -657,7 +995,7 @@ const reasonOf = (result) => (result && typeof result.reason === "string" ? resu
 /** Open one day's sheet and read its events fresh. `tapped` is {at, title} of a tapped event card. */
 async function openDay(date, tapped) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return;
-  const day = { date, step: "loading", items: [], index: null, error: null, busy: false };
+  const day = { date, tapped, step: "loading", items: [], index: null, error: null, busy: false };
   state.day = day;
   drawAdd();
   let result;
@@ -669,12 +1007,13 @@ async function openDay(date, tapped) {
   }
   if (state.day !== day) return; // Closed while waiting.
   day.step = "list";
-  if (result && result.ok === true && Array.isArray(result.items)) {
+  if (!(result && result.ok === true && Array.isArray(result.items))) { day.step = "failed"; day.error = reasonOf(result); }
+  else {
     day.items = result.items;
     // A tapped event opens straight to that event, when the day's list names it once and it can be edited.
     const i = tapped ? R.pickTapped(day.items, tapped.at, tapped.title) : -1;
     if (i >= 0) { day.index = i; day.step = "event"; }
-  } else day.error = reasonOf(result);
+  }
   drawAdd();
 }
 
@@ -726,7 +1065,13 @@ function onDay(d) {
   const day = state.day;
   if (!day) return;
   const item = typeof day.index === "number" ? day.items[day.index] : null;
-  if (d.dayItem !== undefined) {
+  if (d.dayPage !== undefined) {
+    if (day.step !== "list" && day.index !== null) return;
+    const pages = Array.isArray(day.pages) ? day.pages.length : 1;
+    const next = (day.page | 0) + (Number(d.dayPage) > 0 ? 1 : -1);
+    if (next < 0 || next >= pages) return;
+    day.page = next; day.from = undefined;
+  } else if (d.dayItem !== undefined) {
     const i = Number(d.dayItem);
     if (Number.isInteger(i) && day.items[i] && day.items[i].editable) { day.index = i; day.step = "event"; day.error = null; }
   } else if (d.dayScope) {
@@ -735,9 +1080,11 @@ function onDay(d) {
     if (day.action === "edit" && scope !== "future") { startEdit(scope); return; }
     if (day.action === "delete") { previewDelete(scope); return; }
   } else if (d.dayAct === "close") { closeDay(); return; }
+  else if (d.dayAct === "retry") { if (day.step === "failed") void openDay(day.date, day.tapped); return; }
   else if (d.dayAct === "back") {
     day.error = null;
-    if (day.step === "event") { day.step = "list"; day.index = null; }
+    // Back to the list at the page holding this event; the pages are measured again (an error line may have gone).
+    if (day.step === "event") { day.from = day.index; day.step = "list"; day.index = null; day.pages = null; }
     else day.step = "event";
   } else if (d.dayAct === "add") {
     const n = localNow();
@@ -944,15 +1291,19 @@ function onAdd(d) {
  * kept first, as drawn.
  */
 function fitDays() {
-  for (const list of view.querySelectorAll("button.day:not(.day-other) .evs")) {
+  // The next-week tile too (rubric tracker row 24, seen on the Pi 2026-12-01): its eight rows did not fit at
+  // Large and the last one and its "+1 more" were cut off. It keeps one-line rows and is cut from the end.
+  for (const list of view.querySelectorAll("button.day .evs")) {
     const room = list.clientHeight;
     if (!room) continue;
+    const other = Boolean(list.closest(".day-other"));
     // A day with room gets whole titles on up to two lines; a day without drops back to one
     // line before any card is hidden (David, 2026-11-19).
-    list.classList.add("two-line");
+    if (!other) list.classList.add("two-line");
     if (list.scrollHeight > room) list.classList.remove("two-line");
     if (list.scrollHeight <= room) continue;
-    if (list.closest(".day-today")) { fitToday(list, room); continue; }
+    // Every day of the week (UI review F1, 2026-12-02); the Next week tile keeps its own one-line rows below.
+    if (!other) { fitDay(list, room); continue; }
     const old = list.querySelector(".ev-more");
     const already = old ? Number((/\d+/.exec(old.textContent) || ["0"])[0]) : 0;
     if (old) old.remove();
@@ -965,18 +1316,27 @@ function fitDays() {
     list.appendChild(more);
     const keep = R.cardsThatFit(heights, room, more.offsetHeight + gap);
     cards.slice(keep).forEach((c) => c.remove());
-    const hidden = cards.length - keep + already;
+    let hidden = cards.length - keep + already;
     if (hidden > 0) more.textContent = `+${hidden} more`;
     else more.remove();
+    // The sum of heights can miss a little (a row's weather icon, rounding): drop one more until it fits.
+    for (let k = keep - 1; k > 0 && list.scrollHeight > room; k--) {
+      cards[k].remove();
+      hidden++;
+      more.textContent = `+${hidden} more`;
+      if (!more.isConnected) list.appendChild(more);
+    }
   }
 }
 
 /**
- * Today's list when it does not fit (rubric tracker row 4, 2026-12-01): hide what is over first, earliest
- * first, and only then cut from the end, with one note saying which ("+2 earlier", "+3 more", or both).
- * So on a busy afternoon the evening still shows.
+ * A day's list when it does not fit. Today hides what is over first, earliest first (rubric tracker row 4,
+ * 2026-12-01); on every day, later events then become one-line rows, the latest first, keeping the first
+ * one still to come a full card (UI review F1, 2026-12-02); only then is the end cut, with one note saying
+ * which ("+2 earlier", "+3 more", or both). So on a busy morning the afternoon still shows, on a busy
+ * afternoon the evening, and a busy Friday shows all of Friday.
  */
-function fitToday(list, room) {
+function fitDay(list, room) {
   const count = (re, el) => (el ? Number((re.exec(el.textContent) || [0, "0"])[1]) : 0);
   const old = list.querySelector(".ev-more");
   const had = { earlier: count(/\+(\d+) earlier/, old), more: count(/\+(\d+) more/, old) };
@@ -991,14 +1351,32 @@ function fitToday(list, room) {
   probe.remove();
   // Margins count: the card under the now line has one.
   const height = (c) => { const st = getComputedStyle(c); return c.getBoundingClientRect().height + (parseFloat(st.marginTop) || 0) + (parseFloat(st.marginBottom) || 0) + gap; };
-  const fit = R.todayCardsThatFit(cards.map(height), cards.map((c) => c.dataset.over === "1"), room, labelHeight, had);
-  cards.forEach((c, i) => { if (!fit.kept[i]) c.remove(); });
-  const note = R.hiddenNote(fit.earlier, fit.more);
-  if (!note) return;
-  const li = document.createElement("li");
-  li.className = note.top ? "ev-more ev-earlier" : "ev-more";
-  li.textContent = note.text;
-  if (note.top) list.prepend(li); else list.appendChild(li);
+  const over = cards.map((c) => c.dataset.over === "1");
+  const full = cards.map(height);
+  // Each card measured once more as a one-line row, then put back.
+  // A past day's cards are already one-line rows (ev-past) and stay as they are.
+  const rows = cards.map((c, i) => { if (over[i] || c.classList.contains("ev-past")) return full[i]; c.classList.add("ev-later"); const h = height(c); c.classList.remove("ev-later"); return h; });
+  const fit = R.todayCardsThatFit(full, over, room, labelHeight, had, rows);
+  cards.forEach((c, i) => { if (!fit.kept[i]) c.remove(); else if (fit.compact[i] && !c.classList.contains("ev-past")) c.classList.add("ev-later"); });
+  let more = fit.more;
+  const note = () => R.hiddenNote(fit.earlier, more);
+  let li = null;
+  const put = () => {
+    const n = note();
+    if (!n) return;
+    if (!li) li = document.createElement("li");
+    li.className = n.top ? "ev-more ev-earlier" : "ev-more";
+    li.textContent = n.text;
+    if (n.top) list.prepend(li); else list.appendChild(li);
+  };
+  put();
+  // The sum of heights can miss a little (rounding): drop the last one still to come until it fits.
+  const left = () => cards.filter((c, i) => c.isConnected && !over[i]);
+  while (list.scrollHeight > room + 1 && left().length > 1) {
+    left().at(-1).remove();
+    more++;
+    put();
+  }
 }
 
 /** The forecast by date (7 days, from the Pi), for an icon on each day of the week and the month. */
@@ -1050,23 +1428,56 @@ function fitMonth() {
     const old = list.querySelector(".ev-more");
     const already = old ? Number((/\d+/.exec(old.textContent) || ["0"])[0]) : 0;
     if (old) old.remove();
-    const items = [...list.children];
+    const all = [...list.children];
     const gap = parseFloat(getComputedStyle(list).rowGap) || 0;
+    // Dinner is never hidden (David, 2026-12-02: "always show it, no hiding dinner"): it is taken out of
+    // the fitting, its room kept, and put back last, after the note, so "+N more" counts events only.
+    const pinned = all.filter((c) => c.dataset.pin === "1");
+    const pinRoom = pinned.reduce((a, c) => a + c.offsetHeight + gap, 0);
+    pinned.forEach((c) => c.remove());
+    const items = all.filter((c) => !pinned.includes(c));
     const heights = items.map((c) => c.offsetHeight + gap);
-    const more = document.createElement("li");
-    more.className = "ev-more";
-    more.textContent = "+0 more";
-    list.appendChild(more);
-    const keep = R.cardsThatFit(heights, room, more.offsetHeight + gap);
-    items.slice(keep).forEach((c) => c.remove());
-    const hidden = items.length - keep + already;
-    if (hidden > 0) more.textContent = `+${hidden} more`;
-    else more.remove();
+    const left = Math.max(room - pinRoom, 0);
+    if (list.closest(".mday-today")) fitMonthToday(list, items, heights, left, gap, already);
+    else {
+      const more = document.createElement("li");
+      more.className = "ev-more";
+      more.textContent = "+0 more";
+      list.appendChild(more);
+      const keep = R.cardsThatFit(heights, left, more.offsetHeight + gap);
+      items.slice(keep).forEach((c) => c.remove());
+      const hidden = items.length - keep + already;
+      if (hidden > 0) more.textContent = `+${hidden} more`;
+      else more.remove();
+    }
+    pinned.forEach((c) => list.appendChild(c));
   }
 }
 
 /**
- * The holiday theme (David, 2026-11-28): on Calendar and Meals only, when the setting is on. Emoji in the
+ * Month's today follows the week's rule (UI review F2, 2026-12-02): what is over goes first, earliest first,
+ * then the end is cut (dinner is never cut: `fitMonth` keeps it aside), with one note: "+2 earlier" at the top, or "+1 earlier · +3 more".
+ * At Large it showed the 6 AM swim that was over and hid everything still to come.
+ */
+function fitMonthToday(list, items, heights, room, gap, already) {
+  const probe = document.createElement("li");
+  probe.className = "ev-more";
+  probe.textContent = "+0 more";
+  list.appendChild(probe);
+  const labelHeight = probe.offsetHeight + gap;
+  probe.remove();
+  const fit = R.todayCardsThatFit(heights, items.map((c) => c.dataset.over === "1"), room, labelHeight, { earlier: 0, more: already });
+  items.forEach((c, i) => { if (!fit.kept[i]) c.remove(); });
+  const note = R.hiddenNote(fit.earlier, fit.more);
+  if (!note) return;
+  const li = document.createElement("li");
+  li.className = note.top ? "ev-more ev-earlier" : "ev-more";
+  li.textContent = note.text;
+  if (note.top) list.prepend(li); else list.appendChild(li);
+}
+
+/**
+ * The holiday theme (David, 2026-11-28): on Calendar, Meals and Apps (2026-12-03) only, when the setting is on. Emoji in the
  * side rail, a pale tint behind the cards, a drawn border along the bottom and a scene in the bottom corners
  * (both in Month, the right one only otherwise); nothing over an event or a control.
  */
@@ -1075,7 +1486,9 @@ function fitMonth() {
  * page is laid out, a scene that would cover an event, a meal, a bar or a day's number is hidden for this
  * draw. On a full Next week box in Week view the tree goes; in Month it never covers anything at 8.5em.
  */
-const THEME_CLEAR = ".evs li, .mlist li, .mbar, .mnum-n, .meals-line, .meal-list li, .day-head";
+const THEME_CLEAR = ".evs li, .mlist li, .mbar, .mnum-n, .meals-line, .meal-list li, .day-head, .app-launch, .app-tile";
+// Screens that show the theme: Calendar and Meals (2026-11-28), Apps (David, 2026-12-03: "like on calendar").
+const THEME_VIEWS = ["calendar", "meals", "apps"];
 function clearTheme() {
   const scenes = ["ptheme-left", "ptheme-right"].map((id) => $(id)).filter(Boolean);
   for (const s of scenes) s.classList.remove("ptheme-off");
@@ -1090,7 +1503,7 @@ function clearTheme() {
 }
 
 function drawTheme(today) {
-  const t = state.settings.themes !== false && (state.view === "calendar" || state.view === "meals") ? R.themeFor(today) : null;
+  const t = state.settings.themes !== false && THEME_VIEWS.includes(state.view) ? R.themeFor(today) : null;
   if (t) {
     panel.dataset.theme = t.key;
     panel.style.setProperty("--t1", t.tint[0]);
@@ -1116,16 +1529,23 @@ function shortenMonthName() {
 }
 
 function draw() {
+  // The header's weather repeats the Weather screen's own "now" card there, so it is left out on that screen
+  // (David, 2026-12-03: "seems redundant"); the date and time stay.
+  $("pweather").hidden = state.view === "weather";
   // The week bar sits in the header on the calendar, so it takes no height from the grid.
   const b = weekBasis();
   // Photos is measured first: its page bar is in the header and its grid is cut into pages to fit.
   const ph = state.view === "photos" && state.mode === "panel" ? photosState() : null;
+  const picks = state.view === "apps" && state.appsOpen === "youtube" ? (state.apps ? state.apps.youtube : null) : null;
+  const appsPages = picks ? R.appsPageCount(picks, state.appsPer) : 0;
+  if (picks) state.appsPage = Math.min(Math.max(state.appsPage, 0), appsPages - 1);
   // The Meals screen moves through weeks with the same bar (David, 2026-11-24).
   // Week or Month, left of the bar, on the calendar only (David, 2026-11-27).
-  $("pviews").innerHTML = state.view === "calendar" ? R.viewSwitch(calView()) : "";
+  $("pviews").innerHTML = state.view === "calendar" ? R.viewSwitch(calView()) : picks ? R.appsBack() : "";
   $("pweek").innerHTML = monthShown() ? R.monthBar(b.today, b.weekStart, state.monthOffset)
     : state.view === "calendar" || state.view === "meals" ? R.weekBar(b.today, b.weekStart, state.weekOffset, state.weekPick)
-    : ph ? R.photosBar(state.photoPage, ph.pages) : "";
+    : ph ? R.photosBar(state.photoPage, ph.pages)
+    : picks ? R.appsBar(state.appsPage, appsPages) : "";
   shortenMonthName();
   // One header for both screens (David, 2026-11-24): the week bar and the add button sit in the same
   // places on Calendar and Meals; on Meals the same button adds a meal.
@@ -1165,13 +1585,20 @@ function draw() {
     clearTheme();
   }
   else if (state.view === "photos") view.innerHTML = photosHtml(ph || photosState());
+  else if (state.view === "apps" && picks) { view.innerHTML = R.renderApps(picks, { page: state.appsPage, perPage: state.appsPer }); fitApps(); clearTheme(); }
+  else if (state.view === "apps") { view.innerHTML = R.renderAppsHome(state.apps); clearTheme(); }
+  else if (state.view === "house") {
+    $("pbanner").innerHTML = R.houseBanner(house.read);
+    view.innerHTML = R.renderHouse(house.read, house.pending, { tz: zone(), now: Date.now(), open: house.open });
+  }
   else if (state.view === "weather") {
     const d = state.reading.data;
-    const events = d && d.events && Array.isArray(d.events.items) ? d.events.items : [];
-    view.innerHTML = R.renderWeather(show && show.weather(), { selected: state.wxDay, nowHour: nowHour(), events, tz: zone(), now: Date.now() });
-    fitWeatherEvents();
+    // Holiday touches on Weather (David, 2026-12-03), with the same switch and dates as Calendar and Meals.
+    const today = d && typeof d.today === "string" ? d.today : nowHour().slice(0, 10);
+    const on = state.settings.themes !== false;
+    view.innerHTML = R.renderWeather(show && show.weather(), { selected: state.wxDay, nowHour: nowHour(), tz: zone(), theme: on ? R.themeFor(today) : null, scene: on ? R.holidayDay(today) : null });
   }
-  else view.innerHTML = R.renderSettings(state.settings, { week: shownThisWeek(), photos: show ? show.items().length : 0, persistent: state.persistent, readingNow: readNow.busy === true }, state.settingsTab);
+  else view.innerHTML = R.renderSettings(state.settings, { week: shownThisWeek(), photos: show ? show.items().length : 0, persistent: state.persistent, readingNow: readNow.busy === true, wifi: wifiInfo }, state.settingsTab);
   view.scrollTop = state.view === "settings" ? keep : 0;
 }
 
@@ -1179,6 +1606,8 @@ function setMode(mode, fromId) {
   const from = state.mode;
   const changed = mode !== from;
   state.mode = mode;
+  // Each time the wall goes dark it asks the screen service for off at least once (see R.screenAction).
+  if (changed && mode === "sleep") state.screenOffSent = false;
   drawShowUi();
   // Waking in sleep hours: the Pi server reads nothing then, so the week shown may be hours old.
   // Ask it for one read (it reads only if the last is over three minutes old), then redraw.
@@ -1188,6 +1617,8 @@ function setMode(mode, fromId) {
   document.body.classList.toggle("mode-panel", mode === "panel");
   document.body.classList.toggle("mode-sleep", mode === "sleep");
   panel.hidden = mode !== "panel";
+  // The photos or a dark screen never sit under the viewer: leaving the panel closes it.
+  if (mode !== "panel" && state.viewer) closeViewer();
   // A photo touched on the Photos page shows the photo alone; the idle screensaver keeps its extras.
   document.body.classList.toggle("clean-show", R.cleanShow(mode, state.manualShow));
   if (!show) return;
@@ -1204,7 +1635,9 @@ function tick() {
   const now = new Date();
   const inWindow = R.inCalendarWindow(state.settings.schedule, now);
   const idleMs = Date.now() - state.lastInput;
-  const idleLimitMs = state.settings.idleSeconds * 1000;
+  // While the viewer window is up the wall never sees a touch (they land in the other window), so it never
+  // counts as left alone: the screen service closes the viewer after its own idle time instead.
+  const idleLimitMs = state.viewer ? Infinity : state.settings.idleSeconds * 1000;
   const next = R.nextMode({
     mode: state.mode, manualShow: state.manualShow, manualSleep: state.manualSleep, inWindow, wasInWindow: state.wasInWindow, idleMs, idleLimitMs,
     asleep: R.asleep(state.settings.sleep, now),
@@ -1253,11 +1686,28 @@ function changeWindow(kind, i, edge, by) {
   save({ schedule: { [kind]: list } });
 }
 
+// A USB tile says "Loading…" until its small copy arrives, and "No preview" if it cannot be made (rubric tracker
+// row 21). Image load and error do not bubble, so listen while they go down.
+function tileImage(event) {
+  const img = event.target;
+  if (!(img instanceof HTMLImageElement)) return;
+  const tile = img.closest(".usb-tile");
+  if (!tile) return;
+  tile.classList.remove("usb-loading");
+  if (event.type === "error") tile.classList.add("usb-nopreview");
+}
+$("sheet").addEventListener("load", tileImage, true);
+$("sheet").addEventListener("error", tileImage, true);
+
 panel.addEventListener("click", (event) => {
   if (Date.now() < state.swallowUntil) return;
+  // The viewer's Close bar sits over everything and takes its taps first.
+  if (event.target.closest("[data-viewer=close]")) { closeViewer(); return; }
   // The week picker is a pop-over: a tap anywhere outside it only closes it, so nothing opens under it.
   if (state.weekPick && !event.target.closest(".week-picker, [data-week-pick]")) { state.weekPick = null; draw(); return; }
   const t = event.target.closest("button");
+  // The Wi-Fi sheet takes every tap while it is open.
+  if (state.wifi) { if (t && panel.contains(t)) onWifi(t.dataset); return; }
   // The Home sheet takes every tap while it is open.
   if (state.home) { if (t && panel.contains(t)) onHome(t.dataset); return; }
   // So does the phone-upload sheet; its one button is Close.
@@ -1281,7 +1731,7 @@ panel.addEventListener("click", (event) => {
   // Every data-add-* button (the Repeats step's included), the keys and the time keys go to the add sheet.
   if (d.add || d.key || d.keyAct || d.timeKey || d.timePm || d.timeSet || Object.keys(d).some((k) => /^add[A-Z]/.test(k))) { onAdd(d); return; }
   if (state.add) return;
-  if (d.dayItem !== undefined || d.dayScope || d.dayAct) { onDay(d); return; }
+  if (d.dayItem !== undefined || d.dayPage !== undefined || d.dayScope || d.dayAct) { onDay(d); return; }
   if (state.day) return;
   // A tap on a day's meals opens the meal sheet, before the day's own tap.
   const meals = event.target.closest("[data-meals]");
@@ -1292,12 +1742,14 @@ panel.addEventListener("click", (event) => {
     openDay(d.day, card && title ? { at: Number(card.dataset.ev), title: title.textContent } : undefined);
     return;
   }
-  if (d.settingsTab) { state.settingsTab = R.settingsTab(d.settingsTab); view.scrollTop = 0; draw(); return; }
+  if (d.settingsTab) { state.settingsTab = R.settingsTab(d.settingsTab); view.scrollTop = 0; draw(); if (state.settingsTab === "display") void refreshWifi(); return; }
   if (d.sleepNow !== undefined) { sleepNow(); return; }
   if (d.readNow !== undefined) { void readNow(); return; }
   if (d.homeOpen !== undefined) { openHome(); return; }
+  if (d.wifiOpen !== undefined) { openWifi(); return; }
   if (d.photosAddOpen !== undefined) { openPhotosAdd(); return; }
-  if (d.view) { if (d.view !== state.view) state.settingsTab = "screensaver"; state.view = d.view; state.photoPage = 0; state.weekOffset = 0; state.monthOffset = 0; state.weekPick = null; state.wxDay = null; draw(); if (d.view === "photos") void refreshUploads(); return; }
+  if (state.view === "house" && Object.keys(d).some((k) => /^house[A-Z]/.test(k))) { onHouse(d); return; }
+  if (d.view) { if (!R.sectionShown(state.settings, d.view)) return; if (d.view !== state.view) state.settingsTab = "screensaver"; state.view = d.view; state.photoPage = 0; state.weekOffset = 0; state.monthOffset = 0; state.weekPick = null; state.wxDay = null; draw(); if (d.view === "photos") void refreshUploads(); if (d.view === "house") startHouse(); else stopHouse(); if (d.view === "apps") { state.appsPage = 0; state.appsOpen = null; void loadApps(); } return; }
   if (d.wxDay) { if (state.view === "weather") { state.wxDay = d.wxDay; draw(); } return; }
   if (d.calView) { state.weekPick = null; state.monthOffset = 0; state.weekOffset = 0; if (d.calView !== calView()) save({ calendar: { view: d.calView === "month" ? "month" : "week" } }); else draw(); return; }
   if (d.month) { goMonth(d.month === "today" ? "today" : Number(d.month)); return; }
@@ -1311,6 +1763,11 @@ panel.addEventListener("click", (event) => {
   if (d.weekTo !== undefined) { goWeek(R.clampWeek(Number(d.weekTo)) - state.weekOffset); return; }
   if (d.week) { goWeek(d.week === "today" ? "today" : Number(d.week)); return; }
   if (d.photosPage !== undefined) { goPhotosPage(Number(d.photosPage) === -1 ? -1 : 1); return; }
+  if (d.appsPage !== undefined) { goAppsPage(Number(d.appsPage) === -1 ? -1 : 1); return; }
+  if (d.youtube !== undefined) { openPick(Number(d.youtube), d.youtube); return; }
+  if (d.appsOpen !== undefined) { if (d.appsOpen === "youtube") { state.appsOpen = "youtube"; state.appsPage = 0; draw(); } return; }
+  if (d.appsBack !== undefined) { state.appsOpen = null; draw(); return; }
+  if (d.app !== undefined) { openWebApp(Number(d.app), d.app); return; }
   if (d.photo && ID.test(d.photo)) { state.manualShow = true; setMode("show", d.photo); return; }
   if (d.set) { save(setPath(d.set, parse(d.value))); return; }
   if (d.step) {
@@ -1508,7 +1965,7 @@ async function syncScreen() {
     const status = await r.json();
     // The first answer sets the count; a service that started again by itself sets it back to 0.
     state.screenWakes = R.screenSeen(state.screenWakes, status);
-    const act = R.screenAction(state.mode, status, state.screenWakes);
+    const act = R.screenAction(state.mode, status, state.screenWakes, state.screenOffSent === true);
     if (act.wake) {
       state.screenWakes = status.wakes;
       screenLastAsk = null;
@@ -1520,6 +1977,7 @@ async function syncScreen() {
     }
     if (act.request && R.screenAskDue(screenLastAsk, act.request, Date.now())) {
       const q = act.request === "off" ? "?seen=" + state.screenWakes : "";
+      if (act.request === "off") state.screenOffSent = true;
       const sent = await fetch(SCREEN + "/screen/" + act.request + q, { method: "POST", cache: "no-store" });
       screenLastAsk = { request: act.request, at: Date.now(), ok: sent.ok };
     }
@@ -1558,6 +2016,19 @@ document.addEventListener("pointercancel", () => { cancelPress(); showFrom = nul
 document.addEventListener("contextmenu", (e) => { if (state.mode === "show") e.preventDefault(); }, true);
 // A real keyboard (a USB one, or Pi Connect) types into the add sheet too.
 document.addEventListener("keydown", (e) => {
+  // The Wi-Fi sheet: Escape goes back a step (or closes); on the password step Enter joins and a real keyboard types.
+  if (state.wifi && state.mode === "panel" && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    const w = state.wifi;
+    if (e.key === "Escape") { e.preventDefault(); onWifi({ wifi: w.step === "password" ? "back" : "close" }); return; }
+    if (w.step !== "password") return;
+    if (e.key === "Enter") { e.preventDefault(); onWifi({ wifi: "join" }); return; }
+    const key = e.key === "Backspace" ? "back" : e.key === " " ? "space" : Array.from(e.key).length === 1 ? e.key : null;
+    if (key === null) return;
+    e.preventDefault();
+    w.text = R.typeKey(w.text, key, false).slice(0, 64);
+    drawAdd();
+    return;
+  }
   // The Home sheet: Escape goes back a step (or closes), Enter searches, a real keyboard types the town.
   // Escape is Back on the phone sheet when it came from the "Add photos" step, else Close.
   if (state.phone && state.mode === "panel") {
@@ -1594,6 +2065,9 @@ document.addEventListener("keydown", (e) => {
     return;
   }
   if (!state.add && state.day && e.key === "Escape" && state.mode === "panel") { e.preventDefault(); closeDay(); return; }
+  if (!state.add && state.day && (e.key === "ArrowLeft" || e.key === "ArrowRight") && state.mode === "panel") {
+    e.preventDefault(); onDay({ dayPage: e.key === "ArrowRight" ? "1" : "-1" }); return;
+  }
   if (!state.add && state.meal && e.key === "Escape" && state.mode === "panel") { e.preventDefault(); state.meal = null; drawAdd(); return; }
   // A real keyboard types the meal's name on the meal form.
   const m = state.meal;
@@ -1614,6 +2088,12 @@ document.addEventListener("keydown", (e) => {
   if (!state.add && !state.day && !state.meal && state.mode === "panel" && state.view === "calendar" && !e.ctrlKey && !e.metaKey && !e.altKey) {
     if (e.key === "ArrowLeft") { e.preventDefault(); goWeek(-1); return; }
     if (e.key === "ArrowRight") { e.preventDefault(); goWeek(1); return; }
+  }
+  // On Apps they turn the page too.
+  if (!state.viewer && state.mode === "panel" && state.view === "apps" && state.appsOpen && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    if (e.key === "Escape") { e.preventDefault(); state.appsOpen = null; draw(); return; }
+    if (e.key === "ArrowLeft") { e.preventDefault(); goAppsPage(-1); return; }
+    if (e.key === "ArrowRight") { e.preventDefault(); goAppsPage(1); return; }
   }
   // And on Photos they turn the page.
   if (!state.add && !state.phone && !state.photosAdd && !state.usb && state.mode === "panel" && state.view === "photos" && !e.ctrlKey && !e.metaKey && !e.altKey) {
@@ -1652,7 +2132,7 @@ document.addEventListener("keydown", (e) => {
 // ends a swipe is swallowed, so it does not also open the day it ended on.
 let swipeFrom = null;
 view.addEventListener("pointerdown", (e) => {
-  const here = (state.view === "calendar" && !state.add && !state.day && !state.meal) || (state.view === "photos" && !state.phone && !state.photosAdd && !state.usb);
+  const here = (state.view === "calendar" && !state.add && !state.day && !state.meal) || (state.view === "photos" && !state.phone && !state.photosAdd && !state.usb) || (state.view === "apps" && state.appsOpen === "youtube");
   swipeFrom = here && e.isPrimary ? { x: e.clientX, y: e.clientY } : null;
 });
 view.addEventListener("pointerup", (e) => {
@@ -1662,6 +2142,7 @@ view.addEventListener("pointerup", (e) => {
   if (by === 0) return;
   state.swallowUntil = Date.now() + 400;
   if (state.view === "photos") goPhotosPage(by);
+  else if (state.view === "apps") goAppsPage(by);
   else if (monthShown()) goMonth(by);
   else goWeek(by);
 });
@@ -1683,7 +2164,8 @@ async function readBuild() {
 async function checkBuild() {
   const now = await readBuild();
   if (loadedBuild === null) { loadedBuild = now; return; }
-  const busy = Boolean(state.add || state.day || state.meal || state.usb) || Date.now() - state.lastInput < 30000;
+  // The viewer counts as busy: its touches never reach this page, and a reload under it lost the Close bar (2026-12-03).
+  const busy = Boolean(state.add || state.day || state.meal || state.usb || state.viewer) || Date.now() - state.lastInput < 30000;
   if (R.shouldReload(loadedBuild, now, busy)) location.reload();
 }
 
@@ -1714,6 +2196,102 @@ async function openMealSheet(date, at, from) {
 }
 
 /** The meal shown on the sheet now, and the fresh one it stands for. */
+/**
+ * A tapped link: the address is found again from the meal's own text (it is never in the markup), then the
+ * screen service opens it in the viewer window over the wall, and the Close bar shows along the top.
+ * The service checks the allowlist again; text/plain keeps the ask free of a CORS preflight.
+ */
+async function openLink(meal, field, n) {
+  const { item } = shownMeal(meal);
+  if (!item || (field !== "description" && field !== "note")) return;
+  const link = R.nthLink(item[field], state.links, n);
+  if (!link) return;
+  await openViewer({ url: link.url }, link.host);
+}
+
+/** Apps > YouTube: a tile asks for its pick by its place in the list; the screen service finds what to play. */
+function openPick(n, raw) {
+  const list = state.apps ? state.apps.youtube : null;
+  if (!Array.isArray(list) || !/^\d+$/.test(String(raw)) || !Number.isInteger(n) || n < 0 || n >= list.length) return;
+  void openViewer({ youtube: n }, "YouTube");
+}
+
+/** An Apps web app (Plex): asked for by its place; the screen service finds the address and opens it signed in. */
+function openWebApp(n, raw) {
+  const list = state.apps ? state.apps.web : null;
+  if (!Array.isArray(list) || !/^\d+$/.test(String(raw)) || !Number.isInteger(n) || n < 0 || n >= list.length) return;
+  void openViewer({ app: n }, list[n].title);
+}
+
+async function openViewer(ask, host) {
+  const v = { status: "opening", host };
+  state.viewer = v;
+  drawViewer();
+  let ok = false;
+  try {
+    const r = await fetch(SCREEN + "/viewer/open", { method: "POST", cache: "no-store", headers: { "Content-Type": "text/plain" }, body: JSON.stringify(ask) });
+    ok = r.ok;
+  } catch {
+    ok = false;
+  }
+  if (state.viewer !== v) return; // Closed meanwhile.
+  v.status = ok ? "open" : "failed";
+  drawViewer();
+  if (!ok) setTimeout(() => { if (state.viewer === v) { state.viewer = null; drawViewer(); } }, 5000);
+}
+
+/** The Close bar, or nothing. */
+function drawViewer() {
+  const bar = $("viewerbar");
+  bar.innerHTML = R.renderViewerBar(state.viewer);
+  bar.hidden = !state.viewer;
+}
+
+/** The viewer is gone: the bar goes, and the next half second of taps is dropped, so a finger still down presses nothing under it. */
+function viewerGone() {
+  state.viewer = null;
+  state.swallowUntil = Math.max(state.swallowUntil || 0, Date.now() + 500);
+  // Back from a long read: count from now, so the calendar does not go idle at once.
+  state.lastInput = Date.now();
+  drawViewer();
+}
+
+/** Close tapped, or the wall leaving the panel. */
+function closeViewer() {
+  const was = state.viewer;
+  viewerGone();
+  if (was && was.status !== "failed") fetch(SCREEN + "/viewer/close", { method: "POST", cache: "no-store" }).catch(() => undefined);
+}
+
+/**
+ * A page that loads while the viewer window is already up (a reload, a crash of this page) shows its Close bar again;
+ * without it a touch screen has no way out (seen at the wall, 2026-12-03, after a deploy reloaded the page).
+ */
+async function findOpenViewer() {
+  try {
+    const r = await fetch(SCREEN + "/viewer", { cache: "no-store" });
+    const j = r.ok ? await r.json() : null;
+    if (!j || j.open !== true || state.viewer) return;
+    state.viewer = { status: "open", host: typeof j.host === "string" ? j.host : null };
+    drawViewer();
+  } catch {
+    /* The service is down: there is no viewer to show. */
+  }
+}
+
+// The viewer can close without the wall (its own idle time, a crash): ask every few seconds while it is up.
+setInterval(async () => {
+  const v = state.viewer;
+  if (!v || v.status !== "open") return;
+  try {
+    const r = await fetch(SCREEN + "/viewer", { cache: "no-store" });
+    const j = r.ok ? await r.json() : null;
+    if (state.viewer === v && j && j.open === false) viewerGone();
+  } catch {
+    /* The service is down: the bar stays, and Close still clears it. */
+  }
+}, 3000);
+
 function shownMeal(meal) {
   const item = typeof meal.index === "number" ? meal.items[meal.index] : meal.items.length === 1 ? meal.items[0] : null;
   return { item, live: R.liveFor(item, meal.live) };
@@ -1871,6 +2449,7 @@ function onMeal(d) {
   const meal = state.meal;
   if (d.mealAct === "close") { state.meal = null; drawAdd(); return; }
   if (meal.busy) return;
+  if (d.mealLink !== undefined) { openLink(meal, d.mealLinkField, Number(d.mealLink)); return; }
   if (meal.step === "add" || meal.step === "add-preview") { onMealAdd(d); return; }
   if (d.mealAct === "add") {
     meal.add = R.mealAddStart(meal.date, localNow().today);
@@ -1917,12 +2496,14 @@ function onMeal(d) {
 
 async function begin() {
   await loadSettings();
+  await loadLinks();
   state.wasInWindow = R.inCalendarWindow(state.settings.schedule, new Date());
   // Loaded in sleep hours (a deploy at night, or the nightly reload): start dark and count as left
   // alone, so the room is not lit for the idle time. A touch wakes it as usual.
   const first = R.startMode(state.settings.sleep, new Date());
   if (first === "sleep") state.lastInput = Date.now() - state.settings.idleSeconds * 1000;
   setMode(first);
+  if (first === "panel") void findOpenViewer();
   screenReady = true;
   void syncScreen();
   drawHeader();
@@ -1944,6 +2525,9 @@ async function begin() {
   setInterval(loadSettings, 300000);
   void checkBuild();
   setInterval(checkBuild, 60000);
+  void refreshWifi();
+  void loadHouse();
+  setInterval(() => { if (state.view !== "house") void loadHouse(); }, 30 * 60000);
   const up = await loadUploadInfo();
   uploadOn = !!(up && up.on === true);
   if (uploadOn && state.view === "photos") draw();
