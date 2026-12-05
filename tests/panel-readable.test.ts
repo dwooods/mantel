@@ -111,7 +111,11 @@ describe("5. one bundled font", () => {
     expect(CSS).toContain("/fonts/atkinson-hyperlegible-latin-400-normal.woff2");
     expect(CSS).toContain("/fonts/atkinson-hyperlegible-latin-700-normal.woff2");
     expect(prop("#panel", "font-family")).toMatch(/^"Mantel"/);
-    for (const m of CSS.matchAll(/font-family:\s*([^;]+)/g)) expect(m[1]!.trim()).toMatch(/^("Mantel"|inherit)/);
+    // The one exception: the texts' sticky notes, in a bundled handwriting face (David, 2026-12-04), never a system font.
+    for (const m of CSS.matchAll(/font-family:\s*([^;]+)/g)) expect(m[1]!.trim()).toMatch(/^("Mantel"|"Mantel Note"|inherit)/);
+    expect(CSS).toContain('@font-face { font-family: "Mantel Note"; src: url("/fonts/caveat-latin-600-normal.woff2")');
+    const notes = [...CSS.matchAll(/(?:^|\n)([^{\n]+)\{[^}]*font-family:\s*"Mantel Note"/g)].map((m) => m[1]!.trim()).filter((sel) => sel !== "@font-face");
+    expect(notes).toEqual([".note-text", ".snote-text"]);
   });
   it("the screensaver corner uses it too: no Georgia or system font on the clock, date or weather (UI review F3)", () => {
     const style = readFileSync(new URL("../public/style.css", import.meta.url), "utf8");

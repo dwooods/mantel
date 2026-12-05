@@ -391,6 +391,9 @@ describe("the reconnect watchdog", () => {
       await delay(5);
       const a = args.join(" ");
       if (a === "-t -f DEVICE,TYPE,STATE device status") return { code: 0, stdout: `eth0:ethernet:unavailable\nwlan0:wifi:${st.state}\nlo:loopback:connected (externally)\n`, stderr: "" };
+      if (a === "-t -f UUID,TYPE,STATE connection show --active") {
+        return { code: 0, stdout: st.state === "connected" ? `${OLD}:802-11-wireless:activated\n` : "", stderr: "" };
+      }
       if (a === "-t -f UUID,TYPE,AUTOCONNECT,TIMESTAMP connection show") {
         return { code: 0, stdout: opts.profiles ?? `${OLD}:802-11-wireless:yes:1700000000\n${LAST}:802-11-wireless:yes:1796270000\n${MANUAL}:802-11-wireless:no:1796279999\n${WIRED}:802-3-ethernet:yes:1796279999\n`, stderr: "" };
       }
@@ -427,7 +430,7 @@ describe("the reconnect watchdog", () => {
   it("leaves a device that is connecting or connected alone, and a blip starts the count again", async () => {
     let t = 0;
     const nm = fakeDown();
-    const wifi = new WifiControl({ nmcli: nm.nmcli, now: () => t });
+    const wifi = new WifiControl({ nmcli: nm.nmcli, now: () => t, hasIpv4: () => true });
     await wifi.watch();
     t = 100_000;
     nm.st.state = "connecting (configuring)";
@@ -440,6 +443,53 @@ describe("the reconnect watchdog", () => {
     nm.st.state = "connected";
     t = 400_000;
     expect(await wifi.watch()).toBe("up");
+    expect(nm.st.ups).toHaveLength(0);
+  });
+
+  it("rejoins a device that is connected but has had no IPv4 address for 2 minutes (the 2026-12-04 lease expiry)", async () => {
+    let t = 0;
+    let addr = false;
+    const logs: string[] = [];
+    const nm = fakeDown();
+    nm.st.state = "connected";
+    const wifi = new WifiControl({ nmcli: nm.nmcli, now: () => t, log: (m) => logs.push(m), hasIpv4: (d) => d === "wlan0" && addr });
+    expect(await wifi.watch()).toBe("waiting");
+    t = 119_000;
+    expect(await wifi.watch()).toBe("waiting");
+    expect(nm.st.ups).toHaveLength(0);
+    t = 120_000;
+    expect(await wifi.watch()).toBe("asked");
+    // The profile that is up is brought up again, which starts a fresh DHCP lease.
+    expect(nm.st.ups).toEqual([["--wait", "30", "connection", "up", "uuid", OLD, "ifname", "wlan0"]]);
+    expect(logs.join("\n")).toMatch(/no address/);
+    t = 180_000;
+    expect(await wifi.watch()).toBe("waiting");
+    t = 240_000;
+    expect(await wifi.watch()).toBe("asked");
+    addr = true;
+    t = 300_000;
+    expect(await wifi.watch()).toBe("up");
+    expect(nm.st.ups).toHaveLength(2);
+  });
+
+  it("an address that comes back within 2 minutes starts the count again, and a connected device with an address is left alone", async () => {
+    let t = 0;
+    let addr = false;
+    const nm = fakeDown();
+    nm.st.state = "connected";
+    const wifi = new WifiControl({ nmcli: nm.nmcli, now: () => t, hasIpv4: () => addr });
+    await wifi.watch();
+    t = 90_000;
+    addr = true;
+    expect(await wifi.watch()).toBe("up");
+    addr = false;
+    t = 100_000;
+    expect(await wifi.watch()).toBe("waiting");
+    t = 200_000;
+    expect(await wifi.watch()).toBe("waiting");
+    expect(nm.st.ups).toHaveLength(0);
+    addr = true;
+    for (t = 300_000; t < 1_000_000; t += 60_000) expect(await wifi.watch()).toBe("up");
     expect(nm.st.ups).toHaveLength(0);
   });
 

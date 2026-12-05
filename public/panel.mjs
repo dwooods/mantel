@@ -60,6 +60,8 @@ const state = {
   weekPick: null,
   // Months from this one in the month view (David, 2026-11-27).
   monthOffset: 0,
+  // The week left for Month, so Week returns to it (memory only; cleared on every reset to today).
+  calKeep: null,
   // The day tapped on the Weather screen (YYYY-MM-DD), or null for today (David, 2026-11-28).
   wxDay: null,
   mode: "panel",
@@ -87,6 +89,9 @@ const state = {
   // The day sheet: one day's events, read fresh when it opens. Each event's ref (id, date,
   // version) lives here only while the sheet is open; it is never written into the page.
   day: null,
+  // One person's view (a name, or null for everyone). Kept in the page only, never saved: the wall goes back
+  // to everyone when left alone, so the next person to walk up never sees a filtered calendar unawares.
+  person: null,
 };
 
 async function getJson(url) {
@@ -198,7 +203,7 @@ async function save(patch) {
     state.persistent = body.persistent === true;
     applySettings();
     draw();
-    if (weekStartChanged) { state.weeks.clear(); state.weekOffset = 0; setTimeout(loadWeek, 500); }
+    if (weekStartChanged) { state.weeks.clear(); state.weekOffset = 0; state.monthOffset = 0; state.calKeep = null; setTimeout(loadWeek, 500); }
   } catch {
     toast("That change could not be saved.");
   }
@@ -359,6 +364,125 @@ function drawWeather() {
   el.append(temp, range);
 }
 
+// Texts to the wall: the Pi's cleaned list, read every 15 seconds (the Pi asks the Worker every 30). Drawn over the
+// slideshow and in the row under the panel's header; the panel's row has Dismiss.
+state.notes = [];
+// The text tapped to the front of today's stack; the newest otherwise.
+async function loadNotes() {
+  try {
+    const r = await getJson("/api/texts");
+    state.notes = r && Array.isArray(r.notes) ? r.notes : [];
+  } catch {
+    /* keep what is shown: a missed read does not take a text away */
+  }
+  drawNotes();
+}
+// On this week's Week view the texts are layered on today's card instead of the row (David, 2026-12-04).
+// Today's texts float over today on the Calendar page, on Week or Month, only while today is on screen (David,
+// 2026-12-04: "if i forward a week, then i shouldnt see notes, because they are for that day").
+function notesOnToday() {
+  return state.view === "calendar" && (monthShown() ? state.monthOffset === 0 : state.weekOffset === 0);
+}
+// The family's people and their colours, for each sender's note colour; none until the calendar has been read.
+function noteProfiles() {
+  const d = state.reading && state.reading.data;
+  return d && d.profiles && Array.isArray(d.profiles.items) ? d.profiles.items : [];
+}
+let stackShown = "";
+function drawNotes() {
+  const now = Date.now();
+  const show = R.renderNotesShow(state.notes, now, "left", noteProfiles());
+  const onToday = notesOnToday();
+  const stack = onToday ? R.renderNotesStack(state.notes, now, noteProfiles()) : "";
+  if ($("notes").innerHTML !== show) $("notes").innerHTML = show;
+  const showRight = R.renderNotesShow(state.notes, now, "right", noteProfiles());
+  if ($("notes-right").innerHTML !== showRight) $("notes-right").innerHTML = showRight;
+  if (stack !== stackShown && state.mode === "panel" && state.view === "calendar") draw();
+}
+// Where each note was dragged to, by Week or Month and text id, in #pview's own pixels; held in memory only (a reload
+// lays them out again). Week and Month keep their own places: the two layouts put today in different spots.
+const notePos = new Map();
+let noteDrag = null;
+function placeTodayNotes() {
+  const old = document.getElementById("todaynotes");
+  if (old) old.remove();
+  stackShown = notesOnToday() ? R.renderNotesStack(state.notes, Date.now(), noteProfiles()) : "";
+  if (!stackShown) return;
+  const card = view.querySelector("button.day-today, .mday-today");
+  const list = card && (card.querySelector(".evs, .mlist") || card);
+  if (!list) { stackShown = ""; return; }
+  const layer = document.createElement("div");
+  layer.id = "todaynotes";
+  layer.innerHTML = stackShown;
+  view.appendChild(layer);
+  // Laid over today's card a little right of its middle and hanging past its edge, so the left of the day still
+  // shows; one under another, just overlapping; each kept inside the calendar. A dragged note stays where it was put.
+  const v = view.getBoundingClientRect();
+  const c = card.getBoundingClientRect();
+  const l = list.getBoundingClientRect();
+  const w = Math.round(Math.max(c.width * 0.8, 220));
+  const maxX = view.clientWidth - w - 6;
+  let x = Math.min(c.left - v.left + view.scrollLeft + c.width * 0.42, maxX);
+  let y = l.top - v.top + view.scrollTop;
+  const notes = [...layer.querySelectorAll(".snote")];
+  notes.forEach((el, i) => {
+    el.style.width = `${w}px`;
+    el.style.setProperty("--tilt", i % 2 ? "1deg" : "-1.2deg");
+    el.style.zIndex = String(notes.length - i);
+    const at = notePos.get(posKey(el.dataset.noteId));
+    const h = el.offsetHeight;
+    const px = at ? at.x : x + (i % 2 ? 22 : 0); // a little ragged, as if stuck on by hand
+    const py = at ? at.y : y;
+    el.style.left = `${clampX(px, w)}px`;
+    el.style.top = `${clampY(py, h)}px`;
+    if (!at) y += h - 6;
+  });
+  const more = layer.querySelector(".snote-more");
+  if (more) { more.style.left = `${clampX(x + 12, w)}px`; more.style.top = `${clampY(y + 14, 30)}px`; }
+}
+function posKey(id) { return `${monthShown() ? "m" : "w"}:${id}`; }
+function clampX(x, w) { return Math.max(4, Math.min(x, view.clientWidth - w - 6)); }
+function clampY(y, h) { return Math.max(4, Math.min(y, view.clientHeight + view.scrollTop - h - 6)); }
+// Drag a note anywhere on the calendar (a touch, or a mouse over Pi Connect). A small move is still a tap, so the x
+// still works; a real drag swallows the click it ends with, and never swipes the week.
+view.addEventListener("pointerdown", (e) => {
+  const el = e.target.closest(".snote");
+  if (!el || e.target.closest(".note-x") || !e.isPrimary) return;
+  noteDrag = { id: el.dataset.noteId, x0: e.clientX, y0: e.clientY, left: parseFloat(el.style.left) || 0, top: parseFloat(el.style.top) || 0, moved: false };
+});
+document.addEventListener("pointermove", (e) => {
+  if (!noteDrag) return;
+  const dx = e.clientX - noteDrag.x0;
+  const dy = e.clientY - noteDrag.y0;
+  if (!noteDrag.moved && Math.hypot(dx, dy) < 8) return;
+  noteDrag.moved = true;
+  const el = view.querySelector(`.snote[data-note-id="${CSS.escape(noteDrag.id)}"]`);
+  if (!el) return;
+  el.classList.add("dragging");
+  el.style.zIndex = "20";
+  const x = clampX(noteDrag.left + dx, el.offsetWidth);
+  const y = clampY(noteDrag.top + dy, el.offsetHeight);
+  el.style.left = `${x}px`;
+  el.style.top = `${y}px`;
+  notePos.set(posKey(noteDrag.id), { x, y });
+});
+function endNoteDrag() {
+  if (!noteDrag) return;
+  if (noteDrag.moved) state.swallowUntil = Date.now() + 400;
+  const el = view.querySelector(".snote.dragging");
+  if (el) el.classList.remove("dragging");
+  noteDrag = null;
+}
+document.addEventListener("pointerup", endNoteDrag);
+document.addEventListener("pointercancel", endNoteDrag);
+async function dismissNote(id) {
+  state.notes = state.notes.filter((n) => n.id !== id);
+  notePos.delete(`w:${id}`);
+  notePos.delete(`m:${id}`);
+  drawNotes();
+  await postJson("/api/texts/dismiss", { id });
+}
+
 function drawUpcoming() {
   const s = state.settings;
   $("upnext").innerHTML = R.renderUpcoming(state.reading.data, Date.now(), s
@@ -394,7 +518,9 @@ function photosState() {
 }
 // The grid is measured from the real layout, so it is measured again when the layout settles: the first draw can run
 // before the wall's font has arrived (the Pi's Chrome showed "Page 1 of 7" where the real count was 5), and the window can resize.
-function remeasurePhotos() { if (state.view === "photos" && state.mode === "panel") draw(); }
+// Today's sticky stack is placed over today's card from the same real layout, so it moves with it: a draw while the
+// panel is hidden measures nothing, and the note font can arrive after the first draw.
+function remeasurePhotos() { if ((state.view === "photos" || (state.view === "calendar" && stackShown)) && state.mode === "panel") draw(); }
 if (typeof ResizeObserver === "function") new ResizeObserver(remeasurePhotos).observe(view);
 if (document.fonts) {
   if (typeof document.fonts.addEventListener === "function") document.fonts.addEventListener("loadingdone", remeasurePhotos);
@@ -1413,9 +1539,10 @@ function drawMonth() {
   // This week and next are always in hand from the wall's own reading, whatever windows the month is cut into.
   if (fresh) covered.push({ from: fresh.from, to: fresh.to });
   const merged = covered.length ? R.mergeReadings(readings.map((r) => (r && r.state === "ok" ? r.data : null)), fresh) : null;
-  view.innerHTML = merged ? R.renderMonth(merged, state.settings, Date.now(), state.monthOffset, weatherDays(), missing || bad ? covered : null)
+  view.innerHTML = merged ? R.renderMonth(R.forPerson(merged, state.person), state.settings, Date.now(), state.monthOffset, weatherDays(), missing || bad ? covered : null)
     : missing ? `<div class="empty">Reading the calendar...</div>`
     : R.emptyCalendar(bad ? bad.state : "unavailable");
+  placeTodayNotes();
   fitMonth();
   clearTheme();
 }
@@ -1478,7 +1605,7 @@ function fitMonthToday(list, items, heights, room, gap, already) {
 
 /**
  * The holiday theme (David, 2026-11-28): on Calendar, Meals and Apps (2026-12-03) only, when the setting is on. Emoji in the
- * side rail, a pale tint behind the cards, a drawn border along the bottom and a scene in the bottom corners
+ * side rail (on every screen since 2026-12-04, with the season's art between holidays), a pale tint behind the cards, a drawn border along the bottom and a scene in the bottom corners
  * (both in Month, the right one only otherwise); nothing over an event or a control.
  */
 /**
@@ -1514,7 +1641,9 @@ function drawTheme(today) {
     delete panel.dataset.theme;
   }
   if (t && monthShown()) panel.dataset.themeMonth = "1"; else delete panel.dataset.themeMonth;
-  const rail = R.themeRail(t);
+  // The rail's art shows on every screen (David, 2026-12-04: "i want this on all pages"), the holiday's or else
+  // the season's ("for all seasons"); the tint, border and scenes stay on THEME_VIEWS.
+  const rail = R.themeRail(state.settings.themes !== false ? R.railDecor(today) : null);
   if ($("rail-theme").innerHTML !== rail) $("rail-theme").innerHTML = rail;
 }
 
@@ -1563,6 +1692,9 @@ function draw() {
   for (const b of document.querySelectorAll("#rail button")) b.classList.toggle("on", b.dataset.view === state.view);
   drawTheme(b.today);
   const data = state.reading.data;
+  // The people row under the header, on Calendar only (Week and Month alike).
+  if (state.person && !R.personShown(data, state.person)) state.person = null;
+  $("pwho").innerHTML = state.view === "calendar" ? R.whoRow(data, state.person) : "";
   if (monthShown()) { drawMonth(); return; }
   const away = (state.view === "calendar" || state.view === "meals") && state.weekOffset !== 0;
   const other = away ? state.weeks.get(state.weekOffset) : null;
@@ -1571,9 +1703,10 @@ function draw() {
   const keep = view.scrollTop;
   if (state.view === "calendar") {
     const body = !shownReading ? `<div class="empty">Reading the calendar...</div>`
-      : shownReading.data ? R.renderCalendar(shownReading.data, state.settings, Date.now(), state.weekOffset, weatherDays())
+      : shownReading.data ? R.renderCalendar(R.forPerson(shownReading.data, state.person), state.settings, Date.now(), state.weekOffset, weatherDays())
       : R.emptyCalendar(shownReading.state);
     view.innerHTML = body;
+    placeTodayNotes();
     fitDays();
     clearTheme();
   }
@@ -1645,8 +1778,9 @@ function tick() {
   state.wasInWindow = inWindow;
   // Left alone, the panel goes back to this week's calendar.
   // Week or Month stays as chosen (David, 2026-11-27); the month goes back to this one.
-  if (state.mode === "panel" && idleMs >= idleLimitMs && (state.view !== "calendar" || state.weekOffset !== 0 || state.monthOffset !== 0 || state.weekPick || state.add || state.day || state.meal || state.usb || state.phone || state.photosAdd)) {
+  if (state.mode === "panel" && idleMs >= idleLimitMs && (state.view !== "calendar" || state.weekOffset !== 0 || state.monthOffset !== 0 || state.weekPick || state.add || state.day || state.meal || state.usb || state.phone || state.photosAdd || state.person)) {
     state.weekPick = null;
+    state.person = null;
     state.add = null;
     state.day = null;
     state.meal = null;
@@ -1657,12 +1791,12 @@ function tick() {
     drawAdd();
     state.view = "calendar";
     state.weekOffset = 0;
-    state.monthOffset = 0;
+    state.monthOffset = 0; state.calKeep = null;
     draw();
   }
   if (next.mode !== state.mode) {
     state.manualShow = next.manualShow;
-    if (next.mode === "panel") { state.view = "calendar"; state.weekOffset = 0; state.monthOffset = 0; draw(); }
+    if (next.mode === "panel") { state.view = "calendar"; state.weekOffset = 0; state.monthOffset = 0; state.calKeep = null; state.person = null; draw(); }
     setMode(next.mode);
     void syncScreen();
   }
@@ -1703,6 +1837,10 @@ panel.addEventListener("click", (event) => {
   if (Date.now() < state.swallowUntil) return;
   // The viewer's Close bar sits over everything and takes its taps first.
   if (event.target.closest("[data-viewer=close]")) { closeViewer(); return; }
+  // A text's Dismiss, in the row under the header, works whatever screen is open.
+  const dismiss = event.target.closest("[data-note-dismiss]");
+  if (dismiss && !state.weekPick) { void dismissNote(dismiss.dataset.noteDismiss); return; }
+  // A text peeking out of today's stack comes to the front.
   // The week picker is a pop-over: a tap anywhere outside it only closes it, so nothing opens under it.
   if (state.weekPick && !event.target.closest(".week-picker, [data-week-pick]")) { state.weekPick = null; draw(); return; }
   const t = event.target.closest("button");
@@ -1749,9 +1887,29 @@ panel.addEventListener("click", (event) => {
   if (d.wifiOpen !== undefined) { openWifi(); return; }
   if (d.photosAddOpen !== undefined) { openPhotosAdd(); return; }
   if (state.view === "house" && Object.keys(d).some((k) => /^house[A-Z]/.test(k))) { onHouse(d); return; }
-  if (d.view) { if (!R.sectionShown(state.settings, d.view)) return; if (d.view !== state.view) state.settingsTab = "screensaver"; state.view = d.view; state.photoPage = 0; state.weekOffset = 0; state.monthOffset = 0; state.weekPick = null; state.wxDay = null; draw(); if (d.view === "photos") void refreshUploads(); if (d.view === "house") startHouse(); else stopHouse(); if (d.view === "apps") { state.appsPage = 0; state.appsOpen = null; void loadApps(); } return; }
+  if (d.view) { if (!R.sectionShown(state.settings, d.view)) return; if (d.view !== state.view) state.settingsTab = "screensaver"; state.view = d.view; state.photoPage = 0; state.weekOffset = 0; state.monthOffset = 0; state.calKeep = null; state.weekPick = null; state.wxDay = null; draw(); if (d.view === "photos") void refreshUploads(); if (d.view === "house") startHouse(); else stopHouse(); if (d.view === "apps") { state.appsPage = 0; state.appsOpen = null; void loadApps(); } return; }
   if (d.wxDay) { if (state.view === "weather") { state.wxDay = d.wxDay; draw(); } return; }
-  if (d.calView) { state.weekPick = null; state.monthOffset = 0; state.weekOffset = 0; if (d.calView !== calView()) save({ calendar: { view: d.calView === "month" ? "month" : "week" } }); else draw(); return; }
+  // One person's calendar, or everyone's. Tapping the chosen person again keeps them (David, 2026-12-04: a double tap
+  // went back to Everyone); Everyone, or leaving the wall alone, goes back.
+  if (d.personAll !== undefined) { state.person = null; draw(); return; }
+  if (d.person !== undefined) { state.person = d.person; draw(); return; }
+  if (d.calView) {
+    state.weekPick = null;
+    if (d.calView === calView()) { draw(); return; }
+    // Keep the date being looked at across Week / Month (David, 2026-12-04); the week left is remembered for the way back.
+    const b = weekBasis();
+    const to = d.calView === "month" ? "month" : "week";
+    const kept = to === "week" ? state.calKeep : null;
+    if (to === "month") state.calKeep = { weekOffset: state.weekOffset, monthOffset: 0 };
+    const next = R.calSwitch(b.today, b.weekStart, to, state.weekOffset, state.monthOffset, kept);
+    if (to === "month") state.calKeep.monthOffset = next.monthOffset;
+    else state.calKeep = null;
+    state.weekOffset = next.weekOffset;
+    state.monthOffset = next.monthOffset;
+    if (to === "week" && next.weekOffset !== 0) ensureWeek(next.weekOffset);
+    save({ calendar: { view: to } });
+    return;
+  }
   if (d.month) { goMonth(d.month === "today" ? "today" : Number(d.month)); return; }
   if (d.weekPick) {
     const b = weekBasis();
@@ -1939,7 +2097,7 @@ function wakePanel(swallowMs, toView = "calendar") {
   drawAdd();
   state.view = toView === "photos" ? "photos" : "calendar";
   state.weekOffset = 0;
-  state.monthOffset = 0;
+  state.monthOffset = 0; state.calKeep = null;
   draw();
   setMode("panel");
   void syncScreen();
@@ -2132,6 +2290,7 @@ document.addEventListener("keydown", (e) => {
 // ends a swipe is swallowed, so it does not also open the day it ended on.
 let swipeFrom = null;
 view.addEventListener("pointerdown", (e) => {
+  if (e.target.closest(".snote")) { swipeFrom = null; return; } // a note drags; it never swipes the week
   const here = (state.view === "calendar" && !state.add && !state.day && !state.meal) || (state.view === "photos" && !state.phone && !state.photosAdd && !state.usb) || (state.view === "apps" && state.appsOpen === "youtube");
   swipeFrom = here && e.isPrimary ? { x: e.clientX, y: e.clientY } : null;
 });
@@ -2519,10 +2678,13 @@ async function begin() {
   const onMinute = () => {
     if ((state.view === "calendar" || state.view === "weather") && state.mode === "panel") draw();
     drawUpcoming();
+    drawNotes();
     setTimeout(onMinute, R.msToNextMinute(Date.now()));
   };
   setTimeout(onMinute, R.msToNextMinute(Date.now()));
   setInterval(loadSettings, 300000);
+  void loadNotes();
+  setInterval(loadNotes, 15000);
   void checkBuild();
   setInterval(checkBuild, 60000);
   void refreshWifi();

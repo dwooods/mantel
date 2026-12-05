@@ -17,6 +17,8 @@ const LIBRARY = [
   "unsupported", "skylight_refused", "outcome_unknown", "not_confirmed", "unknown_meal_category", "read_failed",
   // The calendar refusals: a commit refused for them must not read as outcome_unknown (2026-11-22).
   "unknown_calendar", "calendar_not_writable",
+  // Calendars from a link (1.30.0).
+  "invalid_feed_address", "feed_rejected", "not_a_feed",
 ];
 
 describe("every write code has a status", () => {

@@ -77,11 +77,15 @@ export const STATUS: Record<string, number> = {
   scope_required: 409,
   scope_not_allowed: 409,
   skylight_refused: 502,
+  // Calendars from a link (skylight-mcp 1.30.0; calendar-links.ts): refusals, nothing written.
+  invalid_feed_address: 400,
+  feed_rejected: 422,
+  not_a_feed: 409,
+  unknown_profile: 400,
   unknown_meal_category: 400,
   invalid_repeat: 400,
   repeat_unsupported: 400,
   ambiguous_category: 409,
-  unknown_profile: 400,
   read_failed: 503,
   not_configured: 503,
   // The pinned calendar (2026-11-22): a refusal, never outcome_unknown, at commit too.

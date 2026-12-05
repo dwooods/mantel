@@ -124,8 +124,8 @@ describe("on the week and the month", () => {
   });
   it("the page passes the forecast to both, and redraws when a new one arrives", () => {
     const src = readFileSync("public/panel.mjs", "utf8");
-    expect(src).toContain("R.renderCalendar(shownReading.data, state.settings, Date.now(), state.weekOffset, weatherDays())");
-    expect(src).toContain("R.renderMonth(merged, state.settings, Date.now(), state.monthOffset, weatherDays(), ");
+    expect(src).toContain("R.renderCalendar(R.forPerson(shownReading.data, state.person), state.settings, Date.now(), state.weekOffset, weatherDays())");
+    expect(src).toContain("R.renderMonth(R.forPerson(merged, state.person), state.settings, Date.now(), state.monthOffset, weatherDays(), ");
     expect(src).toMatch(/addEventListener\("mantel-weather", \(\) => \{[^}]*draw\(\);/);
   });
 });

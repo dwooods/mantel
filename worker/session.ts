@@ -356,6 +356,56 @@ function sameKey(e: { title: string; allDay: boolean; start: string }): string {
   return e.allDay ? `${title}|day|${e.start.slice(0, 10)}` : `${title}|at|${Date.parse(e.start)}`;
 }
 
+/** A calendar added from a link, as a screen may see it: no address, scheme and host only. */
+export interface FeedShown {
+  id: string;
+  name: string;
+  host: string;
+  people: string[];
+}
+/** A row of the calendar list: a link calendar (its host and people), or an account calendar (name only). */
+export interface ListedCalendar extends FeedShown {
+  kind: "link" | "account";
+}
+export interface AddFeedShown {
+  host: string;
+  people: string[];
+  alreadySynced: boolean;
+  /** The calendar already there when alreadySynced (its own stored host, which can differ in scheme). */
+  existing: FeedShown | null;
+}
+export interface AddFeedOutcome {
+  status: "added" | "already_synced" | "people_not_linked";
+  id: string | null;
+  name: string | null;
+  host: string;
+  people: string[];
+}
+const FEED_ID = /^\d{1,20}$/;
+const MAX_FEED_LINK = 2048;
+const MAX_FEED_PEOPLE = 10;
+function feedAddress(address: unknown): string {
+  if (typeof address !== "string" || address.length > MAX_FEED_LINK) throw refused("invalid_feed_address");
+  return address;
+}
+function feedId(id: unknown): string {
+  if (typeof id !== "string" || !FEED_ID.test(id)) throw refused("bad_input");
+  return id;
+}
+/** People by name. On add, none is allowed (the calendar shows under its own name); on a change, at least one. */
+function feedPeople(people: unknown, mayBeEmpty: boolean): { people?: string[] } {
+  if (people === undefined && mayBeEmpty) return {};
+  if (!Array.isArray(people) || people.length > MAX_FEED_PEOPLE || !people.every((p) => typeof p === "string" && p.trim() !== "" && p.length <= 100)) throw refused("bad_input");
+  if (people.length === 0) {
+    if (!mayBeEmpty) throw refused("bad_input");
+    return {};
+  }
+  return { people: people as string[] };
+}
+function shownFeed(f: { id: string; name: string; host: string; people: string[] }): FeedShown {
+  return { id: f.id, name: f.name, host: f.host, people: f.people };
+}
+
 function safeError(error: unknown): SessionError {
   const e = error as { name?: unknown; code?: unknown };
   const name = typeof e?.name === "string" && SAFE_CODE.test(e.name) ? e.name : "Error";
@@ -864,6 +914,93 @@ export class SkylightSession extends DurableObject<Env> {
       this.#spend();
       const done = await s.meals.delete(args);
       return { deleted: true as const, scope: done.scope };
+    });
+  }
+
+  // ----- calendars from a link (subscribed feeds, skylight-mcp 1.30.0): the same two steps -----
+  // The link is a secret. It arrives as an argument of previewAddFeed and addFeed only, goes straight to the
+  // library, and is never stored, returned, traced or logged here (no #trace on these calls: it logs arguments).
+
+  /** The calendars added from a link: name, scheme and host, and whose they are. No address. */
+  feeds(): Promise<Result<FeedShown[]>> {
+    return this.#read(async (s) => (await s.calendar.sources()).filter((c) => c.kind === "feed").map((c) => ({ id: c.id, name: c.label, host: c.host ?? "", people: c.people })));
+  }
+
+  /** Every calendar Skylight shows, in Skylight's order. Only link calendars carry a host and people (1.31.0 reads no people for an account calendar). */
+  calendarList(): Promise<Result<ListedCalendar[]>> {
+    return this.#read(async (s) =>
+      (await s.calendar.sources()).map((c) =>
+        c.kind === "feed" ? { id: c.id, name: c.label, host: c.host ?? "", people: c.people, kind: "link" as const } : { id: c.id, name: c.label, host: "", people: [], kind: "account" as const },
+      ),
+    );
+  }
+
+  /** Changes nothing and sends the link nowhere. What adding it would do: its host, the people, and whether it is already there. */
+  previewAddFeed(address: unknown, people: unknown): Promise<Result<AddFeedShown>> {
+    return this.#read(async (s) => {
+      const p = await s.calendar.previewAddFeed(feedAddress(address), feedPeople(people, true));
+      return { host: p.host, people: p.people, alreadySynced: p.alreadySynced, existing: p.existing ? shownFeed(p.existing) : null };
+    });
+  }
+
+  /**
+   * Checks again, adds the calendar (Skylight reads it and names it), links the people, reads back. A link already
+   * there, in any of its forms, adds nothing. If the calendar landed but the people did not link, the library throws
+   * not_confirmed with the new calendar's id in feedId (1.31.0); that is returned as "people_not_linked" so the page offers a change of
+   * people, never a second add.
+   */
+  addFeed(address: unknown, people: unknown): Promise<Result<AddFeedOutcome>> {
+    return this.#commit(async (s) => {
+      const link = feedAddress(address);
+      const options = feedPeople(people, true);
+      await s.calendar.previewAddFeed(link, options);
+      this.#spend();
+      try {
+        const r = await s.calendar.addFeed(link, options);
+        return { status: r.status, id: r.id, name: r.name, host: r.host, people: r.people };
+      } catch (error) {
+        const e = error as { code?: unknown; feedId?: unknown };
+        if (e?.code === "not_confirmed" && typeof e.feedId === "string" && FEED_ID.test(e.feedId)) {
+          return { status: "people_not_linked" as const, id: e.feedId, name: null, host: "", people: [] };
+        }
+        throw error;
+      }
+    });
+  }
+
+  /** Changes nothing. Which calendar would stop showing. Account calendars are refused (not_a_feed). */
+  previewRemoveFeed(id: unknown): Promise<Result<FeedShown>> {
+    return this.#read(async (s) => shownFeed((await s.calendar.previewRemoveFeed(feedId(id))).feed));
+  }
+
+  /** Checks again, removes the calendar and its events from the wall, reads back until it is gone. */
+  removeFeed(id: unknown): Promise<Result<{ removed: true }>> {
+    return this.#commit(async (s) => {
+      const which = feedId(id);
+      await s.calendar.previewRemoveFeed(which);
+      this.#spend();
+      await s.calendar.removeFeed(which);
+      return { removed: true as const };
+    });
+  }
+
+  /** Changes nothing. The calendar, the people it would be for, and whether that is a change. */
+  previewSetFeedPeople(id: unknown, people: unknown): Promise<Result<{ feed: FeedShown; people: string[]; changes: boolean }>> {
+    return this.#read(async (s) => {
+      const p = await s.calendar.previewSetFeedPeople(feedId(id), feedPeople(people, false).people ?? []);
+      return { feed: shownFeed(p.feed), people: p.people, changes: p.changes };
+    });
+  }
+
+  /** Checks again, replaces whose the calendar is (its own label kept), reads back. No change writes nothing. */
+  setFeedPeople(id: unknown, people: unknown): Promise<Result<FeedShown>> {
+    return this.#commit(async (s) => {
+      const which = feedId(id);
+      const names = feedPeople(people, false).people ?? [];
+      const p = await s.calendar.previewSetFeedPeople(which, names);
+      if (!p.changes) return shownFeed(p.feed);
+      this.#spend();
+      return shownFeed(await s.calendar.setFeedPeople(which, names));
     });
   }
 

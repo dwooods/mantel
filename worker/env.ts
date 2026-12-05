@@ -1,6 +1,7 @@
 import type { GoogleSession } from "./google";
 import type { HomeSession } from "./home";
 import type { SkylightSession } from "./session";
+import type { TextsBox } from "./texts";
 
 /** Bindings and variables. Real values live in wrangler.local.jsonc (gitignored). */
 export interface Env {
@@ -50,4 +51,12 @@ export interface Env {
   PLACES_BIAS?: string;
   /** Searches allowed per day, 0 to 5000. Unset or anything else: 250. */
   PLACES_DAILY_LIMIT?: string;
+  /** Texts to the wall: the notes the wall shows. Holds names, words and times only; never a credential. */
+  TEXTS?: DurableObjectNamespace<TextsBox>;
+  /** The wall's mailbox on the household's domain (personal: wrangler.local.jsonc only). Unset: every email is dropped. */
+  TEXTS_MAILBOX?: string;
+  /** The Gmail address Google Voice forwards texts from (personal: wrangler.local.jsonc only). */
+  TEXTS_FORWARDER?: string;
+  /** Who may text the wall: "+15550100100=Name;..." (personal: wrangler.local.jsonc only). Unset or malformed: every email is dropped. */
+  TEXTS_SENDERS?: string;
 }

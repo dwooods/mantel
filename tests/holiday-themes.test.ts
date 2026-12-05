@@ -60,6 +60,36 @@ describe("the art", () => {
   });
 });
 
+describe("the seasons and the rail on every page (David, 2026-12-04)", () => {
+  it.each([
+    ["2026-12-01", "winter"], ["2027-01-15", "winter"], ["2027-02-28", "winter"], ["2027-03-01", "spring"], ["2027-05-31", "spring"],
+    ["2027-06-01", "summer"], ["2027-08-31", "summer"], ["2027-09-01", "fall"], ["2027-11-30", "fall"],
+  ])("%s is %s", (d, k) => {
+    expect(R.seasonFor(d).key).toBe(k);
+  });
+  it("every season has three pieces of art, emoji only", () => {
+    for (const [k, t] of Object.entries(R.SEASONS) as [string, { art: string[] }][]) {
+      expect(t.art, k).toHaveLength(3);
+      for (const a of t.art) expect(a).not.toMatch(/[<>&"'a-z0-9]/i);
+    }
+  });
+  it("the rail shows the holiday while one is on, else the season, so it is never bare", () => {
+    expect(R.railDecor("2026-12-04").key).toBe("christmas");
+    expect(R.railDecor("2026-11-23").key).toBe("thanksgiving");
+    expect(R.railDecor("2027-01-10").key).toBe("winter");
+    expect(R.railDecor("2027-08-10").key).toBe("summer");
+    for (let d = new Date(Date.UTC(2027, 0, 1)); d.getUTCFullYear() === 2027; d.setUTCDate(d.getUTCDate() + 1)) {
+      expect(R.themeRail(R.railDecor(d.toISOString().slice(0, 10)))).toMatch(/^(<span>[^<]+<\/span>){3}$/);
+    }
+    expect(R.railDecor("nope")).toBeNull();
+  });
+  it("the page puts the rail's art on every screen, not only THEME_VIEWS, and only when the setting is on", () => {
+    const src = readFileSync("public/panel.mjs", "utf8");
+    const fn = src.slice(src.indexOf("function drawTheme("), src.indexOf("function draw() {"));
+    expect(fn).toMatch(/const rail = R\.themeRail\(state\.settings\.themes !== false \? R\.railDecor\(today\) : null\);/);
+  });
+});
+
 describe("the switch", () => {
   it("is on by default and can be turned off", () => {
     expect(DEFAULTS.themes).toBe(true);
@@ -71,7 +101,7 @@ describe("the switch", () => {
     expect(html).toContain('class="seg-btn on" data-set="themes" data-value="true" aria-pressed="true">On');
     expect(R.renderSettings({ ...DEFAULTS, themes: false }, { week: {}, photos: 0, persistent: true }, "display")).toContain('class="seg-btn on" data-set="themes" data-value="false" aria-pressed="true">Off');
   });
-  it("the page draws a theme only on Calendar, Meals and Apps (David, 2026-12-03), only when the setting is on", () => {
+  it("the page draws the tint, border and scenes only on Calendar, Meals and Apps (David, 2026-12-03), only when the setting is on", () => {
     const src = readFileSync("public/panel.mjs", "utf8");
     const fn = src.slice(src.indexOf("function drawTheme("), src.indexOf("function draw() {"));
     expect(fn).toMatch(/state\.settings\.themes !== false && THEME_VIEWS\.includes\(state\.view\) \? R\.themeFor\(today\) : null/);

@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { networkInterfaces } from "node:os";
 
 /**
  * Wi-Fi settings on the wall (David, 2026-11-29 and 2026-12-02): see the networks nearby, join one, and if it
@@ -172,7 +173,15 @@ type Options = {
   joinSeconds?: number;
   /** How long after a failed join to keep checking for the old network (NetworkManager retries every ~25 s). */
   backSeconds?: number;
+  /** Does the device have an IPv4 address in the kernel now? For tests; the real one reads the kernel. */
+  hasIpv4?: (dev: string) => boolean;
 };
+
+/**
+ * The kernel's view, not NetworkManager's: on 2026-12-04 the Pi's address expired 24 hours after boot although
+ * NetworkManager had logged two renewals, and NetworkManager still called the device "connected".
+ */
+const kernelHasIpv4 = (dev: string): boolean => (networkInterfaces()[dev] ?? []).some((a) => a.family === "IPv4" && !a.internal);
 
 const refuse = (reason: WifiReason): JoinFailure => ({ ok: false, reason, back: null, tried: false, previous: null });
 
@@ -183,6 +192,7 @@ export class WifiControl {
   private readonly joinSeconds: number;
   private readonly backSeconds: number;
   private readonly sleep: (ms: number) => Promise<void>;
+  private readonly hasIpv4: (dev: string) => boolean;
   private seen: { at: number; networks: ScannedNetwork[]; saved: Map<string, string> } | null = null;
   private joining = false;
 
@@ -193,6 +203,7 @@ export class WifiControl {
     this.joinSeconds = opts.joinSeconds ?? 60;
     this.backSeconds = opts.backSeconds ?? 90;
     this.sleep = opts.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
+    this.hasIpv4 = opts.hasIpv4 ?? kernelHasIpv4;
   }
 
   /** The Wi-Fi device's name (`wlan0`), or null when there is none or nmcli cannot be asked. */
@@ -288,6 +299,11 @@ export class WifiControl {
    * Why: at the wall the router turned the Pi away a few times in a row; NetworkManager recorded that as
    * "no secrets" and stopped retrying, so the wall stayed off Wi-Fi for 35 minutes until someone joined by hand.
    * A device still connecting is left alone, and so is a wall with no saved Wi-Fi profile.
+   *
+   * Also (2026-12-04): a device NetworkManager calls `connected` but that has had no IPv4 address for
+   * `downSeconds` is brought up again (the profile that is up, else the last one), which starts a fresh DHCP
+   * lease. At the wall the address expired 24 hours after boot while Wi-Fi stayed joined, and the wall sat
+   * off the network for 20 minutes until a power cycle, because the check above never saw a disconnect.
    */
   async watch(downSeconds = 120): Promise<"up" | "waiting" | "asked" | "nothing"> {
     if (this.joining) return "waiting";
@@ -304,9 +320,24 @@ export class WifiControl {
       }
     }
     if (!dev) return "nothing";
+    if (state === "connected") {
+      this.downSince = null;
+      if (this.hasIpv4(dev)) {
+        this.noAddressSince = null;
+        return "up";
+      }
+      const now = this.now();
+      if (this.noAddressSince === null) this.noAddressSince = now;
+      if (now - this.noAddressSince < downSeconds * 1000) return "waiting";
+      const profile = (await this.activeProfile()) ?? (await this.lastWifiProfile());
+      if (!profile) return "nothing";
+      this.noAddressSince = now;
+      return this.rejoin(profile, dev, "wifi: on Wi-Fi with no address for 2 minutes; asking to rejoin the network");
+    }
+    this.noAddressSince = null;
     if (state !== "disconnected") {
       this.downSince = null;
-      return state === "connected" ? "up" : "waiting";
+      return "waiting";
     }
     const now = this.now();
     if (this.downSince === null) this.downSince = now;
@@ -314,9 +345,15 @@ export class WifiControl {
     const profile = await this.lastWifiProfile();
     if (!profile) return "nothing";
     this.downSince = now;
+    return this.rejoin(profile, dev, "wifi: off Wi-Fi for 2 minutes; asking to rejoin the last network");
+  }
+
+  private noAddressSince: number | null = null;
+
+  private async rejoin(profile: string, dev: string, line: string): Promise<"asked"> {
     this.joining = true;
     try {
-      this.log("wifi: off Wi-Fi for 2 minutes; asking to rejoin the last network");
+      this.log(line);
       await this.nmcli(["--wait", "30", "connection", "up", "uuid", profile, "ifname", dev], { timeoutMs: 45_000 });
       return "asked";
     } finally {

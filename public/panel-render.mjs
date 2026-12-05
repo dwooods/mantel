@@ -296,6 +296,63 @@ export function peopleOn(event, profiles) {
 }
 
 /**
+ * Whether a person is on an event, by name (people are matched by name, never by id). Labels (a school, a
+ * team feed) are not people and never count. Both Worker shapes: `tags` with `person`, or bare `profiles`.
+ */
+export function eventIsFor(event, name) {
+  if (typeof name !== "string" || !name) return false;
+  if (Array.isArray(event.tags)) return event.tags.some((t) => t && t.person === true && t.label === name);
+  return Array.isArray(event.profiles) && event.profiles.includes(name);
+}
+
+/** The people the wall can show one at a time: Skylight's people with a name, each once, in Skylight's order. */
+export function personChoices(data) {
+  const items = data && data.profiles && Array.isArray(data.profiles.items) ? data.profiles.items : [];
+  const seen = new Set();
+  const out = [];
+  for (const p of items) {
+    const label = p && typeof p.label === "string" ? p.label.trim() : "";
+    if (!label || seen.has(label)) continue;
+    seen.add(label);
+    out.push({ label, color: safeColor(p.color) || NO_COLOR });
+  }
+  return out;
+}
+
+const initialOf = (name) => (Array.from(String(name).trim())[0] || "?").toUpperCase();
+
+/** The chosen person if Skylight still lists them, else null (Everyone). */
+export function personShown(data, chosen) {
+  return typeof chosen === "string" && personChoices(data).some((p) => p.label === chosen) ? chosen : null;
+}
+
+/**
+ * One person's view (David, 2026-12-03: "tap a person, see only their day"): the same reading with only the
+ * events that person is on. Meals are not filtered: dinner always shows (David, 2026-12-02). Null person = everyone.
+ */
+export function forPerson(data, person) {
+  if (!data || !person || !data.events || !Array.isArray(data.events.items)) return data;
+  return { ...data, events: { ...data.events, items: data.events.items.filter((e) => eventIsFor(e, person)) } };
+}
+
+/**
+ * The row under the header on Calendar (ux-standards section 2: filters go there): Everyone, then a chip per
+ * person with their colour and initial, as on the event cards (so a name cut short by a crowded row still
+ * reads). One at a time; the chosen one is filled with the accent. Names are family text,
+ * escaped. Nothing when there is no one to choose between.
+ */
+export function whoRow(data, chosen) {
+  const people = personChoices(data);
+  if (people.length < 2) return "";
+  const on = personShown(data, chosen);
+  const all = `<button type="button" class="chip" data-person-all aria-pressed="${on === null}">Everyone</button>`;
+  const chips = people
+    .map((p) => `<button type="button" class="chip chip-person" data-person="${esc(p.label)}" aria-pressed="${on === p.label}"><b class="pdot" style="--c:${p.color};--t:${inkOn(p.color)}" aria-hidden="true">${esc(initialOf(p.label))}</b><span class="chip-name">${esc(p.label)}</span></button>`)
+    .join("");
+  return `<div class="who-row" role="group" aria-label="Whose calendar">${all}${chips}</div>`;
+}
+
+/**
  * The colours on a card, the person's first: a person's colour fills the card, and a label (a
  * school, a team feed) never takes more than the edge (design review, 2026-11-18). Only colours
  * that passed safeColor().
@@ -639,6 +696,32 @@ export function weekOffsetFor(today, weekStart, ymd) {
   return Math.floor((dayNumber(ymd) - dayNumber(first)) / 7);
 }
 
+/**
+ * Week / Month keeps the date you were looking at (David, 2026-12-04, 2:36 PM: swipe to next week, Month, Week).
+ * Week to Month: the month most of the shown week is in (this month for this week). Month to Week: the week you
+ * left, if the month was not moved meanwhile (`kept`); otherwise this week for this month, else the month's first
+ * week that is mostly in it. Returns the new { weekOffset, monthOffset }, kept inside what the wall may read.
+ */
+export function calSwitch(today, weekStart, to, weekOffset, monthOffset, kept) {
+  if (to === "month") {
+    if (weekOffset === 0) return { weekOffset, monthOffset: 0 };
+    const mid = weekDays(today, weekStart, weekOffset)[3];
+    const m = monthsBetween(today.slice(0, 7), mid.slice(0, 7));
+    return { weekOffset, monthOffset: monthReadable(today, weekStart, m) ? m : 0 };
+  }
+  if (kept && kept.monthOffset === monthOffset) return { weekOffset: clampWeek(kept.weekOffset), monthOffset };
+  if (monthOffset === 0) return { weekOffset: 0, monthOffset };
+  const first = `${addMonths(today.slice(0, 7), monthOffset)}-01`;
+  let w = weekOffsetFor(today, weekStart, first);
+  if (weekDays(today, weekStart, w)[3] < first) w += 1;
+  return { weekOffset: clampWeek(w), monthOffset };
+}
+
+/** Whole months from one "2026-11" to another. */
+function monthsBetween(a, b) {
+  return (Number(b.slice(0, 4)) - Number(a.slice(0, 4))) * 12 + Number(b.slice(5, 7)) - Number(a.slice(5, 7));
+}
+
 /** The month the week picker opens on: the month of the shown week's first day. */
 export function weekPickerMonth(today, weekStart, offset) {
   return weekDays(today, weekStart, offset)[0].slice(0, 7);
@@ -888,6 +971,35 @@ export function holidayDay(today) {
   const days = { christmas: dateOf(y, 12, 25), newyear: dateOf(y, 1, 1), valentines: dateOf(y, 2, 14), stpatricks: dateOf(y, 3, 17), easter: easterDate(y), july4: dateOf(y, 7, 4), thanksgiving: thanksgivingDate(y), halloween: dateOf(y, 10, 31) };
   for (const [key, d] of Object.entries(days)) if (today === d) return key;
   return null;
+}
+
+/**
+ * The seasons (David, 2026-12-04: decorations "for all seasons"): when no holiday theme is on, the side rail
+ * shows the season's art instead, so it is never bare. Meteorological seasons (winter Dec to Feb, spring Mar to
+ * May, summer Jun to Aug, fall Sep to Nov), by the household's own date. Rail art only: no tint, border or scene.
+ * Emoji from the Noto font, fixed text only.
+ */
+export const SEASONS = {
+  winter: { label: "Winter", art: ["\u26C4", "\u{1F9E3}", "\u2744\uFE0F"] },
+  spring: { label: "Spring", art: ["\u{1F338}", "\u{1F98B}", "\u{1F331}"] },
+  summer: { label: "Summer", art: ["\u2600\uFE0F", "\u{1F349}", "\u{1F30A}"] },
+  fall: { label: "Fall", art: ["\u{1F341}", "\u{1F34E}", "\u{1F342}"] },
+};
+
+/** The season for a day (YYYY-MM-DD), or null for a bad date. */
+export function seasonFor(today) {
+  if (typeof today !== "string" || !DATE.test(today)) return null;
+  const m = Number(today.slice(5, 7));
+  const key = m === 12 || m <= 2 ? "winter" : m <= 5 ? "spring" : m <= 8 ? "summer" : "fall";
+  return { key, ...SEASONS[key] };
+}
+
+/**
+ * What the side rail shows on a day, on every screen (David, 2026-12-04: "i want this on all pages"): the
+ * holiday theme's art while one is on, otherwise the season's.
+ */
+export function railDecor(today) {
+  return themeFor(today) || seasonFor(today);
 }
 
 /** The theme's art for the side rail: its three pieces, one under another. Decorative only. */
@@ -2027,7 +2139,7 @@ export function renderSettings(settings, status, tab) {
         `</section>` : "") +
       `<section><h2>Text</h2>` +
       row("Text size", seg("textSize", s.textSize, [["small", "Small"], ["medium", "Medium"], ["large", "Large"]])) +
-      row("Holiday themes", toggle("themes", s.themes !== false, "Holiday themes"), "on Calendar, Meals, Apps and Weather, by date") +
+      row("Holiday themes", toggle("themes", s.themes !== false, "Holiday themes"), "holidays and seasons, by date") +
       `</section>` +
       `<section><h2>Status</h2>` +
       row("Calendar", `<div class="set-read"><span class="set-fixed">${esc(calendarStatus(week))}</span><button type="button" class="btn set-readnow" data-read-now${status.readingNow ? " disabled" : ""}>${status.readingNow ? "Checking\u2026" : "Check now"}</button></div>`) +
@@ -2038,6 +2150,7 @@ export function renderSettings(settings, status, tab) {
     sections:
       `<section><h2>Sections</h2>` +
       SECTIONS.map((x) => row(x.label, toggle(`sections.${x.key}`, sectionShown(s, x.key), x.label), sectionHint[x.key] || "")).join("") +
+      row("Texts", toggle("texts", s.texts !== false, "Texts"), "texts sent to the wall's number") +
       `<p class="set-hint">Off takes a section off the rail and off the rest of the wall. Calendar always shows.</p></section>`,
   };
   const bar =
@@ -3972,3 +4085,111 @@ export function houseSetUp(read) {
   if (!read || read.ok !== true || !read.data) return false;
   return (read.data.nest && read.data.nest.state !== "not_set_up") || (read.data.lights && read.data.lights.state !== "not_set_up");
 }
+
+// ---- Texts to the wall (David, 2026-11-22 design, 2026-12-03 build) ----
+// A text shows large over the slideshow for its first 10 minutes, then small, until it is dismissed on the panel
+// or its day ends (the wall's own clock). Newest first, three at most, then "+N more". The words and the name are
+// untrusted: escaped here, links kept as text. Each one is a yellow sticky note in handwriting (David, 2026-12-04);
+// emoji show in colour, and a typed "<3" becomes a heart.
+
+export const NOTE_BIG_MS = 10 * 60_000;
+export const NOTES_SHOWN = 3;
+/** Over the slideshow: five down each side, ten in all, then "+N more" (David, 2026-12-04). */
+export const NOTES_SHOW_SIDE = 5;
+
+function sameDay(a, b) {
+  return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+}
+
+/** Today's texts on the wall's clock, newest first. Anything malformed is left out. */
+export function notesToday(notes, now) {
+  const today = new Date(now);
+  return (Array.isArray(notes) ? notes : [])
+    .filter((n) => n && typeof n.id === "string" && typeof n.at === "number" && typeof n.text === "string" && typeof n.from === "string" && sameDay(new Date(n.at), today))
+    .sort((a, b) => b.at - a.at);
+}
+
+/** "7:05 PM", as the Weather screen writes times. */
+export function noteTime(at) {
+  const d = new Date(at);
+  const h = d.getHours() % 12 || 12;
+  return `${h}:${String(d.getMinutes()).padStart(2, "0")} ${d.getHours() < 12 ? "AM" : "PM"}`;
+}
+
+/** The words as the note shows them, escaped: "<3" (a phone's typed heart) becomes ❤️. */
+export function noteWords(text) {
+  return esc(String(text).replace(/<3/g, "\u2764\uFE0F"));
+}
+
+function moreNote(n) {
+  return n > 0 ? `<div class="note-more">+${n} more</div>` : "";
+}
+
+/**
+ * The paper colour of a text's sticky note, by sender (David, 2026-12-04: "different color for different people").
+ * A sender whose name matches a Skylight person gets a pale version of that person's colour, so a note matches their
+ * events; anyone else gets one of six sticky-note colours, the same one every time for that name. The ink stays
+ * #33290a, at least 7:1 on every paper. Returns the paper and a darker fold for the corner.
+ */
+export const NOTE_PAPERS = ["#fff27a", "#ffd1e3", "#c9f2c4", "#c4e4ff", "#ffd9ad", "#e4d4fc"];
+const NOTE_INK = "#33290a";
+export function noteColors(from, profiles) {
+  const name = String(from || "").trim().toLowerCase();
+  const p = (profiles || []).find((x) => x && typeof x.label === "string" && x.label.trim().toLowerCase() === name);
+  const own = p && safeColor(p.color);
+  let paper;
+  if (own) {
+    for (let w = 0.45; w >= 0; w -= 0.05) { paper = mixHex(own, "#ffffff", w); if (contrastOf(NOTE_INK, paper) >= 7) break; }
+  } else {
+    let h = 0;
+    for (const ch of name) h = (h * 31 + ch.codePointAt(0)) >>> 0;
+    paper = NOTE_PAPERS[h % NOTE_PAPERS.length];
+  }
+  return { paper, fold: mixHex(paper, "#000000", 0.85) };
+}
+function mixHex(a, b, w) {
+  const ch = (hex, i) => parseInt(hex.slice(1 + 2 * i, 3 + 2 * i), 16);
+  return "#" + [0, 1, 2].map((i) => Math.round(ch(a, i) * w + ch(b, i) * (1 - w)).toString(16).padStart(2, "0")).join("");
+}
+function lum(hex) { return 0.2126 * channel(parseInt(hex.slice(1, 3), 16)) + 0.7152 * channel(parseInt(hex.slice(3, 5), 16)) + 0.0722 * channel(parseInt(hex.slice(5, 7), 16)); }
+export function contrastOf(a, b) { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); }
+const paperStyle = (from, profiles) => { const c = noteColors(from, profiles); return ` style="--sticky:${c.paper};--sticky-fold:${c.fold}"`; };
+
+/** The cards over the slideshow: no controls (the first touch there only wakes the wall). */
+export function renderNotesShow(notes, now, side = "left", profiles = []) {
+  // Five top left; when more came today, up to five more top right, and only then "+N more" (David, 2026-12-04:
+  // "On the left and right side if too many show up", "up to 5 messages on both sides").
+  const list = notesToday(notes, now);
+  const from = side === "right" ? NOTES_SHOW_SIDE : 0;
+  return (
+    list
+      .slice(from, from + NOTES_SHOW_SIDE)
+      .map((n) => `<div class="note${now - n.at < NOTE_BIG_MS ? " note-big" : ""}"${paperStyle(n.from, profiles)}><div class="note-head"><span class="note-from">${esc(n.from)}</span></div><div class="note-text">${noteWords(n.text)}</div></div>`)
+      .join("") + (side === "right" ? moreNote(list.length - 2 * NOTES_SHOW_SIDE) : "")
+  );
+}
+
+/** How many of today's texts float over the Week view before "+N more". */
+export const NOTES_ON_DAY = 4;
+
+/**
+ * Today's texts as loose sticky notes over this week's Week view (David, 2026-12-04: "Imagine if you take a physical
+ * post-it note and place it on a calendar. its not part of that day, its just a popup overlay on top of it. I can
+ * move it, remove it."; "remove dismiss and make it a small x"). Newest first, each with its words and a small x,
+ * four at most, then "+N more". The page places them over today's card and lets them be dragged.
+ */
+export function renderNotesStack(notes, now, profiles = []) {
+  const list = notesToday(notes, now);
+  if (list.length === 0) return "";
+  const more = list.length - NOTES_ON_DAY;
+  return (
+    list
+      .slice(0, NOTES_ON_DAY)
+      .map((n) =>
+        `<div class="snote" data-note-id="${esc(n.id)}"${paperStyle(n.from, profiles)}><div class="note-head"><span class="note-from">${esc(n.from)}</span></div>` +
+        `<div class="snote-text">${noteWords(n.text)}</div>` +
+        `<button type="button" class="note-x" data-note-dismiss="${esc(n.id)}" aria-label="Remove the text from ${esc(n.from)}"><span aria-hidden="true">\u00d7</span></button>` + `</div>`)
+      .join("") + (more > 0 ? `<div class="snote-more">+${more} more</div>` : "")
+  );
+}
+

@@ -174,7 +174,8 @@ try {
     check(home.iconMin >= 300 && home.rows === 1 && home.centred, `${size}: up to 4 apps sit in one centred row of icons 300 px or more (${home.iconMin} px, ${home.rows} row)`);
     check(home.remote === 0, `${size}: no image loaded from anywhere on Apps`);
     check(home.theme === "christmas" && home.railArt === 3 && home.scenes === 2 && !home.sceneOver, `${size}: Apps shows the holiday theme (${home.theme}, ${home.railArt} rail pieces, ${home.scenes} scenes), no scene on a tile`);
-    check(photos.theme === null && photos.railArt === 0, `${size}: Photos still has no theme (${photos.theme})`);
+    // The rail art shows on every page (David, 2026-12-04); the tint and scenes still never on Photos.
+    check(photos.theme === null && photos.railArt === 3, `${size}: Photos has the rail art (${photos.railArt}) but no theme (${photos.theme})`);
     check(home.label === null && home.back === false, `${size}: no page bar and no Back on Apps itself`);
     check(!home.addresses, `${size}: no web app's address in the page`);
     await p.click('[data-app="0"]'); await wait(800);

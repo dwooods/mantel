@@ -15,6 +15,9 @@ import { HomeSession, homeFor } from "../../worker/home";
 import worker from "../../worker/index";
 import { SkylightSession, sessionFor } from "../../worker/session";
 import { pendingStore, type StoredCredential } from "../../worker/stores";
+import { handleTextEmail, textsFor } from "../../worker/texts";
+
+export { TextsBox } from "../../worker/texts";
 
 export class TestSession extends SkylightSession {
   seed(credential: StoredCredential): void {
@@ -92,6 +95,26 @@ export default {
     // Anything that is not a test operation goes through the real Worker, unchanged.
     if (new URL(request.url).pathname !== "/__test") return worker.fetch(request, env as unknown as RealEnv);
     const { op, args = [] } = (await request.json()) as Op;
+    // An email as Cloudflare Email Routing would hand it over: envelope, size and the raw bytes (latin1 string).
+    if (op === "email") {
+      const [m] = args as [{ from: string; to: string; raw: string; rawSize?: number }];
+      const bytes = Uint8Array.from(m.raw, (c) => c.charCodeAt(0) & 0xff);
+      const message = { from: m.from, to: m.to, raw: new Response(bytes).body!, rawSize: m.rawSize ?? bytes.byteLength };
+      return Response.json({ result: await handleTextEmail(message, env as unknown as RealEnv) });
+    }
+    // Several emails at once, as a burst of texts would arrive.
+    if (op === "emails") {
+      const list = args as { from: string; to: string; raw: string }[];
+      const results = await Promise.all(list.map((m) => {
+        const bytes = Uint8Array.from(m.raw, (c) => c.charCodeAt(0) & 0xff);
+        return handleTextEmail({ from: m.from, to: m.to, raw: new Response(bytes).body!, rawSize: bytes.byteLength }, env as unknown as RealEnv);
+      }));
+      return Response.json({ result: results });
+    }
+    if (op === "texts:add" || op === "texts:list" || op === "texts:senders" || op === "texts:saveSenders") {
+      const box = textsFor(env as unknown as RealEnv) as unknown as Record<string, (...a: unknown[]) => Promise<unknown>>;
+      return Response.json({ result: await box[op.slice(6)]!(...args) });
+    }
     if (op.startsWith("home:")) {
       const home = homeFor(env as unknown as RealEnv) as unknown as Record<string, (...a: unknown[]) => Promise<unknown>> | null;
       if (!home) return Response.json({ configured: false });

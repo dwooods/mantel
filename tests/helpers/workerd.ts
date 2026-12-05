@@ -190,6 +190,11 @@ export class FakeSkylight {
     if (meal && request.method === "PATCH") return this.#mealPatch(meal[1]!, meal[2]!, request, url);
     if (meal && request.method === "DELETE") return this.#mealDelete(meal[1]!, meal[2]!, url);
     if (url.pathname.endsWith("/categories")) return MfResponse.json(this.categories);
+    if (url.pathname.endsWith("/webcal_accounts") && request.method === "POST") return this.#feedAdd(request);
+    const feedLinks = /\/source_calendars\/(\d+)\/source_calendar_categorizations$/.exec(url.pathname);
+    if (feedLinks && request.method === "PUT") return this.#feedLink(feedLinks[1]!, request);
+    const feedOne = /\/source_calendars\/(\d+)$/.exec(url.pathname);
+    if (feedOne && request.method === "DELETE") return this.#feedRemove(feedOne[1]!);
     if (url.pathname.endsWith("/source_calendars")) return MfResponse.json(this.sourceCalendars);
     if (url.pathname.endsWith("/calendar_events") && request.method === "POST") return this.#create(request);
     const one = /\/calendar_events\/(\d+(?:-\d+)?)$/.exec(url.pathname);
@@ -203,6 +208,57 @@ export class FakeSkylight {
     if (url.pathname.endsWith("/chores")) return MfResponse.json(CHORES);
     return new MfResponse("not faked", { status: 404 });
   };
+
+  /** Calendars from a link. Every add, link change and remove as sent (the body of an add holds the link). */
+  feedWrites: { method: string; path: string; body: string }[] = [];
+  /** The name Skylight gives the next calendar added from a link. */
+  feedName = "Spring league";
+  /** When true, Skylight refuses the next add as unreadable (422), as it does a link that is not a calendar. */
+  feedReject = false;
+  /** When true, a change of people answers 200 but does not stick, so the library's read-back fails. */
+  feedLinksIgnored = false;
+  #nextFeedId = 60;
+
+  #sources(): Record<string, any>[] {
+    if (this.sourceCalendars === SOURCE_CALENDARS) this.sourceCalendars = structuredClone(SOURCE_CALENDARS);
+    return (this.sourceCalendars as { data: Record<string, any>[] }).data;
+  }
+  #cats(): Record<string, any>[] {
+    if (this.categories === CATEGORIES) this.categories = structuredClone(CATEGORIES);
+    return (this.categories as { data: Record<string, any>[] }).data;
+  }
+
+  async #feedAdd(request: Request): Promise<MfResponse> {
+    const body = await request.text();
+    this.feedWrites.push({ method: "POST", path: "webcal_accounts", body });
+    const url = String((JSON.parse(body) as { sync_url?: unknown }).sync_url ?? "");
+    if (this.feedReject) return MfResponse.json({ errors: [`That URL is not a Calendar URL: ${url}`] }, { status: 422 });
+    if (this.#sources().some((c) => c.attributes.source_id === url)) return MfResponse.json({ errors: ["That URL is already synced to your Calendar"] }, { status: 422 });
+    const id = String(this.#nextFeedId++);
+    const labelId = String(this.#nextFeedId++);
+    this.#cats().push({ id: labelId, type: "category", attributes: { label: this.feedName, color: "#123456", linked_to_profile: false } });
+    this.#sources().push({ id, type: "source_calendar", attributes: { kind: "webcal", editable: false, role: "reader", label: this.feedName, source_id: url }, relationships: { categories: { data: [{ id: labelId }] } } });
+    return MfResponse.json({ data: { id: "900", type: "webcal_account", attributes: { sync_url: url, name: this.feedName } } });
+  }
+
+  async #feedLink(id: string, request: Request): Promise<MfResponse> {
+    const body = await request.text();
+    this.feedWrites.push({ method: "PUT", path: `source_calendars/${id}/categorizations`, body });
+    const cal = this.#sources().find((c) => String(c.id) === id);
+    if (!cal) return MfResponse.json({ errors: ["not found"] }, { status: 404 });
+    const wanted = ((JSON.parse(body) as { categorizations?: { category_id: string }[] }).categorizations ?? []).map((c) => ({ id: String(c.category_id) }));
+    if (!this.feedLinksIgnored) cal.relationships = { ...(cal.relationships ?? {}), categories: { data: wanted } };
+    return MfResponse.json({ data: cal });
+  }
+
+  #feedRemove(id: string): MfResponse {
+    this.feedWrites.push({ method: "DELETE", path: `source_calendars/${id}`, body: "" });
+    const list = this.#sources();
+    const at = list.findIndex((c) => String(c.id) === id);
+    if (at === -1) return MfResponse.json({ errors: ["not found"] }, { status: 404 });
+    list.splice(at, 1);
+    return MfResponse.json({ success: true });
+  }
 
   #meals(): Record<string, any>[] {
     return (this.mealSittings as { data: Record<string, any>[] }).data;
@@ -717,6 +773,7 @@ export function start(
       SESSION: { className: options.sessionClass, useSQLite: true },
       GOOGLE: { className: options.googleClass ?? "TestGoogle", useSQLite: true },
       HOME: { className: "TestHome", useSQLite: true },
+      TEXTS: { className: "TextsBox", useSQLite: true },
     },
     outboundService: (request) => {
       const google = options.google;

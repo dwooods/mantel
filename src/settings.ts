@@ -61,6 +61,8 @@ export interface Settings {
    * stops its checks. Photos off hides only the Photos screen; the slideshow keeps running.
    */
   sections: Sections;
+  /** Texts sent to the wall's number show as cards (David, 2026-11-22: every new feature ships with a switch). Off reads nothing. */
+  texts: boolean;
 }
 
 export interface Sections {
@@ -95,6 +97,7 @@ export const DEFAULTS: Settings = Object.freeze({
   themes: true,
   home: null,
   sections: { meals: true, weather: true, photos: true, house: true, apps: true },
+  texts: true,
 }) as Settings;
 
 type Check = (value: unknown) => boolean;
@@ -148,6 +151,7 @@ const SCHEMA: Record<string, Check | Record<string, Check>> = {
   themes: bool,
   home: homeOk,
   sections: { meals: bool, weather: bool, photos: bool, house: bool, apps: bool },
+  texts: bool,
 };
 
 const own = (o: object, k: string): boolean => Object.prototype.hasOwnProperty.call(o, k);

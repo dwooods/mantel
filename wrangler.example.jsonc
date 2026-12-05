@@ -14,13 +14,15 @@
     "bindings": [
       { "name": "SESSION", "class_name": "SkylightSession" },
       { "name": "GOOGLE", "class_name": "GoogleSession" },
-      { "name": "HOME", "class_name": "HomeSession" }
+      { "name": "HOME", "class_name": "HomeSession" },
+      { "name": "TEXTS", "class_name": "TextsBox" }
     ]
   },
   "migrations": [
     { "tag": "v1", "new_sqlite_classes": ["SkylightSession"] },
     { "tag": "v2", "new_sqlite_classes": ["GoogleSession"] },
-    { "tag": "v3", "new_sqlite_classes": ["HomeSession"] }
+    { "tag": "v3", "new_sqlite_classes": ["HomeSession"] },
+    { "tag": "v4", "new_sqlite_classes": ["TextsBox"] }
   ],
   "vars": {
     "SKYLIGHT_FRAME_ID": "your_frame_id",
@@ -34,6 +36,11 @@
     // Keep "off". For a live event-write test David has said yes to, the deploy command sets an end time in UTC
     // at most 24 hours ahead (--var LOG_WRITE_RESULTS:20261125T0300Z); the trace stops by itself then. "on" is off.
     // See docs/runbook.md.
-    "LOG_WRITE_RESULTS": "off"
+    "LOG_WRITE_RESULTS": "off",
+    // Texts to the wall (docs/texts.md). Until all three hold real values, every email is dropped.
+    // TEXTS_SENDERS: each allowed number as + and its digits, "=", the name the wall shows; ";" between entries.
+    "TEXTS_MAILBOX": "wall@example.com",
+    "TEXTS_FORWARDER": "your.name@gmail.com",
+    "TEXTS_SENDERS": "+15550100=Name"
   }
 }

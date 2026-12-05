@@ -327,6 +327,8 @@ class SharedScreen implements ScreenSwitch, ScreenShare {
   /** A restart that does not end the session (a viewer who reconnects at once). */
   stubborn = false;
   restartFails = false;
+  /** As seen on the Pi (2026-12-03): `wlopm --off` exits cleanly while the session holds the screen. */
+  cleanExit = false;
   /** null: sessions() cannot read rpi-connect status. */
   statusReadable = true;
   calls: string[] = [];
@@ -339,7 +341,10 @@ class SharedScreen implements ScreenSwitch, ScreenShare {
   async set(t: Target): Promise<void> {
     this.calls.push(t);
     await delay(2);
-    if (this.open > 0) throw new Error("output power is held");
+    if (this.open > 0) {
+      if (this.cleanExit) return;
+      throw new Error("output power is held");
+    }
     this.actual = t;
   }
   async sessions(): Promise<number | null> {
@@ -391,13 +396,26 @@ describe("a Connect screen-sharing session that holds the screen at sleep (2026-
     expect(after).toEqual(["restart", `sleep ${SHARE_SETTLE_MS}`, "off", "read"]);
   });
 
-  it("a successful off never asks Connect and never restarts wayvnc", async () => {
+  it("an off with no session open asks Connect once and never restarts wayvnc", async () => {
     const { screen, service } = make();
     screen.open = 0;
     await service.start();
+    screen.calls = [];
     expect((await service.request("off", 0)).ok).toBe(true);
     expect(screen.restarts).toBe(0);
-    expect(screen.calls).not.toContain("status");
+    expect(screen.calls.filter((c) => c === "status")).toHaveLength(1);
+  });
+
+  it("as on the Pi: an off that exits cleanly and reads off with a session open still ends the session", async () => {
+    const { screen, service } = make();
+    screen.cleanExit = true;
+    await service.start();
+    screen.calls = [];
+    const r = await service.request("off", 0);
+    expect(r.ok).toBe(true);
+    expect(screen.restarts).toBe(1);
+    expect(screen.actual).toBe("off");
+    expect(screen.calls.slice(screen.calls.indexOf("restart"))).toEqual(["restart", `sleep ${SHARE_SETTLE_MS}`, "off", "read"]);
   });
 
   it("an on that fails with a session open leaves wayvnc alone", async () => {

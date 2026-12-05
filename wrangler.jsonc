@@ -10,12 +10,14 @@
     "bindings": [
       { "name": "SESSION", "class_name": "SkylightSession" },
       { "name": "GOOGLE", "class_name": "GoogleSession" },
-      { "name": "HOME", "class_name": "HomeSession" }
+      { "name": "HOME", "class_name": "HomeSession" },
+      { "name": "TEXTS", "class_name": "TextsBox" }
     ]
   },
   "migrations": [
     { "tag": "v1", "new_sqlite_classes": ["SkylightSession"] },
     { "tag": "v2", "new_sqlite_classes": ["GoogleSession"] },
-    { "tag": "v3", "new_sqlite_classes": ["HomeSession"] }
+    { "tag": "v3", "new_sqlite_classes": ["HomeSession"] },
+    { "tag": "v4", "new_sqlite_classes": ["TextsBox"] }
   ]
 }

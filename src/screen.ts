@@ -19,10 +19,11 @@
  * Pi tells that apart from a real off (`wlr-randr` says "enabled" either way), so failed switches are
  * bounded instead: see RETRY_MS.
  *
- * When the wall goes to sleep and the off does not take while Connect reports a screen-sharing session, the
- * service restarts the desktop user's `rpi-connect-wayvnc.service` (a user unit: no sudo), which ends the
- * viewer's session, and then switches and reads once more (David, 2026-12-03). Only after a failed off,
- * at most once per try, never on an on. Connect stays installed and enabled; the viewer can connect again.
+ * When the wall goes to sleep and Connect reports a screen-sharing session, the service restarts the desktop
+ * user's `rpi-connect-wayvnc.service` (a user unit: no sudo), which ends the viewer's session, and then
+ * switches and reads once more (David, 2026-12-03). The off's own result cannot decide this: on the Pi,
+ * `wlopm --off` exits cleanly while the session holds the screen and the lit screen reads "off". At most
+ * once per try, never on an on. Connect stays installed and enabled; the viewer can connect again.
  */
 import { execFile } from "node:child_process";
 import { createReadStream, type ReadStream } from "node:fs";
@@ -257,7 +258,9 @@ export class ScreenService {
     return this.serial(async () => {
       if (target === "off" && seen !== undefined && seen < this.wakes) return { ok: false, status: this.status() };
       await this.attempt(target, false);
-      if (target === "off" && this.last.switched && (this.power !== "off" || this.last.refused)) await this.endScreenShare();
+      // Every off that switched asks Connect (2026-12-03, seen on the Pi): while a session holds the screen,
+      // `wlopm --off` exits cleanly and the lit screen reads "off", so a failed off looks like one that took.
+      if (target === "off" && this.last.switched) await this.endScreenShare();
       if (target === "off") this.offAt = this.now();
       // A refused off that reads "off" did not take (see `last`).
       const ok = this.power === target && !(target === "off" && this.failed?.target === "off");
@@ -327,19 +330,19 @@ export class ScreenService {
   }
 
   /**
-   * An off that was just tried did not take (it was refused, or reads other than off). If Connect reports a screen-sharing session, that session holds
-   * the screen's power control: restart wayvnc to end it, wait, then switch and read once more. Nothing else
+   * An off was just tried. If Connect reports a screen-sharing session, that session holds the screen's
+   * power control, whatever the off reported: restart wayvnc to end it, wait, then switch and read once more. Nothing else
    * changes the RETRY_MS bound: a later repeat inside it still only reads.
    */
   private async endScreenShare(): Promise<void> {
     if (!this.share) return;
     const open = await this.share.sessions();
     if (open === null) {
-      this.log("screen: off did not take; could not read rpi-connect status, so wayvnc is left alone");
+      this.log("screen: could not read rpi-connect status at sleep, so wayvnc is left alone");
       return;
     }
     if (open < 1) return;
-    this.log(`screen: off did not take with ${open} Connect screen-sharing session(s) open; restarting wayvnc`);
+    this.log(`screen: going dark with ${open} Connect screen-sharing session(s) open; restarting wayvnc`);
     try {
       await this.share.restart();
     } catch (err) {

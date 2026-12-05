@@ -351,9 +351,9 @@ If the screen stays dark: from ssh, `export XDG_RUNTIME_DIR=/run/user/$(id -u) W
 
 If the log says `screen: asked on, still reads off` (or off, still reads on) while the wall is lit: a Raspberry Pi Connect screen-sharing session probably holds the screen. Close it (Disconnect); the service tries again at most once a minute, so the screen comes right within about two minutes. Connect shows the desktop whether or not the monitor is on, so ask what the wall itself shows.
 
-**Going dark ends a Connect screen-sharing session (2026-12-03).** When the wall goes to sleep and the off is refused while `rpi-connect status` reports a screen-sharing session, the service restarts `rpi-connect-wayvnc.service` (the desktop user's unit) and tries once more. The viewer's Connect window drops; connecting again works and shows the dark desktop. The nightly 3 AM page reload starts the page dark, which counts as going to sleep, so a session open at that moment drops too. A session opened while the wall is already dark is left alone (the page asks for off once per sleep). The log shows:
-- `screen: off did not take with 1 Connect screen-sharing session(s) open; restarting wayvnc`, then `screen: off after wayvnc restarted` (it worked), or `screen: asked off after wayvnc restarted, reads ...` (it did not);
-- `screen: off did not take; could not read rpi-connect status, so wayvnc is left alone`: `rpi-connect status` failed or printed no `Screen sharing: ... (N sessions active)` line. Run `rpi-connect status` as the desktop user and compare;
+**Going dark ends a Connect screen-sharing session (2026-12-03).** When the wall goes to sleep while `rpi-connect status` reports a screen-sharing session (checked after every off: on the Pi, `wlopm --off` exits cleanly and the lit screen reads off while a session holds it, seen 2026-12-03), the service restarts `rpi-connect-wayvnc.service` (the desktop user's unit) and tries once more. The viewer's Connect window drops; connecting again works and shows the dark desktop. The nightly 3 AM page reload starts the page dark, which counts as going to sleep, so a session open at that moment drops too. A session opened while the wall is already dark is left alone (the page asks for off once per sleep). The log shows:
+- `screen: going dark with 1 Connect screen-sharing session(s) open; restarting wayvnc`, then `screen: off after wayvnc restarted` (it worked), or `screen: asked off after wayvnc restarted, reads ...` (it did not);
+- `screen: could not read rpi-connect status at sleep, so wayvnc is left alone`: `rpi-connect status` failed or printed no `Screen sharing: ... (N sessions active)` line. Run `rpi-connect status` as the desktop user and compare;
 - `screen: restarting wayvnc failed: ...`: try `systemctl --user restart rpi-connect-wayvnc.service` by hand and read its error.
 To go back to the black page: `systemctl --user disable --now mantel-screen.service` (the page carries on without it).
 If the page stops asking for two minutes while the screen is off, the service turns the screen on by itself.
@@ -561,6 +561,13 @@ kiosk flags that stop pinch-zoom and swipe-back.
 Screen blanking on the monitor; browser memory growth over hours (a nightly restart is the fix if it grows); the first
 run across the 23:00 to 07:00 NAS power-off; video; a hard power cut. The memory ceiling and restart plan are in
 `display-app-design.md` (Project doc) until built.
+
+## Texts stop reaching the wall
+
+Setup and the outcome codes are in `docs/texts.md`. On the Mac, in the repo: `npx wrangler tail -c wrangler.local.jsonc`, then text the number from a listed phone.
+- No line at all: the email never reached the Worker. Check Gmail (is the text there? did the filter forward it?) and Cloudflare Email Routing's activity log.
+- `not_voice` or `no_words` for a real text: Google changed its email. Get a new sample ("Show original", personal parts replaced) and update `worker/texts-mail.ts` and its fixture.
+- `not_listed`: the number is missing from `TEXTS_SENDERS`, or written differently (+1 and ten digits).
 
 ## Not covered here
 

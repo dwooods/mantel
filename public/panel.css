@@ -2,6 +2,8 @@
    SIL OFL 1.1, public/fonts/OFL.txt), made for telling letters apart. Design review, 2026-11-18. */
 @font-face { font-family: "Mantel"; src: url("/fonts/atkinson-hyperlegible-latin-400-normal.woff2") format("woff2"); font-weight: 400; font-display: block; }
 @font-face { font-family: "Mantel"; src: url("/fonts/atkinson-hyperlegible-latin-700-normal.woff2") format("woff2"); font-weight: 700; font-display: block; }
+/* The texts' sticky notes only (David, 2026-12-04): a handwriting face, Caveat (SIL OFL, fonts/OFL-caveat.txt). */
+@font-face { font-family: "Mantel Note"; src: url("/fonts/caveat-latin-600-normal.woff2") format("woff2"); font-weight: 600; font-display: block; }
 
 /* The main panel: rail on the left, header, then one view. Sizes are in em so the text-size
    setting scales everything from one number (--ts, set by the page). */
@@ -357,6 +359,34 @@ body.no-clock #clock, body.no-clock #date, body.no-weather #weather { display: n
   display: flex; flex-direction: column; gap: calc(0.9 * var(--u)); color: #f4f5ff; text-shadow: 0 1px 4px rgba(0, 0, 0, 0.6); transition: filter 2s ease;
   background: radial-gradient(ellipse farthest-side at bottom right, rgba(0, 0, 0, 0.78), rgba(0, 0, 0, 0.35) 50%, rgba(0, 0, 0, 0) 100%); }
 #upnext:empty { display: none; }
+/* Texts to the wall over the slideshow: top left, clear of the clock (bottom left) and Up next (bottom right).
+   Large for a text's first 10 minutes, then small. No controls here: a touch only wakes the wall. */
+#notes { position: fixed; left: 3vw; top: calc(4 * var(--u)); z-index: 1; width: 46vw; max-height: 66vh; overflow: hidden; display: flex; flex-direction: column; align-items: flex-start; gap: calc(1.6 * var(--u)); pointer-events: none; padding: calc(0.8 * var(--u)); }
+/* More than three today: the next three top right, mirrored (David, 2026-12-04), clear of Up next (bottom right). */
+#notes-right { position: fixed; right: 3vw; top: calc(4 * var(--u)); z-index: 1; width: 46vw; max-height: 66vh; overflow: hidden; display: flex; flex-direction: column; align-items: flex-end; gap: calc(1.6 * var(--u)); pointer-events: none; padding: calc(0.8 * var(--u)); }
+#notes:empty, #notes-right:empty { display: none; }
+body.mode-panel #notes, body.mode-sleep #notes, body.mode-panel #notes-right, body.mode-sleep #notes-right { visibility: hidden; }
+/* Each text is a yellow sticky note (David, 2026-12-04): the words in handwriting, the name and time small in the
+   wall's font, a soft shadow and a folded corner. Each sender has their own paper colour (set on the note); ink is 7:1 or more on every one. */
+#notes .note, #notes-right .note { --sticky: #fff27a; --sticky-fold: #e8d55a; --sticky-ink: #33290a; color: var(--sticky-ink); text-shadow: none;
+  background: linear-gradient(225deg, transparent 0.9em, var(--sticky-fold) 0.9em, var(--sticky-fold) 1.25em, var(--sticky) 1.25em);
+  border-radius: 0.15em 0.15em 0.4em 0.4em; box-shadow: 0 0.25em 0.6em rgba(0, 0, 0, 0.28); }
+#notes .note, #notes-right .note { box-sizing: border-box; max-width: 100%; min-width: 40%; padding: calc(1.1 * var(--u)) calc(2 * var(--u)) calc(1.4 * var(--u)); font-size: calc(2.7 * var(--u)); transform: rotate(-1deg); }
+#notes .note:nth-child(2n), #notes-right .note:nth-child(2n + 1) { transform: rotate(0.8deg); }
+#notes .note-big, #notes-right .note-big { font-size: calc(4.2 * var(--u)); }
+.note-head { display: flex; gap: 0.7em; align-items: baseline; font-size: 0.7em; }
+.note-from { font-weight: 700; }
+.note-time { font-variant-numeric: tabular-nums; }
+.note-text { font-family: "Mantel Note", "Mantel", "Noto Color Emoji", sans-serif; font-weight: 600; line-height: 1.1; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; }
+.note-text { font-size: 1.3em; white-space: pre-line; -webkit-line-clamp: 2; }
+.note-big .note-text { -webkit-line-clamp: 4; }
+/* Four or five down a side: tighter notes, the large one two lines, so five fit above the clock and Up next. */
+:is(#notes, #notes-right):has(.note:nth-child(4)) { gap: calc(1 * var(--u)); }
+:is(#notes, #notes-right):has(.note:nth-child(4)) .note { font-size: calc(2.1 * var(--u)); padding: calc(0.8 * var(--u)) calc(1.8 * var(--u)) calc(1 * var(--u)); }
+:is(#notes, #notes-right):has(.note:nth-child(4)) .note-big { font-size: calc(3 * var(--u)); }
+:is(#notes, #notes-right):has(.note:nth-child(4)) .note .note-text { -webkit-line-clamp: 1; }
+:is(#notes, #notes-right):has(.note:nth-child(4)) .note-big .note-text { -webkit-line-clamp: 2; }
+#notes .note-more, #notes-right .note-more { font-size: calc(2.4 * var(--u)); font-weight: 600; padding-left: calc(1.8 * var(--u)); color: #f4f5ff; text-shadow: 0 1px 4px rgba(0, 0, 0, 0.6); }
 body.mode-panel #upnext, body.mode-sleep #upnext { visibility: hidden; }
 .up { display: flex; gap: calc(1.2 * var(--u)); align-items: baseline; font-size: calc(2.7 * var(--u)); border-left: calc(0.7 * var(--u)) solid var(--c); padding: calc(0.7 * var(--u)) calc(1.4 * var(--u)); white-space: nowrap; min-width: 0;
   background: rgba(12, 14, 20, 0.55); border-radius: calc(0.9 * var(--u)); }
@@ -368,7 +398,7 @@ body.fit-fill .layer img { object-fit: cover; }
 #panel .step-pick.step-date { min-width: 8.6em; }
 
 /* A photo touched on the Photos page: the photo alone. The idle screensaver is not this class. */
-body.clean-show #clock, body.clean-show #date, body.clean-show #weather, body.clean-show #upnext { display: none; }
+body.clean-show #clock, body.clean-show #date, body.clean-show #weather, body.clean-show #upnext, body.clean-show #notes, body.clean-show #notes-right { display: none; }
 
 /* Who an event is for, in the add sheet. */
 .people { display: flex; flex-wrap: wrap; gap: 0.4em; }
@@ -710,3 +740,35 @@ body.clean-show #clock, body.clean-show #date, body.clean-show #weather, body.cl
 .house-busy { border-color: var(--accent); }
 .house-failed { display: flex; flex-direction: column; align-items: flex-start; gap: 0.7em; }
 .empty.house-failed { align-items: center; justify-content: center; }
+
+/* One person's view (David, 2026-12-03): the row under the header on Calendar. One line, never wraps: with
+   many people or long names each chip gives up width and its name ends in an ellipsis; the chip stays 48 px tall. */
+#pwho { flex: none; min-width: 0; }
+#pwho:empty { display: none; }
+.who-row { display: flex; align-items: center; gap: 0.5em; margin-top: 0.6em; min-width: 0; }
+.who-row .chip { flex: 0 1 auto; min-width: 0; white-space: nowrap; }
+.who-row .chip[data-person-all] { flex: none; }
+.chip-person { display: inline-flex; align-items: center; gap: 0.45em; max-width: 14em; }
+.chip-person .chip-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.pdot { flex: none; display: inline-grid; place-items: center; width: 1.5em; height: 1.5em; border-radius: 50%; background: var(--c); color: var(--t); font-size: 0.85em; font-weight: 700; line-height: 1; }
+
+/* Texts layered on today's card of this week's Week view (David, 2026-12-04: "display over Friday", "layer them").
+   Older texts peek out above as strips (name and time; a tap brings one to the front); the front note has the words
+   and Dismiss. The page places the stack over the top of today's list and starts the list under it. */
+#pview { position: relative; }
+/* Today's texts as loose sticky notes over this week's Week view (David, 2026-12-04): not part of any day, laid over
+   today's card and hanging past it so the day still shows round them; dragged anywhere on the calendar; a small x
+   removes one. The layer has no size and takes no touches; each note does. */
+#todaynotes { position: absolute; left: 0; top: 0; width: 0; height: 0; z-index: 3; overflow: visible; pointer-events: none; font-size: 0.92em; }
+.snote { --sticky: #fff27a; --sticky-ink: #33290a; position: absolute; box-sizing: border-box; pointer-events: auto; touch-action: none; cursor: grab;
+  padding: 0.55em 2.6em 0.8em 0.9em; color: var(--sticky-ink); border-radius: 0.2em; box-shadow: 0 0.35em 0.9em rgba(0, 0, 0, 0.32);
+  background: linear-gradient(225deg, transparent 0.8em, var(--sticky-fold, #e8d55a) 0.8em, var(--sticky-fold, #e8d55a) 1.1em, var(--sticky) 1.1em); transform: rotate(var(--tilt, -1deg)); }
+.snote.dragging { box-shadow: 0 0.7em 1.6em rgba(0, 0, 0, 0.38); cursor: grabbing; }
+.snote .note-head { font-size: 0.75em; white-space: nowrap; min-width: 0; }
+.snote .note-from { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.snote-more { position: absolute; pointer-events: none; font-weight: 700; color: #33290a; background: #fff8d6; padding: 0.15em 0.6em; border-radius: 999px; box-shadow: 0 2px 6px rgba(0,0,0,0.18); white-space: nowrap; z-index: 1; }
+.snote-text { font-family: "Mantel Note", "Mantel", "Noto Color Emoji", sans-serif; font-weight: 600; font-size: 1.35em; line-height: 1.1; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
+/* The small x (David: "remove dismiss and make it a small x"): a small mark, a 48 px touch target round it. */
+#panel .note-x { flex: none; display: grid; place-items: center; width: 48px; height: 48px; min-height: 0; padding: 0; border: 0; background: none; color: var(--sticky-ink, #33290a); }
+#panel .note-x span { display: grid; place-items: center; width: 1.5em; height: 1.5em; border-radius: 999px; background: rgba(51, 41, 10, 0.12); font-size: 1em; line-height: 1; font-weight: 700; }
+#panel .snote .note-x { position: absolute; top: 0.1em; right: 0.9em; }

@@ -18,6 +18,7 @@ import { WeatherService, type WeatherSource } from "./weather.js";
 import { WorkerEventEditor, type EventEditor } from "./edits.js";
 import { WorkerMealEditor, type MealEditor } from "./meal-edits.js";
 import { WorkerHome, type HomeControl } from "./home.js";
+import { dismissedFileFor, WallTexts } from "./texts.js";
 import { cleanBatch, MeasureStore } from "./measure.js";
 import { WorkerEventWriter, type EventWriter } from "./events.js";
 import { SettingsStore, readsPaused } from "./settings.js";
@@ -41,6 +42,9 @@ const STATIC: Record<string, { file: string; mime: string }> = {
   "/fonts/atkinson-hyperlegible-latin-400-normal.woff2": { file: "fonts/atkinson-hyperlegible-latin-400-normal.woff2", mime: "font/woff2" },
   "/fonts/atkinson-hyperlegible-latin-700-normal.woff2": { file: "fonts/atkinson-hyperlegible-latin-700-normal.woff2", mime: "font/woff2" },
   "/fonts/OFL.txt": { file: "fonts/OFL.txt", mime: "text/plain; charset=utf-8" },
+  // The texts' sticky notes (David, 2026-12-04): Caveat, SIL Open Font Licence.
+  "/fonts/caveat-latin-600-normal.woff2": { file: "fonts/caveat-latin-600-normal.woff2", mime: "font/woff2" },
+  "/fonts/OFL-caveat.txt": { file: "fonts/OFL-caveat.txt", mime: "text/plain; charset=utf-8" },
 };
 
 /**
@@ -188,6 +192,7 @@ export function createServer(
   wifi?: WifiControl,
   homeControl?: HomeControl,
   links?: { sites: () => readonly LinkSite[]; youtube?: () => readonly YouTubePick[]; web?: () => readonly WebApp[]; youtubeAt?: () => number },
+  texts?: Pick<WallTexts, "current" | "dismiss" | "poll">,
 ): http.Server {
   const allowed = new Set([...LOOPBACK, ...config.allowedHosts]);
 
@@ -223,6 +228,8 @@ export function createServer(
       if (JSON.stringify(r.settings.home) !== JSON.stringify(before.home) || r.settings.sections.weather !== before.sections.weather) {
         void weather?.refresh?.();
       }
+      // Texts turned on: read now, so a waiting text shows without the 30-second wait.
+      if (r.settings.texts && !before.texts) void texts?.poll();
       return send(res, 200, JSON.stringify({ settings: r.settings, persistent: settings.persistent }), "application/json");
     }
 
@@ -419,6 +426,33 @@ export function createServer(
 
     // Home control (thermostats and lights, David 2026-12-02): read while the Home screen is open; a switch or a
     // set point on one tap. The Worker holds every vendor key; this server passes on checked fields only.
+    // Texts to the wall (David, 2026-11-22): the page reads the cleaned list and dismisses one on this wall.
+    if (url.pathname === "/api/texts" || url.pathname === "/api/texts/dismiss") {
+      const json = (status: number, body: unknown) => send(res, status, JSON.stringify(body), "application/json");
+      if (url.pathname === "/api/texts") {
+        if (req.method !== "GET") return send(res, 405, "Method not allowed");
+        return json(200, texts ? texts.current() : { state: "not_configured", notes: [] });
+      }
+      if (req.method !== "POST") {
+        req.resume();
+        return send(res, 405, "Method not allowed");
+      }
+      if (!sameOrigin(req) || !/^application\/json\b/i.test(req.headers["content-type"] ?? "")) {
+        req.resume();
+        return json(403, { ok: false });
+      }
+      const body = await readBody(req, 256);
+      if (body === null) return json(413, { ok: false });
+      let id: unknown = null;
+      try {
+        const parsed: unknown = JSON.parse(body);
+        id = parsed && typeof parsed === "object" ? (parsed as Record<string, unknown>).id : null;
+      } catch {
+        return json(400, { ok: false });
+      }
+      return json(200, { ok: texts ? await texts.dismiss(id) : false });
+    }
+
     if (url.pathname === "/api/control" || url.pathname === "/api/control/thermostat" || url.pathname === "/api/control/switch") {
       const json = (status: number, body: unknown) => send(res, status, JSON.stringify(body), "application/json");
       if (url.pathname === "/api/control") {
@@ -805,7 +839,9 @@ async function main() {
     setInterval(() => void wifi.watch().catch(() => undefined), 60_000).unref();
   }
   const homeControl = config.week ? new WorkerHome(config.week) : undefined;
-  const server = createServer(config, library, weather, week, settings, events, editor, meals, measure, ownPlaces, undefined, undefined, undefined, usb, wifi, homeControl, links);
+  const texts = config.week ? new WallTexts({ ...config.week, dismissedFile: dismissedFileFor(config.settingsFile), enabled: () => settings.current().texts }) : undefined;
+  texts?.start(30_000);
+  const server = createServer(config, library, weather, week, settings, events, editor, meals, measure, ownPlaces, undefined, undefined, undefined, usb, wifi, homeControl, links, texts);
   setInterval(() => library.refresh().catch(() => undefined), config.rescanSeconds * 1000).unref();
   if (config.uploadPort) {
     const uploads = createUploadServer({

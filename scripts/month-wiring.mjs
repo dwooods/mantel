@@ -133,6 +133,36 @@ const atReads = (calls) => calls.filter((c) => c.startsWith("GET /api/week/at"))
   p.close();
 }
 
+// Week / Month keeps the date being looked at (David, 2026-12-04).
+{
+  const p = await load("week", { enabled: false, from: 1200, to: 420 });
+  await p.tap('[data-week="1"]');
+  await wait(200);
+  const bar = () => p.$("#pweek").textContent.replace(/\s+/g, " ");
+  check(/Nov 29/.test(bar()), `next week is Nov 29 on: "${bar()}"`);
+  await p.tap('[data-cal-view="month"]');
+  await wait(200);
+  check(!!p.$(".month") && /December 2026/.test(bar()), `Month opens on that week's month (mostly December): "${bar()}"`);
+  await p.tap('[data-cal-view="week"]');
+  await wait(200);
+  check(!!p.$(".week") && /Nov 29/.test(bar()), `Week comes back to the week left: "${bar()}"`);
+  await p.tap('[data-cal-view="month"]');
+  await wait(200);
+  await p.tap('[data-month="1"]');
+  await wait(200);
+  check(/January 2027/.test(bar()), `› moves Month to January: "${bar()}"`);
+  await p.tap('[data-cal-view="week"]');
+  await wait(200);
+  check(!!p.$(".week") && /Jan 3/.test(bar()), `Week opens January's first week: "${bar()}"`);
+  await p.tap('[data-week="today"]');
+  await wait(200);
+  await p.tap('[data-cal-view="month"]');
+  await wait(200);
+  check(/November 2026/.test(bar()), `from this week, Month is this month: "${bar()}"`);
+  check(p.errors.length === 0, `no page errors (${p.errors.join("; ")})`);
+  p.close();
+}
+
 {
   const p = await load("month", { enabled: false, from: 1200, to: 420 });
   await wait(200);
