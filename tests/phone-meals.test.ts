@@ -1,0 +1,321 @@
+/**
+ * The phone's Meals page (/app/meal-plan, David 2026-12-04: one website with every action the wall has). Runs in
+ * workerd against a fake Skylight and a fake Cloudflare Access; nothing here touches real Skylight. The fake's series
+ * behaviour follows the library's code, not an observation.
+ */
+import { webcrypto } from "node:crypto";
+import type { Miniflare } from "miniflare";
+import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import { ACCESS_HOST, build, FakeSkylight, start, type Built } from "./helpers/workerd";
+
+const HOUR = 60 * 60 * 1000;
+const AUD = "test-audience-tag";
+const ORIGIN = "http://mantel.test";
+const USER = "0b6f4c1e-1111-4222-8333-944445555666";
+const DISPLAY_ID = "0123456789abcdef0123456789abcdef.access";
+const BASE = {
+  SKYLIGHT_FRAME_ID: "1234567",
+  SKYLIGHT_TIMEZONE: "America/Los_Angeles",
+  ACCESS_TEAM_DOMAIN: ACCESS_HOST,
+  ACCESS_AUD: AUD,
+  SKYLIGHT_WRITE_CALENDAR: "21",
+  DISPLAY_CLIENT_ID: DISPLAY_ID,
+};
+const SKY = { ...BASE, WRITE_BACKEND: "skylight" };
+const DAY = "2026-11-12";
+
+const CATEGORIES = {
+  data: [
+    { id: "30", type: "meal_category", attributes: { label: "Breakfast" } },
+    { id: "31", type: "meal_category", attributes: { label: "Dinner" } },
+    { id: "32", type: "meal_category", attributes: { label: "Lunch" } },
+    { id: "33", type: "meal_category", attributes: { label: "Snack" } },
+  ],
+};
+
+/** A one-off dinner for Parent One, and a breakfast that repeats every Thursday. */
+function sittings() {
+  return {
+    data: [
+      {
+        id: "801",
+        type: "meal_sitting",
+        attributes: { summary: "Tacos", instances: [DAY], recurring: false, rrule: null, description: "Brown the beef.\nhttps://www.example.com/tacos", note: null },
+        relationships: { meal_category: { data: { id: "31" } }, meal_recipe: { data: null }, profiles: { data: [{ id: "11", type: "category" }] } },
+      },
+      {
+        id: "802",
+        type: "meal_sitting",
+        attributes: { summary: "Oatmeal", instances: ["2026-11-05", DAY, "2026-11-19"], recurring: true, rrule: "FREQ=WEEKLY;INTERVAL=1;WKST=SU;BYDAY=TH", description: null, note: null },
+        relationships: { meal_category: { data: { id: "30" } }, meal_recipe: { data: null }, profiles: { data: [] } },
+      },
+    ],
+  };
+}
+
+let built: Built;
+let mf: Miniflare | undefined;
+let fake: FakeSkylight;
+let logs: string[];
+let keys: { privateKey: webcrypto.CryptoKey; jwk: Record<string, unknown> };
+const b64url = (data: Uint8Array | string): string => Buffer.from(data).toString("base64url");
+
+beforeAll(async () => {
+  built = build("tests/fixtures/wrangler.harness.jsonc");
+  const pair = await webcrypto.subtle.generateKey({ name: "RSASSA-PKCS1-v1_5", modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256" }, true, ["sign", "verify"]);
+  const jwk = (await webcrypto.subtle.exportKey("jwk", pair.publicKey)) as Record<string, unknown>;
+  keys = { privateKey: pair.privateKey, jwk: { ...jwk, kid: "test-key-1", alg: "RS256", use: "sig" } };
+}, 120_000);
+
+afterEach(async () => {
+  await mf?.dispose();
+  mf = undefined;
+});
+
+async function boot(bindings: Record<string, string> = SKY): Promise<void> {
+  fake = new FakeSkylight();
+  fake.accessKeys = { keys: [keys.jwk] };
+  fake.mealSittings = sittings();
+  fake.mealCategories = CATEGORIES;
+  logs = [];
+  mf = start(built, { fake, bindings, sessionClass: "TestSession", logs });
+  await call("seed", fake.credential(HOUR));
+}
+
+async function call<T = any>(op: string, ...args: unknown[]): Promise<T> {
+  const res = await mf!.dispatchFetch(`${ORIGIN}/__test`, { method: "POST", body: JSON.stringify({ op, args }) });
+  const text = await res.text();
+  expect(res.status, text).toBe(200);
+  return (JSON.parse(text) as { result: T }).result;
+}
+
+async function ref(id: string, date = DAY): Promise<{ id: string; date: string; version: string }> {
+  const read = await call("mealSittings", { from: date, to: date });
+  const meal = read.data.find((m: any) => m.id === id);
+  expect(meal, `meal ${id} on ${date}`).toBeTruthy();
+  return { id, date, version: meal.version };
+}
+const refused = (code: string) => ({ ok: false, error: { name: expect.any(String), code } });
+
+async function accessToken(display: boolean | string = false): Promise<string> {
+  const now = Math.floor(Date.now() / 1000);
+  const who = display ? { sub: "", common_name: display === true ? DISPLAY_ID : display } : { sub: USER, email: "person@example.com" };
+  const header = b64url(JSON.stringify({ alg: "RS256", kid: "test-key-1", typ: "JWT" }));
+  const payload = b64url(JSON.stringify({ iss: `https://${ACCESS_HOST}`, aud: [AUD], exp: now + 300, iat: now, nbf: now - 5, ...who }));
+  const sig = await webcrypto.subtle.sign("RSASSA-PKCS1-v1_5", keys.privateKey, new TextEncoder().encode(`${header}.${payload}`));
+  return `${header}.${payload}.${b64url(new Uint8Array(sig))}`;
+}
+
+async function send(method: string, path: string, opts: { display?: boolean | string; json?: unknown; origin?: string } = {}) {
+  const headers: Record<string, string> = { "Cf-Access-Jwt-Assertion": await accessToken(opts.display) };
+  let body: string | undefined;
+  if (method === "POST") headers["Origin"] = opts.origin ?? ORIGIN;
+  if (opts.json !== undefined) {
+    headers["Content-Type"] = "application/json";
+    body = JSON.stringify(opts.json);
+  }
+  const res = await mf!.dispatchFetch(`${ORIGIN}${path}`, { method, headers, body });
+  const text = await res.text();
+  return { status: res.status, text, json: () => JSON.parse(text) };
+}
+
+
+const TODAY = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Los_Angeles", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+async function post(path: string, form: Record<string, string | string[]>, opts: { display?: boolean; origin?: string } = {}) {
+  const headers: Record<string, string> = { "Cf-Access-Jwt-Assertion": await accessToken(opts.display), Origin: opts.origin ?? ORIGIN, "Content-Type": "application/x-www-form-urlencoded" };
+  const body = new URLSearchParams();
+  for (const [k, v] of Object.entries(form)) for (const x of Array.isArray(v) ? v : [v]) body.append(k, x);
+  const res = await mf!.dispatchFetch(`${ORIGIN}${path}`, { method: "POST", headers, body: body.toString() });
+  const text = await res.text();
+  return { status: res.status, text };
+}
+const order = (text: string, ...words: string[]) => {
+  const at = words.map((w) => text.indexOf(w));
+  for (const i of at) expect(i).toBeGreaterThan(-1);
+  for (let i = 1; i < at.length; i++) expect(at[i - 1]!).toBeLessThan(at[i]!);
+};
+
+describe("the phone's Meals page (/app/meal-plan)", () => {
+  it("lists the next two weeks with Add above; a meal opens by POST, its id never in an address; family text escaped", async () => {
+    await boot();
+    (fake.mealSittings as any).data.push({
+      id: "805",
+      type: "meal_sitting",
+      attributes: { summary: "Soup <b>", instances: [TODAY], recurring: false, rrule: null, description: null, note: null },
+      relationships: { meal_category: { data: { id: "31" } }, meal_recipe: { data: null }, profiles: { data: [] } },
+    });
+    const res = await send("GET", "/app/meal-plan");
+    expect(res.status, res.text).toBe(200);
+    expect(res.text).toContain("Soup &lt;b&gt;");
+    expect(res.text).not.toContain("Soup <b>");
+    order(res.text, ">Add a meal<", "Soup");
+    expect(res.text).toContain('<form method="post" action="/app/meal-plan/meal"');
+    expect(res.text).toContain('name="id" value="805"');
+    expect(res.text).not.toMatch(/href="[^"]*805/);
+    // Only the navigation is pinned (tab bar, sidebar); the page's own actions never are.
+    expect(res.text).not.toMatch(/\.(bar|btn|acts|head)[^{}]*\{[^}]*position:(fixed|sticky)/);
+  });
+
+  it("every one of the 14 days shows; an empty day says so and offers Plan for that day's dinner (review finding 6)", async () => {
+    await boot();
+    (fake.mealSittings as any).data = [];
+    const res = await send("GET", "/app/meal-plan");
+    expect(res.status, res.text).toBe(200);
+    expect((res.text.match(/<p class="day">/g) ?? []).length).toBe(14);
+    expect((res.text.match(/>Nothing planned</g) ?? []).length).toBe(14);
+    expect(res.text).toContain(`href="/app/meal-plan/add?date=${TODAY}&amp;kind=Dinner"`);
+  });
+
+  it("the Plan link fills in the day and Dinner, and takes nothing else from the address", async () => {
+    await boot();
+    const ok = await send("GET", `/app/meal-plan/add?date=${TODAY}&kind=Dinner`);
+    expect(ok.status, ok.text).toBe(200);
+    expect(ok.text).toContain(`name="mealDate" required value="${TODAY}"`);
+    expect(ok.text).toMatch(/name="category" value="Dinner" required checked/);
+    for (const q of ["date=2026-13-40&kind=Dinner", "date=x&kind=%3Cb%3E", `date=${TODAY}&kind=dinner%22%3E`]) {
+      const bad = await send("GET", `/app/meal-plan/add?${q}`);
+      expect(bad.status, q).toBe(200);
+      expect(bad.text, q).not.toContain("2026-13-40");
+      expect(bad.text, q).not.toContain("<b>");
+      expect(bad.text, q).not.toContain('dinner">');
+    }
+    const odd = await send("GET", `/app/meal-plan/add?date=${TODAY}&kind=Brunch`);
+    expect(odd.text).not.toContain('value="Brunch"');
+  });
+
+  it("Repeats until sits with Every week, in the box the CSS hides while Every week is Off (Gemini review 2)", async () => {
+    await boot();
+    const res = await send("GET", "/app/meal-plan/add");
+    const card = res.text.match(/<div class="card"><fieldset><legend class="field-label">Every week<\/legend>[\s\S]*?<\/div><\/div>/)?.[0] ?? "";
+    expect(card).toMatch(/name="repeat" value="off" checked/);
+    expect(card).toMatch(/<div class="if-repeat"><label class="field" for="until"><span class="field-label">Repeats until<\/span>/);
+    expect(res.text).toContain(".card:has(input[name=repeat][value=off]:checked) .if-repeat{display:none}");
+    expect(res.text).not.toContain("when Every week is on");
+  });
+
+  it("a meal's page shows its instructions as text, then Change, Delete, Back", async () => {
+    await boot();
+    const res = await post("/app/meal-plan/meal", await ref("801"));
+    expect(res.status, res.text).toBe(200);
+    expect(res.text).toContain("Brown the beef.");
+    expect(res.text).not.toMatch(/<a [^>]*example\.com\/tacos/);
+    order(res.text, "Tacos", ">Change<", ">Delete<", ">Back<");
+  });
+
+  it("a change previews without writing, then Save sends only what changed", async () => {
+    await boot();
+    const r = await ref("801");
+    const values = { ...r, title: "Fish tacos", category: "Dinner", people: "Parent One" };
+    const preview = await post("/app/meal-plan/change/preview", values);
+    expect(preview.status, preview.text).toBe(200);
+    expect(preview.text).toContain("<h1>Save this change?</h1>");
+    order(preview.text, "Fish tacos", ">Save<", ">Back<");
+    expect(fake.mealUpdates).toEqual([]);
+    const done = await post("/app/meal-plan/change/commit", values);
+    expect(done.text, done.text).toContain('<p class="done">Changed.</p>');
+    expect(fake.mealUpdates).toHaveLength(1);
+    expect(fake.mealUpdates[0]!.body).toMatchObject({ summary: "Fish tacos" });
+  });
+
+  it("saving with nothing changed writes nothing", async () => {
+    await boot();
+    const res = await post("/app/meal-plan/change/commit", { ...(await ref("801")), title: "Tacos", category: "Dinner", people: "Parent One" });
+    expect(res.text).toContain("Nothing was changed.");
+    expect(fake.mealUpdates).toEqual([]);
+  });
+
+  it("a repeating meal's change needs the person's scope, with none preselected", async () => {
+    await boot();
+    const r = await ref("802");
+    const form = await post("/app/meal-plan/change", r);
+    expect(form.text).toContain("Which ones?");
+    expect(form.text).not.toMatch(/name="scope"[^>]*checked/);
+    const none = await post("/app/meal-plan/change/commit", { ...r, title: "Porridge", category: "Breakfast" });
+    expect(none.status).toBe(400);
+    expect(fake.mealUpdates).toEqual([]);
+    const done = await post("/app/meal-plan/change/commit", { ...r, title: "Porridge", category: "Breakfast", scope: "future" });
+    expect(done.text, done.text).toContain("Changed.");
+    expect(fake.mealUpdates).toHaveLength(1);
+    expect(fake.mealUpdates[0]!.applyTo).not.toBeNull();
+  });
+
+  it("a meal that changed since the page opened is refused before anything is written", async () => {
+    await boot();
+    const res = await post("/app/meal-plan/change/commit", { ...(await ref("801")), version: "0000000000000000", title: "x", category: "Dinner" });
+    expect(res.status).toBe(409);
+    expect(res.text).toContain("This meal changed since the page opened.");
+    expect(fake.mealUpdates).toEqual([]);
+  });
+
+  it("deleting a repeating meal asks which ones, then confirms, then sends the one picked", async () => {
+    await boot();
+    const r = await ref("802");
+    const step = await post("/app/meal-plan/delete", r);
+    expect(step.text).toContain("<h1>Delete which ones?</h1>");
+    expect(step.text).not.toMatch(/name="scope"[^>]*checked/);
+    expect((await post("/app/meal-plan/delete/commit", r)).status).toBe(400);
+    const preview = await post("/app/meal-plan/delete/preview", { ...r, scope: "all" });
+    expect(preview.text).toContain("<h1>Delete this meal?</h1>");
+    order(preview.text, ">Delete<", ">Back<");
+    expect(fake.mealDeletes).toEqual([]);
+    const done = await post("/app/meal-plan/delete/commit", { ...r, scope: "all" });
+    expect(done.text, done.text).toContain("Deleted.");
+    expect(fake.mealDeletes).toHaveLength(1);
+    expect(fake.mealDeletes[0]!.applyTo).not.toBeNull();
+  });
+
+  it("a one-off delete goes straight to the question", async () => {
+    await boot();
+    const r = await ref("801");
+    const ask = await post("/app/meal-plan/delete", r);
+    expect(ask.text).toContain("<h1>Delete this meal?</h1>");
+    expect(ask.text).toContain('<button type="submit" class="btn main danger">Delete</button>');
+    expect(fake.mealDeletes).toEqual([]);
+    await post("/app/meal-plan/delete/commit", r);
+    expect(fake.mealDeletes).toEqual([{ id: "801", date: DAY, applyTo: null }]);
+  });
+
+  it("adding previews without writing, Back keeps what was typed, and Add it adds the meal by kind and person name", async () => {
+    await boot();
+    const values = { title: "Chili", mealDate: "2026-11-13", category: "Dinner", people: "Parent One", repeat: "off", until: "" };
+    const preview = await post("/app/meal-plan/add/preview", values);
+    expect(preview.status, preview.text).toBe(200);
+    expect(preview.text).toContain("<h1>Add this meal?</h1>");
+    order(preview.text, "Chili", ">Add it<", ">Back<");
+    expect(fake.mealCreates).toEqual([]);
+    const back = await post("/app/meal-plan/add", values);
+    expect(back.text).toContain('value="Chili"');
+    const done = await post("/app/meal-plan/add/commit", values);
+    expect(done.text, done.text).toContain('<p class="done">Added.</p>');
+    expect(fake.mealCreates).toHaveLength(1);
+  });
+
+  it("a weekly meal needs an end within a year, and the preview shows the library's days", async () => {
+    await boot();
+    const base = { title: "Pizza night", mealDate: "2026-11-13", category: "Dinner", repeat: "weekly" };
+    const noEnd = await post("/app/meal-plan/add/preview", { ...base, until: "" });
+    expect(noEnd.status).toBe(400);
+    expect(noEnd.text).toContain("no more than a year later");
+    const tooLong = await post("/app/meal-plan/add/commit", { ...base, until: "2027-11-14" });
+    expect(tooLong.status).toBe(400);
+    expect(fake.mealCreates).toEqual([]);
+    const preview = await post("/app/meal-plan/add/preview", { ...base, until: "2026-12-11" });
+    expect(preview.status, preview.text).toBe(200);
+    expect(preview.text).toContain("First days");
+    expect(preview.text).toContain("Fri, Nov 20");
+  });
+
+  it("the display's token, a cross-site post and another backend change nothing", async () => {
+    await boot();
+    const r = await ref("801");
+    expect((await post("/app/meal-plan/delete/commit", r, { display: true })).status).toBe(403);
+    expect((await post("/app/meal-plan/delete/commit", r, { origin: "https://evil.example" })).status).toBe(403);
+    expect((await post("/app/meal-plan/add/commit", { title: "x", mealDate: "2026-11-13", category: "Dinner" }, { origin: "https://evil.example" })).status).toBe(403);
+    expect(fake.mealDeletes).toEqual([]);
+    expect(fake.mealCreates).toEqual([]);
+    await mf!.dispose();
+    await boot(BASE);
+    const page = await send("GET", "/app/meal-plan");
+    expect(page.text).toContain("Skylight calendar only");
+  });
+});

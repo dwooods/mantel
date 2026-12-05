@@ -29,7 +29,7 @@ describe("wrangler.example.jsonc", () => {
 
   it("lists exactly the settings the Worker reads, with placeholders only", () => {
     expect(Object.keys(vars).sort()).toEqual(
-      ["ACCESS_AUD", "ACCESS_TEAM_DOMAIN", "DISPLAY_CLIENT_ID", "GOOGLE_CALENDAR_ID", "LOG_WRITE_RESULTS", "SKYLIGHT_FRAME_ID", "SKYLIGHT_TIMEZONE", "SKYLIGHT_WRITE_CALENDAR", "TEXTS_FORWARDER", "TEXTS_MAILBOX", "TEXTS_SENDERS", "WRITE_BACKEND"].sort(),
+      ["ACCESS_AUD", "ACCESS_TEAM_DOMAIN", "DISPLAY_CLIENT_ID", "GOOGLE_CALENDAR_ID", "LOG_WRITE_RESULTS", "PHOTOS_UPLOAD_URL", "SKYLIGHT_FRAME_ID", "SKYLIGHT_TIMEZONE", "SKYLIGHT_WRITE_CALENDAR", "TEXTS_FORWARDER", "TEXTS_MAILBOX", "TEXTS_SENDERS", "WRITE_BACKEND"].sort(),
     );
     expect(vars.SKYLIGHT_FRAME_ID).toBe("your_frame_id");
     expect(vars.ACCESS_TEAM_DOMAIN).toBe("your_team.cloudflareaccess.com");
@@ -46,6 +46,8 @@ describe("wrangler.example.jsonc", () => {
     expect(vars.TEXTS_MAILBOX).toBe("wall@example.com");
     expect(vars.TEXTS_FORWARDER).toBe("your.name@gmail.com");
     expect(vars.TEXTS_SENDERS).toBe("+15550100=Name");
+    // The Photos tile's address: the README's placeholder Pi address, never the household's.
+    expect(vars.PHOTOS_UPLOAD_URL).toBe("http://192.168.1.50:8789/");
   });
 
   it("never carries the service account key as a var", () => {

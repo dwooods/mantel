@@ -121,6 +121,28 @@ describe("home setup page", () => {
     expect((await op("setupStatus")).nest).toEqual({ client: true, connected: false });
   });
 
+  it("with everything connected, the key forms fold away under the status; with nothing saved they show (review finding 10)", async () => {
+    boot();
+    const blank = await call("GET", "/app/setup/home");
+    expect(blank.text).not.toContain("<summary>Redirect address and Google keys</summary>");
+    expect(blank.text).not.toContain("<summary>Replace Tuya keys</summary>");
+    expect(blank.text).toContain('name="clientId"');
+    // The Tuya renewal steps are folded either way (Gemini review, 2026-12-05); the plan's date stays in view.
+    expect(blank.text).toContain('<details class="fold"><summary>How to renew</summary>');
+    expect(blank.text).toContain('name="renewBy"');
+    await seedConnected();
+    const page = await call("GET", "/app/setup/home");
+    noSecrets(page.text);
+    expect(page.text).toContain('<details class="fold"><summary>Redirect address and Google keys</summary>');
+    expect(page.text).toContain('<details class="fold"><summary>Replace Tuya keys</summary>');
+    // The key inputs sit inside the folds, never open on the page.
+    const firstFold = page.text.indexOf('<details class="fold">');
+    expect(page.text.indexOf('name="clientId"')).toBeGreaterThan(firstFold);
+    expect(page.text.indexOf('name="accessId"')).toBeGreaterThan(firstFold);
+    // The redirect address can be copied in one piece.
+    expect(page.text).toMatch(/<input type="text" class="copy" readonly value="[^"]*\/app\/setup\/home\/nest\/done"/);
+  });
+
   it("refuses keys of the wrong shape and saves nothing", async () => {
     boot();
     const r = await call("POST", "/app/setup/home/nest-keys", { form: { clientId: "nope", clientSecret: CLIENT_SECRET, projectId: PROJECT } });
@@ -133,7 +155,7 @@ describe("home setup page", () => {
     await call("POST", "/app/setup/home/nest-keys", { form: { clientId: CLIENT_ID, clientSecret: CLIENT_SECRET, projectId: PROJECT } });
     const begun = await call("POST", "/app/setup/home/nest/begin");
     expect(begun.status).toBe(200);
-    const href = /href="([^"]+)"/.exec(begun.text)![1]!.replace(/&amp;/g, "&");
+    const href = /href="(https:\/\/nestservices[^"]+)"/.exec(begun.text)![1]!.replace(/&amp;/g, "&");
     const link = new URL(href);
     expect(link.host).toBe("nestservices.google.com");
     expect(link.pathname).toBe(`/partnerconnections/${PROJECT}/auth`);
@@ -151,7 +173,7 @@ describe("home setup page", () => {
     expect((await op("setupStatus")).nest.connected).toBe(false);
 
     const again = await call("POST", "/app/setup/home/nest/begin");
-    const state2 = new URL(/href="([^"]+)"/.exec(again.text)![1]!.replace(/&amp;/g, "&")).searchParams.get("state")!;
+    const state2 = new URL(/href="(https:\/\/nestservices[^"]+)"/.exec(again.text)![1]!.replace(/&amp;/g, "&")).searchParams.get("state")!;
     const done = await call("GET", `/app/setup/home/nest/done?code=${fake.goodCode}&state=${state2}`);
     expect(done.status).toBe(303);
     expect(done.headers.get("Location")).toBe("/app/setup/home?m=nest_connected");
@@ -520,5 +542,74 @@ describe("changing a thermostat or a light (one tap, no preview)", () => {
     await op("put", ["home-write-times", Array.from({ length: 30 }, () => Date.now())]);
     expect(JSON.parse((await call("POST", "/app/home/switch", { json: { key, on: true } })).text).error.code).toBe("rate_limited");
     expect(fake.tuyaCommands).toHaveLength(2);
+  });
+});
+
+describe("the phone's House page (/app/house, David 2026-12-04)", () => {
+  async function ready() {
+    boot();
+    await seedConnected();
+    return home();
+  }
+
+  it("shows the thermostats and lights in the site's frame, names escaped, no script and no secrets", async () => {
+    boot();
+    await seedConnected();
+    fake.tuyaDevices[0].name = "Porch <b>lights</b>";
+    const page = await call("GET", "/app/house");
+    expect(page.status).toBe(200);
+    noSecrets(page.text);
+    expect(page.headers.get("Content-Security-Policy")).toContain("default-src 'none'");
+    expect(page.text).not.toContain("<script");
+    expect(page.text).toContain('<a class="top-home" href="/app/calendar"');
+    expect(page.text).toContain("Upstairs");
+    expect(page.text).toContain("Inside ");
+    expect(page.text).toContain("Porch &lt;b&gt;lights&lt;/b&gt;");
+    expect(page.text).not.toContain("<b>lights</b>");
+    // Each switchable light says what a tap will do.
+    expect(page.text).toMatch(/name="on" value="on"[^>]*>Turn on</);
+    // An offline plug says what to check, not a bare "Offline" (Gemini review, 2026-12-05).
+    expect(page.text).toContain("Offline: check it's plugged in and on Wi-Fi");
+  });
+
+  it("a tap from a signed-in person switches the light once, then returns to the page", async () => {
+    const h = await ready();
+    const light = h.lights.devices[0];
+    const r = await call("POST", "/app/house/switch", { form: { key: light.key, on: "on" } });
+    expect(r.status).toBe(303);
+    expect(r.headers.get("Location")).toBe("/app/house");
+    expect(fake.tuyaCommands).toEqual([{ id: "ebtuyaoutdoor0001", body: { commands: [{ code: "switch_1", value: true }] } }]);
+  });
+
+  it("a set point tap sends exactly that change; two changes at once, a cross-site post or the display's token send nothing", async () => {
+    const h = await ready();
+    const key = h.nest.thermostats[0].key;
+    expect((await call("POST", "/app/house/thermostat", { form: { key, heat: "70" } })).headers.get("Location")).toBe("/app/house");
+    expect(fake.commands).toEqual([{ name: `enterprises/${PROJECT}/devices/dev-upstairs-0001`, body: { command: "sdm.devices.commands.ThermostatTemperatureSetpoint.SetHeat", params: { heatCelsius: 21.1 } } }]);
+    expect((await call("POST", "/app/house/thermostat", { form: { key, heat: "71", mode: "cool" } })).headers.get("Location")).toBe("/app/house?m=bad_request");
+    expect((await call("POST", "/app/house/thermostat", { form: { key, heat: "72" }, origin: "https://evil.example" })).headers.get("Location")).toBe("/app/house?m=not_allowed");
+    expect((await call("POST", "/app/house/thermostat", { form: { key, heat: "72" }, who: "display" })).headers.get("Location")).toBe("/app/house?m=not_allowed");
+    expect((await call("POST", "/app/house/switch", { form: { key: h.lights.devices[0].key, on: "maybe" } })).headers.get("Location")).toBe("/app/house?m=bad_request");
+    expect(fake.commands).toHaveLength(1);
+    expect(fake.tuyaCommands).toHaveLength(0);
+  });
+
+  it("a refused change comes back as one fixed sentence", async () => {
+    boot();
+    await seedConnected();
+    fake.devices[0].traits["sdm.devices.traits.ThermostatEco"].mode = "MANUAL_ECO";
+    const h = await home();
+    const r = await call("POST", "/app/house/thermostat", { form: { key: h.nest.thermostats[0].key, heat: "70" } });
+    expect(r.headers.get("Location")).toBe("/app/house?m=eco");
+    const page = await call("GET", "/app/house?m=eco");
+    expect(page.text).toContain("Turn Eco off first to change the temperature.");
+    // An unknown code shows nothing: the page never echoes the address.
+    expect((await call("GET", "/app/house?m=%3Cb%3Ex")).text).not.toContain("&lt;b&gt;x");
+    expect(fake.commands).toHaveLength(0);
+  });
+
+  it("every page links to House when home control is bound", async () => {
+    boot();
+    expect((await call("GET", "/app/calendar")).text).toContain('<a class="tab" href="/app/house"');
   });
 });

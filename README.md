@@ -270,6 +270,10 @@ new router or password, not first-time setup: the wall must already be on a netw
   `wifi: on Wi-Fi with no address for 2 minutes; asking to rejoin the network`. Why: the Pi's address expired exactly
   24 hours after boot although NetworkManager had logged two renewals; Wi-Fi stayed joined, so the disconnect check
   never fired and the wall sat off the network for 20 minutes until a power cycle.
+- **No duplicate-address check (2026-12-05):** `deploy/pi/networkmanager-mantel.conf` (installed by hand, see
+  docs/runbook.md) turns off NetworkManager's IPv4 duplicate-address detection. It reported a conflict with no real
+  device behind it and deleted the Pi's route for the home network, so replies to the Mac went through the router and
+  about 1 `ssh pi` in 25 was reset.
 - **The password** goes from the page to the server in the join's body and from there to `nmcli` on its standard
   input (`--ask`), never on its command line (any user on the Pi could read that in the process list). It is never
   logged, stored by Mantel or sent back; NetworkManager keeps it in its profile. Network names are not logged either.
@@ -389,6 +393,64 @@ Durable Objects:
   [`@davidwoods/skylight-mcp`](https://www.npmjs.com/package/@davidwoods/skylight-mcp) library. Mantel only reads Skylight.
 - `GoogleSession` holds Mantel's Google access and is the only code that talks to Google Calendar. Mantel reads and
   writes one Google calendar, the one made for Mantel. See "Google Calendar" below.
+
+### The phone site (`/app/`)
+
+The pages a person opens on a phone are one website (David, 2026-12-04): every page under `/app/` shares one frame
+(`worker/page-shell.ts`) and the wall's font and colours (`worker/page-style.ts`). There is no home page (David,
+2026-12-05: Calendar, Meals and House already are the sections, so a Home added nothing): `/app/` and the "Mantel"
+link open Calendar. Navigation (redesigned 2026-12-05): on a wide screen a fixed left sidebar with the sections
+grouped (Family: Calendar, Meals, Texts; House: Heat and lights; Settings: Set up); on a phone a bottom tab bar
+(Calendar, Meals, House, More), with Texts, Photos and the settings pages on **More** (`/app/more`). The current page
+is marked `aria-current`. A page's main actions sit in its heading (beside the title on a wide screen, under it on a
+phone). Calendar and Meals, the pages people land on, start with a red **Needs attention** strip only when one of the
+Set up checks fails (its reads skip the timed Skylight read, so the list pages stay quick); other pages leave it out
+to avoid reading Nest and Smart Life on every tap. A failed calendar read says so in one sentence, never "Nothing
+planned". Navigation is the only thing pinned on screen; every other
+action sits right under what it acts on, main action first and Back last. Every delete or remove confirm uses the one
+red button style (`btn main danger`). The pages run no script.
+
+**Set up and status** (`/app/setup`, from the 2026-12-04 design review) checks each connection when the page opens
+and says Working, Needs attention or Not set up for: the wall (when the display's service token last called the
+Worker; quiet for 15 minutes is Needs attention), Skylight (signed in *and* a real read of today's calendar, timed,
+8 s limit), where changes go (the write backend), Nest and Smart Life (with Tuya's free-plan end date), and, when the
+optional `version_metadata` binding is in the config, which Worker build is live. Each row links to the page that
+fixes it; **Check again** reloads. The wall's last call is stored at most once a minute in the session Durable
+Object, as a time only. The **Skylight** page (`/app/setup/skylight`) holds the sign-in and **New events go to** (the
+default calendar); **No calendar** means the event is kept in Skylight only and is not copied to Google. The Home
+control setup page shows status and Connect first and folds the key forms away once keys are saved.
+
+The **House** page (`/app/house`, David 2026-12-04) shows the thermostats and lights the wall's House screen shows,
+with the same words and rules: a set point (− 68° +) and Inside on each thermostat card, Mode, Eco and the fan behind
+**More**, and each light or plug with a **Turn on** or **Turn off** button. One tap changes a device, with no preview.
+Each tap is a form post (`/app/house/thermostat`, `/app/house/switch`) answered by a redirect back to the page, so a
+reload never repeats it; a refused change comes back as one fixed sentence. Taps need a signed-in person and this
+Worker's own Origin; the display's token keeps using the JSON routes under `/app/home`.
+
+The **Calendar** page (`/app/calendar`, 2026-12-04) lists the next 14 days of events with **Add an event** and **Subscribe to a calendar** (from a link)
+in the heading. Events from a linked or other read-only calendar are plain rows
+that say where they come from, with no chevron and nothing to open; events that have ended are dimmed. Tapping an event opens it with **Change**, then **Delete**, then Back.
+Change opens the event's form (title, place, day, times, all day, who) and sends only the fields that changed; a
+repeating event asks "Which ones?" (this one or all) with nothing picked, so the person always chooses. Delete
+on a repeating event asks which ones (only this day, this day and later, all); a one-off goes straight to the confirm.
+Both are a preview, then a commit through the library's write API, on the Skylight backend only. The event's id, date
+and version travel only in the page's own form posts, never in an address, and the commit re-reads the day and refuses
+an event that changed in the meantime. Only a signed-in person can change or delete; the display's token cannot.
+
+The **Meals** page (`/app/meal-plan`, 2026-12-04; `/app/meals` stays the JSON route the wall reads) lists all of the
+next 14 days with **Add a meal** in the heading; a day with nothing says "Nothing planned" with **Plan**, which opens
+Add with that day and Dinner filled in (only a valid date and one of the four kinds are taken from the address). The
+kind shows only when it isn't Dinner. A meal opens with its instructions and note as plain text, then
+**Change**, **Delete**, Back. Change covers the name, kind and who; Add covers the name, day, kind, who, and Every week
+until an end date at most a year after the first day (the wall's fuller repeat form stays on the wall). A repeating
+meal asks which ones (only this day, this day and later, all) with nothing picked. Every write is a preview, then a
+commit through the library's meal writes, Skylight backend only, signed-in person only; the meal's id, date and version
+travel only in the page's own form posts.
+
+The **Photos** tile opens the Pi's own upload page (see "Photos from a phone"), which works on the home Wi-Fi only;
+photos never pass through Cloudflare. Set `PHOTOS_UPLOAD_URL` in `wrangler.local.jsonc` to that page's address
+(for example `http://192.168.1.50:8789/`). Only plain http to a private address or a `.local` name is accepted;
+anything else, or unset, hides the tile.
 
 ### `GET /app/week?from=YYYY-MM-DD&to=YYYY-MM-DD`
 
@@ -611,14 +673,14 @@ Worker converts them in the household timezone. Every POST needs an `Origin` equ
   behind Access like every `/app` route. `worker/font.ts` holds it, generated from `public/fonts` by
   `node scripts/make-worker-font.mjs`; a test fails if the two differ.
 - `/app/add/find` and `POST /app/places`: address search for Where (below).
-- `/app/calendar-links`: calendars added from a link (a school, team or holiday calendar), on Skylight through
+- `/app/calendar-links`: subscribed calendars ("subscribe" wording, David 2026-12-05), added from a link (a school, team or holiday calendar), on Skylight through
   skylight-mcp 1.31.0's feed calls, so they show on the wall and in Skylight. No script. One list of every calendar,
   one line each: link calendars first (name, site (host only), whose it is), each opening its own page with Who is
-  it for and Remove; Google calendars after, read-only ("change it in the Skylight app"), since the library does not
-  yet change people on an account calendar. Below it, Add a calendar: paste the link into a hidden (password-type,
+  it for and Unsubscribe; Google calendars after, read-only ("change it in the Skylight app"), since the library does not
+  yet change people on an account calendar. Below it, Subscribe to a calendar: paste the link into a hidden (password-type,
   autofill off) field ("Where's the link?" opens one line each for TeamSnap, Cozi, iPhone and school sites), pick
-  people (optional), Check it (changes nothing, sends the link nowhere), then Add it. The same link in another form (`webcal://` for `https://`) is recognised as already there.
-  Remove asks first. A signed-in person only (not the display's token); `WRITE_BACKEND=skylight` only. The link is a
+  people (optional), Preview (changes nothing, sends the link nowhere), then Subscribe. The same link in another form (`webcal://` for `https://`) is recognised as already there.
+  Unsubscribe asks first. A signed-in person only (not the display's token); `WRITE_BACKEND=skylight` only. The link is a
   secret: it travels only in POST bodies, from the form to the preview page's hidden field and back, and goes to
   Skylight only in the add call's body; it is never in an address, a log line, an error or storage. Each commit logs
   `{"mantel":"calendar-link-write","action":...,"outcome":...,"user":...}`.
@@ -750,8 +812,12 @@ Worker's `email` handler. Setup steps, with placeholders: [docs/texts.md](docs/t
   in `TextsBox`; until the first save it is `TEXTS_SENDERS`, after that `TEXTS_SENDERS` is ignored. A change decides
   the very next text, with no deploy. Each save carries the list the page showed and saves nothing if the
   list changed meanwhile. Numbers stay in POST bodies and on the no-store page: never in an address or a log line
-  (the audit line is action, outcome, writer). At most 20 people. A name written as Skylight has it gives the notes
-  that person's colour; the page offers Skylight's names.
+  (the audit line is action, outcome, writer). At most 20 people. The name is picked from Skylight's people
+  (chips on Add, a pick list on each row; never typed, David 2026-12-05), so each person's notes take their colour.
+  A name saved earlier that is not one of Skylight's people stays, marked "(not in Skylight)", until changed. When
+  Skylight's people cannot be read, no one can be added or renamed. One row per person: someone already listed is not
+  offered again, and Skylight's "Family" and "Special Occasion" profiles (no phone; David 2026-12-05) are left out
+  here. A row's Save shows only once its name is changed.
 - An email is kept only if it is to the wall's address, its envelope is the forwarding Gmail (`+caf_=` tag allowed),
   its From is a `txt.voice.google.com` address whose second part (after the household's Voice number) is a number on the list, no Authentication-Results header
   shows `dmarc=fail`, and words remain once Google's footer is removed. Everything else is dropped with no reply or

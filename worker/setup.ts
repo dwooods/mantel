@@ -13,28 +13,18 @@
  * - The page is static HTML with no script; a strict CSP keeps it that way. Referrer-Policy is
  *   same-origin (nothing goes to other sites; the outbound link also has noreferrer).
  */
-import { PAGE_STYLE } from "./page-style";
+import { escape, renderPage } from "./page-shell";
 import type { Env } from "./env";
 import { sessionFor } from "./session";
 
 const MAX_BODY = 4096;
 
-const HEADERS: Record<string, string> = {
-  "Content-Type": "text/html; charset=utf-8",
-  "Cache-Control": "no-store",
-  // "same-origin", not "no-referrer": with no-referrer browsers send "Origin: null" on form POSTs, which the Origin check must refuse.
-  "Referrer-Policy": "same-origin",
-  "X-Content-Type-Options": "nosniff",
-  "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; font-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
-};
-
-const escape = (text: string): string =>
-  text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 
 // The same look as the phone's Add event page (worker/page-style.ts): David, 2026-12-02, "are you fixing this one as well".
+const PAGE_EXTRA = `ol{padding-left:1.3rem}.status{display:flex;align-items:center;gap:.5em;font-weight:700;margin:.2rem 0 .2rem}.status::before{content:"";width:.7em;height:.7em;border-radius:50%;background:var(--status,var(--soft))}.status.ok{--status:var(--accent)}.status.warn{--status:var(--bad)}main>h2{margin-top:1.8rem}li{margin:.4rem 0}code{font-size:.9em;overflow-wrap:anywhere}main a:not(.btn):not(.item){color:var(--accent);font-weight:700}`;
+
 function page(status: number, body: string): Response {
-  const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Mantel sign-in</title><style>${PAGE_STYLE}ol{padding-left:1.3rem}.status{display:flex;align-items:center;gap:.5em;font-weight:700;margin:.2rem 0 .2rem}.status::before{content:"";width:.7em;height:.7em;border-radius:50%;background:var(--status,var(--soft))}.status.ok{--status:var(--accent)}.status.warn{--status:var(--bad)}main>h2{margin-top:1.8rem}li{margin:.4rem 0}code{font-size:.9em;overflow-wrap:anywhere}a{color:var(--accent);font-weight:700}</style></head><body><main><h1>Skylight sign-in</h1>${body}</main></body></html>`;
-  return new Response(html, { status, headers: HEADERS });
+  return renderPage(status, { title: "Skylight", heading: "Skylight", section: "setup", body, style: PAGE_EXTRA });
 }
 
 const MESSAGES: Record<string, string> = {
@@ -88,15 +78,15 @@ async function defaultForm(stub: NonNullable<ReturnType<typeof sessionFor>>, mes
     const state =
       defaultState === "set" ? "" : defaultState === "missing" ? `<p class="note"><strong>The saved default is gone from Skylight.</strong> Add forms open with no calendar chosen until you pick a new one.</p>` : `<p class="note">No default is set. Add forms open with no calendar chosen until you pick one.</p>`;
     const rows = choices
-      .map((c) => `<label class="chip"><input type="radio" name="calendar" value="${escape(c.key)}"${c.kind === "skylight" ? ` data-kind="skylight"` : ""}${c.key === defaultKey ? " checked" : ""} required>${escape(c.label)}${c.key === defaultKey ? " (default)" : ""}</label>`)
+      .map((c) => `<label class="chip"><input type="radio" name="calendar" value="${escape(c.key)}"${c.kind === "skylight" ? ` data-kind="skylight"` : ""}${c.key === defaultKey ? " checked" : ""} required>${escape(c.label)}</label>`)
       .join("");
     const sky = choices.some((c) => c.kind === "skylight");
     return (
       (message ? `<p class="done">${escape(message)}</p>` : "") +
-      `<h2>Default calendar</h2><p>New events open on this calendar, on the wall and on the phone. Calendars you add in Skylight show up here by themselves.</p>${state}` +
+      `<h2>New events go to</h2><p>Add forms on the wall and the phone open on this calendar; you can still pick another when adding. Calendars you add in Skylight show up here by themselves.</p>${state}` +
       (sameLabels ? `<p class="note">Two calendars have the same name, so their rows look alike. Rename one in the Skylight app.</p>` : "") +
-      `<form method="post" action="/app/setup/skylight/default"><div class="card"><fieldset><legend class="field-label">Pick one, then Save default.</legend><div class="chips">${rows}</div>` +
-      `${sky ? `<p class="note cal-note">No calendar stays in Skylight only. It does not reach Google.</p>` : ""}</fieldset></div><button type="submit" class="btn main">Save default</button></form>`
+      `<form method="post" action="/app/setup/skylight/default"><div class="card"><fieldset><legend class="field-label">${defaultState === "set" ? `Saved: ${escape(choices.find((c) => c.key === defaultKey)?.label ?? "")}. To change it, tap another, then Save default.` : "Pick one, then Save default."}</legend><div class="chips">${rows}</div>` +
+      `${sky ? `<p class="note">No calendar: the event is kept in Skylight only and is not copied to Google.</p>` : ""}</fieldset></div><button type="submit" class="btn main">Save default</button></form>`
     );
   } catch {
     return "";

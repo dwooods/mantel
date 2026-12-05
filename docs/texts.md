@@ -31,7 +31,8 @@ Object (migration `v4`).
 
 `TEXTS_SENDERS` is only the starting list. After that, change who can text the wall on a phone at
 `/app/texts/people` (signed in): add, rename or remove someone and the next text follows the new list, with no
-deploy. The first save there replaces `TEXTS_SENDERS`, which is then ignored.
+deploy. The first save there replaces `TEXTS_SENDERS`, which is then ignored. Each person is picked from Skylight's
+people, not typed, so their notes take that person's colour.
 
 ## 3. Cloudflare Email Routing
 

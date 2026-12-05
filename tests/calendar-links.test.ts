@@ -101,17 +101,23 @@ describe("the list page", () => {
     const r = await get("/app/calendar-links");
     expect(r.status).toBe(200);
     expect(r.headers.get("Cache-Control")).toBe("no-store");
+    // Subscribe wording throughout (David, 2026-12-05: "then use subscribe").
+    expect(r.text).toContain("<h2>Subscribe to a calendar</h2>");
     expect(r.text).toContain("Team schedule");
     expect(r.text).toContain("example.com");
-    // Every calendar is listed (David, 2026-12-04: "why are there missing calendars"), in one list.
+    // Every calendar is listed (David, 2026-12-04: "why are there missing calendars"), in two groups (2026-12-05):
+    // the ones added by link, which open here, then Google's, which change in the Skylight app.
     expect(r.text).toContain("Mantel example calendar");
     expect(r.text).toContain("Shared with us");
-    expect(r.text).toContain("On the calendar <span class=\"count\">(3)</span>");
-    expect(r.text.match(/<ul class="list">/g)).toHaveLength(1);
+    expect(r.text).toContain("Subscribed calendars <span class=\"count\">(1)</span>");
+    expect(r.text).toContain("From Google <span class=\"count\">(2)</span>");
+    expect(r.text.match(/<ul class="list">/g)).toHaveLength(2);
+    expect(r.text.indexOf("Team schedule")).toBeLessThan(r.text.indexOf("From Google"));
+    expect(r.text.indexOf("From Google")).toBeLessThan(r.text.indexOf("Mantel example calendar"));
     // The link calendar's row opens its page; the account calendars' rows are not links and say where to change them.
     expect(r.text).toContain('href="/app/calendar-links/people?id=22"');
     expect(r.text).not.toMatch(/(people|remove)\?id=2[13]/);
-    expect(r.text.match(/change it in the Skylight app/g)).toHaveLength(2);
+    expect(r.text.match(/Change these in the Skylight app/g)).toHaveLength(1);
     // Link calendars (the ones that open) come first, the Google ones after.
     expect(r.text.indexOf("Team schedule")).toBeLessThan(r.text.indexOf("Mantel example calendar"));
     // Fails if the stored feed address (scheme and path) is shown instead of the host.
@@ -136,7 +142,7 @@ describe("adding a calendar", () => {
     await boot();
     const preview = await post("/app/calendar-links/add/preview", [["link", LINK], ["people", "Parent One"]]);
     expect(preview.status, preview.text).toBe(200);
-    expect(preview.text).toContain("Add this calendar?");
+    expect(preview.text).toContain("Subscribe to this calendar?");
     expect(preview.text).toContain("feeds.example.com");
     expect(preview.text).toContain("Parent One");
     // Fails if the preview calls Skylight's add.
@@ -145,7 +151,7 @@ describe("adding a calendar", () => {
 
     const done = await post("/app/calendar-links/add/commit", [["link", LINK], ["people", "Parent One"]]);
     expect(done.status, done.text).toBe(200);
-    expect(done.text).toContain("Added Spring league.");
+    expect(done.text).toContain("Subscribed to Spring league.");
     expect(done.text).toContain("Parent One");
     noSecretIn(done.text, "the done page");
     const adds = fake.feedWrites.filter((w) => w.path === "webcal_accounts");
@@ -165,7 +171,7 @@ describe("adding a calendar", () => {
     fake.feedWrites = [];
     const webcal = LINK.replace("https://", "webcal://");
     const preview = await post("/app/calendar-links/add/preview", [["link", webcal]]);
-    expect(preview.text).toContain("That calendar is already on the wall.");
+    expect(preview.text).toContain("You are already subscribed to that calendar.");
     // Names the calendar already there and offers Change who for it (1.31.0 existing).
     expect(preview.text).toContain("Spring league");
     expect(preview.text).toMatch(/href="\/app\/calendar-links\/people\?id=60"/);
@@ -173,8 +179,14 @@ describe("adding a calendar", () => {
     // Fails if the already-there preview still offers Add it.
     expect(preview.text).not.toContain("Add it");
     const commit = await post("/app/calendar-links/add/commit", [["link", webcal]]);
-    expect(commit.text).toContain("was already on the wall");
+    expect(commit.text).toContain("was already subscribed");
     expect(fake.feedWrites.filter((w) => w.path === "webcal_accounts")).toEqual([]);
+    // Back returns to the list with the form as it was (David, 2026-12-04: Back showed the form alone).
+    const back = await post("/app/calendar-links/add/edit", [["link", webcal]]);
+    expect(back.text).toContain('<ul class="list">');
+    expect(back.text).toContain("Spring league");
+    expect(back.text).toContain(`value="${webcal}"`);
+    noSecretIn(withoutCarriedLink(back.text), "the list after Back, outside the carried field");
     onlyInAddBody();
   });
 
@@ -211,7 +223,7 @@ describe("adding a calendar", () => {
     await boot();
     fake.feedLinksIgnored = true;
     const r = await post("/app/calendar-links/add/commit", [["link", LINK], ["people", "Parent One"]]);
-    expect(r.text, r.text).toContain("Added, but who it is for did not save.");
+    expect(r.text, r.text).toContain("Subscribed, but who it is for did not save.");
     expect(r.text).toMatch(/href="\/app\/calendar-links\/people\?id=\d+"/);
     expect(r.text).not.toContain("/add/commit");
     expect(fake.feedWrites.filter((w) => w.path === "webcal_accounts")).toHaveLength(1);
@@ -231,7 +243,7 @@ describe("changing whose a calendar is", () => {
     expect(preview.text).toContain("Change who it is for?");
     expect(fake.feedWrites).toEqual([]);
     const saved = await post("/app/calendar-links/people/commit", [["id", "60"], ["people", "Parent One"]]);
-    expect(saved.text).toContain("Saved.");
+    expect(saved.text).toContain("<h1>Saved</h1>");
     expect(fake.feedWrites.filter((w) => w.method === "PUT")).toHaveLength(1);
     fake.feedWrites = [];
     const again = await post("/app/calendar-links/people/preview", [["id", "60"], ["people", "Parent One"]]);
@@ -244,11 +256,16 @@ describe("removing a calendar", () => {
   it("asks first, writes nothing until Remove, then removes it", async () => {
     await boot();
     const ask = await get("/app/calendar-links/remove?id=22");
-    expect(ask.text).toContain("Remove this calendar?");
+    expect(ask.text).toContain("Unsubscribe from this calendar?");
+    expect(ask.text).toContain('class="btn main danger">Unsubscribe</button>');
+    // The main action comes right after what it acts on, before Back (David, 2026-12-04).
+    expect(ask.text.indexOf(">Unsubscribe</button>")).toBeLessThan(ask.text.lastIndexOf(">Back</a>"));
     expect(ask.text).toContain("Team schedule");
     expect(fake.feedWrites).toEqual([]);
     const done = await post("/app/calendar-links/remove/commit", [["id", "22"]]);
-    expect(done.text).toContain("Removed.");
+    expect(done.text).toContain("<h1>Unsubscribed</h1>");
+    // Said once, in the heading (David, 2026-12-04: "Removed" then "Removed.").
+    expect(done.text).not.toContain("Unsubscribed.");
     expect(fake.feedWrites).toEqual([{ method: "DELETE", path: "source_calendars/22", body: "" }]);
     expect((await get("/app/calendar-links")).text).not.toContain("Team schedule");
   });

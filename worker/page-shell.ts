@@ -1,0 +1,114 @@
+/**
+ * One website for the phone (David, 2026-12-04: "a full website with a home page and all the pages we can do
+ * actions on the wall"; "make sure there is consistency"). Every page under /app/* that a person opens is drawn
+ * by `renderPage`, so they share one head, one set of headers, one look and one navigation. Since 2026-12-05 there
+ * is no home page: /app/ opens Calendar. Pages keep their own words and forms; only the frame is shared.
+ *
+ * Rules every page follows (ux-standards section 12, rewritten 2026-12-04):
+ * - No script. The CSP allows none; choices are real form controls drawn as the wall's chips and joined controls.
+ * - The action sits right under the data it acts on, never pinned to the bottom of the screen. The main action
+ *   comes first, then any other action, and Back (or Cancel) last.
+ * - Family-typed text is escaped with `escape` before it reaches the page.
+ */
+import { PAGE_STYLE } from "./page-style";
+
+export const PAGE_HEADERS: Readonly<Record<string, string>> = {
+  "Content-Type": "text/html; charset=utf-8",
+  "Cache-Control": "no-store",
+  // Not no-referrer: with it, browsers send "Origin: null" on form POSTs and the Origin check refuses them.
+  "Referrer-Policy": "same-origin",
+  "X-Content-Type-Options": "nosniff",
+  "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; font-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+};
+
+export const escape = (text: string): string =>
+  text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+
+/** The sections of the site, as the home page and the top bar name them. */
+export type Section = "home" | "calendar" | "meals" | "photos" | "house" | "texts" | "setup" | "more";
+
+/** Line icons in the wall's rail style (24-unit box, drawn with the current colour). Decorative: a word is always beside them. */
+export const NAV_ICONS = {
+  calendar: `<path d="M3 10h18M8 3v4M16 3v4"/><rect x="3" y="5" width="18" height="16" rx="2"/>`,
+  meals: `<path d="M7 3v8M5 3v5a2 2 0 0 0 4 0V3M7 11v10M17 21V3c-2 1-3 4-3 8h3"/>`,
+  house: `<path d="M14 14.8V4a2 2 0 0 0-4 0v10.8a4 4 0 1 0 4 0z"/><path d="M12 10v6"/>`,
+  texts: `<path d="M4 5h16v11H9l-5 4z"/>`,
+  setup: `<path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/>`,
+  more: `<circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/>`,
+} as const;
+const icon = (name: keyof typeof NAV_ICONS): string => `<svg viewBox="0 0 24 24" aria-hidden="true">${NAV_ICONS[name]}</svg>`;
+
+export interface PageOptions {
+  /** The browser tab's title; "Mantel" is added after it. */
+  title: string;
+  /** The page's own heading. Escaped here. Leave empty for none. */
+  heading: string;
+  /** Which part of the site this page belongs to; named in the top bar. */
+  section: Section;
+  /** Already-escaped HTML for the page's content. */
+  body: string;
+  /** Already-escaped links or buttons for the page's main actions, shown beside the heading on wide screens. */
+  actions?: string;
+  /** Extra CSS this page alone needs. */
+  style?: string;
+}
+
+/**
+ * The site's navigation (David, 2026-12-05: "it still doesn't feel like it has great navigation I would expect on an
+ * admin-like portal"). Both are drawn on every page and CSS shows one:
+ * - Wide screens: a sidebar on the left, sections grouped, the current one filled.
+ * - Phones: a tab bar fixed to the bottom with Calendar, Meals, House and More (David's card, 2026-12-05; Home dropped
+ *   the same day: "there is a section for calendar and meal and house, so what value is it adding"). It is
+ *   navigation, not an action, so it is the one thing allowed to stay on screen (ux-standards section 12); actions
+ *   still sit under their data. Texts and Set up live under More on a phone.
+ */
+type NavKey = Exclude<Section, "photos">;
+const SIDEBAR: { group: string; items: [NavKey, string, keyof typeof NAV_ICONS, string][] }[] = [
+  { group: "Family", items: [["calendar", "/app/calendar", "calendar", "Calendar"], ["meals", "/app/meal-plan", "meals", "Meals"], ["texts", "/app/texts/people", "texts", "Texts"]] },
+  { group: "House", items: [["house", "/app/house", "house", "Heat and lights"]] },
+  { group: "Settings", items: [["setup", "/app/setup", "setup", "Set up"]] },
+];
+const TABS: [NavKey | "more", string, keyof typeof NAV_ICONS, string][] = [
+  ["calendar", "/app/calendar", "calendar", "Calendar"],
+  ["meals", "/app/meal-plan", "meals", "Meals"],
+  ["house", "/app/house", "house", "House"],
+  ["more", "/app/more", "more", "More"],
+];
+const here = (on: boolean): string => (on ? ` aria-current="page"` : "");
+
+/** The wide-screen sidebar. */
+export function sideNav(section: Section | "more"): string {
+  const groups = SIDEBAR.map(
+    (g) =>
+      (g.group ? `<p class="nav-grp">${escape(g.group)}</p>` : "") +
+      g.items.map(([key, href, ic, name]) => `<a class="nav-link" href="${href}"${here(key === section)}>${icon(ic)}<span>${escape(name)}</span></a>`).join(""),
+  ).join("");
+  return `<aside class="side"><a class="brand" href="/app/calendar">Mantel</a><nav aria-label="Site">${groups}</nav></aside>`;
+}
+
+/** The phone's bottom tab bar. Texts and Set up count as More. */
+export function tabBar(section: Section | "more"): string {
+  const on = section === "texts" || section === "setup" ? "more" : section;
+  const tabs = TABS.map(([key, href, ic, name]) => `<a class="tab" href="${href}"${here(key === on)}>${icon(ic)}<span>${escape(name)}</span></a>`).join("");
+  return `<nav class="tabs" aria-label="Sections">${tabs}</nav>`;
+}
+
+/** The phone's top line: the site's name, which opens Calendar (there is no home page). Hidden where the sidebar shows. */
+export function topBar(section: Section | "more"): string {
+  return `<header class="top"><div class="top-in"><a class="top-home" href="/app/calendar">Mantel</a></div></header>`;
+}
+
+/** The page's heading, with its main actions beside it on a wide screen and under it on a phone. */
+function head(options: PageOptions): string {
+  const h1 = options.heading ? `<h1>${escape(options.heading)}</h1>` : "";
+  return options.actions ? `<div class="head">${h1}<div class="acts">${options.actions}</div></div>` : h1;
+}
+
+export function renderPage(status: number, options: PageOptions): Response {
+  const title = options.title ? `${escape(options.title)} · Mantel` : "Mantel";
+  const html =
+    `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${title}</title>` +
+    `<style>${PAGE_STYLE}${options.style ?? ""}</style>` +
+    `</head><body>${sideNav(options.section)}<div class="page">${topBar(options.section)}<main>${head(options)}${options.body}</main></div>${tabBar(options.section)}</body></html>`;
+  return new Response(html, { status, headers: PAGE_HEADERS });
+}

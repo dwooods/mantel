@@ -9,7 +9,8 @@
 //     stays put through a redraw; the x sends that text's id;
 //   - the same floating notes over today on Month; none on another week or month, nor on any other screen (Meals
 //     here) (David, 2026-12-04: "notes should only show on calendar page", "if i forward a week ... i shouldnt see
-//     notes"); each sender's notes have their own colour.
+//     notes"); each sender's notes have their own colour;
+//   - a text that lands while the page is up drops in once (David, 2026-12-05: "Stick on when it arrives").
 // Exit 0 only if every check holds. Touch is proven only on the Pi.
 //
 // Not part of `npm test` (it needs Chrome and a build):  npm run build && node scripts/texts-wiring.mjs [shot-folder]
@@ -81,6 +82,11 @@ const browser = await chromium.launch({ args: ["--no-proxy-server"] });
 async function open(make = notes) {
   const ctx = await browser.newContext({ viewport: { width: 1920, height: 1080 }, hasTouch: true, timezoneId: "America/Los_Angeles" });
   const p = await ctx.newPage();
+  // Every drop-in that starts, from the first paint on, by text id.
+  await p.addInitScript(() => {
+    window.__stuck = [];
+    document.addEventListener("animationstart", (e) => { if (e.animationName === "stick-on") window.__stuck.push(e.target.dataset.noteId); }, true);
+  });
   const dismissed = [];
   let list = make();
   const today = new Date();
@@ -109,7 +115,7 @@ async function open(make = notes) {
   });
   await p.goto(`http://127.0.0.1:${PORT}/`, { waitUntil: "networkidle" });
   await wait(1500);
-  return { p, ctx, dismissed };
+  return { p, ctx, dismissed, add: (n) => { list = [n, ...list]; } };
 }
 
 const overlap = (a, b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1;
@@ -186,7 +192,7 @@ const lookStack = (p) => p.evaluate(() => {
 try {
   for (const size of ["small", "medium", "large"]) {
     await startServer(size);
-    const { p, ctx, dismissed } = await open();
+    const { p, ctx, dismissed, add } = await open();
     // The page opens on the panel; left alone for the shortest idle time (30 s) it goes to the slideshow.
     await wait(37_000);
     const s = await lookShow(p);
@@ -298,6 +304,36 @@ try {
     check(mo.onToday && mo.inView && mo.viewScroll === mo.scrollWithout, `${size}: on Month they start on today, stay inside the calendar and add no scrolling (${JSON.stringify({ on: mo.onToday, inView: mo.inView, scroll: mo.viewScroll, without: mo.scrollWithout })})`);
     check(mo.dayShows, `${size}: on Month part of today still shows`);
     check(mo.xMin >= 48 && mo.times === 0, `${size}: on Month each x is a 48 px target, no time`);
+
+    // A text that lands while the page is up sticks on, once (David, 2026-12-05): the notes there when the page loaded
+    // never moved; the new one drops in with its tilt kept, on the calendar and over the slideshow; a redraw after the
+    // drop does not start it again.
+    {
+      const stuck = () => p.evaluate(() => window.__stuck.slice());
+      const before = await stuck();
+      check(before.length === 0, `${size}: the texts there when the page opened never dropped in (${before.length})`);
+      add({ id: ID(5), at: Date.now(), from: "Dad", text: "Just landed" });
+      let mid = null;
+      for (let i = 0; i < 180 && !mid; i++) {
+        await wait(100);
+        mid = await p.evaluate((id) => {
+          const el = document.querySelector(`#todaynotes [data-note-id="${id}"].stick-on`);
+          if (!el) return null;
+          const a = el.getAnimations().find((x) => x.animationName === "stick-on");
+          const cs = getComputedStyle(el);
+          return { running: !!a && a.playState === "running", transform: cs.transform, scale: cs.scale, translate: cs.translate, show: !!document.querySelector(`#notes [data-note-id="${id}"].stick-on`), others: document.querySelectorAll("#todaynotes .stick-on").length };
+        }, ID(5));
+      }
+      check(!!mid && mid.running && mid.others === 1, `${size}: the new text drops in, and only it (${JSON.stringify(mid)})`);
+      check(!!mid && mid.transform !== "none", `${size}: it keeps its tilt while it drops (${mid?.transform})`);
+      check(!!mid && mid.show, `${size}: it drops in over the slideshow too`);
+      await wait(1200);
+      await p.evaluate(() => window.dispatchEvent(new Event("resize")));
+      await wait(300);
+      const after = await p.evaluate(() => document.getAnimations().filter((a) => a.animationName === "stick-on" && a.playState === "running").length);
+      const ids = await stuck();
+      check(after === 0 && ids.every((id) => id === ID(5)), `${size}: only the new text ever dropped in, and a redraw after does not start it again (${after} running; ${ids.length} starts)`);
+    }
     await p.click('[data-month="1"]');
     await wait(1500);
     check(await noNotes(), `${size}: next month shows no texts`);

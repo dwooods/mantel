@@ -4164,7 +4164,7 @@ export function renderNotesShow(notes, now, side = "left", profiles = []) {
   return (
     list
       .slice(from, from + NOTES_SHOW_SIDE)
-      .map((n) => `<div class="note${now - n.at < NOTE_BIG_MS ? " note-big" : ""}"${paperStyle(n.from, profiles)}><div class="note-head"><span class="note-from">${esc(n.from)}</span></div><div class="note-text">${noteWords(n.text)}</div></div>`)
+      .map((n) => `<div class="note${now - n.at < NOTE_BIG_MS ? " note-big" : ""}" data-note-id="${esc(n.id)}"${paperStyle(n.from, profiles)}><div class="note-head"><span class="note-from">${esc(n.from)}</span></div><div class="note-text">${noteWords(n.text)}</div></div>`)
       .join("") + (side === "right" ? moreNote(list.length - 2 * NOTES_SHOW_SIDE) : "")
   );
 }

@@ -24,7 +24,7 @@
  */
 import type { Env } from "./env";
 import { readBody, sameOrigin } from "./events";
-import { PAGE_STYLE } from "./page-style";
+import { escape, renderPage } from "./page-shell";
 import { sessionFor } from "./session";
 import { MAX_SENDERS, normalizeNumber, textsBase, validName } from "./texts-mail";
 import { textsFor, type Sender, type SenderList } from "./texts";
@@ -32,38 +32,25 @@ import { textsFor, type Sender, type SenderList } from "./texts";
 const BASE = "/app/texts/people";
 const MAX_BODY = 4096;
 
-const PAGE_HEADERS: Record<string, string> = {
-  "Content-Type": "text/html; charset=utf-8",
-  "Cache-Control": "no-store",
-  "Referrer-Policy": "same-origin",
-  "X-Content-Type-Options": "nosniff",
-  "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; font-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
-};
-
-const escape = (text: string): string => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
-
 const LIST_STYLE =
-  `.list{list-style:none;margin:.8rem 0;padding:0;background:var(--card);border:1px solid var(--line);border-radius:.8em;overflow:hidden}` +
-  `.list li+li{border-top:1px solid var(--line)}.list form{margin:0}` +
+  // .list itself is shared (page-style.ts).
   `.count{color:var(--soft);font-weight:400}` +
-  `.list li.row{display:block;padding:.6rem 1rem .5rem}.row-form{display:flex;width:100%;gap:.5rem;align-items:center}.row-form input{flex:1;min-width:0;font-weight:700}` +
-  `.save{flex:none;min-height:3rem;padding:0 1.1rem;border-radius:.6em;border:0;background:var(--accent);color:#fff;font:inherit;font-weight:700}` +
+  `.list li.row{display:block;padding:.6rem 1rem .5rem}.row-form{display:flex;width:100%;gap:.5rem;align-items:center}.row-form select{flex:1;min-width:0;font-weight:700}` +
+  `.row-form:has(option[selected]:checked) .save{display:none}.save{flex:none;min-height:3rem;padding:0 1.1rem;border-radius:.6em;border:1px solid var(--line);background:var(--card);color:var(--accent);font:inherit;font-weight:700}.link.danger{color:var(--bad)}` +
   `.row-meta{display:flex;align-items:center;justify-content:space-between;gap:.5rem;color:var(--soft);font-size:.9rem;margin-top:.15rem}` +
   `.row-meta form{margin:0}.link{min-height:2.75rem;padding:0 .2rem;border:0;background:none;color:var(--accent);font:inherit;font-weight:700}` +
   `.save:focus-visible,.link:focus-visible{outline:.15rem solid var(--accent);outline-offset:.1rem}` +
-  `input[type=text],input[type=tel]{width:100%;box-sizing:border-box;min-height:3rem;padding:0 .8rem;border:1px solid var(--line);border-radius:.6em;font:inherit;background:var(--card);color:var(--ink)}`;
+  `input[type=tel],select{width:100%;box-sizing:border-box;min-height:3rem;padding:0 .8rem;border:1px solid var(--line);border-radius:.6em;font:inherit;background:var(--card);color:var(--ink)}`;
 
 function page(status: number, body: string, heading = "Who can text the wall"): Response {
-  const html =
-    `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Texts to the wall</title>` +
-    `<style>${PAGE_STYLE}${LIST_STYLE}</style>` +
-    `</head><body><main><h1>${escape(heading)}</h1>${body}</main></body></html>`;
-  return new Response(html, { status, headers: PAGE_HEADERS });
+  return renderPage(status, { title: "Texts to the wall", heading, section: "texts", body, style: LIST_STYLE });
 }
 
 const MESSAGES: Record<string, string> = {
   bad_number: "That does not look like a phone number. Type all ten digits, with the area code.",
-  bad_name: "Type a first name: letters, spaces, apostrophes, dots or hyphens, up to 24 characters.",
+  not_a_person: "Pick one of the people from Skylight.",
+  name_taken: "That person is already on the list. Change or remove their row instead.",
+  no_people: "Mantel could not read Skylight's people just now, so no one can be added. Try again in a minute.",
   duplicate: "That number is already on the list.",
   full: `The list holds at most ${MAX_SENDERS} people. Remove someone first.`,
   not_found: "That person is no longer on the list.",
@@ -76,7 +63,7 @@ const MESSAGES: Record<string, string> = {
   bad_origin: "Request refused. Open this page again and retry.",
   too_large: "That is too much text.",
 };
-const STATUS: Record<string, number> = { bad_number: 400, bad_name: 400, duplicate: 409, full: 409, not_found: 404, changed: 409, bad_input: 400, person_required: 403, not_configured: 503, store_failed: 503, bad_origin: 403, too_large: 413 };
+const STATUS: Record<string, number> = { bad_number: 400, not_a_person: 400, name_taken: 409, no_people: 503, duplicate: 409, full: 409, not_found: 404, changed: 409, bad_input: 400, person_required: 403, not_configured: 503, store_failed: 503, bad_origin: 403, too_large: 413 };
 const statusOf = (code: string): number => STATUS[code] ?? 503;
 const errorBox = (code: string): string => `<p class="error">${escape(MESSAGES[code] ?? MESSAGES.store_failed!)}</p>`;
 
@@ -105,6 +92,12 @@ async function listOf(env: Env, box: Box): Promise<{ list: SenderList; bad: bool
   }
 }
 
+/**
+ * Skylight profiles that are not a person and have no phone (David, 2026-12-05: "drop Special Occasion and family as
+ * they do not have a phone number and not a real user"). Left out of this page only; other forms still offer them.
+ */
+const NOT_PEOPLE = new Set(["family", "special occasion"]);
+
 /** Skylight's people, offered as names (a name written as Skylight has it gives the notes that person's colour). */
 async function skylightNames(env: Env): Promise<string[]> {
   const session = sessionFor(env);
@@ -112,7 +105,10 @@ async function skylightNames(env: Env): Promise<string[]> {
   try {
     const r = await session.profiles();
     if (!r.ok) return [];
-    return r.data.map((p) => p.label).filter((l): l is string => typeof l === "string" && validName(l.trim())).map((l) => l.trim());
+    return r.data
+      .map((p) => p.label)
+      .filter((l): l is string => typeof l === "string" && validName(l.trim()) && !NOT_PEOPLE.has(l.trim().toLowerCase()))
+      .map((l) => l.trim());
   } catch {
     return [];
   }
@@ -135,32 +131,57 @@ function wasOf(form: URLSearchParams): Sender[] | null {
 
 const hidden = (name: string, value: string): string => `<input type="hidden" name="${name}" value="${escape(value)}">`;
 
-const datalist = (names: string[]): string => (names.length ? `<datalist id="skylight-names">${names.map((n) => `<option value="${escape(n)}">`).join("")}</datalist>` : "");
-const listAttr = (names: string[]): string => (names.length ? ` list="skylight-names"` : "");
+/**
+ * Skylight's spelling of a picked name, or null when it is not one of Skylight's people (David, 2026-12-05: the name
+ * "would be someone that has calendar access", so it is picked, never typed).
+ */
+function pickName(raw: string, names: string[]): string | null {
+  const want = raw.trim().toLowerCase();
+  return names.find((n) => n.toLowerCase() === want) ?? null;
+}
 
-function nameField(value: string, names: string[]): string {
+/** Skylight's people as one-pick chips, the same chips as the phone site's other forms. */
+function nameChips(value: string, names: string[]): string {
+  const on = value.trim().toLowerCase();
   return (
-    `<label class="field"><span class="field-label">Name on their notes</span>` +
-    `<input type="text" name="name" value="${escape(value)}" maxlength="24" autocomplete="off"${listAttr(names)} required></label>`
+    `<fieldset><legend class="field-label">Who is it?</legend><div class="chips">` +
+    names.map((n) => `<label class="chip"><input type="radio" name="name" value="${escape(n)}"${n.toLowerCase() === on ? " checked" : ""} required>${escape(n)}</label>`).join("") +
+    `</div></fieldset>`
   );
+}
+
+/** The names nobody else on the list has (David, 2026-12-05: someone listed "couldnt be added again"). */
+function freeNames(list: Sender[], names: string[], except?: Sender): string[] {
+  const used = new Set(list.filter((s) => s !== except).map((s) => s.name.toLowerCase()));
+  return names.filter((n) => !used.has(n.toLowerCase()));
 }
 
 function addForm(list: Sender[], names: string[], name = "", number = "", error?: string): string {
+  if (names.length === 0) return `<div class="card"><h2>Add someone</h2>${errorBox("no_people")}</div>`;
+  const free = freeNames(list, names);
+  if (free.length === 0) return `<div class="card"><h2>Add someone</h2>${error ? errorBox(error) : ""}<p class="note">Everyone in Skylight is already on the list.</p></div>`;
   return (
     `<form method="post" action="${BASE}/add/commit" class="card"><h2>Add someone</h2>${error ? errorBox(error) : ""}${stamp(list)}` +
-    `<label class="field"><span class="field-label">Their mobile number</span><input type="tel" name="number" value="${escape(number)}" autocomplete="off" inputmode="tel" required></label>` +
-    `${nameField(name, names)}<button type="submit" class="btn main">Add</button></form>`
+    `<label class="field"><span class="field-label">Their mobile number</span><input type="tel" name="number" value="${escape(number)}" autocomplete="off" data-lpignore="true" data-1p-ignore inputmode="tel" required></label>` +
+    `${nameChips(name, free)}<button type="submit" class="btn main">Add</button></form>`
   );
 }
 
-/** One person: their name, editable where it stands, Save beside it; the number and Remove under it. */
+/**
+ * One person: who they are, picked from Skylight's people where it stands, Save beside it; the number and Remove under
+ * it. A name saved before names were picked, and not one of Skylight's people, stays on the list until changed.
+ */
 function row(s: Sender, list: Sender[], names: string[]): string {
   const shown = escape(shownNumber(s.number));
+  const own = pickName(s.name, names);
+  const options =
+    (own ? "" : `<option value="${escape(s.name)}" selected>${escape(s.name)} (not in Skylight)</option>`) +
+    freeNames(list, names, s).map((n) => `<option value="${escape(n)}"${n === own ? " selected" : ""}>${escape(n)}</option>`).join("");
   return (
     `<li class="row"><form method="post" action="${BASE}/rename/commit" class="row-form">${hidden("number", s.number)}${stamp(list)}` +
-    `<input type="text" name="name" value="${escape(s.name)}" maxlength="24" autocomplete="off"${listAttr(names)} required aria-label="Name for ${shown}">` +
+    `<select name="name" required aria-label="Who ${shown} is">${options}</select>` +
     `<button type="submit" class="save">Save</button></form>` +
-    `<div class="row-meta"><span>${shown}</span><form method="post" action="${BASE}/remove">${hidden("number", s.number)}<button type="submit" class="link">Remove</button></form></div></li>`
+    `<div class="row-meta"><span>${shown}</span><form method="post" action="${BASE}/remove">${hidden("number", s.number)}<button type="submit" class="link danger" aria-label="Remove ${escape(s.name)}">Remove</button></form></div></li>`
   );
 }
 
@@ -173,13 +194,13 @@ async function listPage(env: Env, user: string | null, error?: string, form?: { 
   const names = await skylightNames(env);
   const people = list.senders.length
     ? `<h2>Can text the wall <span class="count">(${list.senders.length})</span></h2><ul class="list">${list.senders.map((s) => row(s, list.senders, names)).join("")}</ul>` +
-      `<p class="note">Write a name as Skylight has it${names.length ? ` (${names.map(escape).join(", ")})` : ""} and their notes take that person's colour.</p>`
+      `<p class="note">Names come from Skylight's people, so each person's notes take their colour.</p>`
     : `<p class="note">No one yet: every text is ignored until someone is added.</p>`;
   const source = list.saved ? "" : `<p class="note">${bad ? "" : "This list comes from the Worker's settings. "}The first change here saves it, and from then on this page is the list.</p>`;
   return page(
     error ? statusOf(error) : form?.error ? statusOf(form.error) : 200,
     `${done ? `<p class="done" role="status">${done}</p>` : ""}${error ? errorBox(error) : ""}${bad ? errorBox("bad_list") : ""}<p class="note">Texts to the wall's number show on the wall only from these numbers. A text from anyone else is ignored.</p>` +
-      `${people}${source}${addForm(list.senders, names, form?.name, form?.number, form?.error)}${datalist(names)}`,
+      `${people}${source}${addForm(list.senders, names, form?.name, form?.number, form?.error)}`,
   );
 }
 
@@ -195,11 +216,13 @@ async function posted(request: Request): Promise<Posted | Response> {
 }
 
 /** The typed number and name, checked against the list; a code when they cannot be added. */
-function checkAdd(list: Sender[], rawNumber: string, rawName: string): Sender | { code: string } {
+function checkAdd(list: Sender[], names: string[], rawNumber: string, rawName: string): Sender | { code: string } {
   const number = normalizeNumber(rawNumber);
   if (!number) return { code: "bad_number" };
-  const name = rawName.trim();
-  if (!validName(name)) return { code: "bad_name" };
+  if (names.length === 0) return { code: "no_people" };
+  const name = pickName(rawName, names);
+  if (!name || !validName(name)) return { code: "not_a_person" };
+  if (list.some((s) => s.name.toLowerCase() === name.toLowerCase())) return { code: "name_taken" };
   if (list.some((s) => s.number === number)) return { code: "duplicate" };
   if (list.length >= MAX_SENDERS) return { code: "full" };
   return { number, name };
@@ -236,7 +259,7 @@ async function handle(request: Request, env: Env, pathname: string, user: string
 
   switch (pathname) {
     case `${BASE}/add/commit`: {
-      const c = checkAdd(list, number, name);
+      const c = checkAdd(list, await skylightNames(env), number, name);
       if ("code" in c) return listPage(env, user, undefined, { name, number, error: c.code });
       const outcome = await save(env, r.box, user, "add", [...list, c], wasOf(form));
       if (outcome !== "saved") return listPage(env, user, outcome);
@@ -250,8 +273,12 @@ async function handle(request: Request, env: Env, pathname: string, user: string
 
   switch (pathname) {
     case `${BASE}/rename/commit`: {
-      const next = name.trim();
-      if (!validName(next)) return listPage(env, user, "bad_name");
+      if (name.trim() === target.name) return listPage(env, user);
+      const names = await skylightNames(env);
+      if (names.length === 0) return listPage(env, user, "no_people");
+      const next = pickName(name, names);
+      if (!next || !validName(next)) return listPage(env, user, "not_a_person");
+      if (list.some((s) => s !== target && s.name.toLowerCase() === next.toLowerCase())) return listPage(env, user, "name_taken");
       const renamed = { number: target.number, name: next };
       if (next === target.name) return listPage(env, user);
       const outcome = await save(env, r.box, user, "rename", list.map((s) => (s.number === target.number ? renamed : s)), wasOf(form));
@@ -262,7 +289,7 @@ async function handle(request: Request, env: Env, pathname: string, user: string
       return page(
         200,
         `${facts(target)}<p>Texts from ${escape(target.name)} will no longer show on the wall. Notes already there stay until they are removed or their day ends.</p>` +
-          `<form method="post" action="${BASE}/remove/commit">${hidden("number", target.number)}${stamp(list)}<button type="submit" class="btn main">Remove</button></form>` +
+          `<form method="post" action="${BASE}/remove/commit">${hidden("number", target.number)}${stamp(list)}<button type="submit" class="btn main danger">Remove</button></form>` +
           `<a class="btn" href="${BASE}">Keep ${escape(target.name)}</a>`,
         `Remove ${target.name}?`,
       );

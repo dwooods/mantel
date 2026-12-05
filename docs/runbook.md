@@ -530,6 +530,20 @@ These live in NetworkManager on the Pi, not in the repo, and a deploy does not t
   set the old main one to 0. Check: `nmcli -f NAME,AUTOCONNECT-PRIORITY connection show` and
   `resolvectl status wlan0 2>/dev/null || cat /etc/resolv.conf`.
 
+- **No duplicate-address check (2026-12-05):** `deploy/pi/networkmanager-mantel.conf` turns off NetworkManager's
+  IPv4 duplicate-address detection for every profile. Why: it reported a conflict with no real device behind it
+  (`conflict detected for IP address ... with host 00:00:00:00:00:00` in the journal) and deleted the route for the home
+  network, so the Pi reached its neighbours through the router: ping from the Mac came back with TTL 63 now and then,
+  and `ssh pi` failed with `kex_exchange_identification: ... Connection reset` about 1 time in 25. Install from the Mac,
+  in the repo folder (the reboot applies it):
+  ```sh
+  scp deploy/pi/networkmanager-mantel.conf pi:/tmp/ && ssh -t pi 'sudo install -m 644 /tmp/networkmanager-mantel.conf /etc/NetworkManager/conf.d/mantel.conf && sudo reboot'
+  ```
+  Check after the reboot: `ssh pi '/usr/sbin/NetworkManager --print-config | grep dad; ip -4 route'` shows
+  `ipv4.dad-timeout=0` and a `192.168.1.0/24 dev wlan0` line (your home network's range in place of 192.168.1.0/24). If that line is ever missing,
+  `ip route get` to a neighbour says `via` the router, and `journalctl | grep "conflict detected"` shows what removed it.
+  Undo: delete `/etc/NetworkManager/conf.d/mantel.conf` and reboot.
+
 ### Home control: set up (thermostats and lights)
 
 Once, after the change that adds it is deployed. Every key goes into the setup page, never a chat, a file or a

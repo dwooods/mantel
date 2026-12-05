@@ -47,6 +47,8 @@ const WRITE_WINDOW_MS = 10 * 60 * 1000;
 const WRITE_TIMES_KEY = "write-times";
 const PLACES_COUNT_KEY = "places-searches";
 const PLACES_NEAR_KEY = "places-near";
+/** When the display last called the Worker (epoch ms). A time only: nothing about the request is kept. */
+const WALL_SEEN_KEY = "wall-seen";
 const MAX_PEOPLE = 10;
 /** The fields an edit may carry besides people. Notes and labels are not offered. */
 const EDITABLE = new Set(["title", "start", "end", "allDay", "location"]);
@@ -1002,6 +1004,17 @@ export class SkylightSession extends DurableObject<Env> {
       this.#spend();
       return shownFeed(await s.calendar.setFeedPeople(which, names));
     });
+  }
+
+  /** The display called the Worker. Stored at most once a minute. */
+  noteWallSeen(now = Date.now()): void {
+    const last = this.ctx.storage.kv.get<number>(WALL_SEEN_KEY);
+    if (last === undefined || now - last >= 60_000) this.ctx.storage.kv.put(WALL_SEEN_KEY, now);
+  }
+
+  /** When the display last called the Worker, or null if never since this was added. */
+  wallSeen(): number | null {
+    return this.ctx.storage.kv.get<number>(WALL_SEEN_KEY) ?? null;
   }
 
   /** Whether a sign-in is stored and when it expires. Never any token material. */

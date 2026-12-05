@@ -24,6 +24,8 @@
     { "tag": "v3", "new_sqlite_classes": ["HomeSession"] },
     { "tag": "v4", "new_sqlite_classes": ["TextsBox"] }
   ],
+  // Which Worker build is live, shown on the phone's Set up page (Cloudflare fills it in; it holds no secret).
+  "version_metadata": { "binding": "CF_VERSION_METADATA" },
   "vars": {
     "SKYLIGHT_FRAME_ID": "your_frame_id",
     "SKYLIGHT_TIMEZONE": "America/Los_Angeles",
@@ -41,6 +43,8 @@
     // TEXTS_SENDERS: each allowed number as + and its digits, "=", the name the wall shows; ";" between entries.
     "TEXTS_MAILBOX": "wall@example.com",
     "TEXTS_FORWARDER": "your.name@gmail.com",
-    "TEXTS_SENDERS": "+15550100=Name"
+    "TEXTS_SENDERS": "+15550100=Name",
+    // The phone home page's Photos tile opens the Pi's upload page (home Wi-Fi only). Unset: no Photos tile.
+    "PHOTOS_UPLOAD_URL": "http://192.168.1.50:8789/"
   }
 }

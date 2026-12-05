@@ -11,27 +11,18 @@
  *   Google sends them back to /app/setup/home/nest/done with a one-use code and the state this object
  *   keeps. That address is then replaced by /app/setup/home, so the code does not stay in the address bar.
  */
-import { PAGE_STYLE } from "./page-style";
+import { escape, renderPage } from "./page-shell";
 import type { Env } from "./env";
 import { homeFor, RENEW_WARN_DAYS, type HomeSetupStatus } from "./home";
 
 const MAX_BODY = 4096;
 const BASE = "/app/setup/home";
 
-const HEADERS: Record<string, string> = {
-  "Content-Type": "text/html; charset=utf-8",
-  "Cache-Control": "no-store",
-  "Referrer-Policy": "same-origin",
-  "X-Content-Type-Options": "nosniff",
-  "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; font-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
-};
 
-const escape = (text: string): string =>
-  text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+const PAGE_EXTRA = `ol{padding-left:1.3rem}.status{display:flex;align-items:center;gap:.5em;font-weight:700;margin:.2rem 0 .2rem}.status::before{content:"";width:.7em;height:.7em;border-radius:50%;background:var(--status,var(--soft))}.status.ok{--status:var(--accent)}.status.warn{--status:var(--bad)}main>h2{margin-top:1.8rem}li{margin:.4rem 0}code{font-size:.9em;overflow-wrap:anywhere}main a:not(.btn):not(.item){color:var(--accent);font-weight:700}.card+.card{margin-top:.8rem}.fold{margin:.8rem 0}.fold summary{min-height:2.75rem;display:flex;align-items:center;color:var(--accent);font-weight:700;cursor:pointer}.copy{font-family:ui-monospace,monospace;font-size:.85rem}`;
 
 function page(status: number, body: string): Response {
-  const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Mantel home control</title><style>${PAGE_STYLE}ol{padding-left:1.3rem}.status{display:flex;align-items:center;gap:.5em;font-weight:700;margin:.2rem 0 .2rem}.status::before{content:"";width:.7em;height:.7em;border-radius:50%;background:var(--status,var(--soft))}.status.ok{--status:var(--accent)}.status.warn{--status:var(--bad)}main>h2{margin-top:1.8rem}li{margin:.4rem 0}code{font-size:.9em;overflow-wrap:anywhere}a{color:var(--accent);font-weight:700}.card+.card{margin-top:.8rem}</style></head><body><main><h1>Home control</h1>${body}</main></body></html>`;
-  return new Response(html, { status, headers: HEADERS });
+  return renderPage(status, { title: "Home control", heading: "Home control", section: "setup", body, style: PAGE_EXTRA });
 }
 
 /** Fixed messages, picked by the code in ?m= or by a result. */
@@ -62,6 +53,9 @@ async function form(request: Request): Promise<URLSearchParams | null> {
   return text.length <= MAX_BODY ? new URLSearchParams(text) : null;
 }
 
+/** Password managers ignore autocomplete="off"; these ask LastPass and 1Password to leave the field alone (finding 12). */
+const IGNORE = ` data-lpignore="true" data-1p-ignore`;
+
 const redirectUri = (request: Request): string => `${new URL(request.url).origin}${BASE}/nest/done`;
 
 function see(code: string): Response {
@@ -78,22 +72,23 @@ function nestCard(status: HomeSetupStatus, uri: string): string {
     ? `<form method="post" action="${BASE}/nest/begin"><button type="submit" class="btn${status.nest.connected ? "" : " main"}">${status.nest.connected ? "Connect Nest again" : "Connect Nest"}</button></form>` +
       `<p class="note">Only needed once, or if the wall says the thermostats are signed out.</p>`
     : "";
-  return (
-    `<h2>Thermostats (Nest)</h2>${state}` +
-    `<p>The address Google must send you back to. Add it under Authorized redirect URIs on the Google web client:</p><p><code>${escape(uri)}</code></p>` +
-    connect +
+  // The redirect address sits in a read-only field so one tap selects all of it (design review finding 14).
+  const keys =
+    `<p>The address Google must send you back to. Add it under Authorized redirect URIs on the Google web client:</p>` +
+    `<input type="text" class="copy" readonly value="${escape(uri)}" aria-label="Redirect address" spellcheck="false"${IGNORE}>` +
     `<form method="post" action="${BASE}/nest-keys" autocomplete="off"><div class="card">` +
-    `<label class="field" for="clientId"><span class="field-label">Google client ID</span></label><input type="text" id="clientId" name="clientId" autocomplete="off" spellcheck="false" required>` +
-    `<label class="field" for="clientSecret"><span class="field-label">Google client secret</span></label><input type="password" id="clientSecret" name="clientSecret" autocomplete="off" required>` +
-    `<label class="field" for="projectId"><span class="field-label">Device Access project ID</span></label><input type="text" id="projectId" name="projectId" autocomplete="off" spellcheck="false" required>` +
+    `<label class="field" for="clientId"><span class="field-label">Google client ID</span></label><input type="text" id="clientId" name="clientId" autocomplete="off"${IGNORE} spellcheck="false" required>` +
+    `<label class="field" for="clientSecret"><span class="field-label">Google client secret</span></label><input type="password" id="clientSecret" name="clientSecret" autocomplete="off"${IGNORE} required>` +
+    `<label class="field" for="projectId"><span class="field-label">Device Access project ID</span></label><input type="text" id="projectId" name="projectId" autocomplete="off"${IGNORE} spellcheck="false" required>` +
     `</div><button type="submit" class="btn">${status.nest.client ? "Replace Google keys" : "Save Google keys"}</button></form>` +
-    (status.nest.client ? `<p class="note">Replacing the keys ends the Nest connection; connect again after.</p>` : "")
-  );
+    (status.nest.client ? `<p class="note">Replacing the keys ends the Nest connection; connect again after.</p>` : "");
+  // Keys saved: status and Connect first, the setup details folded away (design review finding 10).
+  return `<h2>Thermostats (Nest)</h2>${state}${connect}` + (status.nest.client ? `<details class="fold"><summary>Redirect address and Google keys</summary>${keys}</details>` : keys);
 }
 
 /** How to renew, always shown under the plan's status (David, 2026-12-02). */
 const TUYA_RENEW_HELP =
-  `<p class="note">To renew: on <a href="https://us.platform.tuya.com/cloud/products" rel="noreferrer">Tuya Cloud Services</a> (or Cloud, then Cloud Services), open IoT Core and apply to extend. Then save the new date here.</p>`;
+  `<details class="fold"><summary>How to renew</summary><p class="note">To renew: on <a href="https://us.platform.tuya.com/cloud/products" rel="noreferrer">Tuya Cloud Services</a> (or Cloud, then Cloud Services), open IoT Core and apply to extend. Then save the new date here.</p></details>`;
 
 function tuyaCard(status: HomeSetupStatus, today: string): string {
   const state = status.tuya.keys ? `<p class="status ok">Keys saved</p>` : `<p class="status warn">Not set up</p>`;
@@ -108,10 +103,12 @@ function tuyaCard(status: HomeSetupStatus, today: string): string {
           : `<p>Free plan ends on ${escape(status.tuya.renewBy)}${days !== null ? ` (in ${days} days)` : ""}.</p>`;
   return (
     `<h2>Lights and plugs (Smart Life)</h2>${state}` +
+    (status.tuya.keys ? `<details class="fold"><summary>Replace Tuya keys</summary>` : "") +
     `<form method="post" action="${BASE}/tuya-keys" autocomplete="off"><div class="card">` +
-    `<label class="field" for="accessId"><span class="field-label">Tuya Access ID</span></label><input type="text" id="accessId" name="accessId" autocomplete="off" spellcheck="false" required>` +
-    `<label class="field" for="accessSecret"><span class="field-label">Tuya Access secret</span></label><input type="password" id="accessSecret" name="accessSecret" autocomplete="off" required>` +
+    `<label class="field" for="accessId"><span class="field-label">Tuya Access ID</span></label><input type="text" id="accessId" name="accessId" autocomplete="off" data-lpignore="true" data-1p-ignore spellcheck="false" required>` +
+    `<label class="field" for="accessSecret"><span class="field-label">Tuya Access secret</span></label><input type="password" id="accessSecret" name="accessSecret" autocomplete="off" data-lpignore="true" data-1p-ignore required>` +
     `</div><button type="submit" class="btn">${status.tuya.keys ? "Replace Tuya keys" : "Save Tuya keys"}</button></form>` +
+    (status.tuya.keys ? `</details>` : "") +
     `<h2>Tuya free plan</h2>${renew}${TUYA_RENEW_HELP}` +
     `<form method="post" action="${BASE}/tuya-renew"><div class="card"><label class="field" for="renewBy"><span class="field-label">Free plan ends on</span></label>` +
     `<input type="date" id="renewBy" name="renewBy" min="${today}" required${status.tuya.renewBy ? ` value="${escape(status.tuya.renewBy)}"` : ""}></div><button type="submit" class="btn">Save date</button></form>`

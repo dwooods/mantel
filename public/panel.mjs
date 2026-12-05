@@ -372,6 +372,7 @@ async function loadNotes() {
   try {
     const r = await getJson("/api/texts");
     state.notes = r && Array.isArray(r.notes) ? r.notes : [];
+    noteArrivals(state.notes, Date.now());
   } catch {
     /* keep what is shown: a missed read does not take a text away */
   }
@@ -388,15 +389,41 @@ function noteProfiles() {
   const d = state.reading && state.reading.data;
   return d && d.profiles && Array.isArray(d.profiles.items) ? d.profiles.items : [];
 }
+// A text that lands while the page is up sticks on with a short drop and settle, once (David, 2026-12-05: "Stick on
+// when it arrives"). The texts already there when the page loads do not move, and a redraw during the drop carries
+// on from where it was (a negative delay) instead of starting it again; after STICK_MS a note never moves again.
+const STICK_MS = 900;
+const noteKnown = new Set();
+const noteLanded = new Map();
+let notesPrimed = false;
+function noteArrivals(notes, now) {
+  for (const n of notes) {
+    if (!n || typeof n.id !== "string" || noteKnown.has(n.id)) continue;
+    noteKnown.add(n.id);
+    if (notesPrimed) noteLanded.set(n.id, now);
+  }
+  notesPrimed = true;
+}
+function stickOn(root) {
+  if (!root || noteLanded.size === 0) return;
+  const now = Date.now();
+  for (const [id, at] of noteLanded) if (now - at >= STICK_MS) noteLanded.delete(id);
+  for (const el of root.querySelectorAll("[data-note-id]")) {
+    const at = noteLanded.get(el.dataset.noteId);
+    if (at === undefined) continue;
+    el.classList.add("stick-on");
+    el.style.animationDelay = `-${now - at}ms`;
+  }
+}
 let stackShown = "";
 function drawNotes() {
   const now = Date.now();
   const show = R.renderNotesShow(state.notes, now, "left", noteProfiles());
   const onToday = notesOnToday();
   const stack = onToday ? R.renderNotesStack(state.notes, now, noteProfiles()) : "";
-  if ($("notes").innerHTML !== show) $("notes").innerHTML = show;
+  if ($("notes").innerHTML !== show) { $("notes").innerHTML = show; stickOn($("notes")); }
   const showRight = R.renderNotesShow(state.notes, now, "right", noteProfiles());
-  if ($("notes-right").innerHTML !== showRight) $("notes-right").innerHTML = showRight;
+  if ($("notes-right").innerHTML !== showRight) { $("notes-right").innerHTML = showRight; stickOn($("notes-right")); }
   if (stack !== stackShown && state.mode === "panel" && state.view === "calendar") draw();
 }
 // Where each note was dragged to, by Week or Month and text id, in #pview's own pixels; held in memory only (a reload
@@ -437,6 +464,7 @@ function placeTodayNotes() {
     el.style.top = `${clampY(py, h)}px`;
     if (!at) y += h - 6;
   });
+  stickOn(layer);
   const more = layer.querySelector(".snote-more");
   if (more) { more.style.left = `${clampX(x + 12, w)}px`; more.style.top = `${clampY(y + 14, 30)}px`; }
 }

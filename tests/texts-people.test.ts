@@ -2,7 +2,8 @@
  * Who may text the wall (2026-12-04): the /app/texts/people pages and TextsBox's saved list, in workerd, with a fake
  * Cloudflare Access and emails handed in as Email Routing would. Nothing real is sent or read.
  *
- * Add and rename save in one tap (David, 2026-12-04: "remove" the preview); remove still asks first.
+ * Add and rename save in one tap (David, 2026-12-04: "remove" the preview); remove still asks first. The name is picked
+ * from Skylight's people, never typed (David, 2026-12-05: "it would be someone that has calendar access").
  *
  * What matters: a change made on the phone decides the very next text (no deploy); the display's token cannot change
  * the list; a commit made against a stale list saves nothing; numbers never reach a log line or an address.
@@ -16,7 +17,7 @@ import { ACCESS_HOST, build, FakeSkylight, start, type Built } from "./helpers/w
 const AUD = "test-audience-tag";
 const ORIGIN = "http://mantel.test";
 const DISPLAY_ID = "0123456789abcdef0123456789abcdef.access";
-const BASE = { SKYLIGHT_TIMEZONE: "America/Los_Angeles", ACCESS_TEAM_DOMAIN: ACCESS_HOST, ACCESS_AUD: AUD, DISPLAY_CLIENT_ID: DISPLAY_ID };
+const BASE = { SKYLIGHT_FRAME_ID: "1234567", SKYLIGHT_TIMEZONE: "America/Los_Angeles", ACCESS_TEAM_DOMAIN: ACCESS_HOST, ACCESS_AUD: AUD, DISPLAY_CLIENT_ID: DISPLAY_ID };
 const TEXTS = { TEXTS_MAILBOX: MAILBOX, TEXTS_FORWARDER: FORWARDER, TEXTS_SENDERS: SENDERS };
 const PAGE = "/app/texts/people";
 const NEW = "15555550177"; // not on TEXTS_SENDERS
@@ -49,11 +50,26 @@ async function accessToken(who: Who): Promise<string> {
   return `${header}.${payload}.${b64url(new Uint8Array(sig))}`;
 }
 
-function boot(texts: Record<string, string> = TEXTS): void {
+/** Skylight's people (linked to a profile) and one label that is not a person. Alex, on TEXTS_SENDERS, is not one. */
+const PEOPLE = {
+  data: [
+    { id: "31", type: "category", attributes: { label: "Mom", color: "#1f4fd1", linked_to_profile: true } },
+    { id: "32", type: "category", attributes: { label: "Gran", color: "#0b8f4a", linked_to_profile: true } },
+    { id: "33", type: "category", attributes: { label: "Grandma", color: "#a0306f", linked_to_profile: true } },
+    { id: "34", type: "category", attributes: { label: "O'Brien", color: "#7a4a00", linked_to_profile: true } },
+    { id: "35", type: "category", attributes: { label: "Sports", color: "#555555", linked_to_profile: false } },
+    // Skylight profiles that are not a person (David, 2026-12-05): never offered on this page.
+    { id: "36", type: "category", attributes: { label: "Family", color: "#444444", linked_to_profile: true } },
+    { id: "37", type: "category", attributes: { label: "Special Occasion", color: "#333333", linked_to_profile: true } },
+  ],
+};
+async function boot(texts: Record<string, string> = TEXTS, signedIn = true): Promise<void> {
   const sky = new FakeSkylight();
   sky.accessKeys = { keys: [keys.jwk] };
+  sky.categories = PEOPLE;
   logs = [];
   mf = start(built, { fake: sky, bindings: { ...BASE, ...texts }, sessionClass: "TestSession", logs });
+  if (signedIn) await op("seed", [sky.credential(60 * 60 * 1000)]);
 }
 
 async function op(name: string, args: unknown[] = []): Promise<any> {
@@ -88,7 +104,7 @@ function formOf(html: string, action: string): Record<string, string> {
 
 describe("the list", () => {
   it("starts as TEXTS_SENDERS and says so", async () => {
-    boot();
+    await boot();
     const { status, html } = await get();
     expect(status).toBe(200);
     expect(html).toContain("Mom");
@@ -97,23 +113,23 @@ describe("the list", () => {
   });
 
   it("is for a signed-in person only: the display's token cannot read or change it", async () => {
-    boot();
+    await boot();
     expect((await get("display")).status).toBe(403);
     expect((await post("/add/commit", { number: NEW, name: "Gran" }, "display")).status).toBe(403);
   });
 
   it("refuses a POST from another origin", async () => {
-    boot();
+    await boot();
     expect((await post("/add/commit", { number: NEW, name: "Gran", ...formOf((await get()).html, "/add/commit") }, "person", "https://evil.example")).status).toBe(403);
   });
 });
 
 describe("a change on the phone decides the next text", () => {
   it("adding someone lets their next text through, with no deploy", async () => {
-    boot();
+    await boot();
     expect(await email(NEW)).toBe("not_listed");
     // One tap: the list page's form saves (David, 2026-12-04: no preview), and the done page shows the number written out.
-    const done = await post("/add/commit", { ...formOf((await get()).html, "/add/commit"), number: "(555) 555-0177", name: " Gran " });
+    const done = await post("/add/commit", { ...formOf((await get()).html, "/add/commit"), number: "(555) 555-0177", name: " gran " });
     expect(done.status).toBe(200);
     expect(done.html).toContain("Added Gran, (555) 555-0177.");
     expect(done.html).toContain("Who can text the wall"); // back on the list, not a page of its own
@@ -125,10 +141,11 @@ describe("a change on the phone decides the next text", () => {
   });
 
   it("removing someone stops their texts", async () => {
-    boot();
+    await boot();
     expect(await email("15555550101")).toBe("kept");
     const ask = await post("/remove", { number: "+15555550101" });
     expect(ask.html).toContain("Remove Alex?");
+    expect(ask.html).toContain('class="btn main danger">Remove</button>');
     const gone = await post("/remove/commit", formOf(ask.html, "/remove/commit"));
     expect(gone.html).toContain("Removed Alex.");
     expect(gone.html).not.toContain('value="Alex"');
@@ -137,11 +154,11 @@ describe("a change on the phone decides the next text", () => {
   });
 
   it("renaming someone changes the name on their next note", async () => {
-    boot();
+    await boot();
     // One page (David, 2026-12-04): the name is edited in the list, and the list comes back saying so.
     const after = await post("/rename/commit", { ...formOf((await get()).html, "/rename/commit"), name: "Grandma" });
     expect(after.html).toContain("Saved Grandma.");
-    expect(after.html).toContain('value="Grandma"');
+    expect(after.html).toMatch(/<option value="Grandma" selected>/);
     expect(after.html).toContain("Who can text the wall");
     expect(await email("15555550100")).toBe("kept");
     expect(((await op("texts:list", [Date.now()])) as any[])[0].from).toBe("Grandma");
@@ -150,16 +167,59 @@ describe("a change on the phone decides the next text", () => {
 
 describe("what is refused", () => {
   it("a bad number, a bad name or a number already listed", async () => {
-    boot();
+    await boot();
     const was = formOf((await get()).html, "/add/commit");
     expect((await post("/add/commit", { ...was, number: "12345", name: "Gran" })).html).toContain("does not look like a phone number");
-    expect((await post("/add/commit", { ...was, number: NEW, name: "<b>Gran</b>" })).html).toContain("Type a first name");
+    for (const name of ["<b>Gran</b>", "Zed", "Sports", ""]) expect((await post("/add/commit", { ...was, number: NEW, name })).html, name).toContain("Pick one of the people from Skylight");
     expect((await post("/add/commit", { ...was, number: "555 555 0100", name: "Gran" })).html).toContain("already on the list");
     expect(await email(NEW)).toBe("not_listed");
   });
 
+  it("a name that is not one of Skylight's people, on a rename", async () => {
+    await boot();
+    const was = formOf((await get()).html, "/rename/commit");
+    const r = await post("/rename/commit", { ...was, name: "Zed" });
+    expect(r.status).toBe(400);
+    expect(r.html).toContain("Pick one of the people from Skylight");
+    expect(((await op("texts:senders", [SENDERS])) as any).senders[0].name).toBe("Mom");
+  });
+
+  it("no one is added while Skylight's people cannot be read", async () => {
+    await boot(TEXTS, false);
+    const page = (await get()).html;
+    expect(page).toContain("could not read Skylight&#39;s people");
+    expect(page).not.toContain(`action="${PAGE}/add/commit"`);
+    const r = await post("/add/commit", { was: JSON.stringify((await op("texts:senders", [SENDERS])).senders), number: NEW, name: "Gran" });
+    expect(r.html).toContain("could not read Skylight&#39;s people");
+    expect(await email(NEW)).toBe("not_listed");
+  });
+
+  it("someone already on the list, added again or as another row's name", async () => {
+    await boot();
+    const was = formOf((await get()).html, "/add/commit");
+    const again = await post("/add/commit", { ...was, number: NEW, name: "mom" });
+    expect(again.status).toBe(409);
+    expect(again.html).toContain("already on the list");
+    expect(await email(NEW)).toBe("not_listed");
+    const html = (await get()).html;
+    const alexRow = html.slice(html.indexOf("Alex (not in Skylight)"), html.indexOf("</select>", html.indexOf("Alex (not in Skylight)")));
+    expect(alexRow).not.toContain('value="Mom"');
+    const at = html.indexOf('value="+15555550101"');
+    const rowWas = formOf(html.slice(html.lastIndexOf("<form", at)), "/rename/commit");
+    const r = await post("/rename/commit", { ...rowWas, name: "Mom" });
+    expect(r.status).toBe(409);
+    expect(((await op("texts:senders", [SENDERS])) as any).senders.map((s: any) => s.name)).toEqual(["Mom", "Alex"]);
+  });
+
+  it("with everyone in Skylight listed, says so instead of an empty pick", async () => {
+    await boot({ ...TEXTS, TEXTS_SENDERS: "+15555550100=Mom;+15555550102=Gran;+15555550103=Grandma;+15555550104=O'Brien" });
+    const html = (await get()).html;
+    expect(html).toContain("Everyone in Skylight is already on the list.");
+    expect(html).not.toContain(`action="${PAGE}/add/commit"`);
+  });
+
   it("a commit against a list that changed meanwhile saves nothing", async () => {
-    boot();
+    await boot();
     const a = await get(); // a phone opens the list
     const b = await post("/remove", { number: "+15555550101" });
     expect((await post("/remove/commit", formOf(b.html, "/remove/commit"))).status).toBe(200);
@@ -170,7 +230,7 @@ describe("what is refused", () => {
   });
 
   it("the box itself refuses a malformed list", async () => {
-    boot();
+    await boot();
     const was = (await op("texts:senders", [SENDERS])).senders;
     expect(await op("texts:saveSenders", [[{ number: "5555550177", name: "Gran" }], was, SENDERS])).toBe("bad_input");
     expect(await op("texts:saveSenders", [[{ number: "+15555550177", name: "Gr<an" }], was, SENDERS])).toBe("bad_input");
@@ -181,7 +241,7 @@ describe("what is refused", () => {
 
 describe("privacy", () => {
   it("no number or name in a log line or a link address", async () => {
-    boot();
+    await boot();
     await post("/add/commit", { ...formOf((await get()).html, "/add/commit"), number: NEW, name: "Gran" });
     const all = logs.join("\n");
     expect(all).toContain('"texts-people-write"');
@@ -190,21 +250,37 @@ describe("privacy", () => {
   });
 
   it("one page: nothing pinned to the bottom, each name edited where it stands with Save beside it", async () => {
-    boot();
+    await boot();
     const list = (await get()).html;
     const ask = (await post("/remove", { number: "+15555550100" })).html;
     for (const html of [list, ask]) expect(html).not.toContain('class="bar"');
     expect(list).not.toContain(`${PAGE}/person`);
     expect(list.match(/>Save<\/button>/g)).toHaveLength(2);
     const save = list.indexOf(">Save</button>"), remove = list.indexOf(">Remove</button>");
-    expect(list.indexOf('value="Mom"')).toBeLessThan(save);
+    expect(list.indexOf('<option value="Mom" selected>')).toBeLessThan(save);
     expect(save).toBeLessThan(remove);
+    // A screen reader hears whose row Remove is for (Gemini review, 2026-12-05).
+    expect(list).toContain('aria-label="Remove Mom">Remove</button>');
     // A delete still asks, and keeping them is last.
     expect(ask.indexOf(">Remove</button>")).toBeLessThan(ask.indexOf(">Keep Mom</a>"));
   });
 
+  it("the name is picked from Skylight's people, never typed", async () => {
+    await boot();
+    const html = (await get()).html;
+    expect(html).not.toMatch(/<input type="text"/);
+    expect(html).not.toContain("datalist");
+    const add = html.slice(html.indexOf(`action="${PAGE}/add/commit"`));
+    for (const n of ["Gran", "Grandma"]) expect(add).toContain(`<input type="radio" name="name" value="${n}" required>${n}</label>`);
+    // Not a label, not a profile that is no one, not someone already listed (David, 2026-12-05).
+    for (const n of ["Sports", "Family", "Special Occasion", "Mom"]) expect(add, n).not.toContain(`value="${n}"`);
+    // Alex was listed before names were picked and is not one of Skylight's people: kept, and marked.
+    expect(html).toContain('<option value="Alex" selected>Alex (not in Skylight)</option>');
+    expect(html).toMatch(/<option value="Mom" selected>Mom<\/option>/);
+  });
+
   it("names are escaped as family text", async () => {
-    boot({ ...TEXTS, TEXTS_SENDERS: "+15555550100=O'Brien" });
+    await boot({ ...TEXTS, TEXTS_SENDERS: "+15555550100=O'Brien" });
     expect((await get()).html).toContain("O&#39;Brien");
   });
 });

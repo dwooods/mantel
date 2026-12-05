@@ -73,11 +73,11 @@ async function listMeals(request: Request, env: Env): Promise<Response> {
   return json({ status: "ok", from, to, items });
 }
 
-type Picked = { ref?: { id: string; date: string; version: string }; scope?: unknown; changes?: Record<string, unknown>; add?: Record<string, unknown> };
+export type MealInput = { ref?: { id: string; date: string; version: string }; scope?: unknown; changes?: Record<string, unknown>; add?: Record<string, unknown> };
 
 /** Only the fields a meal write may carry, each only if it has the right type. */
-function pick(raw: Record<string, unknown>): Picked {
-  const out: Picked = {};
+function pick(raw: Record<string, unknown>): MealInput {
+  const out: MealInput = {};
   // An add: the meal itself. Anything else the body carries is dropped here.
   const add: Record<string, unknown> = {};
   for (const key of ["title", "date", "category"]) if (typeof raw[key] === "string") add[key] = raw[key];
@@ -101,7 +101,7 @@ function pick(raw: Record<string, unknown>): Picked {
   return out;
 }
 
-export async function runMealWrite(env: Env, mode: Mode, action: Action, input: Picked, user: string | null) {
+export async function runMealWrite(env: Env, mode: Mode, action: Action, input: MealInput, user: string | null) {
   let result: { status: number; body: Result<unknown> };
   if (user === null) result = fail(403, "person_required");
   else if (backendOf(env) !== "skylight") result = fail(503, "not_configured");

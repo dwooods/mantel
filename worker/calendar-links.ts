@@ -29,22 +29,12 @@
 import type { Env } from "./env";
 import { isSignedOut } from "./errors";
 import { backendOf, readBody, sameOrigin } from "./events";
-import { PAGE_STYLE } from "./page-style";
+import { escape, renderPage } from "./page-shell";
 import { sessionFor, type AddFeedOutcome, type AddFeedShown, type FeedShown, type ListedCalendar, type Result } from "./session";
 
 const BASE = "/app/calendar-links";
 const MAX_BODY = 4096;
 const FEED_ID = /^\d{1,20}$/;
-
-const PAGE_HEADERS: Record<string, string> = {
-  "Content-Type": "text/html; charset=utf-8",
-  "Cache-Control": "no-store",
-  "Referrer-Policy": "same-origin",
-  "X-Content-Type-Options": "nosniff",
-  "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; font-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
-};
-
-const escape = (text: string): string => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 
 /**
  * The list of calendars: one line per calendar in a single card, so a long list stays short (David, 2026-12-04:
@@ -52,32 +42,23 @@ const escape = (text: string): string => text.replace(/&/g, "&amp;").replace(/</
  * live on the calendar's own page.
  */
 const LIST_STYLE =
-  `.list{list-style:none;margin:.8rem 0;padding:0;background:var(--card);border:1px solid var(--line);border-radius:.8em;overflow:hidden}` +
-  `.list li+li{border-top:1px solid var(--line)}` +
-  `.item{display:flex;align-items:center;gap:.75rem;min-height:3.5rem;padding:.55rem 1rem;color:var(--ink);text-decoration:none}` +
-  `.item:focus-visible{outline:.15rem solid var(--accent);outline-offset:-.15rem}` +
-  `.item-text{flex:1;min-width:0}.item-name{display:block;font-weight:700;overflow-wrap:anywhere}` +
-  `.item-meta{display:block;color:var(--soft);font-size:.85rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}` +
-  `.item.fixed::after{content:none}.item::after{content:"\\203A";color:var(--soft);font-size:1.5rem;line-height:1}` +
+  // .list, .item and the bar's place are shared (page-style.ts); a calendar's address may be long, so its line is cut.
+  `.item-meta{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}` +
   `.count{color:var(--soft);font-weight:400}` +
   `.help summary{display:flex;align-items:center;min-height:2.75rem;color:var(--accent);font-weight:700;cursor:pointer}` +
   `.help dd{font-size:.95rem}`;
 
 function page(status: number, body: string, heading = "Calendars"): Response {
-  const html =
-    `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Calendars</title>` +
-    `<style>${PAGE_STYLE}${LIST_STYLE}</style>` +
-    `</head><body><main><h1>${escape(heading)}</h1>${body}</main></body></html>`;
-  return new Response(html, { status, headers: PAGE_HEADERS });
+  return renderPage(status, { title: "Calendars", heading, section: "calendar", body, style: LIST_STYLE });
 }
 
 const MESSAGES: Record<string, string> = {
   invalid_feed_address: "That does not look like a calendar link. Paste the whole link once; it starts with https:// or webcal://.",
-  feed_rejected: "Skylight could not read that link as a calendar. Check it is the calendar's subscribe link (often ending in .ics).",
+  feed_rejected: "Skylight could not read that link as a calendar. Make sure it is the calendar's subscribe link (often ending in .ics).",
   unknown_profile: "Skylight has no one by that name. Pick people from the list.",
-  not_a_feed: "That calendar was not added from a link, so it can only be changed in the Skylight app.",
+  not_a_feed: "That calendar is not a subscription, so it can only be changed in the Skylight app.",
   not_found: "That calendar is no longer in Skylight.",
-  unsupported: "That calendar is where new events are saved, so it cannot be removed here.",
+  unsupported: "That calendar is where new events are saved, so you cannot unsubscribe from it here.",
   bad_input: "Pick at least one person.",
   rate_limited: "Too many changes in the last ten minutes. Wait a few minutes and try again.",
   person_required: "Only a signed-in person can change calendars.",
@@ -166,33 +147,44 @@ const WHERE_HELP =
 
 function addForm(people: string[], link = "", picked: string[] = [], error?: string): string {
   return (
-    `<form method="post" action="${BASE}/add/preview" class="card"><h2>Add a calendar</h2>${error ? errorBox(error) : ""}${linkField(link)}${WHERE_HELP}` +
+    `<form method="post" action="${BASE}/add/preview" class="card"><h2>Subscribe to a calendar</h2>${error ? errorBox(error) : ""}${linkField(link)}${WHERE_HELP}` +
     `<fieldset><legend class="field-label">Whose is it? (optional)</legend>${chips(people, picked)}</fieldset>` +
-    `<button type="submit" class="btn main">Check it</button></form>`
+    `<button type="submit" class="btn main">Preview</button></form>`
   );
 }
 
 /** A link calendar opens its own page; an account calendar is shown but changed in the Skylight app (David, 2026-12-04). */
 function listRow(c: ListedCalendar): string {
   const name = `<span class="item-name">${escape(c.name)}</span>`;
-  if (c.kind === "account") return `<li><div class="item fixed"><span class="item-text">${name}<span class="item-meta">From Google · change it in the Skylight app</span></span></div></li>`;
+  if (c.kind === "account") return `<li><div class="item fixed"><span class="item-text">${name}<span class="item-meta">View only here</span></span></div></li>`;
   const meta = `${escape(site(c.host))}${c.people.length ? ` · For ${c.people.map(escape).join(", ")}` : ""}`;
   return `<li><a class="item" href="${BASE}/people?id=${encodeURIComponent(c.id)}"><span class="item-text">${name}<span class="item-meta">${meta}</span></span></a></li>`;
 }
 
-async function listPage(env: Env, user: string | null): Promise<Response> {
+/** The list with the add form below; Back from a preview returns here with the form as it was (David, 2026-12-04: Back showed the form alone). */
+/**
+ * The calendars in two groups, so it is plain which rows open (Gemini review, David's pick 2026-12-05): those added
+ * by link, which change here, and Google's, which change in the Skylight app. An empty group is left out.
+ */
+function groupList(title: string, note: string, items: ListedCalendar[]): string {
+  if (items.length === 0) return "";
+  return `<h2>${title} <span class="count">(${items.length})</span></h2>${note ? `<p class="note">${note}</p>` : ""}<ul class="list">${items.map(listRow).join("")}</ul>`;
+}
+
+async function listPage(env: Env, user: string | null, link = "", picked: string[] = []): Promise<Response> {
   const r = ready(env, user);
   if ("code" in r) return page(statusOf(r.code), errorBox(r.code));
   const all = await run(() => r.session.calendarList(), false);
   const people = (await peopleOf(r.session)) ?? [];
   const list = all.ok
     ? all.data.length
-      ? `<h2>On the calendar <span class="count">(${all.data.length})</span></h2><ul class="list">${[...all.data.filter((c) => c.kind === "link"), ...all.data.filter((c) => c.kind === "account")].map(listRow).join("")}</ul>`
+      ? groupList("Subscribed calendars", "", all.data.filter((c) => c.kind === "link")) +
+        groupList("From Google", "Change these in the Skylight app.", all.data.filter((c) => c.kind === "account"))
       : `<p class="note">No calendars yet.</p>`
     : errorBox(all.error.code === "SKYLIGHT_SIGNED_OUT" ? "SKYLIGHT_SIGNED_OUT" : "read_failed");
   return page(
     200,
-    `<p class="note">Every calendar on the wall and in Skylight. Anyone in the family can add a school, team or holiday calendar from its link, and change or remove one added that way.</p>${list}${addForm(people)}`,
+    `<p class="note">Every calendar on the wall and in Skylight. Anyone in the family can add a school, team or holiday calendar from its link, and change or remove one added that way.</p>${list}${addForm(people, link, picked)}`,
   );
 }
 
@@ -224,13 +216,13 @@ async function addPreview(env: Env, user: string | null, form: URLSearchParams):
       ? `<div class="card"><h2>${escape(ex.name)}</h2><dl><dt>From</dt><dd>${escape(site(ex.host))}</dd><dt>For</dt><dd>${whose(ex.people)}</dd></dl></div>`
       : facts;
     const main = ex && FEED_ID.test(ex.id) ? `<a class="btn main" href="${BASE}/people?id=${encodeURIComponent(ex.id)}">Change who it is for</a>` : `<a class="btn main" href="${BASE}">See the list</a>`;
-    return page(200, `<p class="done">That calendar is already on the wall.</p>${there}<p class="note">Nothing will be added.</p>${back}<div class="bar">${main}</div>`, "Already added");
+    return page(200, `<p class="done">You are already subscribed to that calendar.</p>${there}<p class="note">Nothing will change.</p><div class="bar">${main}</div>${back}`, "Already subscribed");
   }
   return page(
     200,
-    `${facts}<p class="note">Skylight will read the calendar and name it. Its events show on the wall and in Skylight.</p>${back}` +
-      `<form method="post" action="${BASE}/add/commit"><input type="hidden" name="link" value="${escape(link)}">${hiddenPeople(picked)}<div class="bar"><button type="submit" class="btn main">Add it</button></div></form>`,
-    "Add this calendar?",
+    `${facts}<p class="note">Skylight will read the calendar and name it. Its events show on the wall and in Skylight.</p>` +
+      `<form method="post" action="${BASE}/add/commit"><input type="hidden" name="link" value="${escape(link)}">${hiddenPeople(picked)}<div class="bar"><button type="submit" class="btn main">Subscribe</button></div></form>${back}`,
+    "Subscribe to this calendar?",
   );
 }
 
@@ -249,24 +241,22 @@ async function addCommit(env: Env, user: string | null, form: URLSearchParams): 
   const d = c.data;
   if (d.status === "people_not_linked") {
     const fix = d.id ? `<a class="btn main" href="${BASE}/people?id=${encodeURIComponent(d.id)}">Pick who it is for</a>` : `<a class="btn main" href="${BASE}">See the list</a>`;
-    return page(502, `<p class="done">Added, but who it is for did not save.</p><p>The calendar is on the wall. Pick who it is for again.</p><div class="bar">${fix}</div>`, "Almost done");
+    return page(502, `<p class="done">Subscribed, but who it is for did not save.</p><p>The calendar is on the wall. Pick who it is for again.</p><div class="bar">${fix}</div>`, "Almost done");
   }
   const name = d.name ? escape(d.name) : "That calendar";
   const already = d.status === "already_synced";
   return page(
     200,
-    `<p class="done">${already ? `${name} was already on the wall.` : `Added ${d.name ? escape(d.name) : "the calendar"}.`}</p>` +
+    `<p class="done">${already ? `${name} was already subscribed.` : `Subscribed to ${d.name ? escape(d.name) : "the calendar"}.`}</p>` +
       `<div class="card"><dl><dt>From</dt><dd>${escape(site(d.host))}</dd><dt>For</dt><dd>${whose(d.people)}</dd></dl></div>` +
-      (already ? `<p class="note">Nothing was changed. To change whose it is, use Change who on the list.</p>` : `<p class="note">Its events can take a minute to show on the wall.</p>`) +
+      (already ? `<p class="note">Nothing was changed. To change whose it is, tap it in the list.</p>` : `<p class="note">Its events can take a minute to show on the wall.</p>`) +
       `<div class="bar"><a class="btn main" href="${BASE}">Done</a></div>`,
-    already ? "Already added" : "Added",
+    already ? "Already subscribed" : "Subscribed",
   );
 }
 
 async function addEdit(env: Env, user: string | null, form: URLSearchParams): Promise<Response> {
-  const r = ready(env, user);
-  if ("code" in r) return page(statusOf(r.code), errorBox(r.code));
-  return page(200, addForm((await peopleOf(r.session)) ?? [], form.get("link") ?? "", pickedOf(form)));
+  return listPage(env, user, form.get("link") ?? "", pickedOf(form));
 }
 
 const idOf = (value: string | null): string | null => (value !== null && FEED_ID.test(value) ? value : null);
@@ -277,8 +267,8 @@ function peopleForm(f: FeedShown, all: string[], picked: string[], error?: strin
     `<p class="note">From ${escape(site(f.host))}</p>` +
     `<form method="post" action="${BASE}/people/preview" class="card">${error ? errorBox(error) : ""}` +
     `<input type="hidden" name="id" value="${escape(f.id)}"><fieldset><legend class="field-label">Who is it for?</legend>${chips(all, picked)}</fieldset>` +
-    `<button type="submit" class="btn main">Check it</button></form>` +
-    `<a class="btn" href="${BASE}/remove?id=${encodeURIComponent(f.id)}">Remove this calendar</a><a class="btn" href="${BASE}">Back</a>`
+    `<button type="submit" class="btn main">Preview</button></form>` +
+    `<a class="btn danger" href="${BASE}/remove?id=${encodeURIComponent(f.id)}">Unsubscribe</a><a class="btn" href="${BASE}">Back</a>`
   );
 }
 
@@ -315,8 +305,8 @@ async function peoplePreview(env: Env, user: string | null, form: URLSearchParam
   if (!changes) return page(200, `${facts}<p class="note">That is who it is for already. Nothing to change.</p><div class="bar"><a class="btn main" href="${BASE}">Done</a></div>`, "No change");
   return page(
     200,
-    `${facts}<a class="btn" href="${BASE}/people?id=${encodeURIComponent(id)}">Back</a>` +
-      `<form method="post" action="${BASE}/people/commit"><input type="hidden" name="id" value="${escape(id)}">${hiddenPeople(picked)}<div class="bar"><button type="submit" class="btn main">Save</button></div></form>`,
+    `${facts}<form method="post" action="${BASE}/people/commit"><input type="hidden" name="id" value="${escape(id)}">${hiddenPeople(picked)}<div class="bar"><button type="submit" class="btn main">Save</button></div></form>` +
+      `<a class="btn" href="${BASE}/people?id=${encodeURIComponent(id)}">Back</a>`,
     "Change who it is for?",
   );
 }
@@ -329,7 +319,7 @@ async function peopleCommit(env: Env, user: string | null, form: URLSearchParams
   const c = await run(() => r.session.setFeedPeople(id, pickedOf(form)), true);
   audit("people", c.ok ? "ok" : c.error.code, user);
   if (!c.ok) return page(statusOf(c.error.code), `${errorBox(c.error.code)}<div class="bar"><a class="btn main" href="${BASE}">See the list</a></div>`);
-  return page(200, `<p class="done">Saved.</p><div class="card"><h2>${escape(c.data.name)}</h2><dl><dt>For</dt><dd>${whose(c.data.people)}</dd></dl></div><div class="bar"><a class="btn main" href="${BASE}">Done</a></div>`, "Saved");
+  return page(200, `<div class="card"><h2>${escape(c.data.name)}</h2><dl><dt>For</dt><dd>${whose(c.data.people)}</dd></dl></div><div class="bar"><a class="btn main" href="${BASE}">Done</a></div>`, "Saved");
 }
 
 async function removeStart(env: Env, user: string | null, id: string | null): Promise<Response> {
@@ -341,9 +331,9 @@ async function removeStart(env: Env, user: string | null, id: string | null): Pr
   return page(
     200,
     `<div class="card"><h2>${escape(p.data.name)}</h2><dl><dt>From</dt><dd>${escape(site(p.data.host))}</dd><dt>For</dt><dd>${whose(p.data.people)}</dd></dl></div>` +
-      `<p>Its events leave the wall and Skylight. To get them back, add the link again.</p><a class="btn" href="${BASE}">Back</a>` +
-      `<form method="post" action="${BASE}/remove/commit"><input type="hidden" name="id" value="${escape(id)}"><div class="bar"><button type="submit" class="btn main">Remove</button></div></form>`,
-    "Remove this calendar?",
+      `<p>Its events leave the wall and Skylight. To get them back, subscribe again.</p>` +
+      `<form method="post" action="${BASE}/remove/commit"><input type="hidden" name="id" value="${escape(id)}"><div class="bar"><button type="submit" class="btn main danger">Unsubscribe</button></div></form><a class="btn" href="${BASE}">Back</a>`,
+    "Unsubscribe from this calendar?",
   );
 }
 
@@ -355,7 +345,7 @@ async function removeCommit(env: Env, user: string | null, form: URLSearchParams
   const c = await run(() => r.session.removeFeed(id), true);
   audit("remove", c.ok ? "ok" : c.error.code, user);
   if (!c.ok) return page(statusOf(c.error.code), `${errorBox(c.error.code)}<div class="bar"><a class="btn main" href="${BASE}">See the list</a></div>`);
-  return page(200, `<p class="done">Removed.</p><p>Its events are gone from the wall.</p><div class="bar"><a class="btn main" href="${BASE}">Done</a></div>`, "Removed");
+  return page(200, `<p>Its events are gone from the wall.</p><div class="bar"><a class="btn main" href="${BASE}">Done</a></div>`, "Unsubscribed");
 }
 
 /** `user` is the signed-in person from Access, or null (a service token, or no person). */

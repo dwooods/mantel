@@ -23,7 +23,7 @@
  * - Titles and locations are whatever the family typed. The page escapes them; the JSON
  *   routes return them as JSON strings and the screen must escape them too.
  */
-import { PAGE_STYLE } from "./page-style";
+import { escape, renderPage } from "./page-shell";
 import { freshWhen } from "./fresh-when";
 import type { Env } from "./env";
 import { isSignedOut } from "./errors";
@@ -451,25 +451,8 @@ export async function handleEvents(request: Request, env: Env, pathname: string,
 
 // ----- /app/add: a plain page to add one event -----
 
-const PAGE_HEADERS: Record<string, string> = {
-  "Content-Type": "text/html; charset=utf-8",
-  "Cache-Control": "no-store",
-  // Not no-referrer: with it, browsers send "Origin: null" on form POSTs and the Origin check refuses them.
-  "Referrer-Policy": "same-origin",
-  "X-Content-Type-Options": "nosniff",
-  "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; font-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
-};
-
-
-const escape = (text: string): string =>
-  text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
-
-function page(status: number, body: string, heading = "Add event"): Response {
-  const html =
-    `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Add an event</title>` +
-    `<style>${PAGE_STYLE}</style>` +
-    `</head><body><main><h1>${heading}</h1>${body}</main></body></html>`;
-  return new Response(html, { status, headers: PAGE_HEADERS });
+function page(status: number, body: string, heading = "Add an event"): Response {
+  return renderPage(status, { title: "Add an event", heading, section: "calendar", body });
 }
 
 const MESSAGES: Record<string, string> = {
@@ -496,9 +479,9 @@ const MESSAGES: Record<string, string> = {
   bad_origin: "Request refused. Open this page again and retry.",
   too_large: "That is too much text.",
 };
-const message = (code: string): string => MESSAGES[code] ?? "Mantel could not reach the family calendar. Try again in a minute.";
+export const message = (code: string): string => MESSAGES[code] ?? "Mantel could not reach the family calendar. Try again in a minute.";
 
-interface FormValues {
+export interface FormValues {
   title: string;
   date: string;
   startTime: string;
@@ -516,14 +499,14 @@ const EMPTY: FormValues = { title: "", date: "", startTime: "", endTime: "", all
 /** What the page needs to show a calendar picker: null on the Google backend (no picker), "unreadable" when Skylight cannot be asked. */
 type Picker = CalendarChoices | "unreadable" | null;
 
-function readForm(text: string): FormValues {
+export function readForm(text: string): FormValues {
   const form = new URLSearchParams(text);
   const get = (k: string) => form.get(k) ?? "";
   return { title: get("title"), date: get("date"), startTime: get("startTime"), endTime: get("endTime"), allDay: form.get("allDay") === "on", location: get("location"), people: form.getAll("people").slice(0, 10), calendar: get("calendar").slice(0, 64) };
 }
 
 /** The form as a create input. Times are wall-clock in the household's timezone. */
-function toInput(v: FormValues, timezone: string): Record<string, unknown> | null {
+export function toInput(v: FormValues, timezone: string): Record<string, unknown> | null {
   const location = v.location.trim() ? { location: v.location } : {};
   const people = v.people.length ? { people: v.people } : {};
   const calendar = v.calendar ? { calendar: v.calendar } : {};
@@ -535,7 +518,7 @@ function toInput(v: FormValues, timezone: string): Record<string, unknown> | nul
 }
 
 /** The names Skylight shows for people, for the picker. Empty when Skylight cannot be asked. */
-async function peopleOf(env: Env): Promise<string[]> {
+export async function peopleOf(env: Env): Promise<string[]> {
   if (backendOf(env) !== "skylight") return [];
   const session = sessionFor(env);
   if (!session) return [];
@@ -629,7 +612,7 @@ const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "
  * The preview's times are local ISO in the household's timezone; read them as written, in the wall's words
  * ("Fri, Nov 20, 3 – 4 PM", "Fri, Nov 20, all day"). Anything unreadable is shown as it came.
  */
-function when(p: { start: string; end: string; allDay: boolean }): string {
+export function when(p: { start: string; end: string; allDay: boolean }): string {
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(p.start);
   if (!m) return p.start;
   const dt = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
@@ -683,8 +666,9 @@ export async function handleAdd(request: Request, env: Env, pathname: string, us
     return page(
       200,
       `<div class="card">${describe(preview)}</div>` +
-        `<form method="post" action="/app/add/edit">${hidden(values)}<button type="submit" class="btn">Back</button></form>` +
-        `<form method="post" action="/app/add/commit">${hidden(values)}<div class="bar"><button type="submit" class="btn main">Add it</button></div></form>`,
+        // The main action first, Back last (David, 2026-12-04).
+        `<form method="post" action="/app/add/commit">${hidden(values)}<button type="submit" class="btn main">Add it</button></form>` +
+        `<form method="post" action="/app/add/edit">${hidden(values)}<button type="submit" class="btn">Back</button></form>`,
       "Add this event?",
     );
   }

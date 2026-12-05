@@ -6,6 +6,8 @@ import type { TextsBox } from "./texts";
 /** Bindings and variables. Real values live in wrangler.local.jsonc (gitignored). */
 export interface Env {
   SESSION: DurableObjectNamespace<SkylightSession>;
+  /** Cloudflare's version metadata (optional `version_metadata` binding): which Worker build is live, shown on Set up. */
+  CF_VERSION_METADATA?: { id: string; tag?: string; timestamp?: string };
   /** Household id, digits only. */
   SKYLIGHT_FRAME_ID?: string;
   /** IANA zone name. The household's timezone, used for Skylight and for Google. */
@@ -59,4 +61,9 @@ export interface Env {
   TEXTS_FORWARDER?: string;
   /** Who may text the wall: "+15550100100=Name;..." (personal: wrangler.local.jsonc only). Unset or malformed: every email is dropped. */
   TEXTS_SENDERS?: string;
+  /**
+   * The Pi's photo upload page for the home page's Photos tile, e.g. "http://192.168.1.50:8789/" (personal:
+   * wrangler.local.jsonc only). Plain http to a private address or a .local name; anything else, or unset, hides the tile.
+   */
+  PHOTOS_UPLOAD_URL?: string;
 }

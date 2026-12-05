@@ -362,7 +362,7 @@ describe("setup page", () => {
     const form = html.slice(html.indexOf('action="/app/setup/skylight/default"'));
     expect(form).not.toMatch(/<ul|<li/);
     const rows = [...form.matchAll(/<label class="chip"><input type="radio" name="calendar" value="[^"]+"(?: data-kind="skylight")?( checked)? required>([^<]+)/g)].map((m) => [m[2], Boolean(m[1])]);
-    expect(rows).toEqual([["Mantel example calendar (default)", true], ["No calendar", false]]);
+    expect(rows).toEqual([["Mantel example calendar", true], ["No calendar", false]]);
     expect(form).toContain('<button type="submit" class="btn main">Save default</button>');
   });
 
@@ -370,9 +370,9 @@ describe("setup page", () => {
     await boot(SKY);
     const page = await send("GET", "/app/setup/skylight");
     expect(page.status).toBe(200);
-    expect(page.text).toContain("Mantel example calendar (default)");
+    expect(page.text).toMatch(/name="calendar"[^>]*checked[^>]*>Mantel example calendar</);
     expect(page.text).toContain("No calendar");
-    expect(page.text).toContain("stays in Skylight only");
+    expect(page.text).toContain("kept in Skylight only");
     expect(page.text).not.toMatch(/\b21\b|\b31\b|SKYLIGHT_WRITE_CALENDAR/);
     expect(page.text).not.toContain("Team schedule");
     expect(page.text).not.toContain("Shared with us");
@@ -388,7 +388,7 @@ describe("setup page", () => {
     await boot({ ...SKY, SKYLIGHT_WRITE_CALENDAR: "" });
     const page = await send("GET", "/app/setup/skylight");
     expect(page.text).toContain("No default is set");
-    expect(page.text).not.toContain("(default)");
+    expect(page.text).not.toMatch(/name="calendar"[^>]*checked/);
   });
 
   it("saves a default by key, behind the Origin check, and a forged key saves nothing", async () => {
@@ -404,6 +404,10 @@ describe("setup page", () => {
     expect(saved.status, saved.text).toBe(200);
     expect(saved.text).toContain("Default calendar saved.");
     expect((await defaultKeys()).listed).toMatchObject({ defaultState: "set", defaultKey: key });
+    // The page names what is saved, so a tap on another calendar is not read as saved (Gemini review, 2026-12-05).
+    const label = (await defaultKeys()).listed.choices.find((c: any) => c.key === key).label;
+    expect(saved.text).toContain(`Saved: ${label}. To change it, tap another, then Save default.`);
+    expect(saved.text).not.toContain("saved now");
   });
 
   it("a saved default that is deleted in Skylight is called gone, and marks no other calendar", async () => {
@@ -412,7 +416,7 @@ describe("setup page", () => {
     fake.sourceCalendars = { data: SOURCE_CALENDARS.data.filter((c) => c.id !== "21") };
     const page = await send("GET", "/app/setup/skylight");
     expect(page.text).toContain("The saved default is gone from Skylight");
-    expect(page.text).not.toContain("(default)");
+    expect(page.text).not.toMatch(/name="calendar"[^>]*checked/);
   });
 });
 
@@ -650,6 +654,132 @@ describe("skylight backend: edit and delete", () => {
   });
 });
 
+describe("the phone's Calendar page (/app/calendar, David 2026-12-04)", () => {
+  const TODAY = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Los_Angeles", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+  const lunchRef = async () => refOf(await item("700", "2026-11-12"));
+  const form = (ref: { id: string; date: string; version: string }, more: Record<string, string> = {}) => ({ ...ref, ...more });
+
+  it("lists the next two weeks with Add above; an event opens by POST, its id never in an address", async () => {
+    await boot(SKY, (f) => f.written.push({ ...LUNCH, id: "702", attributes: { ...LUNCH.attributes, summary: "Soccer <b>", starts_at: `${TODAY}T12:00:00-08:00`, ends_at: `${TODAY}T13:00:00-08:00` } }));
+    const res = await send("GET", "/app/calendar");
+    expect(res.status, res.text).toBe(200);
+    expect(res.text).toContain("Soccer &lt;b&gt;");
+    expect(res.text.indexOf(">Add an event<")).toBeLessThan(res.text.indexOf("Soccer"));
+    expect(res.text).toContain('<form method="post" action="/app/calendar/event"');
+    expect(res.text).toContain('name="id" value="702"');
+    expect(res.text).not.toMatch(/href="[^"]*702/);
+    expect(res.text).toContain('href="/app/calendar-links"');
+  });
+
+  it("a linked-calendar event is a plain row saying where it is from, with no form to open it (review finding 4)", async () => {
+    await boot(SKY, (f) => {
+      f.written.push({ ...LUNCH, id: "703", attributes: { ...LUNCH.attributes, summary: "School day", source: "ics_link", starts_at: `${TODAY}T08:00:00-08:00`, ends_at: `${TODAY}T15:00:00-08:00` } });
+      f.written.push({ ...LUNCH, id: "704", attributes: { ...LUNCH.attributes, summary: "Dentist", starts_at: `${TODAY}T16:00:00-08:00`, ends_at: `${TODAY}T17:00:00-08:00` } });
+    });
+    const res = await send("GET", "/app/calendar");
+    expect(res.status, res.text).toBe(200);
+    expect(res.text).toMatch(/<div class="ev fixed[^"]*">[^]*?School day[^]*?From a subscribed calendar, read only<\/span>[^]*?<\/div>/);
+    expect(res.text).not.toContain('name="id" value="703"');
+    expect(res.text).toContain('name="id" value="704"');
+  });
+
+  it("Subscribe to a calendar sits under Add an event, before the days (review finding 7)", async () => {
+    await boot(SKY, withLunch);
+    const res = await send("GET", "/app/calendar");
+    const add = res.text.indexOf(">Add an event<");
+    const link = res.text.indexOf('href="/app/calendar-links"');
+    expect(add).toBeGreaterThan(-1);
+    expect(link).toBeGreaterThan(add);
+    expect(link).toBeLessThan(res.text.indexOf('class="day"') === -1 ? Infinity : res.text.indexOf('class="day"'));
+  });
+
+  it("an event's page offers Change, then Delete, then Back", async () => {
+    await boot(SKY, withLunch);
+    const res = await send("POST", "/app/calendar/event", { form: form(await lunchRef()) });
+    expect(res.status, res.text).toBe(200);
+    const [change, del, back] = [">Change<", ">Delete<", ">Back<"].map((w) => res.text.indexOf(w));
+    expect(change).toBeGreaterThan(res.text.indexOf("Lunch"));
+    expect(change).toBeLessThan(del);
+    expect(del).toBeLessThan(back);
+  });
+
+  it("a change shows a preview that writes nothing, then Save writes only what changed", async () => {
+    await boot(SKY, withLunch);
+    const ref = await lunchRef();
+    const values = { title: "Late lunch", date2: "2026-11-12", startTime: "12:00", endTime: "13:00", location: "Cafe", allDay: "off", people: "Parent One" };
+    const preview = await send("POST", "/app/calendar/change/preview", { form: form(ref, values) });
+    expect(preview.status, preview.text).toBe(200);
+    expect(preview.text).toContain("<h1>Save this change?</h1>");
+    expect(preview.text.indexOf(">Save<")).toBeLessThan(preview.text.indexOf(">Back<"));
+    expect(fake.updates).toEqual([]);
+    const done = await send("POST", "/app/calendar/change/commit", { form: form(ref, values) });
+    expect(done.status, done.text).toBe(200);
+    expect(done.text).toContain('<p class="done">Changed.</p>');
+    expect(fake.updates).toHaveLength(1);
+    expect(fake.updates[0]!.body).toMatchObject({ summary: "Late lunch" });
+    expect(fake.updates[0]!.body).not.toHaveProperty("starts_at");
+  });
+
+  it("saving with nothing changed writes nothing", async () => {
+    await boot(SKY, withLunch);
+    const values = { title: "Lunch", date2: "2026-11-12", startTime: "12:00", endTime: "13:00", location: "Cafe", allDay: "off", people: "Parent One" };
+    const res = await send("POST", "/app/calendar/change/commit", { form: form(await lunchRef(), values) });
+    expect(res.text).toContain("Nothing was changed.");
+    expect(fake.updates).toEqual([]);
+  });
+
+  it("an event that changed since the page opened is refused before anything is written", async () => {
+    await boot(SKY, withLunch);
+    const res = await send("POST", "/app/calendar/change/commit", { form: form({ ...(await lunchRef()), version: "0000000000000000" }, { title: "x", date2: "2026-11-12", startTime: "12:00", endTime: "13:00" }) });
+    expect(res.status).toBe(409);
+    expect(res.text).toContain("This event changed since the page opened.");
+    expect(fake.updates).toEqual([]);
+  });
+
+  it("deleting a repeating event asks which ones with none chosen, and sends the one the person picked", async () => {
+    await boot(SKY);
+    const ref = refOf(await item(SERIES, "2026-11-09"));
+    const step = await send("POST", "/app/calendar/delete", { form: form(ref) });
+    expect(step.text).toContain("<h1>Delete which ones?</h1>");
+    expect(step.text).toContain("and later repeats");
+    expect(step.text).not.toMatch(/name="scope"[^>]*checked/);
+    const none = await send("POST", "/app/calendar/delete/commit", { form: form(ref) });
+    expect(none.status).toBe(400);
+    expect(fake.deletes).toEqual([]);
+    const preview = await send("POST", "/app/calendar/delete/preview", { form: form(ref, { scope: "all" }) });
+    expect(preview.text).toContain("<h1>Delete this event?</h1>");
+    expect(fake.deletes).toEqual([]);
+    const done = await send("POST", "/app/calendar/delete/commit", { form: form(ref, { scope: "all" }) });
+    expect(done.text, done.text).toContain('<p class="done">Deleted.</p>');
+    expect(fake.deletes).toEqual([{ id: SERIES, applyTo: "all" }]);
+  });
+
+  it("a one-off delete goes straight to the question, and Delete removes it", async () => {
+    await boot(SKY, withLunch);
+    const ref = await lunchRef();
+    const ask = await send("POST", "/app/calendar/delete", { form: form(ref) });
+    expect(ask.text).toContain("<h1>Delete this event?</h1>");
+    expect(ask.text).toContain('<button type="submit" class="btn main danger">Delete</button>'); // one red style for every delete (review finding 9)
+    expect(fake.deletes).toEqual([]);
+    await send("POST", "/app/calendar/delete/commit", { form: form(ref) });
+    expect(fake.deletes).toHaveLength(1);
+  });
+
+  it("the display's token, a cross-site post and a feed's event change nothing", async () => {
+    await boot(SKY, (f) => { withLunch(f); f.written.push({ ...LUNCH, id: "701", attributes: { ...LUNCH.attributes, source: "feed" } }); });
+    const ref = await lunchRef();
+    expect((await send("POST", "/app/calendar/delete/commit", { form: form(ref), display: true })).status).toBe(403);
+    const cross = await mf!.dispatchFetch(`${ORIGIN}/app/calendar/delete/commit`, { method: "POST", headers: { "Cf-Access-Jwt-Assertion": await accessToken(), Origin: "https://evil.example", "Content-Type": "application/x-www-form-urlencoded" }, body: new URLSearchParams(form(ref)).toString() });
+    expect(cross.status).toBe(403);
+    const feed = refOf(await item("701", "2026-11-12"));
+    const page = await send("POST", "/app/calendar/event", { form: form(feed) });
+    expect(page.text).toContain("comes from another calendar");
+    expect(page.text).not.toContain(">Change<");
+    expect((await send("POST", "/app/calendar/delete/commit", { form: form(feed) })).status).toBe(409);
+    expect(fake.deletes).toEqual([]);
+  });
+});
+
 describe("the phone page looks like the wall (rubric tracker row 22, ux-standards section 12)", () => {
   it("serves the wall's own font, behind Access, and the page may load only that (fails if the font drifted from public/fonts or were open)", async () => {
     await boot(SKY);
@@ -702,7 +832,10 @@ describe("the phone page looks like the wall (rubric tracker row 22, ux-standard
     expect(preview).toContain("<h1>Add this event?</h1>");
     expect(preview).toContain("<dd>Fri, Nov 20, 3 \u2013 4 PM</dd>");
     expect(preview.indexOf("<dt>Where</dt>")).toBeLessThan(preview.indexOf("<dt>Calendar</dt>"));
-    expect(preview).toContain('<div class="bar"><button type="submit" class="btn main">Add it</button></div>');
+    // Add it right under the event, Back last (David, 2026-12-04).
+    expect(preview).toContain('<button type="submit" class="btn main">Add it</button>');
+    expect(preview.indexOf("</dl></div>")).toBeLessThan(preview.indexOf(">Add it<"));
+    expect(preview.indexOf(">Add it<")).toBeLessThan(preview.indexOf(">Back<"));
     const across = (await send("POST", "/app/add/preview", { form: { ...form, startTime: "11:30", endTime: "13:00" } })).text;
     expect(across).toContain("<dd>Fri, Nov 20, 11:30 AM \u2013 1 PM</dd>");
     const done = (await send("POST", "/app/add/commit", { form })).text;

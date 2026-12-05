@@ -772,3 +772,13 @@ body.clean-show #clock, body.clean-show #date, body.clean-show #weather, body.cl
 #panel .note-x { flex: none; display: grid; place-items: center; width: 48px; height: 48px; min-height: 0; padding: 0; border: 0; background: none; color: var(--sticky-ink, #33290a); }
 #panel .note-x span { display: grid; place-items: center; width: 1.5em; height: 1.5em; border-radius: 999px; background: rgba(51, 41, 10, 0.12); font-size: 1em; line-height: 1; font-weight: 700; }
 #panel .snote .note-x { position: absolute; top: 0.1em; right: 0.9em; }
+/* A text that lands while the wall is up sticks on, once (David, 2026-12-05): dropped from a little above, slightly
+   large, pressed down past its place and settled. Uses translate and scale, not transform, so each note keeps its tilt. */
+@keyframes stick-on {
+  0% { opacity: 0; translate: 0 -1.4em; scale: 1.18; }
+  55% { opacity: 1; translate: 0 0.15em; scale: 0.96; }
+  78% { translate: 0 0; scale: 1.015; }
+  100% { translate: 0 0; scale: 1; }
+}
+.stick-on { animation: stick-on 700ms cubic-bezier(0.2, 0.7, 0.3, 1) both; }
+@media (prefers-reduced-motion: reduce) { .stick-on { animation: none; } }
