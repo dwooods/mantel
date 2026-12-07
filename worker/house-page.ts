@@ -126,12 +126,12 @@ function thermostatCard(t: ThermostatView, timezone: string | undefined, now: nu
 }
 
 function lightRow(d: LightView): string {
-  const name = `<span class="item-text"><span class="item-name">${escape(d.label)}</span><span class="item-meta">${!d.online ? "Offline: check it's plugged in and on Wi-Fi" : !d.canSwitch ? "Can't be switched here" : d.on === true ? "On" : d.on === false ? "Off" : "–"}</span></span>`;
+  const name = `<span class="item-text"><span class="item-name">${escape(d.label)}</span><span class="item-meta">${!d.online ? "Offline: check it's plugged in and on Wi-Fi" : !d.canSwitch ? "Can't be switched here" : d.on === true ? "Lights are on" : d.on === false ? "Lights are off" : "–"}</span></span>`;
   if (!d.online || !d.canSwitch) return `<li><div class="item fixed light">${name}</div></li>`;
   const next = d.on === true ? "off" : "on";
   return (
     `<li><form method="post" action="${BASE}/switch" class="item fixed light${d.on === true ? " lit" : ""}"><input type="hidden" name="key" value="${escape(d.key)}">${name}` +
-    `<button type="submit" name="on" value="${next}" class="switch${d.on === true ? "" : " main"}" aria-label="${escape(d.label)}: turn ${next}">Turn ${next}</button></form></li>`
+    `<button type="submit" name="on" value="${next}" class="switch" aria-label="${escape(d.label)}: turn ${next}">${next.toUpperCase()}</button></form></li>`
   );
 }
 
@@ -142,7 +142,7 @@ const HOUSE_STYLE =
   `.dev h3{margin:0;font-size:1.15rem}.dev-head{display:flex;align-items:baseline;justify-content:space-between;gap:.75rem;margin:.5rem 0 .2rem}.dev-state{color:var(--soft);font-weight:700;font-size:.9rem}` +
   `.hero{display:flex;flex-direction:column;align-items:center;gap:.2rem;margin:.4rem 0}.inside{color:var(--soft);margin:0}.word{font-size:1.6rem;font-weight:700;margin:.2rem 0;text-align:center}.word .note{display:block;font-size:.9rem;font-weight:400}` +
   `.dial{display:flex;align-items:center;gap:1rem}.target{font-size:2.6rem;font-weight:700;min-width:4.2rem;text-align:center}` +
-  `.step{width:3.4rem;height:3.4rem;border-radius:50%;border:1px solid var(--line);background:var(--card);color:var(--accent);font:inherit;font-size:1.8rem;font-weight:700;line-height:1}.step:disabled{color:var(--line)}` +
+  `.step{width:3.4rem;height:3.4rem;border-radius:50%;border:0;background:var(--accent);color:#fff;font:inherit;font-size:1.8rem;font-weight:700;line-height:1}.step:disabled{background:var(--paper);border-color:var(--line);color:var(--line)}` +
   `.pair{display:flex;gap:1.2rem;justify-content:center}.pair .target{font-size:2rem;min-width:3.4rem}.setpoint{text-align:center}` +
   `.more{border-top:1px solid var(--line);margin-top:.6rem}.more summary{display:flex;align-items:center;justify-content:space-between;gap:.75rem;min-height:3rem;cursor:pointer;list-style:none}.more summary::-webkit-details-marker{display:none}` +
   `.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}.summary-text{color:var(--soft)}.more-word::after{content:"More";color:var(--accent);font-weight:700}.more[open] .more-word::after{content:"Less"}` +
@@ -152,7 +152,7 @@ const HOUSE_STYLE =
   `.more .seg-btn{width:100%;border:0;background:var(--card);font:inherit;font-weight:700;color:var(--ink);cursor:pointer}.more .seg-btn.on{background:var(--accent);color:#fff}` +
   `.fan-on{display:flex;align-items:center;justify-content:space-between;gap:.75rem}.more .fan-on .stop{width:auto;padding:0 1.2rem;border:1px solid var(--line);border-radius:.7em}` +
   `.light{gap:.75rem}.light.lit .item-meta{color:var(--ink);font-weight:700}` +
-  `.switch{flex:none;min-height:2.75rem;min-width:6.5rem;padding:0 1rem;border-radius:.7em;border:1px solid var(--line);background:var(--card);color:var(--accent);font:inherit;font-weight:700}.switch.main{background:var(--accent);border-color:var(--accent);color:#fff}` +
+  `.switch{flex:none;min-height:2.75rem;min-width:6.5rem;padding:0 1rem;border-radius:.7em;border:0;background:var(--accent);color:#fff;font:inherit;font-weight:700}` +
   `.step:focus-visible,.switch:focus-visible,.more summary:focus-visible,.more .seg-btn:focus-visible{outline:.15rem solid var(--accent);outline-offset:.1rem}`;
 
 function page(status: number, body: string): Response {
@@ -172,12 +172,12 @@ export async function handleHousePage(request: Request, env: Env, pathname: stri
   if (route === "") {
     const code = new URL(request.url).searchParams.get("m");
     const top = code && MESSAGES[code] ? `<p class="error">${escape(MESSAGES[code])}</p>` : "";
-    if (!home) return page(200, `${top}<p>Nothing is set up yet. Use Home control under Set up.</p>`);
+    if (!home) return page(200, `${top}<p>Nothing is set up yet.</p><a class="btn main" href="/app/setup?tab=home">Set Up Home</a>`);
     let view;
     try {
       view = await home.home();
     } catch {
-      return page(503, `<p class="error">${escape(MESSAGES.unavailable!)}</p><a class="btn main" href="${BASE}">Try again</a>`);
+      return page(503, `<p class="error">${escape(MESSAGES.unavailable!)}</p><a class="btn main" href="${BASE}">Try Again</a>`);
     }
     const parts: string[] = [];
     const nest = view.nest;
@@ -185,7 +185,7 @@ export async function handleHousePage(request: Request, env: Env, pathname: stri
       const words = SECTION_WORDS.thermostats as Record<string, string>;
       const body =
         nest.state !== "ok"
-          ? `<p class="error">${escape(words[nest.state] ?? words.default!)}</p><a class="btn main" href="${BASE}">Try again</a>`
+          ? `<p class="error">${escape(words[nest.state] ?? words.default!)}</p><a class="btn main" href="${BASE}">Try Again</a>`
           : nest.thermostats.length
             ? nest.thermostats.filter((t) => KEY.test(t.key)).map((t) => thermostatCard(t, env.SKYLIGHT_TIMEZONE, Date.now())).join("")
             : `<p class="note">No thermostats found in Google Home.</p>`;
@@ -196,13 +196,13 @@ export async function handleHousePage(request: Request, env: Env, pathname: stri
       const words = SECTION_WORDS.lights as Record<string, string>;
       const body =
         lights.state !== "ok"
-          ? `<p class="error">${escape(words[lights.state] ?? words.default!)}</p><a class="btn main" href="${BASE}">Try again</a>`
+          ? `<p class="error">${escape(words[lights.state] ?? words.default!)}</p><a class="btn main" href="${BASE}">Try Again</a>`
           : lights.devices.length
             ? `<ul class="list">${lightOrder(lights.devices).filter((d) => KEY.test(d.key)).map(lightRow).join("")}</ul>`
             : `<p class="note">No lights or plugs found in Smart Life.</p>`;
       parts.push(`<h2 class="sec">Lights and plugs</h2>${body}`);
     }
-    if (!parts.length) return page(200, `${top}<p>Nothing is set up yet. Use Home control under Set up.</p>`);
+    if (!parts.length) return page(200, `${top}<p>Nothing is set up yet.</p><a class="btn main" href="/app/setup?tab=home">Set Up Home</a>`);
     return page(200, top + parts.join(""));
   }
 

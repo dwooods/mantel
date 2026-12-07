@@ -122,9 +122,10 @@ await tap('[data-settings-tab="slideshow"]');
 await tap('[data-set="slideshow.order"][data-value="chronological"]');
 check("a segment on Slideshow saves", puts.length === 6 && puts[5].slideshow && puts[5].slideshow.order === "chronological" && shown() === "slideshow", JSON.stringify(puts[5]));
 
-await tap('[data-settings-tab="calendar"]');
+await tap('[data-settings-tab="screensaver"]');
 await tap('[data-win-add="weekends"]');
-check("the schedule's Add a time saves on Calendar", puts.length === 7 && puts[6].schedule && Array.isArray(puts[6].schedule.weekends) && puts[6].schedule.weekends.length === 1 && shown() === "calendar", JSON.stringify(puts[6]));
+check("the schedule's Add a time saves on Screensaver", puts.length === 7 && puts[6].schedule && Array.isArray(puts[6].schedule.weekends) && puts[6].schedule.weekends.length === 1 && shown() === "screensaver", JSON.stringify(puts[6]));
+await tap('[data-settings-tab="calendar"]');
 
 await tap('#rail [data-view="settings"]');
 check("tapping Settings while in Settings keeps the tab", shown() === "calendar", String(shown()));

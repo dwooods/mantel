@@ -31,6 +31,8 @@ const MANTEL = {
   "dist/smoke.js": "",
   "public/index.html": "",
   "public/panel.mjs": "",
+  "ring/package.json": "{}\n",
+  "ring/package-lock.json": "{}\n",
 };
 
 function run(root: string, cwd: string, env: Record<string, string> = {}) {
@@ -61,9 +63,11 @@ describe("npm run deploy:pi", () => {
     const r = await run(mantel, other);
     expect(r.code, r.out).toBe(0);
     const scp = (await calls()).filter((c) => c.startsWith("scp"));
-    expect(scp).toHaveLength(1);
+    expect(scp).toHaveLength(2);
     expect(scp[0]).toContain(`cwd=${mantel} `);
     expect(scp[0]).toContain("dist public pi:/tmp/mantel-new/");
+    // The doorbell's lockfile, and nothing else from ring/ (never a node_modules folder).
+    expect(scp[1]).toContain("ring/package.json ring/package-lock.json pi:/tmp/mantel-new/ring/");
   });
 
   it.each([
@@ -91,6 +95,10 @@ describe("npm run deploy:pi", () => {
     // The read-only smoke check runs last, after the restart, so a failure fails the deploy (set -e).
     expect(swap.indexOf("node /opt/mantel/dist/smoke.js")).toBeGreaterThan(swap.indexOf("systemctl restart mantel-screensaver.service"));
     expect(swap.trimEnd().endsWith("node /opt/mantel/dist/smoke.js")).toBe(true);
+    // The doorbell's dependency is installed only where it is set up, from the lockfile, with no install scripts.
+    expect(swap).toContain("if [ -d /opt/mantel/ring ]; then");
+    expect(swap).toContain("sudo npm ci --prefix /opt/mantel/ring --omit=dev --ignore-scripts");
+    expect(swap.indexOf("sudo npm ci")).toBeLessThan(swap.indexOf("rm -rf /tmp/mantel-new\n"));
     // Nothing outside the two folders is ever removed.
     expect(swap).not.toMatch(/rm -rf \/opt\/mantel(\s|$|')/);
   });

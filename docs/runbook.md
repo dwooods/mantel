@@ -171,6 +171,12 @@ frame"). The NAS is switched off from 23:00 to 07:00. The full setup is in [phot
   show only `mantel-frame` as Read Only (everything else, including `photo`, No Access) and the Applications tab only
   SMB as Allow. From a Mac, `smb://NAS_NAME/photo` as `mantel-pi` must fail and a write to `mantel-frame` must be
   refused.
+- **Off-site photo backup (cloud):** an hourly copy of phone uploads and USB imports in the Worker's R2 bucket, with
+  or without a NAS. Check it on the phone: Set up, Photos tab (photos stored, newest, when the wall last checked in;
+  Off/On for new copies). On the Pi: `journalctl -u mantel-photos.service -n 20` shows `cloud backup: sent N, ...`
+  each run. First-time setup (turn on R2, make the bucket, bind it in `wrangler.local.jsonc`, deploy, install the
+  unit) and restore after a rebuilt Pi are in [photo-job.md](photo-job.md), "Cloud backup". While the bucket is
+  bound in `wrangler.local.jsonc` but missing, every Worker deploy fails (code 10085).
 - **The NAS address, hardware address, QuickConnect id and folder links are personal config:** not in the repo or any
   doc. Pin the NAS's address with a DHCP reservation so the Pi's mount does not break.
 
@@ -566,6 +572,49 @@ Wrangler var.
    The setup page and the wall's Home screen warn two weeks before it.
 5. **Renewing Tuya's free plan.** Tuya site: Cloud, Cloud Services, IoT Core, View Details, apply to extend (approval
    took about 10 minutes for others). Then save the new date here.
+
+### Doorbell: set up (the Ring popup)
+A ring shows "Someone's at the door" on the wall with one frame from the doorbell's live view (README, "Doorbell").
+The `mantel-ring` service runs as its own user; the Ring token is on the Pi only and never leaves it. Once, on the Pi:
+
+```
+sudo apt install -y ffmpeg
+sudo useradd --system --no-create-home --shell /usr/sbin/nologin mantel-ring
+sudo mkdir -p /opt/mantel/ring
+```
+
+Then on the Mac, inside the repo (the deploy installs ring-client-api into `/opt/mantel/ring` from the lockfile,
+because that folder now exists; it needs `npm` on the Pi):
+
+```
+git switch main && git pull && npm run deploy:pi && scp deploy/pi/mantel-ring.service pi:/tmp/
+```
+
+Then on the Pi:
+
+```
+sudo cp /tmp/mantel-ring.service /etc/systemd/system/ && sudo systemctl daemon-reload
+sudo systemctl enable --now mantel-ring.service
+sudo -u mantel-ring node /opt/mantel/dist/ring-signin.js
+```
+
+The last step asks for the Ring email, the password (not shown as typed) and the code Ring sends, and prints
+"Signed in." The service picks the token up within a minute. Check: Settings > Display > Status shows
+Doorbell: Working, and `journalctl -u mantel-ring -n 20` shows `ring: listening to 1 doorbell`. The Ring app lists
+"Mantel wall" under Control Center > Authorized Client Devices; removing it there signs the wall out.
+
+**Signed out** (Status says "Signed out: sign in again on the Pi"): run the `ring-signin.js` line again. Never copy the
+token file to another machine: Ring rotates it, and two holders break each other.
+**A ring shows nothing on the wall** (the Ring phone app does get it): read `journalctl -u mantel-ring -n 50`.
+Every alert that reaches the Pi logs `ring: alert from <doorbell>: <kind>`, and the library's own errors log as
+`ring-client-api: ...`. No alert line at all means Ring sent nothing to the Pi. Then: stop the service, remove
+"Mantel wall" in the Ring app (Control Center > Authorized Client Devices), sign in again, start the service, wait a
+minute, ring. `Register request has failed with Error=PHONE_REGISTRATION_ERROR` followed by `Retry... 1` and
+nothing more is harmless (the next try went through).
+**No picture** on a ring: `journalctl -u mantel-ring` says `no ffmpeg` (install it) or `no picture`. Live view can
+fail on a battery doorbell with a weak Wi-Fi signal or a low battery; the ring still shows.
+**Turn it off:** Settings > Sections > Doorbell Off (the wall stops asking), or
+`sudo systemctl disable --now mantel-ring.service` (the Doorbell lines leave Settings).
 
 ### Not yet checked on the Pi
 Seen working on the Pi on 2026-11-15: the calendar with the real service token, the settings file under systemd,

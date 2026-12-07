@@ -66,4 +66,10 @@ export interface Env {
    * wrangler.local.jsonc only). Plain http to a private address or a .local name; anything else, or unset, hides the tile.
    */
   PHOTOS_UPLOAD_URL?: string;
+  /**
+   * The R2 bucket for the off-site copy of phone uploads and USB imports (worker/photo-backup.ts). Bound in
+   * wrangler.local.jsonc only (`r2_buckets`), because a deploy fails when a bound bucket does not exist yet.
+   * Unbound: the backup routes answer 503 not_set_up.
+   */
+  PHOTO_BACKUP?: R2Bucket;
 }

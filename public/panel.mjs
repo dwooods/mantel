@@ -38,6 +38,8 @@ const state = {
   links: [],
   // The link viewer window over the wall (src/viewer.ts): {status: "opening"|"open"|"failed", host} or null.
   viewer: null,
+  // A ring at the door on screen (renderDoorbell): {id, at, name, picture} or null. It sits over every other sheet.
+  ding: null,
   // Apps > YouTube's picks (/api/apps; David, 2026-12-02): [{title, kind}], or null until read. The page, and
   // how many tiles fit one (measured, as on Photos).
   apps: null,
@@ -372,7 +374,7 @@ async function loadNotes() {
   try {
     const r = await getJson("/api/texts");
     state.notes = r && Array.isArray(r.notes) ? r.notes : [];
-    noteArrivals(state.notes, Date.now());
+    noteArrivals(state.notes);
   } catch {
     /* keep what is shown: a missed read does not take a text away */
   }
@@ -390,27 +392,51 @@ function noteProfiles() {
   return d && d.profiles && Array.isArray(d.profiles.items) ? d.profiles.items : [];
 }
 // A text that lands while the page is up sticks on with a short drop and settle, once (David, 2026-12-05: "Stick on
-// when it arrives"). The texts already there when the page loads do not move, and a redraw during the drop carries
-// on from where it was (a negative delay) instead of starting it again; after STICK_MS a note never moves again.
-const STICK_MS = 900;
+// when it arrives"). The texts already there when the page loads do not move. The drop starts the first time the
+// note is drawn where it can be seen (today's card on the panel, or the slideshow), not when the read brings it: a
+// text that comes while the wall is dark, on the photos, or on another page drops in when the family next sees it
+// (David, 2026-12-05: "the message just pops up"). A redraw during the drop carries on from where it was (a negative
+// delay) instead of starting it again; after STICK_MS a note never moves again.
+const STICK_MS = 1900;
 const noteKnown = new Set();
-const noteLanded = new Map();
+const noteLanded = new Map(); // text id -> when its drop started, or 0 while it waits to be seen
 let notesPrimed = false;
-function noteArrivals(notes, now) {
+function noteArrivals(notes) {
+  const ids = new Set();
   for (const n of notes) {
-    if (!n || typeof n.id !== "string" || noteKnown.has(n.id)) continue;
+    if (!n || typeof n.id !== "string") continue;
+    ids.add(n.id);
+    if (noteKnown.has(n.id)) continue;
     noteKnown.add(n.id);
-    if (notesPrimed) noteLanded.set(n.id, now);
+    if (notesPrimed) noteLanded.set(n.id, 0);
   }
+  for (const id of noteLanded.keys()) if (!ids.has(id)) noteLanded.delete(id);
   notesPrimed = true;
+}
+// Where the notes in this layer can be seen right now: today's card while the panel is up, the slideshow's notes
+// only while the photos show.
+function notesSeen(root) {
+  if (document.hidden) return false;
+  if (root && root.id === "todaynotes") return state.mode === "panel";
+  return state.mode === "show";
 }
 function stickOn(root) {
   if (!root || noteLanded.size === 0) return;
   const now = Date.now();
-  for (const [id, at] of noteLanded) if (now - at >= STICK_MS) noteLanded.delete(id);
+  for (const [id, at] of noteLanded) if (at > 0 && now - at >= STICK_MS) noteLanded.delete(id);
+  const seen = notesSeen(root);
   for (const el of root.querySelectorAll("[data-note-id]")) {
-    const at = noteLanded.get(el.dataset.noteId);
+    const id = el.dataset.noteId;
+    let at = noteLanded.get(id);
     if (at === undefined) continue;
+    if (at === 0) {
+      if (!seen) continue;
+      at = now;
+      noteLanded.set(id, at);
+    }
+    // It falls from above the top of the screen: start it its own bottom edge (plus a little) higher than where it lands.
+    // Measured before the class goes on, so the drop's own movement is never part of the measure.
+    el.style.setProperty("--fall", `${-Math.round(el.getBoundingClientRect().bottom + 40)}px`);
     el.classList.add("stick-on");
     el.style.animationDelay = `-${now - at}ms`;
   }
@@ -442,14 +468,19 @@ function placeTodayNotes() {
   layer.id = "todaynotes";
   layer.innerHTML = stackShown;
   view.appendChild(layer);
-  // Laid over today's card a little right of its middle and hanging past its edge, so the left of the day still
-  // shows; one under another, just overlapping; each kept inside the calendar. A dragged note stays where it was put.
+  // Laid over today's card a little right of its middle and hanging past its right edge, so the left of the day still
+  // shows (mirrored when today is in the last column); one under another, just overlapping; each kept inside the calendar. A dragged note stays where it was put.
   const v = view.getBoundingClientRect();
   const c = card.getBoundingClientRect();
   const l = list.getBoundingClientRect();
   const w = Math.round(Math.max(c.width * 0.8, 220));
   const maxX = view.clientWidth - w - 6;
-  let x = Math.min(c.left - v.left + view.scrollLeft + c.width * 0.42, maxX);
+  const cardX = c.left - v.left + view.scrollLeft;
+  let x = Math.min(cardX + c.width * 0.42, maxX);
+  // Today in the last column (Saturday on Month) leaves no room to hang right, and kept inside the calendar the notes
+  // would cover the whole day; hang them past its left edge instead, so the right of the day still shows.
+  const flip = x - cardX < c.width * 0.3;
+  if (flip) x = cardX + c.width * 0.58 - w;
   let y = l.top - v.top + view.scrollTop;
   const notes = [...layer.querySelectorAll(".snote")];
   notes.forEach((el, i) => {
@@ -458,7 +489,7 @@ function placeTodayNotes() {
     el.style.zIndex = String(notes.length - i);
     const at = notePos.get(posKey(el.dataset.noteId));
     const h = el.offsetHeight;
-    const px = at ? at.x : x + (i % 2 ? 22 : 0); // a little ragged, as if stuck on by hand
+    const px = at ? at.x : x + (i % 2 ? (flip ? -22 : 22) : 0); // a little ragged, as if stuck on by hand
     const py = at ? at.y : y;
     el.style.left = `${clampX(px, w)}px`;
     el.style.top = `${clampY(py, h)}px`;
@@ -789,6 +820,7 @@ function localNow() {
 
 function drawAdd() {
   const sheet = $("sheet");
+  if (state.ding) { sheet.hidden = false; sheet.innerHTML = R.renderDoorbell(state.ding, zone(), `${RING}/ding/${state.ding.id}.jpg`); return; }
   if (state.wifi) { sheet.hidden = false; sheet.innerHTML = R.renderWifi(state.wifi); return; }
   if (state.home) { sheet.hidden = false; sheet.innerHTML = R.renderHome(state.home); return; }
   if (state.phone) { sheet.hidden = false; sheet.innerHTML = R.renderPhoneUpload(state.phone); return; }
@@ -1759,7 +1791,7 @@ function draw() {
     const on = state.settings.themes !== false;
     view.innerHTML = R.renderWeather(show && show.weather(), { selected: state.wxDay, nowHour: nowHour(), tz: zone(), theme: on ? R.themeFor(today) : null, scene: on ? R.holidayDay(today) : null });
   }
-  else view.innerHTML = R.renderSettings(state.settings, { week: shownThisWeek(), photos: show ? show.items().length : 0, persistent: state.persistent, readingNow: readNow.busy === true, wifi: wifiInfo }, state.settingsTab);
+  else view.innerHTML = R.renderSettings(state.settings, { week: shownThisWeek(), photos: show ? show.items().length : 0, persistent: state.persistent, readingNow: readNow.busy === true, wifi: wifiInfo, doorbell: doorbellAnswer }, state.settingsTab);
   view.scrollTop = state.view === "settings" ? keep : 0;
 }
 
@@ -1778,6 +1810,9 @@ function setMode(mode, fromId) {
   document.body.classList.toggle("mode-panel", mode === "panel");
   document.body.classList.toggle("mode-sleep", mode === "sleep");
   panel.hidden = mode !== "panel";
+  // A text waiting to be seen drops in as the panel or the photos come up.
+  if (mode === "panel") stickOn(document.getElementById("todaynotes"));
+  if (mode === "show") { stickOn($("notes")); stickOn($("notes-right")); }
   // The photos or a dark screen never sit under the viewer: leaving the panel closes it.
   if (mode !== "panel" && state.viewer) closeViewer();
   // A photo touched on the Photos page shows the photo alone; the idle screensaver keeps its extras.
@@ -1798,7 +1833,8 @@ function tick() {
   const idleMs = Date.now() - state.lastInput;
   // While the viewer window is up the wall never sees a touch (they land in the other window), so it never
   // counts as left alone: the screen service closes the viewer after its own idle time instead.
-  const idleLimitMs = state.viewer ? Infinity : state.settings.idleSeconds * 1000;
+  // A ring at the door stays up until Close or its own two minutes (pollDoorbell), whatever the idle time.
+  const idleLimitMs = state.viewer || state.ding ? Infinity : state.settings.idleSeconds * 1000;
   const next = R.nextMode({
     mode: state.mode, manualShow: state.manualShow, manualSleep: state.manualSleep, inWindow, wasInWindow: state.wasInWindow, idleMs, idleLimitMs,
     asleep: R.asleep(state.settings.sleep, now),
@@ -1872,6 +1908,8 @@ panel.addEventListener("click", (event) => {
   // The week picker is a pop-over: a tap anywhere outside it only closes it, so nothing opens under it.
   if (state.weekPick && !event.target.closest(".week-picker, [data-week-pick]")) { state.weekPick = null; draw(); return; }
   const t = event.target.closest("button");
+  // A ring at the door sits over everything and takes every tap; its one button is Close.
+  if (state.ding) { if (t && panel.contains(t) && t.dataset.ding === "close") closeDing(); return; }
   // The Wi-Fi sheet takes every tap while it is open.
   if (state.wifi) { if (t && panel.contains(t)) onWifi(t.dataset); return; }
   // The Home sheet takes every tap while it is open.
@@ -2072,6 +2110,10 @@ function onInput(e) {
     if (e.key === "Escape") closePhotoDelete();
     return;
   }
+  // A text's x over the photos closes that text and nothing else: the slideshow stays up (David, 2026-12-06).
+  const noteX = state.mode === "show" && e && e.type === "pointerdown" && e.target && typeof e.target.closest === "function"
+    ? e.target.closest("#notes [data-note-dismiss], #notes-right [data-note-dismiss]") : null;
+  if (noteX) { showFrom = null; void dismissNote(noteX.dataset.noteDismiss); return; }
   // In the slideshow a touch is decided when the finger lifts: a swipe moves through the photos, a tap
   // leaves (onShowUp). Arrow keys swipe; any other key leaves. Dark (sleep) still wakes on the first touch.
   if (state.mode === "show" && e && e.type === "pointerdown") {
@@ -2130,6 +2172,70 @@ function wakePanel(swallowMs, toView = "calendar") {
   setMode("panel");
   void syncScreen();
 }
+
+// The doorbell (David, 2026-12-06). The `mantel-ring` service (src/ring-cli.ts) answers on 127.0.0.1; not installed
+// or down: no answer, nothing shows, and Settings has no Doorbell line. Asked every 2 seconds (it is on this Pi).
+const RING = "http://127.0.0.1:8790";
+// The last ring shown or closed: a ring shows once.
+let dingSeen = null;
+// The service's last answer (Settings > Status), or null when it did not answer.
+let doorbellAnswer = null;
+let dingBusy = false;
+
+async function pollDoorbell() {
+  if (dingBusy) return;
+  dingBusy = true;
+  let answer = null;
+  try {
+    const r = await fetch(RING + "/ding", { cache: "no-store" });
+    answer = r.ok ? await r.json() : null;
+  } catch {
+    answer = null;
+  } finally {
+    dingBusy = false;
+  }
+  const had = Boolean(doorbellAnswer);
+  doorbellAnswer = answer && typeof answer === "object" ? answer : null;
+  if (had !== Boolean(doorbellAnswer) && state.view === "settings" && state.mode === "panel") draw();
+  const now = Date.now();
+  if (state.ding) {
+    const d = doorbellAnswer && doorbellAnswer.ding;
+    if (!R.dingStillUp(state.ding, now)) { closeDing(); return; }
+    // Its picture came (or will not): draw it.
+    if (d && d.id === state.ding.id && (d.picture === "ready" || d.picture === "none") && d.picture !== state.ding.picture) {
+      state.ding.picture = d.picture;
+      drawAdd();
+    }
+  }
+  if (state.settings.doorbell === false) return;
+  const next = R.dingToShow(doorbellAnswer, dingSeen, now);
+  if (next) showDing(next);
+}
+
+/** A ring: over whatever is on the wall, lit at any hour (David's card, 2026-12-06). */
+function showDing(ding) {
+  dingSeen = ding.id;
+  if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
+  // The viewer window would sit over it: close it (as going dark does).
+  if (state.viewer) closeViewer();
+  state.ding = ding;
+  state.lastInput = Date.now();
+  if (state.mode !== "panel") {
+    // From the photos or a dark screen, as a touch would (wakePanel also asks the screen to come on).
+    wakePanel(0, "calendar");
+    return;
+  }
+  drawAdd();
+  void syncScreen();
+}
+
+function closeDing() {
+  state.ding = null;
+  drawAdd();
+}
+
+setInterval(() => void pollDoorbell(), 2000);
+void pollDoorbell();
 
 // The real screen (David, 2026-11-27). A small service in the desktop session turns it off and on, and
 // wakes it at a touch (see src/screen.ts). Not installed or down: nothing is asked; dark stays a black page.
@@ -2202,6 +2308,8 @@ document.addEventListener("pointercancel", () => { cancelPress(); showFrom = nul
 document.addEventListener("contextmenu", (e) => { if (state.mode === "show") e.preventDefault(); }, true);
 // A real keyboard (a USB one, or Pi Connect) types into the add sheet too.
 document.addEventListener("keydown", (e) => {
+  // A ring at the door: Escape is Close, and no other key does anything under it.
+  if (state.ding && state.mode === "panel") { if (e.key === "Escape") { e.preventDefault(); closeDing(); } return; }
   // The Wi-Fi sheet: Escape goes back a step (or closes); on the password step Enter joins and a real keyboard types.
   if (state.wifi && state.mode === "panel" && !e.ctrlKey && !e.metaKey && !e.altKey) {
     const w = state.wifi;

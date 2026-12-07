@@ -1,6 +1,15 @@
 /**
  * Words and checks for the phone pages (Set up, More), kept free of Worker imports so tests run them in Node.
  */
+/** The parts of a meal's repeat rule the library returns (MealRepeat, or { every: "other" }), as plain data. */
+export interface RepeatParts {
+  every: string;
+  interval?: number;
+  weekdays?: string[];
+  monthlyOn?: string;
+  until?: string | null;
+}
+
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 /** "Jan 2" from YYYY-MM-DD, with ", 2027" when the year isn't this year's; the text unchanged when it isn't a date. */
@@ -29,3 +38,30 @@ export function uploadUrl(value: string | undefined): string | null {
   }
   return `http://${host}${m[2] ? `:${m[2]}` : ""}/`;
 }
+
+/** "Sat, Dec 5" from YYYY-MM-DD. */
+export function dayWords(date: string): string {
+  const d = new Date(`${date}T00:00:00Z`);
+  return `${["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][d.getUTCDay()]}, ${["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][d.getUTCMonth()]} ${d.getUTCDate()}`;
+}
+
+const WEEKDAY_WORDS: Record<string, string> = { SU: "Sun", MO: "Mon", TU: "Tue", WE: "Wed", TH: "Thu", FR: "Fri", SA: "Sat" };
+const UNIT: Record<string, string> = { day: "day", week: "week", month: "month", year: "year" };
+
+/**
+ * The library's repeat rule in words ("Every week until Sat, Jan 3"), not "Repeats: Yes" (design review fix 5). Only
+ * the parts the library returned are put in words; no date is worked out here. A rule the library can't describe,
+ * or one that is missing, says only that the meal repeats and where its rule was set.
+ */
+export function repeatWords(r: RepeatParts | null | undefined): string {
+  if (!r || !UNIT[r.every]) return "Yes, on a rule set in the Skylight app";
+  const n = typeof r.interval === "number" && Number.isInteger(r.interval) && r.interval > 1 ? r.interval : 1;
+  let words = n === 1 ? `Every ${UNIT[r.every]}` : `Every ${n} ${UNIT[r.every]}s`;
+  const days = (r.weekdays ?? []).map((d) => WEEKDAY_WORDS[d]).filter((d): d is string => !!d);
+  if (r.every === "week" && days.length) words += ` on ${days.join(", ")}`;
+  if (r.every === "month" && r.monthlyOn === "date") words += ", same date";
+  if (r.every === "month" && r.monthlyOn === "weekday") words += ", same weekday";
+  if (r.until && /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(r.until)) words += ` until ${dayWords(r.until)}`;
+  return words;
+}
+

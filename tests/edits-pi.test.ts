@@ -82,6 +82,18 @@ describe("what goes to the Worker", () => {
     expect(JSON.stringify(day)).not.toContain(SECRET);
   });
 
+  it("a repeating event keeps the library's rule, checked closed, for the sheet's words (fails if the rule were dropped or passed whole)", async () => {
+    const repeat = { every: "week", interval: 1, weekdays: ["FR", "MO", "WE", "XX"], until: "2027-04-23", extra: "dropped" };
+    const r = recording(() => reply({ status: "ok", backend: "skylight", items: [{ ...ITEM, recurring: true, repeat }, { ...ITEM, id: "701", recurring: true, repeat: { every: "other" } }, { ...ITEM, id: "702", repeat }] }));
+    const day = await editor(r.fn).day("2026-11-12");
+    expect(day.ok).toBe(true);
+    const items = (day as { items: any[] }).items;
+    expect(items[0].repeat).toEqual({ every: "week", interval: 1, weekdays: ["MO", "WE", "FR"], until: "2027-04-23" });
+    // A rule Mantel does not read, and a one-off, carry none.
+    expect(items[1]).not.toHaveProperty("repeat");
+    expect(items[2]).not.toHaveProperty("repeat");
+  });
+
   it("a day read on the Google backend lists nothing it could change (fails if a Google item became editable)", async () => {
     const r = recording(() => reply({ status: "ok", items: [{ googleEventId: "g1", version: "v1", title: "Lunch", start: "s", end: "e", allDay: false, location: null, editable: true }] }));
     const day = await editor(r.fn).day("2026-11-12");

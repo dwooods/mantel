@@ -118,7 +118,7 @@ describe("the setup page and Access", () => {
 
   it("is not configured without a frame id", async () => {
     boot({ ...BINDINGS, SKYLIGHT_FRAME_ID: "your_frame_id" });
-    expect((await call("GET", SETUP)).status).toBe(503);
+    expect((await call("GET", SETUP)).text).toContain("Skylight is not configured for this Worker (frame id missing).");
     expect((await call("POST", `${SETUP}/begin`)).status).toBe(503);
   });
 
@@ -191,14 +191,20 @@ describe("signing in", () => {
   it("shows sign-in state as a status line, not a heading, and says when signing in again is needed", async () => {
     boot();
     const out = (await call("GET", SETUP)).text;
-    expect(out).toContain('<p class="status warn">Signed out</p>');
+    // The status sits in Set up's Status; the Skylight tab holds the sign-in (David's card, 2026-12-05: "Tabs").
+    expect(out).toContain(`<span class="state bad">Needs attention.</span> Skylight: Signed out. Sign in again in Set up&#39;s Skylight tab.</li>`);
     expect(out).toContain("you only need to do it once");
     await op("seed", [fake.credential(HOUR)]);
     const signedIn = (await call("GET", SETUP)).text;
-    expect(signedIn).toContain('<p class="status ok">Signed in</p>');
+    // Set up's words and colour, and "Working" only after a real read of today's calendar.
+    expect(signedIn).toContain('<li class="tile ok" title="Skylight: Working. Signed in.">');
     expect(signedIn).not.toContain('<p class="done">Signed in');
     expect(signedIn).toContain("<h2>Sign in again</h2><p>Only needed if Mantel says it is signed out");
     expect(signedIn).not.toContain("you only need to do it once");
+    fake.events = "not json" as unknown as typeof fake.events;
+    const unread = (await call("GET", SETUP)).text;
+    expect(unread).not.toContain('<li class="tile ok" title="Skylight:');
+    expect(unread).toContain('<span class="state bad">Needs attention.</span> Skylight: Signed in, but today');
   });
 
   it("uses the new sign-in straight away, even when an older one was already loaded", async () => {

@@ -68,8 +68,8 @@ export interface EventWish {
    */
   calendar?: string;
   /**
-   * A repeating series (library 1.29.0): every day, week, month or year, every N; monthly on the date or the
-   * nth weekday; an end date. No count from Mantel (David, 2026-11-24). Weekly repeats on the start's weekday only.
+   * A repeating series (library 1.32.0): every day, week, month or year, every N; weekly on a set of weekdays that
+   * includes the start's; monthly on the date or the nth weekday; an end date. No count from Mantel (David, 2026-11-24).
    */
   repeat?: EventRepeatInput;
 }
@@ -232,7 +232,7 @@ function repeatArg(raw: unknown): { repeat?: MealRepeatInput } {
   return { repeat: r as unknown as MealRepeatInput };
 }
 
-const EVENT_REPEAT_KEYS = new Set(["every", "interval", "monthlyOn", "until"]);
+const EVENT_REPEAT_KEYS = new Set(["every", "interval", "weekdays", "monthlyOn", "until"]);
 const YMD = /^\d{4}-\d{2}-\d{2}$/;
 
 /**
@@ -246,6 +246,8 @@ function eventRepeatArg(raw: unknown): { repeat?: EventRepeatInput } {
   if (Object.keys(r).some((k) => !EVENT_REPEAT_KEYS.has(k)) || !UNITS.has(r.every as string)) throw refused("invalid_repeat");
   if (r.interval !== undefined && (typeof r.interval !== "number" || !Number.isInteger(r.interval) || r.interval < 1 || r.interval > 99)) throw refused("invalid_repeat");
   if (r.monthlyOn !== undefined && (r.every !== "month" || (r.monthlyOn !== "date" && r.monthlyOn !== "weekday"))) throw refused("invalid_repeat");
+  // Weekly only, as day codes; the library checks the order, repeats and that the start's day is one of them (1.32.0).
+  if (r.weekdays !== undefined && (r.every !== "week" || !Array.isArray(r.weekdays) || r.weekdays.length > 7 || r.weekdays.some((w) => !WEEKDAY_CODES.has(w as string)))) throw refused("invalid_repeat");
   if (r.until !== undefined && (typeof r.until !== "string" || !YMD.test(r.until))) throw refused("invalid_repeat");
   return { repeat: r as unknown as EventRepeatInput };
 }

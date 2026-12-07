@@ -80,7 +80,7 @@ if (SHOTS) fs.mkdirSync(SHOTS, { recursive: true });
 
 const browser = await chromium.launch({ args: ["--no-proxy-server"] });
 async function open(make = notes) {
-  const ctx = await browser.newContext({ viewport: { width: 1920, height: 1080 }, hasTouch: true, timezoneId: "America/Los_Angeles" });
+  const ctx = await browser.newContext({ viewport: { width: 1920, height: 1080 }, hasTouch: true, timezoneId: "America/Los_Angeles", reducedMotion: "reduce" });
   const p = await ctx.newPage();
   // Every drop-in that starts, from the first paint on, by text id.
   await p.addInitScript(() => {
@@ -157,9 +157,10 @@ const lookStack = (p) => p.evaluate(() => {
   const notes = [...layer.querySelectorAll(".snote")];
   const v = box(view), c = box(card);
   const boxes = notes.map(box);
-  // Part of today still shows: the left third of the card's event area is not under any note.
+  // Part of today still shows: a fifth in from the left or from the right of the card's event area is not under any
+  // note (the notes hang right of today, or left of it when today is the last column).
   const evs = (card.querySelector(".evs, .mlist") || card).getBoundingClientRect();
-  const probe = document.elementFromPoint(c.left + (c.right - c.left) * 0.2, evs.top + 30);
+  const todayAt = (f) => { const el = document.elementFromPoint(c.left + (c.right - c.left) * f, evs.top + 30); return !!el && !el.closest(".snote") && !!el.closest(".day-today, .mday-today"); };
   return {
     stack: true, card: true,
     notes: notes.length,
@@ -177,7 +178,7 @@ const lookStack = (p) => p.evaluate(() => {
     })(),
     onToday: boxes.length > 0 && boxes[0].left < c.right && boxes[0].right > c.left && boxes[0].top < c.bottom && boxes[0].bottom > c.top,
     pastCard: boxes.some((b) => b.right > c.right + 1),
-    dayShows: !!probe && !probe.closest(".snote") && !!probe.closest(".day-today, .mday-today"),
+    dayShows: todayAt(0.2) || todayAt(0.8),
     inView: boxes.every((b) => b.left >= v.left - 1 && b.right <= v.right + 1 && b.top >= v.top - 1 && b.bottom <= v.bottom + 1),
     xMin: Math.min(...notes.map((n) => { const r = n.querySelector(".note-x").getBoundingClientRect(); return Math.min(r.width, r.height); })),
     xMark: Math.max(...notes.map((n) => n.querySelector(".note-x span").getBoundingClientRect().width)),
@@ -201,7 +202,7 @@ try {
     check(s.cards === 4 && s.rcards === 0 && !s.rightVisible && s.more === null, `${size}: four texts, all top left, nothing top right (${s.cards}, ${s.rcards}, ${s.more})`);
     check(s.big[0] === true && s.big.slice(1).every((b) => !b) && s.bigPx > s.smallPx * 1.4, `${size}: the newest is large, the older small (${s.big}; ${s.bigPx} px vs ${s.smallPx} px)`);
     check(s.froms[0] === "Alexandria-Josephine Mae", `${size}: newest first, with the sender's name`);
-    check(s.buttons === 0 && s.img === 0, `${size}: no control and no markup over the slideshow`);
+    check(s.buttons === s.cards && s.img === 0, `${size}: over the slideshow each text has its x and no other control, and no markup (${s.buttons} buttons, ${s.cards} texts)`);
     check(s.cardsIn && s.box.bottom <= 1080 && s.box.right <= 1920, `${size}: every card inside the screen`);
     check(!!s.info && !overlap(s.box, s.info), `${size}: clear of the clock corner`);
     check(!!s.upnext && !overlap(s.box, s.upnext), `${size}: clear of Up next`);
@@ -223,6 +224,17 @@ try {
       const ml = bk.moreLook;
       check(bk.notes === 4 && bk.more === "+8 more", `${size}: busy day on Week: four notes, then "+8 more" (${bk.notes}, ${bk.more})`);
       check(!!ml && ml.oneLine && ml.belowNotes && !/rgba\(0, 0, 0, 0\)|transparent/.test(ml.bg), `${size}: "+8 more" is one line, under the notes, on its own paper (${JSON.stringify(ml)})`);
+      // Its x over the photos closes that text and leaves the slideshow up (David, 2026-12-06).
+      await wait(37_000);
+      const x = await busyCtx.p.evaluate(() => {
+        const b = document.querySelector("#notes .note-x");
+        const r = b && b.getBoundingClientRect();
+        return r ? { id: b.dataset.noteDismiss, x: r.left + r.width / 2, y: r.top + r.height / 2, w: r.width, h: r.height } : null;
+      });
+      if (x) await busyCtx.p.mouse.click(x.x, x.y);
+      await wait(1200);
+      const after = x && (await busyCtx.p.evaluate((id) => ({ mode: document.body.classList.contains("mode-panel") ? "panel" : "other", gone: !document.querySelector(`#notes [data-note-id="${id}"], #notes-right [data-note-id="${id}"]`) }), x.id));
+      check(!!x && x.w >= 48 && x.h >= 48 && !!after && after.mode === "other" && after.gone && busyCtx.dismissed.includes(x.id), `${size}: tapping a text's x over the photos closes it and keeps the photos (${JSON.stringify({ x, after, dismissed: busyCtx.dismissed })})`);
       await busyCtx.ctx.close();
     }
 
@@ -275,7 +287,7 @@ try {
       check(r.first && Math.abs(r.first.left - d.first.left) < 2 && Math.abs(r.first.top - d.first.top) < 2, `${size}: a moved note stays where it was put after a redraw`);
     }
 
-    await p.click(`[data-note-dismiss="${ID(3)}"]`);
+    await p.click(`#todaynotes [data-note-dismiss="${ID(3)}"]`);
     await wait(500);
     const k3 = await lookStack(p);
     check(dismissed.join() === ID(3) && k3.notes === 3 && !k3.froms.includes("Dad"), `${size}: the x sends that text's id and the note goes (${dismissed.join()}; ${k3.notes} left)`);
@@ -321,18 +333,34 @@ try {
           if (!el) return null;
           const a = el.getAnimations().find((x) => x.animationName === "stick-on");
           const cs = getComputedStyle(el);
-          return { running: !!a && a.playState === "running", transform: cs.transform, scale: cs.scale, translate: cs.translate, show: !!document.querySelector(`#notes [data-note-id="${id}"].stick-on`), others: document.querySelectorAll("#todaynotes .stick-on").length };
+          return { running: !!a && a.playState === "running", transform: cs.transform, scale: cs.scale, translate: cs.translate, hiddenShow: !!document.querySelector(`#notes [data-note-id="${id}"].stick-on`), others: document.querySelectorAll("#todaynotes .stick-on").length, reduce: matchMedia("(prefers-reduced-motion: reduce)").matches };
         }, ID(5));
       }
-      check(!!mid && mid.running && mid.others === 1, `${size}: the new text drops in, and only it (${JSON.stringify(mid)})`);
+      check(!!mid && mid.reduce && mid.running && mid.others === 1, `${size}: the new text drops in, and only it, even with the desktop's reduce-motion on as on the Pi (${JSON.stringify(mid)})`);
       check(!!mid && mid.transform !== "none", `${size}: it keeps its tilt while it drops (${mid?.transform})`);
-      check(!!mid && mid.show, `${size}: it drops in over the slideshow too`);
-      await wait(1200);
+      check(!!mid && !mid.hiddenShow, `${size}: its hidden slideshow copy waits instead of dropping unseen`);
+      await wait(2300);
       await p.evaluate(() => window.dispatchEvent(new Event("resize")));
       await wait(300);
       const after = await p.evaluate(() => document.getAnimations().filter((a) => a.animationName === "stick-on" && a.playState === "running").length);
       const ids = await stuck();
       check(after === 0 && ids.every((id) => id === ID(5)), `${size}: only the new text ever dropped in, and a redraw after does not start it again (${after} running; ${ids.length} starts)`);
+      // A text that comes while the wall is on another page drops in when Calendar is opened again (David,
+      // 2026-12-05: "the message just pops up").
+      await p.click('#rail [data-view="meals"]');
+      await wait(500);
+      add({ id: ID(6), at: Date.now(), from: "Mom", text: "While away" });
+      for (let i = 0; i < 180 && !(await p.evaluate((id) => !!document.querySelector(`#notes [data-note-id="${id}"]`), ID(6))); i++) await wait(100);
+      await wait(1500);
+      const awayStarts = (await stuck()).filter((id) => id === ID(6)).length;
+      await p.click('#rail [data-view="calendar"]');
+      await wait(150);
+      const back = await p.evaluate((id) => {
+        const el = document.querySelector(`#todaynotes [data-note-id="${id}"]`);
+        const a = el && el.getAnimations().find((x) => x.animationName === "stick-on");
+        return { there: !!el, running: !!a && a.playState === "running" };
+      }, ID(6));
+      check(awayStarts === 0 && back.there && back.running, `${size}: a text that came while on Meals drops in when Calendar opens (${awayStarts} starts away; ${JSON.stringify(back)})`);
     }
     await p.click('[data-month="1"]');
     await wait(1500);

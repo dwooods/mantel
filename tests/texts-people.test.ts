@@ -109,7 +109,15 @@ describe("the list", () => {
     expect(status).toBe(200);
     expect(html).toContain("Mom");
     expect(html).toContain("(555) 555-0100");
-    expect(html).toContain("comes from the Worker's settings");
+    expect(html).toContain("comes from Mantel's settings");
+  });
+
+  it("an unreadable starting list is explained without the setting's code name (design review fix 6)", async () => {
+    await boot({ ...TEXTS, TEXTS_SENDERS: "not a list" });
+    const { html } = await get();
+    expect(html).toContain("The starting list in Mantel&#39;s settings can&#39;t be read.");
+    expect(html).not.toContain("TEXTS_SENDERS");
+    expect(html).not.toContain("Worker");
   });
 
   it("is for a signed-in person only: the display's token cannot read or change it", async () => {
@@ -137,7 +145,7 @@ describe("a change on the phone decides the next text", () => {
     const notes = (await op("texts:list", [Date.now()])) as any[];
     expect(notes[0].from).toBe("Gran");
     // Saved: TEXTS_SENDERS is no longer the list.
-    expect((await get()).html).not.toContain("comes from the Worker's settings");
+    expect((await get()).html).not.toContain("comes from Mantel's settings");
   });
 
   it("removing someone stops their texts", async () => {
@@ -267,7 +275,10 @@ describe("privacy", () => {
 
   it("the name is picked from Skylight's people, never typed", async () => {
     await boot();
-    const html = (await get()).html;
+    // The texts list is Set up's Texts tab; other tabs have their own text fields.
+    const page = (await get()).html;
+    const html = page.slice(page.indexOf('<section class="panel panel-texts"'), page.indexOf("</section>", page.indexOf('<section class="panel panel-texts"')));
+    expect(html).toContain("Who can text the wall");
     expect(html).not.toMatch(/<input type="text"/);
     expect(html).not.toContain("datalist");
     const add = html.slice(html.indexOf(`action="${PAGE}/add/commit"`));

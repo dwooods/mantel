@@ -148,6 +148,12 @@ describe("a rule in words", () => {
     [{ every: "week", interval: 1, weekdays: ["MO"], until: null }, "Every Monday"],
     [{ every: "week", interval: 1, weekdays: ["MO", "WE"], until: null }, "Every Monday and Wednesday"],
     [{ every: "week", interval: 2, weekdays: ["MO", "WE", "FR"], until: "2027-05-31" }, "Every 2 weeks on Monday, Wednesday and Friday, until May 31, 2027"],
+    // Four days or more read short, so the one-line Repeats box keeps its height.
+    [{ every: "week", interval: 2, weekdays: ["SU", "MO", "TU", "WE", "TH", "FR", "SA"], until: "2027-09-29" }, "Every 2 weeks on Sun\u2013Sat, until Sep 29, 2027"],
+    [{ every: "week", interval: 1, weekdays: ["MO", "TU", "WE", "TH", "FR"], until: null }, "Every Mon\u2013Fri"],
+    [{ every: "week", interval: 1, weekdays: ["SU", "MO", "TU", "TH"], until: null }, "Every Sun\u2013Tue and Thu"],
+    [{ every: "week", interval: 1, weekdays: ["SU", "TU", "TH", "SA"], until: null }, "Every Sun, Tue, Thu and Sat"],
+    [{ every: "week", interval: 1, weekdays: ["MO", "TU"], until: null }, "Every Monday and Tuesday"],
     [{ every: "month", interval: 1, monthlyOn: "date", until: null }, "Every month on the 1st"],
     [{ every: "month", interval: 2, monthlyOn: "weekday", until: null }, "Every 2 months on the first Monday"],
     [{ every: "year", interval: 1, until: null }, "Every year on March 1"],

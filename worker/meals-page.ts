@@ -18,7 +18,10 @@
  * - The main action sits under the data, Back last. Add a meal sits above the list (ux-standards section 12's list
  *   exception, as on Calendar).
  */
-import type { MealSittingDto } from "@davidwoods/skylight-mcp";
+import type { MealRepeat, MealSittingDto, OtherRepeat } from "@davidwoods/skylight-mcp";
+import { dayWords, repeatWords } from "./home-words";
+
+export { dayWords };
 import type { Env } from "./env";
 import { backendOf, message, peopleOf, readBody, sameOrigin, todayIn } from "./events";
 import { addDays, parseDate } from "./google-events";
@@ -88,11 +91,6 @@ const hiddenRef = (r: Ref): string => hidden("id", r.id) + hidden("date", r.date
 const back = (to: string, ref?: Ref, label = "Back"): string =>
   ref ? `<form method="post" action="${to}">${hiddenRef(ref)}<button type="submit" class="btn">${label}</button></form>` : `<a class="btn" href="${to}">${label}</a>`;
 
-/** "Sat, Dec 5" from YYYY-MM-DD. */
-export function dayWords(date: string): string {
-  const d = new Date(`${date}T00:00:00Z`);
-  return `${["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][d.getUTCDay()]}, ${["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][d.getUTCMonth()]} ${d.getUTCDate()}`;
-}
 
 /** The last day a weekly repeat may end: a year after the first day (David, 2026-11-21). */
 export function aYearAfter(date: string): string {
@@ -119,17 +117,22 @@ interface Shown {
   category: string | null;
   profiles: string[];
   recurring: boolean;
+  repeat?: MealRepeat | OtherRepeat | null;
   description?: string | null;
   note?: string | null;
 }
 
-function facts(m: Shown, which: string | null = null, extra = ""): string {
+const CHANGED = `<span class="tag">Changed</span>`;
+
+function facts(m: Shown, which: string | null = null, extra = "", changed: ReadonlySet<string> = new Set()): string {
+  const mark = (k: string) => (changed.has(k) ? CHANGED : "");
   return (
-    `<div class="card"><dl><dt>Meal</dt><dd>${escape(m.title || "Untitled")}</dd>` +
+    `<div class="card"><dl><dt>Meal</dt><dd>${escape(m.title || "Untitled")}${mark("title")}</dd>` +
     `<dt>Day</dt><dd>${escape(dayWords(m.date))}</dd>` +
-    (m.category ? `<dt>Kind</dt><dd>${escape(m.category)}</dd>` : "") +
-    (m.profiles.length ? `<dt>For</dt><dd>${escape(m.profiles.join(", "))}</dd>` : "") +
-    (which ? `<dt>Which ones</dt><dd>${escape(which)}</dd>` : m.recurring ? `<dt>Repeats</dt><dd>Yes</dd>` : "") +
+    (m.category ? `<dt>Kind</dt><dd>${escape(m.category)}${mark("category")}</dd>` : "") +
+    (m.profiles.length ? `<dt>For</dt><dd>${escape(m.profiles.join(", "))}${mark("people")}</dd>` : changed.has("people") ? `<dt>For</dt><dd>No one${CHANGED}</dd>` : "") +
+    (which ? `<dt>Which ones</dt><dd>${escape(which)}</dd>` : "") +
+    (m.recurring ? `<dt>Repeats</dt><dd>${escape(repeatWords(m.repeat))}</dd>` : "") +
     extra +
     (m.description ? `<dt>Instructions</dt><dd class="long">${escape(m.description)}</dd>` : "") +
     (m.note ? `<dt>Note</dt><dd class="long">${escape(m.note)}</dd>` : "") +
@@ -143,6 +146,7 @@ const shown = (m: MealSittingDto, date: string): Shown => ({
   category: m.category,
   profiles: m.profiles,
   recurring: repeating(m),
+  repeat: m.repeat,
   description: m.description,
   note: m.note,
 });
@@ -163,15 +167,24 @@ async function find(env: Env, ref: Ref): Promise<{ ok: true; meal: MealSittingDt
   }
 }
 
-const seeMeals = `<a class="btn main" href="${BASE}">See the meals</a>`;
+const seeMeals = `<a class="btn main" href="${BASE}">View Meals</a>`;
 function problem(status: number, code: string): Response {
   return page(status, `<p class="error">${escape(say(code))}</p>${seeMeals}`);
+}
+
+/** A done page that names the meal and ends the same way every time: the list first, then Add a meal. */
+function done(verb: string, title: string, what: string, heading: string): Response {
+  return page(
+    200,
+    `<p class="done">${escape(verb)} ${escape(title || "the meal")}</p><p>${escape(what)}</p>${seeMeals}<a class="btn" href="${BASE}/add">Add Meal</a>`,
+    heading,
+  );
 }
 
 async function list(env: Env): Promise<Response> {
   const strip = await attentionStrip(env);
   // The list's main actions sit beside the heading (redesign 2026-12-05), above the list as before on a phone.
-  const acts = `<a class="btn main" href="${BASE}/add">Add a meal</a>`;
+  const acts = `<a class="btn main" href="${BASE}/add">Add Meal</a>`;
   const session = sessionFor(env);
   const today = todayIn(env.SKYLIGHT_TIMEZONE ?? "");
   if (!session || !today) return page(200, `${strip}<p>Meals aren't set up yet.</p>`, undefined, acts);
@@ -179,10 +192,10 @@ async function list(env: Env): Promise<Response> {
   let meals: MealSittingDto[];
   try {
     const result = await session.mealSittings({ from: today, to: last });
-    if (!result.ok) return page(503, `${strip}<p class="error">The meals couldn't be read right now.</p><a class="btn" href="${BASE}">Try again</a>`, undefined, acts);
+    if (!result.ok) return page(503, `${strip}<p class="error">The meals couldn't be read right now.</p><a class="btn" href="${BASE}">Try Again</a>`, undefined, acts);
     meals = result.data;
   } catch {
-    return page(503, `${strip}<p class="error">The meals couldn't be read right now.</p><a class="btn" href="${BASE}">Try again</a>`, undefined, acts);
+    return page(503, `${strip}<p class="error">The meals couldn't be read right now.</p><a class="btn" href="${BASE}">Try Again</a>`, undefined, acts);
   }
   const days: string[] = [];
   for (let d = today; d <= last; d = addDays(d, 1)) days.push(d);
@@ -308,7 +321,7 @@ async function handleAdd(request: Request, env: Env, route: string, user: string
     return page(
       200,
       facts({ title: p.title, date: p.date, category: p.category, profiles: p.profiles, recurring: false }, null, days) +
-        `<form method="post" action="${BASE}/add/commit">${hiddenAdd(v)}<button type="submit" class="btn main">Add it</button></form>` +
+        `<form method="post" action="${BASE}/add/commit">${hiddenAdd(v)}<button type="submit" class="btn main">Add</button></form>` +
         `<form method="post" action="${BASE}/add">${hiddenAdd(v)}<button type="submit" class="btn">Back</button></form>`,
       "Add this meal?",
     );
@@ -319,7 +332,7 @@ async function handleAdd(request: Request, env: Env, route: string, user: string
     if (code === "outcome_unknown" || code === "not_confirmed") return page(502, `<p class="error">${escape(say(code))}</p>${seeMeals}`, "Not sure it was added");
     return again(code, result.status);
   }
-  return page(200, `<p class="done">Added.</p>${seeMeals}<a class="btn" href="${BASE}/add">Add another</a>`, "Added");
+  return done("Added", v.title, `${dayWords(v.date)}${v.weekly && DATE.test(v.until) ? `, every week until ${dayWords(v.until)}` : ""}.`, "Added");
 }
 
 // ----- change and delete -----
@@ -399,7 +412,7 @@ export async function handleMealsPage(request: Request, env: Env, pathname: stri
       const next: Shown = { ...shown(m, ref.date), title: after.title, category: after.category || m.category, profiles: after.people };
       return page(
         200,
-        facts(next, scopeWords(chosen, ref.date)) +
+        facts(next, scopeWords(chosen, ref.date), "", new Set(Object.keys(changes))) +
           `<form method="post" action="${BASE}/change/commit">${carry}<button type="submit" class="btn main">Save</button></form>` +
           `<form method="post" action="${BASE}/change">${hiddenRef(ref)}<button type="submit" class="btn">Back</button></form>`,
         "Save this change?",
@@ -411,7 +424,7 @@ export async function handleMealsPage(request: Request, env: Env, pathname: stri
       if (code === "outcome_unknown" || code === "not_confirmed") return page(502, `<p class="error">${escape(say(code))}</p>${seeMeals}`, "Not sure it saved");
       return again(code, result.status);
     }
-    return page(200, `<p class="done">Changed.</p>${seeMeals}`, "Changed");
+    return done("Changed", after.title, `${scopeWords(chosen, ref.date) ?? dayWords(ref.date)}.`, "Changed");
   }
 
   // Delete: a repeating meal asks which ones first, as its own step, with nothing chosen.
@@ -439,7 +452,7 @@ export async function handleMealsPage(request: Request, env: Env, pathname: stri
     if (code === "outcome_unknown" || code === "not_confirmed") return page(502, `<p class="error">${escape(say(code))}</p>${seeMeals}`, "Not sure it was deleted");
     return problem(result.status, code);
   }
-  return page(200, `<p class="done">Deleted.</p>${seeMeals}`, "Deleted");
+  return done("Deleted", m.title ?? "", `${scopeWords(chosen, ref.date) ?? dayWords(ref.date)}.`, "Deleted");
 }
 
 async function deletePreview(env: Env, m: MealSittingDto, ref: Ref, scope: Scope | null, user: string): Promise<Response> {

@@ -1,7 +1,8 @@
 # Photo job on the Pi
 
 The frame's photos live in a folder on the NAS. The Pi mounts that folder read-only and keeps a local cache of
-screen-sized JPEGs, which the screensaver serves. The cache is why the frame still works from 23:00 to 07:00 when
+screen-sized JPEGs, which the screensaver serves. The NAS is optional: a home without one gets its photos from phones
+and USB sticks only (see "A home with no NAS"), and the cloud backup keeps an off-site copy of those either way. The cache is why the frame still works from 23:00 to 07:00 when
 the NAS is off. Photos never pass through Cloudflare.
 
 Placeholders only in this file. The NAS address, account password and any family photo names stay out of the repo.
@@ -173,7 +174,76 @@ the NAS. While the NAS is off (23:00 to 07:00) nothing is copied and the next ru
    shows them at once (it falls back to the full picture until a small copy exists). The next backup run finds each
    name already in the share and copies nothing.
 6. **Not covered:** the NAS itself (the backup is one more copy on the same box; a disk or NAS failure takes it with
-   the originals), and a Pi that fails between an upload and the next :45 run (up to an hour).
+   the originals; the cloud backup below covers that for uploads), and a Pi that fails between an upload and the next
+   :45 run (up to an hour).
+7. **Any folder works, not only a NAS share.** The job writes to whatever `PHOTO_BACKUP_DIR` names, as long as the
+   marker `.mantel-backup` is in it: a USB drive on the Pi, or a share on a Mac. A USB drive must be mounted by an
+   fstab line by its UUID somewhere other than `/media` (the USB import watches `/media` and would offer it as a
+   stick), for example `/mnt/mantel-backup`, and add its folder to `ReadWritePaths` if it is not that one. It sits in
+   the same house on the same power as the Pi, so it is not off-site.
+
+## A home with no NAS (2026-12-06)
+
+Photos work with no NAS: phone uploads and USB imports go straight into the photo folder, with their own small
+copies, and the wall shows, groups and deletes them as before. On the Pi:
+
+- Skip the NAS steps (the shares, the fstab lines, the credentials file).
+- In `mantel-photos.service`, remove the `PHOTO_SOURCE_DIR` and `PHOTO_REQUESTS_DIR` lines. With no
+  `PHOTO_SOURCE_DIR` the mirror is off: the job leaves the photo folder exactly as it is and logs nothing about a NAS.
+  Keep or remove `PHOTO_BACKUP_DIR` (a USB drive works, step 7 above).
+- Keep the timer: the job still runs the backups each hour.
+
+**Adding a NAS later** needs no code. Do "Set up the NAS side", add the fstab lines, put `PHOTO_SOURCE_DIR` (and,
+for deletes, `PHOTO_REQUESTS_DIR`) back in the unit, `sudo systemctl daemon-reload`. NAS photos flow one way, NAS to
+Pi; uploads flow one way, Pi to the backup share, add only; delete requests flow Pi to NAS. The job never touches the
+Pi's own `upload-…` and `usb-…` photos, so the photos already there stay, and the first backup run copies all of them
+to the new share.
+
+## Cloud backup (off-site, 2026-12-06)
+
+An off-site copy of the same photos the folder backup takes (top-level `upload-…` and `usb-…` JPEGs), kept by
+Mantel's Worker in a Cloudflare R2 bucket (`worker/photo-backup.ts`, `src/photo-cloud-backup.ts`). It works with or
+without a NAS and survives losing the NAS. Same rules as the folder backup: add only from both ends (the Worker has
+no delete and never replaces a stored photo, so a photo deleted on the wall keeps its copy), only names the Pi makes,
+only JPEG bytes. Only the wall's service token may use it. R2's free tier is 10 GB, room for roughly 20,000 resized
+photos.
+
+Each hourly run lists what the Worker holds and sends what it lacks, at most 300 photos a run (a first backup of a big
+folder spreads over a few hours). The Worker address and token come from `/etc/mantel-access.env`, the same root-only
+file the screensaver uses; the token goes only in the two Access headers. A Worker with no bucket, out of reach, or
+refusing the token is logged in one line and changes nothing; the run still exits 0 for those, and the next run tries
+again. A wrong cloud setting is logged and makes the run exit 1, but never stops the mirror or the folder backup.
+
+1. **The bucket** (on the Mac, in the repo). R2 must first be turned on for the Cloudflare account: dashboard, R2,
+   "Add R2 subscription" ($0; billed only past the free tier, which Mantel stays far under). Without it the create
+   fails with code 10042. Then `npx wrangler r2 bucket create your-photo-bucket`. Wrangler then offers to add the
+   binding for you: answer **No**. A yes rewrites the tracked `wrangler.jsonc` (reformatted, with its own binding
+   name); if that happened, `git restore wrangler.jsonc`.
+2. **Bind it** in `wrangler.local.jsonc` (gitignored), beside `version_metadata`:
+   `"r2_buckets": [{ "binding": "PHOTO_BACKUP", "bucket_name": "your-photo-bucket" }],`
+   and deploy the Worker. The line is not in `wrangler.jsonc` because a deploy fails when a bound bucket does not
+   exist. Without it every backup request gets 503 `not_set_up`.
+3. **The Pi** (a deploy does not touch unit files): install the repo's `mantel-photos.service` again (it sets
+   `PHOTO_CLOUD_BACKUP=on` and reads `/etc/mantel-access.env`), `sudo systemctl daemon-reload`, then
+   `sudo systemctl start mantel-photos.service` and `journalctl -u mantel-photos.service -n 20` should show
+   `cloud backup: sent N, …`.
+4. **Restoring after a rebuilt Pi**, from the cloud copy. The token file is root-only, so the restore runs through
+   systemd as the photo user. List first, then copy:
+   ```sh
+   sudo systemd-run --pipe --wait --quiet --uid=mantel -p EnvironmentFile=/etc/mantel-access.env /usr/bin/node /opt/mantel/dist/photo-restore-cli.js --cloud
+   sudo systemd-run --pipe --wait --quiet --uid=mantel -p EnvironmentFile=/etc/mantel-access.env /usr/bin/node /opt/mantel/dist/photo-restore-cli.js --cloud --copy
+   ```
+   It writes only names the photo folder lacks, checks each is a whole JPEG, dates it from its name, and changes
+   nothing in the bucket. Photos deleted on the wall come back too, as with the folder restore.
+5. **On the phone** (Set up, Photos tab, 2026-12-06): whether storage is connected, how many photos are stored, the
+   newest one's day and when the wall last checked in, with Off / On for new copies and one Save. Off stops new copies
+   (the Worker refuses them with 409 `off` and the Pi logs "turned off in Set up"); what is stored stays, and a
+   restore still works. The switch lives in the bucket (`settings/backup.json`), on until turned off. The wall lists
+   every run, photos to send or not, so the tab can say "Needs attention" once the wall has not checked in for three
+   hours. Making the bucket stays a deploy step: doing it from the phone would need an account key that can make and
+   delete buckets.
+6. **Not covered:** deleting from the cloud copy (there is no route for it; delete in the Cloudflare dashboard), the
+   NAS's own originals (a Synology job, Hyper Backup, not Mantel's), and a Pi that fails before the next :45 run.
 
 ## Set up on the Pi
 

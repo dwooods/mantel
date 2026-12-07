@@ -16,8 +16,8 @@ const TABS = ["screensaver", "calendar", "meals", "slideshow", "display", "secti
 
 // What each tab must hold, as markup the wall's wiring depends on (a switch, a stepper, a segment).
 const OWN: Record<(typeof TABS)[number], string[]> = {
-  screensaver: ['data-set="screensaver.weather"', 'data-set="screensaver.clock"', 'data-set="screensaver.events"', 'data-set="screensaver.meals"', 'data-step="idleSeconds"'],
-  calendar: ['data-set="calendar.weekStart"', 'data-set="calendar.dimPast"', 'data-set="calendar.shadeWeekends"', 'data-set="schedule.enabled"', 'data-win-add="weekdays"', 'data-win-add="weekends"'],
+  screensaver: ['data-set="screensaver.weather"', 'data-set="screensaver.clock"', 'data-set="screensaver.events"', 'data-set="screensaver.meals"', 'data-step="idleSeconds"', 'data-set="schedule.enabled"', 'data-win-add="weekdays"', 'data-win-add="weekends"'],
+  calendar: ['data-set="calendar.weekStart"', 'data-set="calendar.dimPast"', 'data-set="calendar.shadeWeekends"'],
   meals: ['data-set="calendarMeals.breakfast"', 'data-set="calendarMeals.lunch"', 'data-set="calendarMeals.snack"', 'data-set="calendarMeals.dinner"', 'data-step="mealTimes.breakfast"', 'data-step="mealTimes.dinner"'],
   slideshow: ['data-set="slideshow.order"', 'data-set="slideshow.fit"', 'data-set="slideshow.blur"', 'data-step="slideshow.seconds"'],
   display: ['data-set="sleep.enabled"', 'data-clock="sleep.from"', 'data-clock="sleep.to"', 'data-set="textSize"', "Kept when the wall restarts", "Check now", "3 on the wall"],
@@ -73,9 +73,20 @@ describe("what each tab holds", () => {
     expect(heads).toEqual(["Sleep", "Home", "Text", "Status"]);
   });
 
-  it("Calendar shows its own switches, then the schedule", () => {
+  it("Screensaver shows its switches, then the schedule that keeps the calendar up (David, 2026-12-06)", () => {
+    const heads = [...page("screensaver").matchAll(/<h2>([^<]*)<\/h2>/g)].map((m) => m[1]);
+    expect(heads).toEqual(["Screensaver", "Keep the calendar up"]);
+  });
+
+  it("Screensaver is one column, the schedule under it, Weekdays beside Weekends; no other tab is (David, 2026-12-07; fails if the stack class or the day wrappers went)", () => {
+    expect(page("screensaver")).toContain('<div class="set-body set-stack">');
+    expect(page("screensaver")).toMatch(/<div class="set-sub set-days[^"]*"><div><h3>Weekdays<\/h3>[\s\S]*?<\/div><div><h3>Weekends<\/h3>/);
+    for (const t of TABS) if (t !== "screensaver") expect(page(t), t).toContain('<div class="set-body">');
+  });
+
+  it("Calendar shows only its own switches", () => {
     const heads = [...page("calendar").matchAll(/<h2>([^<]*)<\/h2>/g)].map((m) => m[1]);
-    expect(heads).toEqual(["Calendar", "Show the calendar"]);
+    expect(heads).toEqual(["Calendar"]);
   });
 
   it("Meals shows the calendar's four kinds, then the meal times", () => {

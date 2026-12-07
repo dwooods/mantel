@@ -36,8 +36,40 @@ export interface DayItem {
   location: string | null;
   profiles: string[];
   recurring: boolean;
+  /** The series' rule as the library reads it, for the sheet's words; absent when there is none Mantel can read. */
+  repeat?: StoredRepeat;
   editable: boolean;
 }
+
+/** A stored event rule, checked closed (library 1.32.0 `EventDto.repeat`): only what the sheet's words use. */
+export interface StoredRepeat {
+  every: "day" | "week" | "month" | "year";
+  interval: number;
+  weekdays?: string[];
+  monthlyOn?: "date" | "weekday";
+  until?: string;
+}
+
+const STORED_UNITS = new Set(["day", "week", "month", "year"]);
+const STORED_DAYS = ["SU", "MO", "TU", "WE", "TH", "FR", "SA"];
+
+/** The rule's parts Mantel reads, or undefined: a one-off, { every: "other" } or anything malformed. */
+function storedRepeat(value: unknown): StoredRepeat | undefined {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return undefined;
+  const o = value as Record<string, unknown>;
+  if (typeof o.every !== "string" || !STORED_UNITS.has(o.every)) return undefined;
+  const interval = typeof o.interval === "number" && Number.isInteger(o.interval) && o.interval >= 1 && o.interval <= 99 ? o.interval : 1;
+  const out: StoredRepeat = { every: o.every as StoredRepeat["every"], interval };
+  if (o.every === "week") {
+    const days = Array.isArray(o.weekdays) ? STORED_DAYS.filter((d) => (o.weekdays as unknown[]).includes(d)) : [];
+    if (!days.length) return undefined;
+    out.weekdays = days;
+  }
+  if (o.every === "month" && (o.monthlyOn === "date" || o.monthlyOn === "weekday")) out.monthlyOn = o.monthlyOn;
+  if (typeof o.until === "string" && DATE_RE.test(o.until)) out.until = o.until;
+  return out;
+}
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 /** An event with no ref: for the Google backend's items, which the display cannot change. */
 export type ShownItem = DayItem | (Omit<DayItem, "id" | "date" | "version"> & { editable: false });
@@ -222,7 +254,8 @@ function item(value: unknown): ShownItem | null {
   const s = shape(value);
   if (!s) return null;
   const o = value as Record<string, unknown>;
-  const base = { ...s, profiles: s.profiles ?? [], recurring: o.recurring === true };
+  const repeat = o.recurring === true ? storedRepeat(o.repeat) : undefined;
+  const base = { ...s, profiles: s.profiles ?? [], recurring: o.recurring === true, ...(repeat ? { repeat } : {}) };
   const ref = checkRef(o);
   // Without a Skylight ref (the Google backend) the display cannot change it.
   if (!ref) return { ...base, editable: false };

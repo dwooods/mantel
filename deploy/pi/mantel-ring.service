@@ -1,0 +1,39 @@
+# The Ring doorbell popup (README, "Doorbell"): listens for rings and tells the wall page, on 127.0.0.1 only.
+# Runs as its own user, so the wall's server never sees the Ring token. Ring is reached outbound only; nothing is
+# opened on the router.
+#
+# Install once (docs/runbook.md, "Doorbell: set up"):
+#   sudo useradd --system --no-create-home --shell /usr/sbin/nologin mantel-ring
+#   sudo cp deploy/pi/mantel-ring.service /etc/systemd/system/ && sudo systemctl daemon-reload
+#   sudo systemctl enable --now mantel-ring.service
+# `npm run deploy:pi` installs ring-client-api into /opt/mantel/ring and restarts this once it is enabled.
+[Unit]
+Description=Mantel doorbell
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+User=mantel-ring
+WorkingDirectory=/opt/mantel
+# The token file lives here, owned by mantel-ring, mode 700 folder. Never copied anywhere.
+StateDirectory=mantel-ring
+StateDirectoryMode=0700
+Environment=MANTEL_RING_TOKEN=/var/lib/mantel-ring/token
+Environment=MANTEL_RING_MODULES=/opt/mantel/ring/node_modules
+UMask=0077
+ExecStart=/usr/bin/node dist/ring-cli.js
+Restart=always
+RestartSec=10
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+ReadWritePaths=/var/lib/mantel-ring
+
+[Install]
+WantedBy=multi-user.target

@@ -1,7 +1,9 @@
-# Mirrors the NAS photo folder into the frame's local cache. Run by the timer.
+# The hourly photo job (docs/photo-job.md): mirrors the NAS photo folder into the frame's local cache, and backs up
+# phone uploads and USB imports to a folder and to the cloud. Every part but the cache is optional: a home with no NAS
+# removes the PHOTO_SOURCE_DIR and PHOTO_REQUESTS_DIR lines. Run by the timer.
 # Placeholders: change /opt/mantel to where the repo is built on the Pi.
 [Unit]
-Description=Mirror the NAS photo folder into the frame's photo cache
+Description=Mantel photo job (NAS mirror and upload backups)
 Wants=network-online.target
 After=network-online.target
 
@@ -9,12 +11,19 @@ After=network-online.target
 Type=oneshot
 User=mantel
 WorkingDirectory=/opt/mantel
+# The NAS photo folder. Remove this line in a home with no NAS: the mirror is then off and the cache is left as it is.
 Environment=PHOTO_SOURCE_DIR=/mnt/mantel-frame
 Environment=PHOTO_CACHE_DIR=/var/lib/mantel/photos
 # Where the list of photos for the NAS to delete is written (docs/photo-job.md). Leave out to turn it off.
 Environment=PHOTO_REQUESTS_DIR=/mnt/mantel-requests
-# Where phone uploads and USB imports are copied for safekeeping (docs/photo-job.md, "Backing up uploads"). Leave out to turn it off.
+# Where phone uploads and USB imports are copied for safekeeping (docs/photo-job.md, "Backing up uploads"): a NAS share,
+# or any mounted folder holding .mantel-backup. Leave out to turn it off.
 Environment=PHOTO_BACKUP_DIR=/mnt/mantel-backup
+# The off-site copy through the Worker (docs/photo-job.md, "Cloud backup"). Until the Worker has its bucket each run logs
+# "the Worker has no backup bucket" and sends nothing; "off" stops it asking at all. It reads
+# the Worker address and the wall's service token from the same root-only file the screensaver uses.
+Environment=PHOTO_CLOUD_BACKUP=on
+EnvironmentFile=-/etc/mantel-access.env
 # ImageMagick 7 (Debian 13) uses `magick`; `convert` is the version 6 name.
 Environment=PHOTO_CONVERT_BIN=magick
 ExecStart=/usr/bin/node dist/photo-sync-cli.js

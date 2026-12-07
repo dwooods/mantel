@@ -161,7 +161,7 @@ Only after the Skylight sign-in below works and `sources.skylight` is `ok`. This
 
 1. In `wrangler.local.jsonc` set `"WRITE_BACKEND"` to `"skylight"`. Redeploy: `npx wrangler deploy -c wrangler.local.jsonc`.
    (An older install may still have `"SKYLIGHT_WRITE_CALENDAR"`: it is carried over once as the default calendar, then remove it.)
-2. Open `/app/setup/skylight`. Under the status, "Default calendar" lists every calendar Mantel can add to plus "No calendar"
+2. Open `/app/setup?tab=calendars`. Under "New events go to", the choices list every calendar Mantel can add to plus "No calendar"
    (Skylight's own, not synced to Google). Pick the default and press Save default. With none saved, the add forms open with
    nothing chosen until a calendar is picked for each event.
 3. Open `/app/add`, pick a calendar and a person, add a test event you choose, and look at it on the Skylight and the wall display.

@@ -5,7 +5,8 @@
  * write routes under /app/events and the add-event page under /app/add (see events.ts); meal edit
  * and delete under /app/meals (see meals.ts); home control under /app/home and its setup page under /app/setup/home
  * (see home-routes.ts and home-setup.ts); GET /app/texts (texts to the wall, see texts.ts); calendars added from a
- * link under /app/calendar-links (see calendar-links.ts).
+ * link under /app/calendar-links (see calendar-links.ts); the off-site photo backup under /app/photo-backup (the wall's
+ * service token only, see photo-backup.ts).
  * The email handler takes texts forwarded to the wall's mailbox (see texts.ts); it never replies.
  * Everything else is a 404.
  * Every /app/* request must carry a valid Cloudflare Access token before anything else
@@ -16,16 +17,19 @@ import type { Env } from "./env";
 import { FONT_400, FONT_700 } from "./font";
 import { handleCalendarLinks } from "./calendar-links";
 import { handleCalendarPage } from "./calendar-page";
+import { WHERE_JS } from "./where-script";
 import { handleMealsPage } from "./meals-page";
 import { handleMorePage } from "./more-page";
 import { handleSetupStatus } from "./setup-status";
 import { sessionFor } from "./session";
 import { handleAdd, handleAddEdit, handleCalendars, handleEvents, handlePlaces, DISPLAY, isDisplay } from "./events";
 import { handleHome } from "./home-routes";
+import { handlePhotoBackup } from "./photo-backup";
+import { handlePhotoBackupSetup, PHOTO_BACKUP_SETUP } from "./photo-backup-setup";
 import { handleHomeSetup } from "./home-setup";
 import { handleHousePage } from "./house-page";
 import { handleMeals } from "./meals";
-import { handleSetup } from "./setup";
+import { handleNewEvents, handleSetup } from "./setup";
 import { handleTextEmail, handleTexts } from "./texts";
 import { handleTextsPeople } from "./texts-people";
 import { handleWeek } from "./week";
@@ -60,6 +64,21 @@ export default {
       if (request.method !== "GET") return plain(405, "Method not allowed");
       return handleWeek(request, env);
     }
+    // Set up's settings moved into its tabs (David's card, 2026-12-05: "Tabs"). The old addresses, opened with GET, go
+    // to their tab; everything after a form is sent (POST and the pages it leads to) stays where it was. A person only:
+    // anyone else falls through to the old handler, which refuses them as before.
+    if (request.method === "GET" && access.user) {
+      const tab = SETUP_TABS[pathname];
+      if (tab) {
+        const m = new URL(request.url).searchParams.get("m");
+        const to = `/app/setup?tab=${tab}${m && /^[a-z_]{1,40}$/.test(m) ? `&m=${m}` : ""}`;
+        return new Response(null, { status: 302, headers: { Location: to, "Cache-Control": "no-store" } });
+      }
+    }
+    // The off-site copy of the Pi's own photos: the wall's service token only (photo-backup.ts).
+    if (pathname === "/app/photo-backup" || pathname.startsWith("/app/photo-backup/")) {
+      return handlePhotoBackup(request, env, pathname, isDisplay(env, access.service));
+    }
     // Who may write: a signed-in person, or the one service token named as the display's.
     const writer = access.user ?? (isDisplay(env, access.service) ? DISPLAY : null);
     if (pathname === "/app/events" || pathname.startsWith("/app/events/")) return handleEvents(request, env, pathname, writer);
@@ -82,14 +101,21 @@ export default {
       if (request.method !== "GET") return plain(405, "Method not allowed");
       return font(pathname === "/app/font/700.woff2" ? FONT_700 : FONT_400);
     }
+    // Where's type-ahead, the phone site's one script (where-script.ts). Only pages with a Where field load it.
+    if (pathname === "/app/where.js") {
+      if (request.method !== "GET") return plain(405, "Method not allowed");
+      return new Response(WHERE_JS, { headers: { "Content-Type": "text/javascript; charset=utf-8", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" } });
+    }
     if (pathname === "/app/add/edit") return handleAddEdit(request, env);
     if (pathname === "/app/add" || pathname.startsWith("/app/add/")) return handleAdd(request, env, pathname, access.user);
-    // Set up: every connection's status, checked live, with a link to each (setup-status.ts).
+    // Set up: every connection's status, checked live, and every setting in tabs (setup-status.ts). A person only.
     if (pathname === "/app/setup") return handleSetupStatus(request, env, access.user);
     // More: the phone tab bar's last tab, everything that is not one of the four main sections.
     if (pathname === "/app/more") return handleMorePage(request, env);
     if (pathname === "/app/setup/home" || pathname.startsWith("/app/setup/home/")) return handleHomeSetup(request, env, pathname);
     if (pathname === "/app/setup/skylight" || pathname.startsWith("/app/setup/skylight/")) return handleSetup(request, env, pathname);
+    if (pathname === "/app/setup/new-events") return handleNewEvents(request, env);
+    if (pathname === PHOTO_BACKUP_SETUP) return handlePhotoBackupSetup(request, env, access.user);
     return plain(404, "Not found");
   },
 
@@ -106,6 +132,16 @@ function font(base64: string): Response {
   const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
   return new Response(bytes, { headers: { "Content-Type": "font/woff2", "Cache-Control": "private, max-age=604800", "X-Content-Type-Options": "nosniff" } });
 }
+
+/** Old settings addresses and the Set up tab each one now opens. */
+const SETUP_TABS: Record<string, string> = {
+  "/app/setup/skylight": "skylight",
+  "/app/setup/new-events": "calendars",
+  "/app/setup/home": "home",
+  "/app/calendar-links": "calendars",
+  "/app/texts/people": "texts",
+  "/app/setup/photo-backup": "photos",
+};
 
 let wallNotedAt = 0;
 /** Records that the display called. Never fails a request: a lost note only makes the status older. */

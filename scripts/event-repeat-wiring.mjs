@@ -4,7 +4,7 @@
 // fake. Checks: the Repeats line opens the step and shows no keyboard; On, a unit, No end and the end date
 // all change the rule; Back (and Escape) return to the form exactly as left, title and keyboard included,
 // and Escape never closes the sheet from the step; a real keyboard types nothing on the step; moving the
-// day keeps a weekly rule on the new day; Preview sends the rule (no weekdays) and shows the library's dates.
+// day keeps a weekly rule's days and adds the new day's; Preview sends the rule and shows the library's dates.
 // Exit 0 only if every check holds.
 //
 // Not part of `npm test` (it needs jsdom). Run it after changing the add sheet or panel.mjs:
@@ -105,17 +105,26 @@ const check = (ok, what) => { console.log(`${ok ? "ok  " : "FAIL"} ${what}`); if
   check(p.head() === "Repeats" && !p.$(".keys"), "the line opens the Repeats step, with no keyboard");
   await p.type("xyz");
   await p.tap('[data-add-repeat="on"]');
-  const note = p.$("#sheet .sheet-note")?.textContent ?? "";
-  check(!p.$("[data-add-repeat-day]") && note.includes(`${dayName(today)}, the day it starts`), "On starts weekly, on the event's own day, with no weekday chips");
+  // Weekly on several days (library 1.32.0): seven chips, the first day's on and locked; another tap adds a day.
+  const CODES = ["SU", "MO", "TU", "WE", "TH", "FR", "SA"];
+  const codeOf = (d) => CODES[new Date(`${d}T12:00:00Z`).getUTCDay()];
+  const chip = (d) => p.$(`[data-add-repeat-day="${codeOf(d)}"]`);
+  check(p.window.document.querySelectorAll("[data-add-repeat-day]").length === 7 && chip(today)?.getAttribute("aria-pressed") === "true" && chip(today)?.disabled === true, "On starts weekly with seven day chips, the event's own day on and locked");
+  await p.tap(chip(plus(today, 2)));
+  check(chip(plus(today, 2))?.getAttribute("aria-pressed") === "true", "a tap turns another day on");
   await p.key("Escape");
   check(!!p.$("#sheet .sheet") && p.head() === "Add event", "Escape on the step is Back: the sheet stays open, on the form");
   check(p.title() === "Practice", "a real keyboard typed nothing into the title from the step");
   check(!!p.$(".keys") && !!p.$('[data-add-field="title"].on'), "the form comes back as left, keyboard and title field included");
-  check((p.line() || "").startsWith(`Every ${dayName(today)}, until `), "the line reads the weekly rule");
+  const days = (line, list) => list.every((d) => line.includes(dayName(d)));
+  check(/^Every .+ and .+, until /.test(p.line() || "") && days(p.line() || "", [today, plus(today, 2)]), `the line reads the weekly rule with both days (${p.line()})`);
 
-  // The day moves, and a weekly rule moves with it.
+  // The day moves; a weekly rule keeps its days and turns the new day's on.
   await p.tap('[data-add-date="1"]');
-  check((p.line() || "").startsWith(`Every ${dayName(plus(today, 1))}, until `), "moving the day moves a weekly rule to the new day");
+  await p.tap("[data-add-repeat-open]");
+  const on = (d) => chip(d)?.getAttribute("aria-pressed") === "true";
+  check(on(today) && on(plus(today, 1)) && on(plus(today, 2)) && chip(plus(today, 1))?.disabled === true, `moving the day keeps the days and adds the new day's, now the locked one`);
+  await p.tap("[data-add-repeat-close]");
 
   // Monthly with no end; then the end date step.
   await p.tap("[data-add-repeat-open]");

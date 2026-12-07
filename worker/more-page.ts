@@ -1,6 +1,7 @@
 /**
  * More (`/app/more`): the phone tab bar's fifth tab (David's card, 2026-12-05). The tab bar holds the four things the
- * family does most; everything else is one tap further, here. On a wide screen the sidebar lists these directly.
+ * family does most; the rest is one tap further, here: Photos and Set up, which leads to every settings page. On a wide screen
+ * the sidebar has Set up directly.
  */
 import type { Env } from "./env";
 import { uploadUrl } from "./home-words";
@@ -13,15 +14,12 @@ function item(href: string, name: string, meta: string): string {
 export function handleMorePage(request: Request, env: Env): Response {
   if (request.method !== "GET") return new Response("Method not allowed", { status: 405, headers: { Allow: "GET" } });
   const photos = uploadUrl(env.PHOTOS_UPLOAD_URL);
+  // One way into each settings page, its row on Set up (David's card, 2026-12-05: "Yes, Set up only"). Photos stays
+  // here because it is not a setting and opens the Pi's own page.
   const body =
     `<ul class="list">` +
-    item("/app/texts/people", "Texts", "Who can text the wall") +
     (photos ? item(photos, "Photos", "Add photos to the wall, home Wi-Fi only") : "") +
-    `</ul><h2 class="sec">Settings</h2><ul class="list">` +
-    item("/app/setup", "Set up and status", "Is everything working") +
-    item("/app/setup/skylight", "Skylight", "Sign-in and where new events go") +
-    item("/app/calendar-links", "Subscribed calendars", "School, team and holiday calendars") +
-    item("/app/setup/home", "Home control", "Nest and Smart Life keys") +
+    item("/app/setup", "Set up", "Status, Skylight, home control, calendars and texts") +
     `</ul>`;
   return renderPage(200, { title: "More", heading: "More", section: "more", body });
 }

@@ -2098,16 +2098,18 @@ export function renderSettings(settings, status, tab) {
       row("Upcoming events", toggle("screensaver.events", s.screensaver.events, "Upcoming events")) +
       (sectionShown(s, "meals") ? row("Meals", toggle("screensaver.meals", s.screensaver.meals !== false, "Meals"), "today's, until their time") : "") +
       row("Start after", stepper("idleSeconds", s.idleSeconds, 60, 3600, 60, `${Math.round(s.idleSeconds / 60)} min`), "with no touch") +
+      `</section>` +
+      // The exception to the screensaver, so it sits with it (David, 2026-12-06); was "Show the calendar" on the Calendar tab.
+      `<section><h2>Keep the calendar up</h2>` +
+      row("Use a schedule", toggle("schedule.enabled", s.schedule.enabled, "Use a schedule"), "the calendar stays up in these times, even untouched") +
+      // Under the Screensaver card, full width, so Weekdays and Weekends sit side by side and the tab fits (David, 2026-12-07).
+      `<div class="set-sub set-days${s.schedule.enabled ? "" : " off"}"><div><h3>Weekdays</h3>${windowList("weekdays", s.schedule.weekdays)}</div><div><h3>Weekends</h3>${windowList("weekends", s.schedule.weekends)}</div></div>` +
       `</section>`,
     calendar:
       `<section><h2>Calendar</h2>` +
       row("Start week on", seg("calendar.weekStart", s.calendar.weekStart, [["sunday", "Sunday"], ["monday", "Monday"], ["today", "Today"]])) +
       row("Dim past events", toggle("calendar.dimPast", s.calendar.dimPast, "Dim past events")) +
       row("Shade weekends", toggle("calendar.shadeWeekends", s.calendar.shadeWeekends, "Shade weekends")) +
-      `</section>` +
-      `<section><h2>Show the calendar</h2>` +
-      row("Use a schedule", toggle("schedule.enabled", s.schedule.enabled, "Use a schedule"), "the calendar stays up in these times, even untouched") +
-      `<div class="set-sub${s.schedule.enabled ? "" : " off"}"><h3>Weekdays</h3>${windowList("weekdays", s.schedule.weekdays)}<h3>Weekends</h3>${windowList("weekends", s.schedule.weekends)}</div>` +
       `</section>`,
     meals:
       `<section><h2>Meals on the calendar</h2>` +
@@ -2145,19 +2147,23 @@ export function renderSettings(settings, status, tab) {
       row("Calendar", `<div class="set-read"><span class="set-fixed">${esc(calendarStatus(week))}</span><button type="button" class="btn set-readnow" data-read-now${status.readingNow ? " disabled" : ""}>${status.readingNow ? "Checking\u2026" : "Check now"}</button></div>`) +
       row("Photos", `<span class="set-fixed">${photoCount(status.photos)}</span>`) +
       row("Settings", `<span class="set-fixed">${status.persistent ? "Kept when the wall restarts" : "Lost when the wall restarts"}</span>`) +
+      // Only where the doorbell service is installed (it answered); a wall without one shows no line for it.
+      (status.doorbell ? row("Doorbell", `<span class="set-fixed">${esc(doorbellStatus(status.doorbell))}</span>`) : "") +
       `</section>`,
     // Its own tab (David, 2026-12-03): on Display it pushed Status off the screen at Large.
     sections:
       `<section><h2>Sections</h2>` +
       SECTIONS.map((x) => row(x.label, toggle(`sections.${x.key}`, sectionShown(s, x.key), x.label), sectionHint[x.key] || "")).join("") +
       row("Texts", toggle("texts", s.texts !== false, "Texts"), "texts sent to the wall's number") +
+      (status.doorbell ? row("Doorbell", toggle("doorbell", s.doorbell !== false, "Doorbell"), "a picture when someone rings") : "") +
       `<p class="set-hint">Off takes a section off the rail and off the rest of the wall. Calendar always shows.</p></section>`,
   };
   const bar =
     `<div class="seg set-tabs" role="tablist">` +
     tabs.map((t) => `<button type="button" class="seg-btn set-tab${t.key === shown ? " on" : ""}" role="tab" data-settings-tab="${t.key}" aria-selected="${t.key === shown}">${t.label}</button>`).join("") +
     `</div>`;
-  return `<div class="settings">${bar}<div class="set-body">${groups[shown]}</div></div>`;
+  // Screensaver is one column: its schedule card sits under it, not beside it (David, 2026-12-07).
+  return `<div class="settings">${bar}<div class="set-body${shown === "screensaver" ? " set-stack" : ""}">${groups[shown]}</div></div>`;
 }
 
 // ----- Adding an event from the screen -----
@@ -2209,13 +2215,14 @@ export function addRequest(values) {
 }
 
 /**
- * The repeat as the server takes it (library 1.29.0): no weekdays (a weekly event repeats on its own day),
- * monthly on the date or the nth weekday, and the end when there is one. Never a count.
+ * The repeat as the server takes it (library 1.32.0): weekly on its days when more than the first day's (one day
+ * is the same rule, sent as before), monthly on the date or the nth weekday, and the end when there is one. Never a count.
  */
 function eventRepeatBody(r) {
   return {
     every: r.every,
     interval: r.interval,
+    ...(r.every === "week" && Array.isArray(r.weekdays) && r.weekdays.length > 1 ? { weekdays: [...r.weekdays] } : {}),
     ...(r.every === "month" ? { monthlyOn: r.monthlyOn === "weekday" ? "weekday" : "date" } : {}),
     ...(typeof r.until === "string" ? { until: r.until } : {}),
   };
@@ -2696,6 +2703,17 @@ export function editRequest(add) {
   return { ok: true, body: { ref: add.edit.ref, ...(add.edit.scope ? { scope: add.edit.scope } : {}), changes } };
 }
 
+/**
+ * A stored series' rule in words for the event sheet, from the event's repeat as the library reads it (1.32.0):
+ * "Every Monday, Wednesday and Friday, until Apr 23, 2027". "Yes" when there is no rule Mantel can read.
+ */
+export function storedEventRepeat(item) {
+  const r = item && item.repeat;
+  if (!r || typeof r !== "object" || typeof item.date !== "string") return "Yes";
+  const words = describeRepeat(r, item.date);
+  return words === "Repeats" ? "Yes" : words;
+}
+
 function eventRows(e, tz) {
   return (
     `<dt>Title</dt><dd class="check-name">${esc(e.title)}</dd><dt>When</dt><dd>${esc(whenText(e, tz))}</dd>` +
@@ -2837,14 +2855,19 @@ export function setMealDay(add, next) {
 }
 
 /**
- * Set an event's day (a step of one, or a pick from the month). A repeat is kept fitting it: the end is
- * refitted, and a weekly repeat moves to the new day's weekday (an event repeats on its own day only).
+ * Set an event's day (a step of one, or a pick from the month). A repeat is kept fitting it, as a meal's: the end
+ * is refitted, and a weekly repeat keeps its days and turns the new day's weekday on (the library refuses a set
+ * without the first day's, 1.32.0).
  */
 export function setEventDay(values, next) {
   if (typeof next !== "string" || !DATE.test(next)) return values;
   const r = values.repeat;
   let repeat = r ? fitEnd(r, next) : null;
-  if (repeat && repeat.every === "week") repeat = { ...repeat, weekdays: [REPEAT_DAYS[dayOfWeek(next)]] };
+  if (repeat && repeat.every === "week") {
+    const code = REPEAT_DAYS[dayOfWeek(next)];
+    const days = Array.isArray(repeat.weekdays) ? repeat.weekdays : [];
+    repeat = { ...repeat, weekdays: REPEAT_DAYS.filter((d) => d === code || days.includes(d)) };
+  }
   return { ...values, date: next, repeat };
 }
 
@@ -2880,6 +2903,24 @@ const andList = (items) => (items.length < 2 ? items.join("") : `${items.slice(0
 const UNIT_WORDS = { day: ["day", "days"], week: ["week", "weeks"], month: ["month", "months"], year: ["year", "years"] };
 
 /**
+ * A weekly rule's days in words, Sunday first: up to three apart in full ("Monday, Wednesday and Friday"); a run
+ * of three or more days in a row as a range, and then every day short ("Mon\u2013Fri", "Sun\u2013Tue and Thu"); four
+ * or more short ("Sun, Tue, Thu and Sat"). Keeps the Repeats box on the add form to a few lines (2026-12-07).
+ */
+function weekdayWords(codes) {
+  const idx = codes.map((d) => REPEAT_DAYS.indexOf(d));
+  const runs = [];
+  for (const i of idx) {
+    const last = runs[runs.length - 1];
+    if (last && last[1] === i - 1) last[1] = i;
+    else runs.push([i, i]);
+  }
+  const short = codes.length >= 4 || runs.some(([a, b]) => b - a >= 2);
+  const name = short ? WEEKDAYS : FULL_DAYS;
+  return runs.flatMap(([a, b]) => (b - a >= 2 ? [`${name[a]}\u2013${name[b]}`] : b > a ? [name[a], name[b]] : [name[a]]));
+}
+
+/**
  * A rule in words, from its first day: "Every Monday and Wednesday", "Every 2 months on the first
  * Monday", "..., until May 31, 2027". A rule Mantel cannot read whole is just "Repeats".
  */
@@ -2890,7 +2931,7 @@ export function describeRepeat(rule, date) {
   const every = n > 1 ? `Every ${n} ${unit}` : `Every ${unit}`;
   let text;
   if (rule.every === "week") {
-    const days = (Array.isArray(rule.weekdays) ? rule.weekdays : []).filter((d) => REPEAT_DAYS.includes(d)).map((d) => FULL_DAYS[REPEAT_DAYS.indexOf(d)]);
+    const days = weekdayWords(REPEAT_DAYS.filter((d) => (Array.isArray(rule.weekdays) ? rule.weekdays : []).includes(d)));
     if (!days.length) return "Repeats";
     text = n > 1 ? `${every} on ${andList(days)}` : `Every ${andList(days)}`;
   } else if (rule.every === "month") {
@@ -2991,11 +3032,8 @@ function repeatStep(a, p = "meal") {
       `<div class="add-row"><div class="add-part"><span class="field-label">Every</span><div class="stepper"><button type="button" data-${p}-interval-step="-1" aria-label="Fewer">&minus;</button>` +
       `<span class="step-value" data-${p}-interval="${r.interval}">${r.interval} ${unit}</span><button type="button" data-${p}-interval-step="1" aria-label="More">+</button></div></div>` +
       `<div class="add-part"><span class="field-label">&nbsp;</span><div class="seg" role="group" aria-label="Every">${units}</div></div></div>`;
-    // An event repeats weekly on its own day only (library 1.29.0): the day is said, not chosen. To repeat
-    // on more days, add another event (David, 2026-11-28).
-    if (r.every === "week" && p === "add") {
-      body += `<div class="add-part"><span class="field-label">On</span><span class="sheet-note">${esc(FULL_DAYS[dayOfWeek(v.date)])}, the day it starts. For more days, add another event.</span></div>`;
-    } else if (r.every === "week") {
+    // Weekly on any days, the first day's always on (meals since 1.28.0, events since library 1.32.0).
+    if (r.every === "week") {
       const first = REPEAT_DAYS[dayOfWeek(v.date)];
       const chips = REPEAT_DAYS.map(
         (d, i) => `<button type="button" class="chip" data-${p}-repeat-day="${d}" aria-pressed="${r.weekdays.includes(d)}"${d === first ? " disabled" : ""}>${WEEKDAYS[i]}</button>`,
@@ -3496,7 +3534,7 @@ export function renderDay(day, tz) {
   }
   return (
     `<div class="sheet sheet-small">${head(title, true)}${error}<dl class="check">${eventRows(item, tz)}` +
-    (item.recurring ? `<dt>Repeats</dt><dd>Yes</dd>` : "") + `</dl>` +
+    (item.recurring ? `<dt>Repeats</dt><dd>${esc(storedEventRepeat(item))}</dd>` : "") + `</dl>` +
     (item.editable
       ? `<div class="sheet-actions"><button type="button" class="btn" data-day-act="delete"${day.busy ? " disabled" : ""}>Delete</button>` +
         `<button type="button" class="btn btn-primary" data-day-act="edit"${day.busy ? " disabled" : ""}>Edit</button></div>`
@@ -4158,13 +4196,16 @@ const paperStyle = (from, profiles) => { const c = noteColors(from, profiles); r
 /** The cards over the slideshow: no controls (the first touch there only wakes the wall). */
 export function renderNotesShow(notes, now, side = "left", profiles = []) {
   // Five top left; when more came today, up to five more top right, and only then "+N more" (David, 2026-12-04:
-  // "On the left and right side if too many show up", "up to 5 messages on both sides").
+  // "On the left and right side if too many show up", "up to 5 messages on both sides"). Each has a small x that
+  // closes it right there; a tap anywhere else still wakes the wall (David, 2026-12-06: "why cant i close a message
+  // from the screensaver?").
   const list = notesToday(notes, now);
   const from = side === "right" ? NOTES_SHOW_SIDE : 0;
   return (
     list
       .slice(from, from + NOTES_SHOW_SIDE)
-      .map((n) => `<div class="note${now - n.at < NOTE_BIG_MS ? " note-big" : ""}" data-note-id="${esc(n.id)}"${paperStyle(n.from, profiles)}><div class="note-head"><span class="note-from">${esc(n.from)}</span></div><div class="note-text">${noteWords(n.text)}</div></div>`)
+      .map((n) => `<div class="note${now - n.at < NOTE_BIG_MS ? " note-big" : ""}" data-note-id="${esc(n.id)}"${paperStyle(n.from, profiles)}><div class="note-head"><span class="note-from">${esc(n.from)}</span></div><div class="note-text">${noteWords(n.text)}</div>` +
+        `<button type="button" class="note-x" data-note-dismiss="${esc(n.id)}" aria-label="Remove the text from ${esc(n.from)}"><span aria-hidden="true">\u00d7</span></button></div>`)
       .join("") + (side === "right" ? moreNote(list.length - 2 * NOTES_SHOW_SIDE) : "")
   );
 }
@@ -4193,3 +4234,63 @@ export function renderNotesStack(notes, now, profiles = []) {
   );
 }
 
+
+// The doorbell (src/ring.ts, src/ring-cli.ts; David, 2026-12-06). The `mantel-ring` service on the Pi answers
+// /ding on 127.0.0.1; a ring opens this sheet over whatever is on the wall, and it closes on Close or by itself.
+
+/** How long a ring stays on the wall (David's card, 2026-12-06: "Build as designed", 2 minutes). */
+export const DING_SHOW_MS = 2 * 60_000;
+
+/**
+ * The ring to show from the service's answer, or null. `seen` is the id of the last ring shown (or closed): a ring is
+ * shown once, never again after Close. A ring older than DING_SHOW_MS is not shown (a page loaded later, or a clock
+ * that jumped). Anything malformed is null.
+ */
+export function dingToShow(answer, seen, now) {
+  const d = answer && typeof answer === "object" ? answer.ding : null;
+  if (!d || typeof d !== "object") return null;
+  if (typeof d.id !== "string" || !/^[0-9a-f]{16}$/.test(d.id) || d.id === seen) return null;
+  if (typeof d.at !== "number" || !Number.isFinite(d.at)) return null;
+  const age = now - d.at;
+  if (age < -60_000 || age > DING_SHOW_MS) return null;
+  const picture = d.picture === "ready" || d.picture === "none" ? d.picture : "waiting";
+  return { id: d.id, at: d.at, name: typeof d.name === "string" && d.name ? d.name : "Doorbell", picture };
+}
+
+/** True while a ring on screen should still show. */
+export function dingStillUp(ding, now) {
+  return Boolean(ding) && now - ding.at < DING_SHOW_MS;
+}
+
+/** "4:12 PM" in the wall's zone. */
+export function dingTime(at, tz) {
+  const opts = { hour: "numeric", minute: "2-digit", hour12: true };
+  try {
+    return new Intl.DateTimeFormat("en-US", { ...opts, timeZone: tz || undefined }).format(new Date(at));
+  } catch {
+    return new Intl.DateTimeFormat("en-US", opts).format(new Date(at));
+  }
+}
+
+/**
+ * "Someone's at the door": the doorbell's name and the time it rang, the picture (only one taken at or after the ring;
+ * the service refuses older ones), and Close. It writes nothing, so it has no main action. `pictureUrl` is the
+ * service's address for this ring's picture.
+ */
+export function renderDoorbell(ding, tz, pictureUrl) {
+  const head = `<header class="sheet-head"><h2>Someone's at the door</h2><button type="button" class="btn" data-ding="close">Close</button></header>`;
+  const when = `<p class="ding-when">${esc(ding.name)} · ${esc(dingTime(ding.at, tz))}</p>`;
+  const body = ding.picture === "ready" && typeof pictureUrl === "string"
+    ? `<div class="ding-pic"><img src="${esc(pictureUrl)}" alt="The doorbell's picture from ${esc(dingTime(ding.at, tz))}"></div>`
+    : `<div class="ding-pic ding-nopic"><p class="sheet-note">${ding.picture === "none" ? "No picture from the doorbell." : "Getting the picture…"}</p></div>`;
+  return `<div class="sheet ding-sheet" role="dialog" aria-label="Someone's at the door">${head}${when}${body}</div>`;
+}
+
+/** Settings > Display > Status: the doorbell's line. `answer` is the service's /ding answer, or null when it did not answer. */
+export function doorbellStatus(answer) {
+  const s = answer && typeof answer === "object" ? answer.state : null;
+  if (s === "ok") return "Working";
+  if (s === "signed_out") return "Signed out: sign in again on the Pi";
+  if (s === "unavailable") return "Can't reach Ring right now";
+  return "Not set up";
+}

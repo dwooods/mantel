@@ -32,16 +32,20 @@ export interface NewEvent {
 }
 
 /**
- * A repeat from the wall (library 1.29.0): Skylight's units, every N. Weekly repeats on the first day's
- * weekday only, so there are no weekdays. The end (David, 2026-11-24): daily and weekly end on a date at
+ * A repeat from the wall (library 1.32.0): Skylight's units, every N. Weekly may name several weekdays,
+ * Sunday first, the first day's among them (the library checks that). The end (David, 2026-11-24): daily and weekly end on a date at
  * most a year after the first day; monthly may have an end or none; yearly has none. Never a count.
  */
 export interface EventRepeat {
   every: "day" | "week" | "month" | "year";
   interval: number;
+  weekdays?: EventWeekday[];
   monthlyOn?: "date" | "weekday";
   until?: string;
 }
+
+const EVENT_WEEKDAYS = ["SU", "MO", "TU", "WE", "TH", "FR", "SA"] as const;
+export type EventWeekday = (typeof EVENT_WEEKDAYS)[number];
 
 /** A series as a preview shows it: the library's first dates, its last date (null: no end), and the months or years it skips. */
 export interface EventSeries {
@@ -161,13 +165,19 @@ export function checkEventRepeat(value: unknown, date: string): EventRepeat | nu
   const o = value as Record<string, unknown>;
   const every = o.every;
   if (typeof every !== "string" || !REPEAT_UNITS.has(every)) return null;
-  const allowed = new Set(["every", "interval", "until", ...(every === "month" ? ["monthlyOn"] : [])]);
+  const allowed = new Set(["every", "interval", "until", ...(every === "week" ? ["weekdays"] : []), ...(every === "month" ? ["monthlyOn"] : [])]);
   if (Object.keys(o).some((k) => !allowed.has(k))) return null;
   const interval = o.interval;
   if (typeof interval !== "number" || !Number.isInteger(interval) || interval < 1 || interval > 99) return null;
   // Yearly takes no end; monthly may leave it out; daily and weekly must have one.
   if (every === "year" ? "until" in o : !("until" in o) && every !== "month") return null;
   const out: EventRepeat = { every: every as EventRepeat["every"], interval };
+  if (o.weekdays !== undefined) {
+    const w = o.weekdays;
+    if (!Array.isArray(w) || w.length === 0 || w.length > 7 || new Set(w).size !== w.length) return null;
+    if (w.some((d) => !(EVENT_WEEKDAYS as readonly unknown[]).includes(d))) return null;
+    out.weekdays = w as EventWeekday[];
+  }
   if ("until" in o) {
     const until = o.until;
     // A real day: Date.parse would roll Nov 31 into Dec 1, so the day must read back as itself.

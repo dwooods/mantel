@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Do the add-meal and add-event forms (and the Home, Wi-Fi, phone-upload and USB sheets) fit the wall's screen? Renders the real form (public/panel-render.mjs with the
+// Do the add-meal and add-event forms (and the Home, Wi-Fi, phone-upload, USB and doorbell sheets, and Settings > Screensaver) fit the wall's screen? Renders the real form (public/panel-render.mjs with the
 // real CSS) in Chrome at 1920x1080 for every text size, with and without a repeat, with the keyboard up
 // and put away, and with 4 and 12 people. A case fails if the sheet is taller than the screen, if its
 // content needs scrolling, if Preview is below the screen, or if the Repeats box cuts its rule off.
@@ -119,7 +119,7 @@ for (const [size, ts] of [["small", 1.75], ["medium", 2], ["large", 2.3]]) for (
 // With the calendar choice (2026-11-23): four calendars and every note at once (default gone, same names, No calendar picked).
 // With Repeats beside For (2026-11-28): no repeat, and the longest one-line rule an event can have
 // (every 2 weeks, ending on a long date), whose box must show its whole rule.
-for (const [size, ts] of [["small", 1.75], ["medium", 2], ["large", 2.3]]) for (const people of [few, many]) for (const calendars of [false, true]) for (const repeat of [false, true]) {
+for (const [size, ts] of [["small", 1.75], ["medium", 2], ["large", 2.3]]) for (const people of [few, many]) for (const calendars of [false, true]) for (const repeat of [false, true, "three", "seven", "apart"]) {
   const r = await tab.evaluate(async ({ ts, people, calendars, repeat }) => {
     const R = await import("/panel-render.mjs");
     document.getElementById("panel").style.setProperty("--ts", String(ts));
@@ -137,6 +137,10 @@ for (const [size, ts] of [["small", 1.75], ["medium", 2], ["large", 2.3]]) for (
     if (repeat) {
       add.values = R.setEventDay(add.values, "2027-03-03");
       add.values = R.setRepeatEnd(R.stepRepeatInterval(R.setRepeatUnit(add.values, "week"), 1), "2027-09-29");
+      // Several days (library 1.32.0), every 2 weeks: three apart (full names), all seven (a range), and four
+      // apart, the longest the days can read ("Sun, Tue, Wed and Fri").
+      const more = repeat === "three" ? ["MO", "FR"] : repeat === "seven" ? ["SU", "MO", "TU", "TH", "FR", "SA"] : repeat === "apart" ? ["SU", "TU", "FR"] : [];
+      for (const d of more) add.values = R.toggleRepeatDay(add.values, d);
     }
     host.innerHTML = R.renderAdd(add, "America/Los_Angeles", people);
     await document.fonts.ready;
@@ -150,8 +154,8 @@ for (const [size, ts] of [["small", 1.75], ["medium", 2], ["large", 2.3]]) for (
   // The keys may shrink to make room, but never under the 48 px touch target (2026-11-25).
   const fits = !r.clipped && r.top >= 0 && r.bottom <= r.vh && r.over <= 0 && r.end <= r.bottom && r.key >= 48;
   if (!fits) bad++;
-  console.log(`${fits ? "fits" : "FAIL"}  ${size.padEnd(6)} event add ${calendars ? "+ calendars" : "           "} ${String(people.length).padStart(2)} people ${repeat ? "+ repeat" : "        "}  sheet ${r.top}-${r.bottom} of ${r.vh}, over ${r.over}, last button ends ${r.end}, keys ${r.key} px${r.clipped ? ", rule cut off" : ""}`);
-  if (shots && size === "large" && people === many && calendars && repeat) await tab.screenshot({ path: path.join(shots, "large-event-add-repeat.png") });
+  console.log(`${fits ? "fits" : "FAIL"}  ${size.padEnd(6)} event add ${calendars ? "+ calendars" : "           "} ${String(people.length).padStart(2)} people ${repeat === "three" ? "+ 3 days" : repeat === "seven" ? "+ 7 days" : repeat === "apart" ? "+ 4 apart" : repeat ? "+ repeat" : "        "}  sheet ${r.top}-${r.bottom} of ${r.vh}, over ${r.over}, last button ends ${r.end}, keys ${r.key} px${r.clipped ? ", rule cut off" : ""}`);
+  if (shots && size === "large" && people === many && calendars && repeat) await tab.screenshot({ path: path.join(shots, `large-event-add-repeat${repeat === true ? "" : `-${repeat}`}.png`) });
 }
 // An event's Repeats step (2026-11-28): every unit, at each size.
 for (const [size, ts] of [["small", 1.75], ["medium", 2], ["large", 2.3]]) for (const unit of ["week", "month", "year", "day", "off", "until"]) {
@@ -163,6 +167,8 @@ for (const [size, ts] of [["small", 1.75], ["medium", 2], ["large", 2.3]]) for (
     add.repeatOpen = true;
     if (unit === "until") { add.values = R.setRepeatUnit(add.values, "day"); add.untilMonth = "2027-03"; }
     else if (unit !== "off") add.values = R.setRepeatUnit(add.values, unit);
+    // The weekly step with several days on and every 2 weeks (library 1.32.0).
+    if (unit === "week") { add.values = R.toggleRepeatDay(R.toggleRepeatDay(add.values, "MO"), "FR"); add.values = R.stepRepeatInterval(add.values, 1); }
     if (unit === "month") add.values = R.setRepeatNoEnd(add.values, true);
     const host = document.getElementById("sheet");
     host.innerHTML = R.renderAdd(add, "America/Los_Angeles", []);
@@ -421,6 +427,80 @@ for (const [size, ts] of [["small", 1.75], ["medium", 2], ["large", 2.3]]) for (
   const fits = r.lines === 1 && r.titleGap >= r.need && (r.btnGap === null || r.btnGap >= r.need);
   if (!fits) bad++;
   console.log(`${fits ? "fits" : "FAIL"}  ${size.padEnd(6)} head ${which.padEnd(13)}  title lines ${r.lines}, title to button ${r.titleGap} px, between buttons ${r.btnGap ?? "-"} px (need ${r.need})`);
+}
+
+// The doorbell (2026-12-06): the longest name the service passes (40 characters), the picture wide (16:9) and square
+// (some doorbells), waiting and none. On screen, never scrolling, Close at least 48 px, the title on one line, the
+// picture whole inside the sheet and at least half the screen tall, and the sheet the same size before and after.
+for (const [size, ts] of [["small", 1.75], ["medium", 2], ["large", 2.3]]) {
+  const sizes = [];
+  for (const which of ["waiting", "wide", "square", "none"]) {
+    const r = await tab.evaluate(async ({ ts, which }) => {
+      const R = await import("/panel-render.mjs");
+      document.getElementById("panel").style.setProperty("--ts", String(ts));
+      const host = document.getElementById("sheet");
+      const [w, h] = which === "square" ? [1440, 1440] : [1920, 1080];
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><rect width="100%" height="100%" fill="#6b7a8f"/><circle cx="50%" cy="45%" r="18%" fill="#c9b18f"/></svg>`;
+      const url = "data:image/svg+xml," + encodeURIComponent(svg);
+      const picture = which === "wide" || which === "square" ? "ready" : which;
+      host.innerHTML = R.renderDoorbell({ id: "0123456789abcdef", at: Date.UTC(2026, 11, 6, 23, 59), name: "W".repeat(40), picture }, "America/Los_Angeles", url);
+      const img = host.querySelector("img");
+      if (img && !img.complete) await new Promise((r) => { img.onload = r; img.onerror = r; });
+      await document.fonts.ready;
+      const s = host.querySelector(".sheet");
+      const box = s.getBoundingClientRect();
+      const when = s.querySelector(".ding-when").getBoundingClientRect();
+      const pic = (img || s.querySelector(".ding-pic")).getBoundingClientRect();
+      const close = s.querySelector('[data-ding="close"]').getBoundingClientRect();
+      const h2 = s.querySelector(".sheet-head h2");
+      const range = document.createRange(); range.selectNodeContents(h2);
+      const lines = new Set([...range.getClientRects()].map((x) => Math.round(x.top))).size;
+      return { top: Math.round(box.top), bottom: Math.round(box.bottom), w: Math.round(box.width), h: Math.round(box.height), over: s.scrollHeight - s.clientHeight, vh: innerHeight,
+        whenRight: Math.round(when.right), boxRight: Math.round(box.right),
+        pic: { top: Math.round(pic.top), bottom: Math.round(pic.bottom), left: Math.round(pic.left), right: Math.round(pic.right), h: Math.round(pic.height) },
+        closeH: Math.round(close.height), lines };
+    }, { ts, which });
+    sizes.push(`${r.w}x${r.h}`);
+    const picOk = r.pic.top >= r.top && r.pic.bottom <= r.bottom && r.pic.left >= 0 && r.pic.right <= r.boxRight && (which === "waiting" || which === "none" || r.pic.h >= r.vh / 2);
+    const fits = r.top >= 0 && r.bottom <= r.vh && r.over <= 0 && r.closeH >= 48 && r.lines === 1 && r.whenRight <= r.boxRight && picOk;
+    if (!fits) bad++;
+    if (shots) await tab.screenshot({ path: path.join(shots, `doorbell-${size}-${which}.png`) });
+    console.log(`${fits ? "fits" : "FAIL"}  ${size.padEnd(6)} doorbell ${which.padEnd(7)}  sheet ${r.top}-${r.bottom} of ${r.vh}, over ${r.over}, picture ${r.pic.top}-${r.pic.bottom} (${r.pic.h} px), Close ${r.closeH} px, title lines ${r.lines}`);
+  }
+  const same = new Set(sizes).size === 1;
+  if (!same) bad++;
+  console.log(`${same ? "fits" : "FAIL"}  ${size.padEnd(6)} doorbell keeps its size when the picture comes (${[...new Set(sizes)].join(", ")})`);
+}
+
+// Settings > Screensaver (David, 2026-12-07): the schedule card stacks under the Screensaver card, full width, and the
+// tab fits without scrolling at every size with two times a day-group (the family's real schedule). Rendered with the real
+// rail and header around it. More times than that may still scroll at Medium and Large, as they did beside it.
+for (const [size, ts] of [["small", 1.75], ["medium", 2], ["large", 2.3]]) for (const times of [1, 2]) {
+  const r = await tab.evaluate(async ({ ts, size, times }) => {
+    const R = await import("/panel-render.mjs");
+    const panel = document.getElementById("panel");
+    panel.style.setProperty("--ts", String(ts)); panel.dataset.text = size;
+    const main = document.getElementById("pmain");
+    const rail = document.createElement("nav"); rail.id = "rail"; rail.style.height = "100%"; panel.insertBefore(rail, main);
+    const win = Array.from({ length: times }, (_, i) => ({ from: 360 + i * 540, to: 510 + i * 540 }));
+    const s = { screensaver: { weather: true, clock: true, events: true, meals: true }, schedule: { enabled: true, weekdays: win, weekends: win },
+      sleep: { enabled: true, from: 1200, to: 420 }, idleSeconds: 180, slideshow: { order: "shuffle", fit: "fit", blur: true, seconds: 10 },
+      calendar: { weekStart: "sunday", dimPast: true, shadeWeekends: false, view: "week" }, calendarMeals: { breakfast: false, lunch: false, dinner: true, snack: false },
+      mealTimes: {}, textSize: size, themes: true, sections: { meals: true, weather: true, photos: true, house: true, apps: true } };
+    main.innerHTML = `<header id="phead"><div id="pdate">Wed, Dec 30</div><div id="ptime">10:33 AM</div></header><div id="pview">` +
+      R.renderSettings(s, { week: {}, photos: 3, persistent: true, readingNow: false, wifi: { current: "Home" }, doorbell: null }, "screensaver") + `</div>`;
+    await document.fonts.ready;
+    const v = document.getElementById("pview");
+    const secs = [...v.querySelectorAll("section")].map((e) => e.getBoundingClientRect());
+    const out = { over: v.scrollHeight - v.clientHeight, bottom: Math.round(secs[secs.length - 1].bottom), vh: innerHeight,
+      stacked: secs.length === 2 && secs[1].top >= secs[0].bottom && Math.round(secs[1].left) === Math.round(secs[0].left) };
+    main.innerHTML = ""; rail.remove();
+    return out;
+  }, { ts, size, times });
+  const fits = r.over <= 0 && r.bottom <= r.vh && r.stacked;
+  if (!fits) bad++;
+  if (shots) await tab.screenshot({ path: path.join(shots, `settings-screensaver-${size}-${times}.png`) });
+  console.log(`${fits ? "fits" : "FAIL"}  ${size.padEnd(6)} settings screensaver, ${times} time(s) each  bottom ${r.bottom} of ${r.vh}, over ${r.over}, stacked ${r.stacked}`);
 }
 
 await browser.close();

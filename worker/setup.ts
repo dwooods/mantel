@@ -1,5 +1,7 @@
 /**
- * The Skylight sign-in page: /app/setup/skylight.
+ * The Skylight sign-in page: /app/setup/skylight, and the new-events default: /app/setup/new-events (its own row on
+ * Set up since David's card, 2026-12-05: "Own row on Set up"; it is Mantel's setting for its add forms, not part of
+ * signing in).
  *
  * Flow: the person opens this page (behind Cloudflare Access, which index.ts checks first),
  * starts a sign-in, signs in at Skylight in their browser, then pastes the address Skylight
@@ -13,7 +15,8 @@
  * - The page is static HTML with no script; a strict CSP keeps it that way. Referrer-Policy is
  *   same-origin (nothing goes to other sites; the outbound link also has noreferrer).
  */
-import { escape, renderPage } from "./page-shell";
+import { escape, renderPage, statusLine } from "./page-shell";
+import { skylightRows } from "./setup-status";
 import type { Env } from "./env";
 import { sessionFor } from "./session";
 
@@ -21,10 +24,15 @@ const MAX_BODY = 4096;
 
 
 // The same look as the phone's Add event page (worker/page-style.ts): David, 2026-12-02, "are you fixing this one as well".
-const PAGE_EXTRA = `ol{padding-left:1.3rem}.status{display:flex;align-items:center;gap:.5em;font-weight:700;margin:.2rem 0 .2rem}.status::before{content:"";width:.7em;height:.7em;border-radius:50%;background:var(--status,var(--soft))}.status.ok{--status:var(--accent)}.status.warn{--status:var(--bad)}main>h2{margin-top:1.8rem}li{margin:.4rem 0}code{font-size:.9em;overflow-wrap:anywhere}main a:not(.btn):not(.item){color:var(--accent);font-weight:700}`;
+export const SETUP_EXTRA = `ol{padding-left:1.3rem}main>h2{margin-top:1.8rem}li{margin:.4rem 0}code{font-size:.9em;overflow-wrap:anywhere}main a:not(.btn):not(.item){color:var(--accent);font-weight:700}`;
 
 function page(status: number, body: string): Response {
-  return renderPage(status, { title: "Skylight", heading: "Skylight", section: "setup", body, style: PAGE_EXTRA });
+  return renderPage(status, { title: "Skylight", heading: "Skylight", section: "setup", body, style: SETUP_EXTRA });
+}
+
+const NEW_EVENTS = "/app/setup/new-events";
+function newEventsPage(status: number, body: string): Response {
+  return renderPage(status, { title: "New events go to", heading: "New events go to", section: "setup", body, style: SETUP_EXTRA });
 }
 
 const MESSAGES: Record<string, string> = {
@@ -36,22 +44,26 @@ const MESSAGES: Record<string, string> = {
   store_failed: "The sign-in could not be saved. Start again.",
 };
 
-function statusBlock(signedIn: boolean, expired: boolean): string {
-  if (!signedIn) return `<p class="status warn">Signed out</p><p>Mantel has no Skylight sign-in.</p>`;
-  return expired
-    ? `<p class="status warn">Signed in, token expired</p><p class="note">It refreshes itself on the next read; sign in again only if reads fail.</p>`
-    : `<p class="status ok">Signed in</p>`;
+/**
+ * The same live check and the same words as Set up (rubric re-score 2026-12-05): "Working" only after a real read of
+ * today's calendar, never from the saved sign-in alone. An expired token refreshes itself on that read.
+ */
+async function statusBlock(env: Env): Promise<string> {
+  const row = (await skylightRows(env, Date.now())).find((r) => r.name === "Skylight");
+  if (!row) return "";
+  const words = row.words.startsWith("Signed out") ? "Signed out. Sign in below." : row.words;
+  return statusLine(row.level, words);
 }
 
 const startForm = (again: boolean) =>
   `<div class="card"><h2>${again ? "Sign in again" : "Sign in"}</h2><p>${again ? "Only needed if Mantel says it is signed out, or reads keep failing. " : ""}Do this in a desktop browser, in two tabs of the same browser. It takes a few minutes${again ? "." : " and you only need to do it once."}</p>` +
-  `<form method="post" action="/app/setup/skylight/begin"><button type="submit" class="btn">Start sign-in</button></form></div>`;
+  `<form method="post" action="/app/setup/skylight/begin"><button type="submit" class="btn">Start Sign-in</button></form></div>`;
 
 const pasteForm = (loginUrl: string) =>
   `<p>Use a desktop browser. The Skylight phone app is not involved. This page and the Skylight page are both web pages; keep them in two tabs of the same browser.</p>` +
   `<ol><li><a href="${escape(loginUrl)}" target="_blank" rel="noopener noreferrer">Open Skylight and sign in</a> (opens a new tab). Sign in with the account you use for Skylight.</li>` +
   `<li>Skylight then loads a page at an address starting <code>https://ourskylight.com/welcome?code=</code>. If you were already signed in to Skylight in this browser it may skip the sign-in screen, and it may move on to its main page so fast that the address bar no longer shows it. If the address bar still shows it, click it, select all and copy. If not, open your browser history (Cmd-Y on a Mac, Ctrl-H on Windows), search for <code>welcome?code</code>, and right-click the newest Skylight entry, dated today and at the top of the list. Choose Copy link address. Older entries are earlier, used sign-ins and will not work.</li><li>Come back to this tab, paste into the field below (it is hidden as dots), and press Finish sign-in.</li></ol>` +
-  `<form method="post" action="/app/setup/skylight/complete" autocomplete="off"><div class="card"><label class="field" for="redirect"><span class="field-label">Address</span></label><input type="password" id="redirect" name="redirect" autocomplete="off" required></div><button type="submit" class="btn main">Finish sign-in</button></form>` +
+  `<form method="post" action="/app/setup/skylight/complete" autocomplete="off"><div class="card"><label class="field" for="redirect"><span class="field-label">Address</span></label><input type="password" id="redirect" name="redirect" autocomplete="off" required></div><button type="submit" class="btn main">Finish Sign-in</button></form>` +
   `<p class="note">The address works once and expires 10 minutes after you pressed Start sign-in. If you cannot find the address, or anything fails, press Start sign-in again for a fresh one.</p>`;
 
 function sameOrigin(request: Request): boolean {
@@ -83,10 +95,10 @@ async function defaultForm(stub: NonNullable<ReturnType<typeof sessionFor>>, mes
     const sky = choices.some((c) => c.kind === "skylight");
     return (
       (message ? `<p class="done">${escape(message)}</p>` : "") +
-      `<h2>New events go to</h2><p>Add forms on the wall and the phone open on this calendar; you can still pick another when adding. Calendars you add in Skylight show up here by themselves.</p>${state}` +
+      `<p>Mantel's add forms, on the wall and on the phone, open on this calendar. You can still pick another when adding. The Skylight app doesn't use this setting. Calendars you add in Skylight show up here by themselves.</p>${state}` +
       (sameLabels ? `<p class="note">Two calendars have the same name, so their rows look alike. Rename one in the Skylight app.</p>` : "") +
-      `<form method="post" action="/app/setup/skylight/default"><div class="card"><fieldset><legend class="field-label">${defaultState === "set" ? `Saved: ${escape(choices.find((c) => c.key === defaultKey)?.label ?? "")}. To change it, tap another, then Save default.` : "Pick one, then Save default."}</legend><div class="chips">${rows}</div>` +
-      `${sky ? `<p class="note">No calendar: the event is kept in Skylight only and is not copied to Google.</p>` : ""}</fieldset></div><button type="submit" class="btn main">Save default</button></form>`
+      `<form method="post" action="${NEW_EVENTS}"><div class="card"><fieldset><legend class="field-label">${defaultState === "set" ? `Saved: ${escape(choices.find((c) => c.key === defaultKey)?.label ?? "")}. To change it, tap another, then Save default.` : "Pick one, then Save default."}</legend><div class="chips">${rows}</div>` +
+      `${sky ? `<p class="note">No calendar: the event is kept in Skylight only and is not copied to Google.</p>` : ""}</fieldset></div><button type="submit" class="btn main">Save Default</button></form>`
     );
   } catch {
     return "";
@@ -95,7 +107,7 @@ async function defaultForm(stub: NonNullable<ReturnType<typeof sessionFor>>, mes
 
 export async function handleSetup(request: Request, env: Env, pathname: string): Promise<Response> {
   const route = pathname.slice("/app/setup/skylight".length);
-  const allowed = route === "" ? "GET" : route === "/begin" || route === "/complete" || route === "/default" ? "POST" : null;
+  const allowed = route === "" ? "GET" : route === "/begin" || route === "/complete" ? "POST" : null;
   if (allowed === null) return new Response("Not found", { status: 404, headers: { "Cache-Control": "no-store" } });
   if (request.method !== allowed) return new Response("Method not allowed", { status: 405, headers: { "Cache-Control": "no-store", Allow: allowed } });
 
@@ -105,19 +117,7 @@ export async function handleSetup(request: Request, env: Env, pathname: string):
 
   if (route === "") {
     const status = await stub.status();
-    return page(200, statusBlock(status.signedIn, status.expired) + (status.signedIn ? await defaultForm(stub) : "") + startForm(status.signedIn));
-  }
-
-  if (route === "/default") {
-    // The key is read from the body only, size-capped, never echoed. Skylight is asked again before it is stored.
-    let key: string | null = null;
-    if ((request.headers.get("Content-Type") ?? "").startsWith("application/x-www-form-urlencoded")) {
-      const text = await request.text();
-      if (text.length <= MAX_BODY) key = new URLSearchParams(text).get("calendar");
-    }
-    const saved = key === null || key === "" ? null : await stub.setDefaultCalendar(key);
-    const code = saved === null ? "unknown_calendar" : saved.ok ? "saved" : saved.error.code === "unknown_calendar" ? "unknown_calendar" : "unreadable";
-    return page(code === "saved" ? 200 : code === "unknown_calendar" ? 409 : 503, (await defaultForm(stub, SAVED[code])) || `<p>${escape(SAVED[code]!)}</p>`);
+    return page(200, (await statusBlock(env)) + startForm(status.signedIn));
   }
 
   if (route === "/begin") {
@@ -136,5 +136,51 @@ export async function handleSetup(request: Request, env: Env, pathname: string):
   if (!redirect) return page(400, `<p>${escape(MESSAGES.bad_redirect_url!)}</p>` + startForm(false));
   const done = await stub.completeLogin(redirect);
   if (!done.ok) return page(400, `<p>${escape(MESSAGES[done.error.code] ?? "Sign-in failed. Start again.")}</p>` + startForm(false));
-  return page(200, `<p class="done">Signed in.</p><p>Mantel can now read Skylight.</p>`);
+  return page(200, `<p class="done">Signed in.</p><p>Mantel can now read Skylight.</p><a class="btn main" href="/app/setup">See Set up</a>`);
+}
+
+/** The sign-in, as Set up's Skylight tab shows it; the status line is in Set up's Status above it. */
+export async function skylightPanel(env: Env): Promise<string> {
+  const stub = sessionFor(env);
+  if (!stub) return "<p>Skylight is not configured for this Worker (frame id missing).</p>";
+  try {
+    return startForm((await stub.status()).signedIn);
+  } catch {
+    return startForm(false);
+  }
+}
+
+/** The new-events default, as Set up's Calendars tab shows it. Empty when Skylight can't be asked. */
+export async function newEventsPanel(env: Env): Promise<string> {
+  const stub = sessionFor(env);
+  if (!stub) return "";
+  try {
+    if (!(await stub.status()).signedIn) return `<p class="note">Sign in to Skylight first (the Skylight tab) to pick where new events go.</p>`;
+    return (await defaultForm(stub)) || `<p class="error">Skylight's calendars couldn't be read right now.</p>`;
+  } catch {
+    return "";
+  }
+}
+
+/** The default calendar for Mantel's add forms: GET shows the choices, POST saves one (Origin-checked, key only). */
+export async function handleNewEvents(request: Request, env: Env): Promise<Response> {
+  const allowed = ["GET", "POST"];
+  if (!allowed.includes(request.method)) return new Response("Method not allowed", { status: 405, headers: { "Cache-Control": "no-store", Allow: allowed.join(", ") } });
+  const stub = sessionFor(env);
+  if (!stub) return newEventsPage(503, "<p>Skylight is not configured for this Worker (frame id missing).</p>");
+  if (request.method === "POST" && !sameOrigin(request)) return newEventsPage(403, "<p>Request refused.</p>");
+  if (request.method === "GET") {
+    const status = await stub.status();
+    if (!status.signedIn) return newEventsPage(200, `<p>Mantel isn't signed in to Skylight, so it can't list the calendars.</p><a class="btn main" href="/app/setup?tab=skylight">Sign In</a>`);
+    return newEventsPage(200, (await defaultForm(stub)) || `<p class="error">Skylight's calendars couldn't be read right now.</p><a class="btn" href="${NEW_EVENTS}">Try Again</a>`);
+  }
+  // The key is read from the body only, size-capped, never echoed. Skylight is asked again before it is stored.
+  let key: string | null = null;
+  if ((request.headers.get("Content-Type") ?? "").startsWith("application/x-www-form-urlencoded")) {
+    const text = await request.text();
+    if (text.length <= MAX_BODY) key = new URLSearchParams(text).get("calendar");
+  }
+  const saved = key === null || key === "" ? null : await stub.setDefaultCalendar(key);
+  const code = saved === null ? "unknown_calendar" : saved.ok ? "saved" : saved.error.code === "unknown_calendar" ? "unknown_calendar" : "unreadable";
+  return newEventsPage(code === "saved" ? 200 : code === "unknown_calendar" ? 409 : 503, (await defaultForm(stub, SAVED[code])) || `<p>${escape(SAVED[code]!)}</p>`);
 }

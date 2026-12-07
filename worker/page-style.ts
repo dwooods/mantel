@@ -40,16 +40,20 @@ export const PAGE_STYLE =
   `form:has(input[name=allDay][value=on]:checked) .times{display:none}` +
   // No calendar's note shows only while No calendar is picked (2026-11-28); without :has() it shows always.
   `.cal-note{margin:.4rem 0 0}.chips:not(:has(input[data-kind=skylight]:checked))+.cal-note{display:none}` +
-  `.btn{display:flex;align-items:center;justify-content:center;width:100%;min-height:3.2rem;padding:0 1rem;margin:.8rem 0 0;border-radius:.7em;border:1px solid var(--line);background:var(--card);color:var(--accent);font:inherit;font-weight:700;text-decoration:none;text-align:center}` +
+  `.btn{display:flex;align-items:center;justify-content:center;width:100%;min-height:3.2rem;padding:0 1rem;margin:.8rem 0 0;border-radius:.7em;border:1px solid var(--accent);background:var(--accent);color:#fff;font:inherit;font-weight:700;text-decoration:none;text-align:center}` +
   `.main{background:var(--accent);border-color:var(--accent);color:#fff}` +
   // One look for everything that deletes or removes (design review finding 9): red words at the entry, a red fill on the confirm.
-  `.danger{color:var(--bad)}.btn.danger{color:var(--bad)}.btn.main.danger{background:var(--bad);border-color:var(--bad);color:#fff}` +
+  `.danger{color:var(--bad)}.btn.danger{color:#fff;background:var(--bad);border-color:var(--bad)}.btn.main.danger{background:var(--bad);border-color:var(--bad);color:#fff}` +
   // The action sits right under the data (David, 2026-12-04), never pinned to the bottom: .bar is now only a group.
   `.bar{margin:0}`+
   `.find{width:auto;min-height:2.75rem;margin:.5rem 0 0}` +
-  `.pick{justify-content:flex-start;text-align:left;color:var(--ink);font-weight:400}` +
+  `.pick{justify-content:flex-start;text-align:left;color:var(--ink);font-weight:400;background:var(--card);border-color:var(--line)}` +
+  // Where's type-ahead list (where-script.ts): the suggestions sit right under the field, as picker rows.
+  `.suggest .pick{margin:.4rem 0 0}.suggest .note{margin:.4rem 0 0}` +
   `.error{background:#fbeaea;color:var(--bad);border-radius:.7em;padding:.7rem .9rem;margin:.8rem 0;font-weight:700}` +
   `.done{font-size:1.4rem;font-weight:700;margin:1rem 0 .2rem}` +
+  // A change preview marks the lines that changed (design review 2026-12-05, fix 5).
+  `.tag{display:inline-block;margin-left:.5rem;padding:0 .45rem;border-radius:.4em;background:var(--accent);color:#fff;font-size:.75rem;font-weight:700;vertical-align:.15em}` +
   `.offscreen{position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden}` +
   `dl{margin:.4rem 0 0}dt{color:var(--soft);font-size:.85rem;font-weight:700;margin:.7rem 0 .1rem}dd{margin:0;font-size:1.1rem}` +
   // The site's frame (page-shell.ts, redesigned 2026-12-05): a bottom tab bar on phones, a left sidebar on wide screens.
@@ -80,6 +84,11 @@ export const PAGE_STYLE =
   `.acts{display:flex;gap:.5rem;width:100%}.acts .btn{flex:1 1 0;width:auto;min-width:0;min-height:2.9rem;margin:0;padding:0 .5rem;font-size:.92rem}` +
   `@media (min-width:60rem){.acts{width:auto}.acts .btn{flex:none;min-height:2.75rem;padding:0 1.1rem;font-size:1rem}}` +
   // The Needs attention strip (setup-status.ts attentionStrip), shown only when a Set up check fails.
+  // One status language on every page (rubric re-score 2026-12-05): a dot that repeats the word, green Working,
+  // red Needs attention, a grey ring for Not set up. The word always comes first in the reading order.
+  `.dot{display:inline-block;width:.6rem;height:.6rem;border-radius:50%;margin-right:.4rem;vertical-align:.05rem}` +
+  `.dot.ok{background:#2e7d4f}.dot.bad{background:var(--bad)}.dot.off{background:var(--line);border:1px solid var(--soft)}` +
+  `.state{font-weight:700;color:var(--ink)}.state.bad{color:var(--bad)}.status-line{margin:.3rem 0 .6rem}` +
   `.alert{display:block;background:#fbeaea;border:1px solid #efc9c9;border-radius:.8em;padding:.7rem 1rem;margin:.6rem 0;color:var(--ink);text-decoration:none}` +
   `.alert b{color:var(--bad)}.alert ul{margin:.3rem 0 0;padding-left:1.1rem}.alert .go{display:block;margin-top:.3rem;color:var(--accent);font-weight:700}` +
   // One list look for every page that lists things (calendars, people, devices, the home page's Set up).

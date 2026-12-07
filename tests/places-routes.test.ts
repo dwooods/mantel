@@ -324,3 +324,45 @@ describe("nearest first (2026-11-28: \"costco\" from Springfield gave San Franci
     expect(JSON.parse(places.seen[0]!.body).origin).toBeUndefined();
   });
 });
+
+describe("Where's type-ahead on /app/add (David, 2026-12-06: the wall suggests addresses as you type)", () => {
+  it("with search set up the page loads /app/where.js and its CSP opens for its own origin only; without, no script and the old CSP (fails if the CSP opened wider or always)", async () => {
+    await boot(READY);
+    const res = await mf!.dispatchFetch(`${ORIGIN}/app/add`, { headers: { "Cf-Access-Jwt-Assertion": await accessToken() } });
+    const html = await res.text();
+    expect(html).toContain('<script src="/app/where.js" defer></script>');
+    expect(html.match(/<script/g)).toHaveLength(1);
+    expect(html).toContain("data-places");
+    const csp = res.headers.get("Content-Security-Policy")!;
+    expect(csp).toContain("script-src 'self';");
+    expect(csp).toContain("connect-src 'self';");
+    expect(csp).not.toMatch(/unsafe-eval|script-src[^;]*unsafe-inline|https?:/);
+    // The no-script path stays on the page for a phone that does not run it.
+    expect(html).toContain('formaction="/app/add/find"');
+    await mf!.dispose();
+    await boot(BASE);
+    const off = await mf!.dispatchFetch(`${ORIGIN}/app/add`, { headers: { "Cf-Access-Jwt-Assertion": await accessToken() } });
+    expect(await off.text()).not.toContain("<script");
+    expect(off.headers.get("Content-Security-Policy")).toBe("default-src 'none'; style-src 'unsafe-inline'; font-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'");
+  });
+
+  it("a title that spells the marker does not turn the script on (fails if family text could open the CSP)", async () => {
+    await boot(BASE);
+    const res = await send("POST", "/app/add/edit", { form: new URLSearchParams({ title: 'x data-places autocomplete="off" aria-autocomplete="list" y', date: "2026-12-02", startTime: "15:00", endTime: "16:00" }).toString() });
+    expect(res.text).not.toContain("<script");
+  });
+
+  it("/app/where.js is served as script, behind Access, and asks only /app/places (fails if it called another host or put suggestions in as markup)", async () => {
+    await boot(READY);
+    const res = await mf!.dispatchFetch(`${ORIGIN}/app/where.js`, { headers: { "Cf-Access-Jwt-Assertion": await accessToken() } });
+    expect(res.status).toBe(200);
+    expect(res.headers.get("Content-Type")).toContain("text/javascript");
+    expect(res.headers.get("X-Content-Type-Options")).toBe("nosniff");
+    const js = await res.text();
+    expect(js.match(/fetch\(/g)).toHaveLength(1);
+    expect(js).toContain('fetch("/app/places"');
+    expect(js).not.toMatch(/https?:\/\/|innerHTML|insertAdjacentHTML|outerHTML|document\.write|eval\(/);
+    const anon = await mf!.dispatchFetch(`${ORIGIN}/app/where.js`);
+    expect(anon.status).not.toBe(200);
+  });
+});

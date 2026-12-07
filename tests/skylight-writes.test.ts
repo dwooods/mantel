@@ -165,7 +165,8 @@ describe("repeat (library 1.29.0; David, 2026-11-28)", () => {
 
   for (const [name, repeat] of [
     ["a count", { every: "week", interval: 1, count: 3 }],
-    ["weekdays", { every: "week", interval: 1, until: "2026-12-11", weekdays: ["FR", "MO"] }],
+    ["weekdays on a daily rule", { every: "day", interval: 1, until: "2026-12-11", weekdays: ["FR"] }],
+    ["a weekday that is not a day code", { every: "week", interval: 1, until: "2026-12-11", weekdays: ["FR", "Friday"] }],
     ["an unknown unit", { every: "fortnight", interval: 1 }],
     ["a string", "weekly"],
     ["an array", [{ every: "week" }]],
@@ -179,6 +180,27 @@ describe("repeat (library 1.29.0; David, 2026-11-28)", () => {
       expect(fake.creates).toEqual([]);
     });
   }
+
+  it("weekly on several days (library 1.32.0): one series, every day in the rule, the library's dates across them", async () => {
+    await boot();
+    const repeat = { every: "week", interval: 1, until: "2026-12-04", weekdays: ["MO", "WE", "FR"] };
+    const preview = await call("previewCreateEvent", { ...DENTIST, repeat });
+    expect(preview.ok, JSON.stringify(preview)).toBe(true);
+    // From Friday Nov 20: no Monday or Wednesday before the start; the library works out every date.
+    expect(preview.data.repeat.first).toEqual(["2026-11-20", "2026-11-23", "2026-11-25", "2026-11-27", "2026-11-30"]);
+    expect(preview.data.repeat.last).toBe("2026-12-04");
+    const made = await call("createEvent", { ...DENTIST, repeat });
+    expect(made).toMatchObject({ ok: true, data: { confirmed: true } });
+    expect(fake.creates).toHaveLength(1);
+    expect((fake.creates[0]!.rrule as string[]).join(";")).toMatch(/BYDAY=MO,WE,FR(;|$)/);
+  });
+
+  it("days that leave out the first day's are the library's to refuse, and nothing is written (never a one-off)", async () => {
+    await boot();
+    const made = await call("createEvent", { ...DENTIST, repeat: { every: "week", interval: 1, until: "2026-12-11", weekdays: ["MO", "WE"] } });
+    expect(made).toMatchObject({ ok: false, error: { code: "invalid_repeat" } });
+    expect(fake.creates).toEqual([]);
+  });
 
   it("a weekly rule with no end is the library's to refuse, and nothing is written", async () => {
     await boot();

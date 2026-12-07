@@ -68,13 +68,13 @@ function form(unit: string) {
 }
 
 describe("a repeating event, wall to Worker and back", () => {
-  it("the wall's weekly repeat reaches the Worker without weekdays, and the library's dates reach the sheet", async () => {
+  it("the wall's weekly repeat on its own day reaches the Worker without weekdays, and the library's dates reach the sheet", async () => {
     const sent: any[] = [];
     const add = form("week");
     const port = await pi({ ok: true, data: { ...fixture.data, repeat: DATES } }, sent);
     const r = await post(port, R.addRequest(add.values));
     expect(r.status, r.body).toBe(200);
-    // Weekly on the event's own day (library 1.29.0): no weekdays go out; the default end is two months on.
+    // Weekly on the event's own day only: the same rule as before, so no weekdays go out; the default end is two months on.
     expect(sent[0].repeat).toEqual({ every: "week", interval: 1, until: "2027-01-20" });
     const event = JSON.parse(r.body).event;
     expect(event.repeat).toEqual(DATES);
@@ -82,6 +82,18 @@ describe("a repeating event, wall to Worker and back", () => {
     expect(html).toContain("<dt>Repeats</dt><dd>Every Friday, until Jan 20, 2027</dd>");
     expect(html).toContain("<dt>First</dt>");
     expect(html).toContain('data-add="commit"');
+  });
+
+  it("weekly on more days sends them, Sunday first, and the preview names every day (library 1.32.0)", async () => {
+    const sent: any[] = [];
+    const add = form("week");
+    add.values = R.toggleRepeatDay(R.toggleRepeatDay(add.values, "WE"), "MO");
+    const port = await pi({ ok: true, data: { ...fixture.data, repeat: DATES } }, sent);
+    const r = await post(port, R.addRequest(add.values));
+    expect(r.status, r.body).toBe(200);
+    expect(sent[0].repeat).toEqual({ every: "week", interval: 1, weekdays: ["MO", "WE", "FR"], until: "2027-01-20" });
+    const html = R.renderAdd({ ...add, step: "preview", preview: JSON.parse(r.body).event }, TZ, []);
+    expect(html).toContain("<dt>Repeats</dt><dd>Every Monday, Wednesday and Friday, until Jan 20, 2027</dd>");
   });
 
   it("a monthly repeat with no end goes out with no end, and the sheet says so", async () => {
@@ -126,6 +138,7 @@ describe("the Pi's check of the wall's repeat", () => {
     ["monthly with no end", { every: "month", interval: 1 }],
     ["monthly on the weekday with an end", { every: "month", interval: 3, monthlyOn: "weekday", until: "2027-06-01" }],
     ["yearly", { every: "year", interval: 1 }],
+    ["weekly on several days", { every: "week", interval: 1, until: "2026-12-11", weekdays: ["MO", "WE", "FR"] }],
   ])("takes %s", (_n, r) => {
     expect(checkEventRepeat(r, D)).toEqual(r);
   });
@@ -136,7 +149,10 @@ describe("the Pi's check of the wall's repeat", () => {
     ["yearly with an end", { every: "year", interval: 1, until: "2027-11-20" }],
     ["an end more than a year on", { every: "week", interval: 1, until: "2027-11-21" }],
     ["an end on the first day", { every: "day", interval: 1, until: D }],
-    ["weekdays (an event repeats on its own day)", { every: "week", interval: 1, until: "2026-12-11", weekdays: ["FR"] }],
+    ["weekdays on a daily rule", { every: "day", interval: 1, until: "2026-12-01", weekdays: ["FR"] }],
+    ["no weekdays", { every: "week", interval: 1, until: "2026-12-11", weekdays: [] }],
+    ["a day twice", { every: "week", interval: 1, until: "2026-12-11", weekdays: ["FR", "FR"] }],
+    ["a day that is not a code", { every: "week", interval: 1, until: "2026-12-11", weekdays: ["Friday"] }],
     ["a count", { every: "day", interval: 1, count: 3 }],
     ["monthlyOn on a weekly rule", { every: "week", interval: 1, until: "2026-12-11", monthlyOn: "date" }],
     ["interval 0", { every: "day", interval: 0, until: "2026-12-01" }],

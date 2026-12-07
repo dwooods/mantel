@@ -23,7 +23,7 @@ export interface Config {
   /** Where to read the weather for. Null leaves the weather off. */
   weather: { lat: number; lon: number } | null;
   /** Mantel's Worker and the Access service token used to read the week. Null leaves the panel's calendar off. */
-  week: { baseUrl: string; clientId: string; clientSecret: string } | null;
+  week: WorkerAccess | null;
   /** The home-network port for phone uploads (src/upload.ts). Null: no upload listener at all. */
   uploadPort: number | null;
   /** Where USB sticks are mounted (`/media` on the Pi, src/usb.ts). Null: no USB import. */
@@ -110,6 +110,33 @@ function settingsFile(value: string | undefined): string | null {
   return value;
 }
 
+export interface WorkerAccess {
+  baseUrl: string;
+  clientId: string;
+  clientSecret: string;
+}
+
+/**
+ * Mantel's Worker and the wall's Access service token, from MANTEL_WORKER_URL, MANTEL_ACCESS_CLIENT_ID and
+ * MANTEL_ACCESS_CLIENT_SECRET: all three or none (null). Shared by the server (the week) and the photo job (the cloud
+ * backup). No value is ever echoed in an error.
+ */
+export function workerAccess(env: NodeJS.ProcessEnv = process.env): WorkerAccess | null {
+  const wUrl = env.MANTEL_WORKER_URL;
+  const wId = env.MANTEL_ACCESS_CLIENT_ID;
+  const wSecret = env.MANTEL_ACCESS_CLIENT_SECRET;
+  const wSet = [wUrl, wId, wSecret].filter(Boolean).length;
+  if (wSet !== 0 && wSet !== 3) {
+    throw new Error("MANTEL_WORKER_URL, MANTEL_ACCESS_CLIENT_ID and MANTEL_ACCESS_CLIENT_SECRET must be set together");
+  }
+  if (!wUrl || !wId || !wSecret) return null;
+  return {
+    baseUrl: workerUrl(wUrl),
+    clientId: tokenPart(wId, "MANTEL_ACCESS_CLIENT_ID"),
+    clientSecret: tokenPart(wSecret, "MANTEL_ACCESS_CLIENT_SECRET"),
+  };
+}
+
 /**
  * Settings come from environment variables only, so nothing personal is ever
  * committed. The server binds to loopback unless SCREENSAVER_HOST says otherwise.
@@ -128,13 +155,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const lon = env.WEATHER_LON;
   if ((lat && !lon) || (!lat && lon)) {
     throw new Error("WEATHER_LAT and WEATHER_LON must be set together");
-  }
-  const wUrl = env.MANTEL_WORKER_URL;
-  const wId = env.MANTEL_ACCESS_CLIENT_ID;
-  const wSecret = env.MANTEL_ACCESS_CLIENT_SECRET;
-  const wSet = [wUrl, wId, wSecret].filter(Boolean).length;
-  if (wSet !== 0 && wSet !== 3) {
-    throw new Error("MANTEL_WORKER_URL, MANTEL_ACCESS_CLIENT_ID and MANTEL_ACCESS_CLIENT_SECRET must be set together");
   }
   return {
     mediaDir,
@@ -169,13 +189,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     appsFile: appsFile(env.MANTEL_APPS),
     wifi: env.MANTEL_WIFI === "on",
     uploadPort: env.MANTEL_UPLOAD_PORT ? num(env.MANTEL_UPLOAD_PORT, 0, 1024, 65535, "MANTEL_UPLOAD_PORT") : null,
-    week:
-      wUrl && wId && wSecret
-        ? {
-            baseUrl: workerUrl(wUrl),
-            clientId: tokenPart(wId, "MANTEL_ACCESS_CLIENT_ID"),
-            clientSecret: tokenPart(wSecret, "MANTEL_ACCESS_CLIENT_SECRET"),
-          }
-        : null,
+    week: workerAccess(env),
   };
 }

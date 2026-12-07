@@ -69,6 +69,8 @@ describe("SkylightSession", () => {
         // an occurrence edited on its own; update and delete need both.
         detached: false,
         version: expect.stringMatching(/^[0-9a-f]{16}$/),
+        // Added by 1.32.0: the series' rule. The fake's rule has parts the library does not model, so "other".
+        repeat: { every: "other" },
       },
     ]);
     expect(returned.join()).not.toMatch(/should-not-appear|example\.com/);

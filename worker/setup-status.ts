@@ -13,29 +13,61 @@ import type { Env } from "./env";
 import { backendOf, todayIn } from "./events";
 import { daysUntil, homeFor } from "./home";
 import { shortDate } from "./home-words";
-import { escape, renderPage } from "./page-shell";
+import { escape, renderPage, statusMeta, type Level } from "./page-shell";
 import { sessionFor } from "./session";
+import { LIST_STYLE as CAL_STYLE, subscribedPanel } from "./calendar-links";
+import { HOME_STYLE, homePanel } from "./home-setup";
+import { backupStatus, photoBackupPanel, photoBackupRow } from "./photo-backup-setup";
+import { newEventsPanel, skylightPanel } from "./setup";
+import { LIST_STYLE as TEXT_STYLE, textsPanel } from "./texts-people";
 
 const READ_TIMEOUT_MS = 8000;
 /** The wall calls about every 30 seconds (texts) while awake; quieter than this means look at it. */
 const WALL_QUIET_MS = 15 * 60_000;
 
-type Level = "ok" | "bad" | "off";
-interface Row {
+export interface Row {
   name: string;
   href: string | null;
   level: Level;
   words: string;
 }
 
-const LEVEL_WORDS: Record<Level, string> = { ok: "Working", bad: "Needs attention", off: "Not set up" };
-
 const STYLE =
-  `.fold{margin:.8rem 0}.fold summary{min-height:2.75rem;display:flex;align-items:center;color:var(--accent);font-weight:700;cursor:pointer}` +
-  `.dot{display:inline-block;width:.6rem;height:.6rem;border-radius:50%;margin-right:.4rem;vertical-align:.05rem}` +
-  `.dot.ok{background:#2e7d4f}.dot.bad{background:var(--bad)}.dot.off{background:var(--line);border:1px solid var(--soft)}` +
-  `.state{font-weight:700;color:var(--ink)}.state.bad{color:var(--bad)}` +
-  `.foot{margin-top:1.2rem}.lead{font-weight:700;margin:.2rem 0 .4rem}`;
+  `.build{margin:1.6rem 0 0;color:var(--soft);font-size:.75rem}` +
+  // Status sits in one box with its Refresh button, the tiles spread across the full width (David, 2026-12-06:
+  // "spread this out across the screen", "put a box around them, inside the box is the refresh button").
+  `.st-box{padding:.7rem 1rem .9rem}.st-top{display:flex;align-items:center;justify-content:space-between;gap:.75rem}` +
+  `.st-top h2{margin:0;font-size:1rem}.st-top .btn{width:auto;margin:0;min-height:2.75rem;padding:0 1rem}` +
+  // One row of tiles: colour, a symbol and the name, never colour alone (WCAG 1.4.1).
+  `.tiles{display:flex;gap:.5rem;list-style:none;margin:.7rem 0 .5rem;padding:0}` +
+  `.tile{flex:1 1 0;min-width:0;min-height:4.6rem;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.15rem;border-radius:.6em;border:2px solid transparent;text-align:center;padding:.2rem}` +
+  `.tile .sym{font-size:1.3rem;font-weight:700;line-height:1}.tile .nm{font-size:.68rem;font-weight:700;line-height:1.1;overflow-wrap:anywhere}` +
+  `.tile.ok{background:#2e7d4f;color:#fff}.tile.bad{background:var(--bad);color:#fff}.tile.off{background:var(--card);color:var(--soft);border-color:var(--soft)}` +
+  `.st-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}` +
+  `.checked{margin:0;color:var(--soft);font-size:.8rem}.issues{list-style:none;margin:.4rem 0 0;padding:0;font-size:.9rem}.issues li{margin:.2rem 0}`;
+
+/** The tile's short name; the full name stays in the words a screen reader hears. */
+const SHORT: Record<string, string> = {
+  "The wall": "Wall",
+  Skylight: "Skylight",
+  "Where changes go": "Changes",
+  "Thermostats (Nest)": "Nest",
+  "Lights and plugs (Smart Life)": "Smart Life",
+  "Thermostats and lights": "Home",
+  "Photo backup": "Photos",
+};
+const SYMBOL: Record<Level, string> = { ok: "✓", bad: "!", off: "–" };
+
+/**
+ * One status tile (David, 2026-12-05: "square boxes that are green, all in a row"). Colour, symbol and name together, as
+ * status design systems ask (Carbon, Dynatrace: never colour alone); the full sentence is in the tile for screen
+ * readers and as its hover title. Problems are also spelled out under the row, so nothing that needs action hides.
+ */
+function tile(r: Row): string {
+  const said = `${r.name}: ${LEVEL_WORDS_FOR[r.level]}. ${r.words}`;
+  return `<li class="tile ${r.level}" title="${escape(said)}"><span class="sym" aria-hidden="true">${SYMBOL[r.level]}</span><span class="nm" aria-hidden="true">${escape(SHORT[r.name] ?? r.name)}</span><span class="st-sr">${escape(said)}</span></li>`;
+}
+const LEVEL_WORDS_FOR: Record<Level, string> = { ok: "Working", bad: "Needs attention", off: "Not set up" };
 
 function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
   return Promise.race([p, new Promise<T>((_, reject) => setTimeout(() => reject(new Error("timeout")), ms))]);
@@ -49,14 +81,14 @@ export function ago(ms: number): string {
   return `${Math.floor(ms / 86_400_000)} days ago`;
 }
 
-async function skylightRows(env: Env, now: number, readToday = true): Promise<Row[]> {
-  const href = "/app/setup/skylight";
+export async function skylightRows(env: Env, now: number, readToday = true): Promise<Row[]> {
+  const href = "/app/setup?tab=skylight";
   const session = sessionFor(env);
   if (!session) return [{ name: "Skylight", href, level: "off", words: "No household is set in the Worker's settings." }];
   const rows: Row[] = [];
   try {
     const status = await withTimeout(session.status(), READ_TIMEOUT_MS);
-    if (!status.signedIn) rows.push({ name: "Skylight", href, level: "bad", words: "Signed out. Sign in again on the Skylight page." });
+    if (!status.signedIn) rows.push({ name: "Skylight", href, level: "bad", words: "Signed out. Sign in again in Set up's Skylight tab." });
     else if (!readToday) rows.push({ name: "Skylight", href, level: "ok", words: "Signed in." });
     else {
       const today = todayIn(env.SKYLIGHT_TIMEZONE ?? "") ?? new Date(now).toISOString().slice(0, 10);
@@ -76,16 +108,21 @@ async function skylightRows(env: Env, now: number, readToday = true): Promise<Ro
   }
   const backend = backendOf(env);
   rows.push({
+    // A Worker setting with nothing to change on the phone, so a plain row with no page (David, 2026-12-05: it and the
+    // Skylight row both opened the same page).
     name: "Where changes go",
-    href,
+    href: null,
     level: backend === null ? "bad" : "ok",
     words: backend === "skylight" ? "Skylight. Events, meals and calendars can be changed." : backend === "google" ? "Google Calendar. Meals can't be changed." : "Refused: the write setting isn't one Mantel knows.",
   });
   try {
     const seen = await withTimeout(session.wallSeen(), READ_TIMEOUT_MS);
     rows.unshift(
-      seen === null
-        ? { name: "The wall", href: null, level: "off", words: "Not seen since this check was added." }
+      // The wall can only be seen once its own sign-in is set; until then it is not set up, not broken.
+      !env.DISPLAY_CLIENT_ID
+        ? { name: "The wall", href: null, level: "off", words: "The wall's sign-in isn't set in the Worker." }
+        : seen === null
+          ? { name: "The wall", href: null, level: "bad", words: "Not seen yet. Check that it is on and online." }
         : { name: "The wall", href: null, level: now - seen <= WALL_QUIET_MS ? "ok" : "bad", words: `Last called ${ago(now - seen)}.${now - seen > WALL_QUIET_MS ? " Check that it is on and online." : ""}` },
     );
   } catch {
@@ -95,14 +132,14 @@ async function skylightRows(env: Env, now: number, readToday = true): Promise<Ro
 }
 
 const SECTION_WORDS: Record<string, string> = {
-  signed_out: "Signed out. Connect again on Home control.",
+  signed_out: "Signed out. Connect again in Set up's Home tab.",
   unavailable: "Didn't answer just now.",
   rate_limited: "Asked too often; try again in a minute.",
   busy: "Busy; try again in a minute.",
 };
 
-async function homeRows(env: Env, now: number): Promise<Row[]> {
-  const href = "/app/setup/home";
+export async function homeRows(env: Env, now: number): Promise<Row[]> {
+  const href = "/app/setup?tab=home";
   const home = homeFor(env);
   if (!home) return [{ name: "Thermostats and lights", href, level: "off", words: "Home control isn't set up in the Worker." }];
   try {
@@ -164,7 +201,7 @@ function count(n: number, word: string): string {
 function row(r: Row): string {
   const inner =
     `<span class="item-text"><span class="item-name">${escape(r.name)}</span>` +
-    `<span class="item-meta"><span class="dot ${r.level}" aria-hidden="true"></span><span class="state${r.level === "bad" ? " bad" : ""}">${LEVEL_WORDS[r.level]}.</span> ${escape(r.words)}</span></span>`;
+    `<span class="item-meta">${statusMeta(r.level, r.words)}</span></span>`;
   return r.href ? `<li><a class="item" href="${r.href}">${inner}</a></li>` : `<li><div class="item fixed">${inner}</div></li>`;
 }
 
@@ -176,24 +213,98 @@ function clockIn(now: number, timezone: string): string {
   }
 }
 
-export async function handleSetupStatus(request: Request, env: Env, _user: string | null): Promise<Response> {
+/** Set up's tabs, in order; the first is open when ?tab= names none of them. */
+const TABS = [
+  { id: "calendars", label: "Calendars" },
+  { id: "texts", label: "Texts" },
+  { id: "home", label: "Home" },
+  { id: "skylight", label: "Skylight" },
+  { id: "photos", label: "Photos" },
+] as const;
+
+/**
+ * CSS-only tabs: one radio per tab before the strip and the panels, so ~ shows the checked tab's panel and marks its
+ * label with no script (the strict CSP allows none). Radios stay in the tab order, so arrow keys switch tabs.
+ */
+const TAB_STYLE =
+  `.st-tabs>.st-radio{position:absolute;opacity:0;pointer-events:none}` +
+  `.tab-strip{display:flex;gap:.3rem;margin:1.6rem 0 .4rem;border-bottom:1px solid var(--line);overflow-x:auto}` +
+  `.tab-strip label{flex:1 1 0;min-height:2.75rem;display:flex;align-items:center;justify-content:center;padding:0 .15rem;font-size:.85rem;font-weight:700;color:var(--soft);border-bottom:3px solid transparent;cursor:pointer;white-space:nowrap}` +
+  // Five tabs fit a 390 px phone without scrolling at .85rem (2026-12-06, Photos added; at 1rem the last was cut).
+  `.panel{display:none}.panel>h2:first-child{margin-top:1rem}.part{margin-top:2rem;padding-top:1rem;border-top:1px solid var(--line)}` +
+  // The calendar list's one-line, cut-off address must not cut the status words short.
+  `.st-status .item-meta{white-space:normal;overflow:visible}` +
+  TABS.map(
+    (t) =>
+      `#tab-${t.id}:checked~.panel-${t.id}{display:block}` +
+      `#tab-${t.id}:checked~.tab-strip label[for=tab-${t.id}]{color:var(--accent);border-bottom-color:var(--accent)}` +
+      `#tab-${t.id}:focus-visible~.tab-strip label[for=tab-${t.id}]{outline:3px solid var(--accent);outline-offset:-3px}`,
+  ).join("");
+
+/**
+ * Set up (David, 2026-12-05: "Status should be a display ... then a separate section for action ... all on the same
+ * page"; card: "Tabs"). Status is read-only rows with no links; every action sits in one of four tabs below it, all
+ * rendered in this one load so switching tabs reads nothing more. The old settings pages' addresses open their tab.
+ */
+export async function handleSetupStatus(request: Request, env: Env, user: string | null): Promise<Response> {
   if (request.method !== "GET") return new Response("Method not allowed", { status: 405, headers: { "Cache-Control": "no-store", Allow: "GET" } });
+  // Set up holds settings forms, so the display's service token never opens it; the wall has no use for it.
+  if (!user) return renderPage(403, { title: "Set up", heading: "Set up", section: "setup", body: "<p>Set up is for a signed-in family member.</p>" });
   const now = Date.now();
-  const [sky, home] = await Promise.all([skylightRows(env, now), homeRows(env, now)]);
-  const rows = [...sky, ...home];
+  const asked = new URL(request.url).searchParams.get("tab");
+  const open = TABS.find((t) => t.id === asked)?.id ?? TABS[0].id;
+  const [sky, home, backup] = await Promise.all([
+    skylightRows(env, now),
+    homeRows(env, now),
+    backupStatus(env).catch(() => ({ state: "unreadable" }) as const),
+  ]);
+  // Each panel catches its own failures; one that can't be read must not take the page down.
+  const safe = (p: Promise<string>) => p.catch(() => `<p class="error">This couldn't be read just now.</p>`);
+  const [newEvents, subscribed, texts, homeTab, skylight] = await Promise.all([
+    safe(newEventsPanel(env)),
+    safe(subscribedPanel(env, user)),
+    safe(textsPanel(env, user)),
+    safe(homePanel(request, env, home)),
+    safe(skylightPanel(env)),
+  ]);
+  const rows = [...sky, ...home, photoBackupRow(backup, now)];
   const problems = rows.filter((r) => r.level === "bad").length;
-  const summary = problems === 0 ? "Everything set up is working." : `${problems} thing${problems === 1 ? " needs" : "s need"} attention.`;
+  const unset = rows.filter((r) => r.level === "off").length;
+  // The headline never says everything works while something is broken or not there (rubric re-score 2026-12-05).
+  const summary =
+    problems > 0
+      ? `${problems} thing${problems === 1 ? " needs" : "s need"} attention.`
+      : unset === 0
+        ? "All working."
+        : `Everything set up is working. ${unset} ${unset === 1 ? "thing is" : "things are"} not set up.`;
   const v = env.CF_VERSION_METADATA;
   const build = v?.id ? `Worker build ${escape(v.tag || v.id.slice(0, 8))}${v.timestamp ? `, deployed ${escape(v.timestamp.slice(0, 16).replace("T", " "))} UTC` : ""}. ` : "";
+  const panels: Record<(typeof TABS)[number]["id"], string> = {
+    calendars: `<h2>New events go to</h2>${newEvents}<div class="part">${subscribed}</div>`,
+    texts: `<h2>Who can text the wall</h2>${texts}`,
+    home: homeTab,
+    skylight: `<h2>Skylight sign-in</h2>${skylight}`,
+    photos: photoBackupPanel(backup, now, new URL(request.url).searchParams.get("m") === "photo_saved"),
+  };
+  const notOk = rows.filter((r) => r.level !== "ok");
+  const refresh = `<a class="btn" href="/app/setup${open === TABS[0].id ? "" : `?tab=${open}`}">Refresh</a>`;
   const body =
-    `<p class="lead">${escape(summary)}</p>` +
-    `<h2 class="sec">Status</h2><ul class="list">${rows.map(row).join("")}</ul>` +
-    `<h2 class="sec">More settings</h2><ul class="list">` +
-    `<li><a class="item" href="/app/calendar-links"><span class="item-text"><span class="item-name">Subscribed calendars</span><span class="item-meta">School, team and holiday calendars</span></span></a></li>` +
-    `<li><a class="item" href="/app/texts/people"><span class="item-text"><span class="item-name">Who can text the wall</span></span></a></li>` +
-    `</ul>` +
-    `<p class="note foot">Checked at ${escape(clockIn(now, env.SKYLIGHT_TIMEZONE ?? ""))}. <a href="/app/setup">Check again</a></p>` +
-    // Build details are for whoever deploys, so they sit folded at the bottom (Gemini review, 2026-12-05).
-    (build ? `<details class="fold"><summary>Advanced</summary><p class="note">${build}</p></details>` : "");
-  return renderPage(200, { title: "Set up", heading: "Set up", section: "setup", body, style: STYLE });
+    `<section class="card st-box"><div class="st-top"><h2>Status</h2>${refresh}</div><ul class="tiles">${rows.map(tile).join("")}</ul>` +
+    `<p class="checked">${escape(summary)} Checked ${escape(clockIn(now, env.SKYLIGHT_TIMEZONE ?? ""))}.</p>` +
+    // What needs action is always in words, worst first (status-design guidance: show problems, don't hide them).
+    (notOk.length
+      ? `<ul class="issues">${[...notOk].sort((a, b) => (a.level === b.level ? 0 : a.level === "bad" ? -1 : 1)).map((r) => `<li>${statusMeta(r.level, `${r.name}: ${r.words}`)}</li>`).join("")}</ul>`
+      : "") +
+    `</section>` +
+    `<div class="st-tabs">` +
+    TABS.map((t) => `<input class="st-radio" type="radio" name="tab" id="tab-${t.id}" value="${t.id}"${t.id === open ? " checked" : ""}>`).join("") +
+    `<div class="tab-strip">${TABS.map((t) => `<label for="tab-${t.id}">${t.label}</label>`).join("")}</div>` +
+    TABS.map((t) => `<section class="panel panel-${t.id}" aria-label="${t.label}">${panels[t.id]}</section>`).join("") +
+    `</div>` +
+    // Build details are for whoever deploys: small grey text at the very bottom, always shown, no fold (David, 2026-12-05:
+    // "small font somewhere, no need to say advance or have to click on it").
+    (build ? `<p class="build">${build}</p>` : "");
+  // Composed here, not at module top: home-setup.ts imports this module, so its exports aren't ready at load time.
+  const style = STYLE + TAB_STYLE + HOME_STYLE + CAL_STYLE + TEXT_STYLE;
+  return renderPage(200, { title: "Set up", heading: "Set up", section: "setup", body, style });
 }

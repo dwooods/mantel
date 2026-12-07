@@ -33,6 +33,8 @@ import { escape, renderPage } from "./page-shell";
 import { sessionFor, type AddFeedOutcome, type AddFeedShown, type FeedShown, type ListedCalendar, type Result } from "./session";
 
 const BASE = "/app/calendar-links";
+/** The list lives on Set up's Calendars tab (David's card, 2026-12-05: "Tabs"). */
+const LIST = "/app/setup?tab=calendars";
 const MAX_BODY = 4096;
 const FEED_ID = /^\d{1,20}$/;
 
@@ -41,15 +43,19 @@ const FEED_ID = /^\d{1,20}$/;
  * the first version's card per calendar "doesn't scale"). The whole row is the tap target; Change who and Remove
  * live on the calendar's own page.
  */
-const LIST_STYLE =
+export const LIST_STYLE =
   // .list, .item and the bar's place are shared (page-style.ts); a calendar's address may be long, so its line is cut.
   `.item-meta{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}` +
   `.count{color:var(--soft);font-weight:400}` +
-  `.help summary{display:flex;align-items:center;min-height:2.75rem;color:var(--accent);font-weight:700;cursor:pointer}` +
+  `.help h3{margin:1rem 0 .3rem;font-size:1rem}` +
   `.help dd{font-size:.95rem}`;
 
-function page(status: number, body: string, heading = "Calendars"): Response {
-  return renderPage(status, { title: "Calendars", heading, section: "calendar", body, style: LIST_STYLE });
+/**
+ * These pages are listed under More's Settings on a phone, beside Skylight and Home control, so they light More
+ * there and Set up in the wide sidebar (the Miro map, 2026-12-05, found them lighting Calendar).
+ */
+function page(status: number, body: string, heading = "Subscribed calendars"): Response {
+  return renderPage(status, { title: "Subscribed calendars", heading, section: "setup", body, style: LIST_STYLE });
 }
 
 const MESSAGES: Record<string, string> = {
@@ -137,13 +143,14 @@ const linkField = (value: string): string =>
  * Google and Outlook are account sign-ins and stay in the Skylight app. Steps checked against each service's help 2026-12-04.
  */
 const WHERE_HELP =
-  `<details class="help"><summary>Where's the link?</summary><dl>` +
+  // Always open, never folded (David, 2026-12-07: "yes open as well", after the Home tab lost its folds).
+  `<div class="help"><h3>Where's the link?</h3><dl>` +
   `<dt>TeamSnap</dt><dd>On a computer, sign in at go.teamsnap.com (the phone app has no link). Schedule tab, Settings, Sync Calendar / Export. Copy the Full Calendar or Games Only link.</dd>` +
   `<dt>Cozi</dt><dd>In the Cozi app: Family tab, Settings, Shared Cozi Calendars. Share all events or one person's, then Copy Cozi URL.</dd>` +
   `<dt>iPhone (iCloud)</dt><dd>Calendar app, Calendars, the ⓘ beside the calendar. Turn on Public Calendar, then Share Link, then Copy.</dd>` +
   `<dt>School or league website</dt><dd>Look for Subscribe, iCal, or a link ending in .ics.</dd>` +
   `<dt>Google or Outlook</dt><dd>Add those in the Skylight app (they need a sign-in). They then show in the list above.</dd>` +
-  `</dl></details>`;
+  `</dl></div>`;
 
 function addForm(people: string[], link = "", picked: string[] = [], error?: string): string {
   return (
@@ -171,21 +178,29 @@ function groupList(title: string, note: string, items: ListedCalendar[]): string
   return `<h2>${title} <span class="count">(${items.length})</span></h2>${note ? `<p class="note">${note}</p>` : ""}<ul class="list">${items.map(listRow).join("")}</ul>`;
 }
 
-async function listPage(env: Env, user: string | null, link = "", picked: string[] = []): Promise<Response> {
+/** The list and the add form, as Set up's Calendars tab shows them (David's card, 2026-12-05: "Tabs"). */
+export async function subscribedPanel(env: Env, user: string | null): Promise<string> {
   const r = ready(env, user);
-  if ("code" in r) return page(statusOf(r.code), errorBox(r.code));
-  const all = await run(() => r.session.calendarList(), false);
-  const people = (await peopleOf(r.session)) ?? [];
+  if ("code" in r) return errorBox(r.code);
+  return listBody(r.session, "", []);
+}
+
+async function listBody(session: Session, link: string, picked: string[]): Promise<string> {
+  const all = await run(() => session.calendarList(), false);
+  const people = (await peopleOf(session)) ?? [];
   const list = all.ok
     ? all.data.length
       ? groupList("Subscribed calendars", "", all.data.filter((c) => c.kind === "link")) +
         groupList("From Google", "Change these in the Skylight app.", all.data.filter((c) => c.kind === "account"))
       : `<p class="note">No calendars yet.</p>`
     : errorBox(all.error.code === "SKYLIGHT_SIGNED_OUT" ? "SKYLIGHT_SIGNED_OUT" : "read_failed");
-  return page(
-    200,
-    `<p class="note">Every calendar on the wall and in Skylight. Anyone in the family can add a school, team or holiday calendar from its link, and change or remove one added that way.</p>${list}${addForm(people, link, picked)}`,
-  );
+  return `<p class="note">Every calendar on the wall and in Skylight. Anyone in the family can add a school, team or holiday calendar from its link, and change or remove one added that way.</p>${list}${addForm(people, link, picked)}`;
+}
+
+async function listPage(env: Env, user: string | null, link = "", picked: string[] = []): Promise<Response> {
+  const r = ready(env, user);
+  if ("code" in r) return page(statusOf(r.code), errorBox(r.code));
+  return page(200, await listBody(r.session, link, picked));
 }
 
 interface Posted {
@@ -215,7 +230,7 @@ async function addPreview(env: Env, user: string | null, form: URLSearchParams):
     const there = ex
       ? `<div class="card"><h2>${escape(ex.name)}</h2><dl><dt>From</dt><dd>${escape(site(ex.host))}</dd><dt>For</dt><dd>${whose(ex.people)}</dd></dl></div>`
       : facts;
-    const main = ex && FEED_ID.test(ex.id) ? `<a class="btn main" href="${BASE}/people?id=${encodeURIComponent(ex.id)}">Change who it is for</a>` : `<a class="btn main" href="${BASE}">See the list</a>`;
+    const main = ex && FEED_ID.test(ex.id) ? `<a class="btn main" href="${BASE}/people?id=${encodeURIComponent(ex.id)}">Change People</a>` : `<a class="btn main" href="${LIST}">View List</a>`;
     return page(200, `<p class="done">You are already subscribed to that calendar.</p>${there}<p class="note">Nothing will change.</p><div class="bar">${main}</div>${back}`, "Already subscribed");
   }
   return page(
@@ -235,12 +250,12 @@ async function addCommit(env: Env, user: string | null, form: URLSearchParams): 
   audit("add", c.ok ? c.data.status : c.error.code, user);
   if (!c.ok) {
     // After an unclear answer, never offer the same add again: the list is the place to look.
-    if (c.error.code === "outcome_unknown" || c.error.code === "not_confirmed") return page(502, `${errorBox(c.error.code)}<div class="bar"><a class="btn main" href="${BASE}">See the list</a></div>`);
+    if (c.error.code === "outcome_unknown" || c.error.code === "not_confirmed") return page(502, `${errorBox(c.error.code)}<div class="bar"><a class="btn main" href="${LIST}">View List</a></div>`);
     return page(statusOf(c.error.code), addForm((await peopleOf(r.session)) ?? [], link, picked, c.error.code));
   }
   const d = c.data;
   if (d.status === "people_not_linked") {
-    const fix = d.id ? `<a class="btn main" href="${BASE}/people?id=${encodeURIComponent(d.id)}">Pick who it is for</a>` : `<a class="btn main" href="${BASE}">See the list</a>`;
+    const fix = d.id ? `<a class="btn main" href="${BASE}/people?id=${encodeURIComponent(d.id)}">Pick People</a>` : `<a class="btn main" href="${LIST}">View List</a>`;
     return page(502, `<p class="done">Subscribed, but who it is for did not save.</p><p>The calendar is on the wall. Pick who it is for again.</p><div class="bar">${fix}</div>`, "Almost done");
   }
   const name = d.name ? escape(d.name) : "That calendar";
@@ -250,7 +265,7 @@ async function addCommit(env: Env, user: string | null, form: URLSearchParams): 
     `<p class="done">${already ? `${name} was already subscribed.` : `Subscribed to ${d.name ? escape(d.name) : "the calendar"}.`}</p>` +
       `<div class="card"><dl><dt>From</dt><dd>${escape(site(d.host))}</dd><dt>For</dt><dd>${whose(d.people)}</dd></dl></div>` +
       (already ? `<p class="note">Nothing was changed. To change whose it is, tap it in the list.</p>` : `<p class="note">Its events can take a minute to show on the wall.</p>`) +
-      `<div class="bar"><a class="btn main" href="${BASE}">Done</a></div>`,
+      `<div class="bar"><a class="btn main" href="${LIST}">Done</a></div>`,
     already ? "Already subscribed" : "Subscribed",
   );
 }
@@ -268,7 +283,7 @@ function peopleForm(f: FeedShown, all: string[], picked: string[], error?: strin
     `<form method="post" action="${BASE}/people/preview" class="card">${error ? errorBox(error) : ""}` +
     `<input type="hidden" name="id" value="${escape(f.id)}"><fieldset><legend class="field-label">Who is it for?</legend>${chips(all, picked)}</fieldset>` +
     `<button type="submit" class="btn main">Preview</button></form>` +
-    `<a class="btn danger" href="${BASE}/remove?id=${encodeURIComponent(f.id)}">Unsubscribe</a><a class="btn" href="${BASE}">Back</a>`
+    `<a class="btn danger" href="${BASE}/remove?id=${encodeURIComponent(f.id)}">Unsubscribe</a><a class="btn" href="${LIST}">Back</a>`
   );
 }
 
@@ -284,7 +299,7 @@ async function peopleStart(env: Env, user: string | null, id: string | null): Pr
   if ("code" in r) return page(statusOf(r.code), errorBox(r.code));
   if (id === null) return page(404, errorBox("not_found"));
   const f = await feedById(r.session, id);
-  if (!f.ok) return page(statusOf(f.error.code), `${errorBox(f.error.code)}<a class="btn" href="${BASE}">Back</a>`);
+  if (!f.ok) return page(statusOf(f.error.code), `${errorBox(f.error.code)}<a class="btn" href="${LIST}">Back</a>`);
   return page(200, peopleForm(f.data, (await peopleOf(r.session)) ?? [], f.data.people), f.data.name);
 }
 
@@ -297,12 +312,12 @@ async function peoplePreview(env: Env, user: string | null, form: URLSearchParam
   const p = await run(() => r.session.previewSetFeedPeople(id, picked), false);
   if (!p.ok) {
     const f = await feedById(r.session, id);
-    if (!f.ok) return page(statusOf(p.error.code), `${errorBox(p.error.code)}<a class="btn" href="${BASE}">Back</a>`);
+    if (!f.ok) return page(statusOf(p.error.code), `${errorBox(p.error.code)}<a class="btn" href="${LIST}">Back</a>`);
     return page(statusOf(p.error.code), peopleForm(f.data, (await peopleOf(r.session)) ?? [], picked, p.error.code), f.data.name);
   }
   const { feed, people, changes } = p.data;
   const facts = `<div class="card"><h2>${escape(feed.name)}</h2><dl><dt>Now for</dt><dd>${whose(feed.people)}</dd><dt>Will be for</dt><dd>${whose(people)}</dd></dl></div>`;
-  if (!changes) return page(200, `${facts}<p class="note">That is who it is for already. Nothing to change.</p><div class="bar"><a class="btn main" href="${BASE}">Done</a></div>`, "No change");
+  if (!changes) return page(200, `${facts}<p class="note">That is who it is for already. Nothing to change.</p><div class="bar"><a class="btn main" href="${LIST}">Done</a></div>`, "No change");
   return page(
     200,
     `${facts}<form method="post" action="${BASE}/people/commit"><input type="hidden" name="id" value="${escape(id)}">${hiddenPeople(picked)}<div class="bar"><button type="submit" class="btn main">Save</button></div></form>` +
@@ -318,8 +333,8 @@ async function peopleCommit(env: Env, user: string | null, form: URLSearchParams
   if (id === null) return page(404, errorBox("not_found"));
   const c = await run(() => r.session.setFeedPeople(id, pickedOf(form)), true);
   audit("people", c.ok ? "ok" : c.error.code, user);
-  if (!c.ok) return page(statusOf(c.error.code), `${errorBox(c.error.code)}<div class="bar"><a class="btn main" href="${BASE}">See the list</a></div>`);
-  return page(200, `<div class="card"><h2>${escape(c.data.name)}</h2><dl><dt>For</dt><dd>${whose(c.data.people)}</dd></dl></div><div class="bar"><a class="btn main" href="${BASE}">Done</a></div>`, "Saved");
+  if (!c.ok) return page(statusOf(c.error.code), `${errorBox(c.error.code)}<div class="bar"><a class="btn main" href="${LIST}">View List</a></div>`);
+  return page(200, `<div class="card"><h2>${escape(c.data.name)}</h2><dl><dt>For</dt><dd>${whose(c.data.people)}</dd></dl></div><div class="bar"><a class="btn main" href="${LIST}">Done</a></div>`, "Saved");
 }
 
 async function removeStart(env: Env, user: string | null, id: string | null): Promise<Response> {
@@ -327,12 +342,12 @@ async function removeStart(env: Env, user: string | null, id: string | null): Pr
   if ("code" in r) return page(statusOf(r.code), errorBox(r.code));
   if (id === null) return page(404, errorBox("not_found"));
   const p = await run(() => r.session.previewRemoveFeed(id), false);
-  if (!p.ok) return page(statusOf(p.error.code), `${errorBox(p.error.code)}<a class="btn" href="${BASE}">Back</a>`);
+  if (!p.ok) return page(statusOf(p.error.code), `${errorBox(p.error.code)}<a class="btn" href="${LIST}">Back</a>`);
   return page(
     200,
     `<div class="card"><h2>${escape(p.data.name)}</h2><dl><dt>From</dt><dd>${escape(site(p.data.host))}</dd><dt>For</dt><dd>${whose(p.data.people)}</dd></dl></div>` +
       `<p>Its events leave the wall and Skylight. To get them back, subscribe again.</p>` +
-      `<form method="post" action="${BASE}/remove/commit"><input type="hidden" name="id" value="${escape(id)}"><div class="bar"><button type="submit" class="btn main danger">Unsubscribe</button></div></form><a class="btn" href="${BASE}">Back</a>`,
+      `<form method="post" action="${BASE}/remove/commit"><input type="hidden" name="id" value="${escape(id)}"><div class="bar"><button type="submit" class="btn main danger">Unsubscribe</button></div></form><a class="btn" href="${LIST}">Back</a>`,
     "Unsubscribe from this calendar?",
   );
 }
@@ -344,8 +359,8 @@ async function removeCommit(env: Env, user: string | null, form: URLSearchParams
   if (id === null) return page(404, errorBox("not_found"));
   const c = await run(() => r.session.removeFeed(id), true);
   audit("remove", c.ok ? "ok" : c.error.code, user);
-  if (!c.ok) return page(statusOf(c.error.code), `${errorBox(c.error.code)}<div class="bar"><a class="btn main" href="${BASE}">See the list</a></div>`);
-  return page(200, `<p>Its events are gone from the wall.</p><div class="bar"><a class="btn main" href="${BASE}">Done</a></div>`, "Unsubscribed");
+  if (!c.ok) return page(statusOf(c.error.code), `${errorBox(c.error.code)}<div class="bar"><a class="btn main" href="${LIST}">View List</a></div>`);
+  return page(200, `<p>Its events are gone from the wall.</p><div class="bar"><a class="btn main" href="${LIST}">Done</a></div>`, "Unsubscribed");
 }
 
 /** `user` is the signed-in person from Access, or null (a service token, or no person). */

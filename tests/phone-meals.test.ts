@@ -148,7 +148,7 @@ describe("the phone's Meals page (/app/meal-plan)", () => {
     expect(res.status, res.text).toBe(200);
     expect(res.text).toContain("Soup &lt;b&gt;");
     expect(res.text).not.toContain("Soup <b>");
-    order(res.text, ">Add a meal<", "Soup");
+    order(res.text, ">Add Meal<", "Soup");
     expect(res.text).toContain('<form method="post" action="/app/meal-plan/meal"');
     expect(res.text).toContain('name="id" value="805"');
     expect(res.text).not.toMatch(/href="[^"]*805/);
@@ -210,9 +210,13 @@ describe("the phone's Meals page (/app/meal-plan)", () => {
     expect(preview.status, preview.text).toBe(200);
     expect(preview.text).toContain("<h1>Save this change?</h1>");
     order(preview.text, "Fish tacos", ">Save<", ">Back<");
+    // Only the line that changed is marked (design review fix 5).
+    expect(preview.text).toContain('<dd>Fish tacos<span class="tag">Changed</span></dd>');
+    expect(preview.text.match(/class="tag"/g)).toHaveLength(1);
     expect(fake.mealUpdates).toEqual([]);
     const done = await post("/app/meal-plan/change/commit", values);
-    expect(done.text, done.text).toContain('<p class="done">Changed.</p>');
+    expect(done.text, done.text).toContain('<p class="done">Changed Fish tacos</p>');
+    order(done.text, ">View Meals<", ">Add Meal<");
     expect(fake.mealUpdates).toHaveLength(1);
     expect(fake.mealUpdates[0]!.body).toMatchObject({ summary: "Fish tacos" });
   });
@@ -234,7 +238,7 @@ describe("the phone's Meals page (/app/meal-plan)", () => {
     expect(none.status).toBe(400);
     expect(fake.mealUpdates).toEqual([]);
     const done = await post("/app/meal-plan/change/commit", { ...r, title: "Porridge", category: "Breakfast", scope: "future" });
-    expect(done.text, done.text).toContain("Changed.");
+    expect(done.text, done.text).toContain('<p class="done">Changed Porridge</p><p>Thu, Nov 12 and later repeats.</p>');
     expect(fake.mealUpdates).toHaveLength(1);
     expect(fake.mealUpdates[0]!.applyTo).not.toBeNull();
   });
@@ -252,6 +256,8 @@ describe("the phone's Meals page (/app/meal-plan)", () => {
     const r = await ref("802");
     const step = await post("/app/meal-plan/delete", r);
     expect(step.text).toContain("<h1>Delete which ones?</h1>");
+    // The library's rule in words, not "Repeats: Yes" (fix 5).
+    expect(step.text).toContain("<dt>Repeats</dt><dd>Every week on Thu</dd>");
     expect(step.text).not.toMatch(/name="scope"[^>]*checked/);
     expect((await post("/app/meal-plan/delete/commit", r)).status).toBe(400);
     const preview = await post("/app/meal-plan/delete/preview", { ...r, scope: "all" });
@@ -259,7 +265,7 @@ describe("the phone's Meals page (/app/meal-plan)", () => {
     order(preview.text, ">Delete<", ">Back<");
     expect(fake.mealDeletes).toEqual([]);
     const done = await post("/app/meal-plan/delete/commit", { ...r, scope: "all" });
-    expect(done.text, done.text).toContain("Deleted.");
+    expect(done.text, done.text).toContain('<p class="done">Deleted Oatmeal</p><p>All repeats.</p>');
     expect(fake.mealDeletes).toHaveLength(1);
     expect(fake.mealDeletes[0]!.applyTo).not.toBeNull();
   });
@@ -281,12 +287,12 @@ describe("the phone's Meals page (/app/meal-plan)", () => {
     const preview = await post("/app/meal-plan/add/preview", values);
     expect(preview.status, preview.text).toBe(200);
     expect(preview.text).toContain("<h1>Add this meal?</h1>");
-    order(preview.text, "Chili", ">Add it<", ">Back<");
+    order(preview.text, "Chili", ">Add<", ">Back<");
     expect(fake.mealCreates).toEqual([]);
     const back = await post("/app/meal-plan/add", values);
     expect(back.text).toContain('value="Chili"');
     const done = await post("/app/meal-plan/add/commit", values);
-    expect(done.text, done.text).toContain('<p class="done">Added.</p>');
+    expect(done.text, done.text).toContain('<p class="done">Added Chili</p><p>Fri, Nov 13.</p>');
     expect(fake.mealCreates).toHaveLength(1);
   });
 

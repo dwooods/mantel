@@ -365,7 +365,7 @@ describe("/app/add", () => {
     await boot([]);
     const first = await request("POST", "/app/add/commit", { form: FORM });
     expect(first.status).toBe(200);
-    expect(first.text).toContain("Added.");
+    expect(first.text).toContain('<p class="done">Added ');
     expect(google.inserts[0]).toMatchObject({ summary: "Book club", start: { dateTime: "2026-11-14T03:00:00.000Z" }, end: { dateTime: "2026-11-14T04:00:00.000Z" } });
     expect(google.inserts[0]).not.toHaveProperty("location");
     const second = await request("POST", "/app/add/commit", { form: FORM });

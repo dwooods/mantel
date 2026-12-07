@@ -30,20 +30,22 @@ import { MAX_SENDERS, normalizeNumber, textsBase, validName } from "./texts-mail
 import { textsFor, type Sender, type SenderList } from "./texts";
 
 const BASE = "/app/texts/people";
+/** The list lives on Set up's Texts tab (David's card, 2026-12-05: "Tabs"). */
+const LIST = "/app/setup?tab=texts";
 const MAX_BODY = 4096;
 
-const LIST_STYLE =
+export const LIST_STYLE =
   // .list itself is shared (page-style.ts).
   `.count{color:var(--soft);font-weight:400}` +
   `.list li.row{display:block;padding:.6rem 1rem .5rem}.row-form{display:flex;width:100%;gap:.5rem;align-items:center}.row-form select{flex:1;min-width:0;font-weight:700}` +
-  `.row-form:has(option[selected]:checked) .save{display:none}.save{flex:none;min-height:3rem;padding:0 1.1rem;border-radius:.6em;border:1px solid var(--line);background:var(--card);color:var(--accent);font:inherit;font-weight:700}.link.danger{color:var(--bad)}` +
+  `.row-form:has(option[selected]:checked) .save{display:none}.save{flex:none;min-height:3rem;padding:0 1.1rem;border-radius:.6em;border:1px solid var(--accent);background:var(--accent);color:#fff;font:inherit;font-weight:700}.link.danger{color:var(--bad)}` +
   `.row-meta{display:flex;align-items:center;justify-content:space-between;gap:.5rem;color:var(--soft);font-size:.9rem;margin-top:.15rem}` +
   `.row-meta form{margin:0}.link{min-height:2.75rem;padding:0 .2rem;border:0;background:none;color:var(--accent);font:inherit;font-weight:700}` +
   `.save:focus-visible,.link:focus-visible{outline:.15rem solid var(--accent);outline-offset:.1rem}` +
   `input[type=tel],select{width:100%;box-sizing:border-box;min-height:3rem;padding:0 .8rem;border:1px solid var(--line);border-radius:.6em;font:inherit;background:var(--card);color:var(--ink)}`;
 
 function page(status: number, body: string, heading = "Who can text the wall"): Response {
-  return renderPage(status, { title: "Texts to the wall", heading, section: "texts", body, style: LIST_STYLE });
+  return renderPage(status, { title: "Texts to the wall", heading, section: "setup", body, style: LIST_STYLE });
 }
 
 const MESSAGES: Record<string, string> = {
@@ -58,7 +60,7 @@ const MESSAGES: Record<string, string> = {
   bad_input: "That change could not be saved. Open the list again and retry.",
   person_required: "Only a signed-in person can change who can text the wall.",
   not_configured: "Texts to the wall are not set up yet.",
-  bad_list: "The list in the Worker's settings (TEXTS_SENDERS) cannot be read. Fix it there, or start a new list here.",
+  bad_list: "The starting list in Mantel's settings can't be read. Start a new list here, and it will be used instead.",
   store_failed: "Mantel could not reach the list. Try again in a minute.",
   bad_origin: "Request refused. Open this page again and retry.",
   too_large: "That is too much text.",
@@ -185,23 +187,35 @@ function row(s: Sender, list: Sender[], names: string[]): string {
   );
 }
 
-async function listPage(env: Env, user: string | null, error?: string, form?: { name: string; number: string; error: string }, done?: string): Promise<Response> {
+/** The list and the add form, as Set up's Texts tab shows them (David's card, 2026-12-05: "Tabs"). */
+export async function textsPanel(env: Env, user: string | null): Promise<string> {
   const r = ready(env, user);
-  if ("code" in r) return page(statusOf(r.code), errorBox(r.code));
+  if ("code" in r) return errorBox(r.code);
   const got = await listOf(env, r.box);
-  if (!got) return page(503, errorBox("store_failed"));
+  if (!got) return errorBox("store_failed");
+  return listBody(env, got);
+}
+
+async function listBody(env: Env, got: { list: SenderList; bad: boolean }, error?: string, form?: { name: string; number: string; error: string }, done?: string): Promise<string> {
   const { list, bad } = got;
   const names = await skylightNames(env);
   const people = list.senders.length
     ? `<h2>Can text the wall <span class="count">(${list.senders.length})</span></h2><ul class="list">${list.senders.map((s) => row(s, list.senders, names)).join("")}</ul>` +
       `<p class="note">Names come from Skylight's people, so each person's notes take their colour.</p>`
     : `<p class="note">No one yet: every text is ignored until someone is added.</p>`;
-  const source = list.saved ? "" : `<p class="note">${bad ? "" : "This list comes from the Worker's settings. "}The first change here saves it, and from then on this page is the list.</p>`;
-  return page(
-    error ? statusOf(error) : form?.error ? statusOf(form.error) : 200,
+  const source = list.saved ? "" : `<p class="note">${bad ? "" : "This list comes from Mantel's settings. "}The first change here saves it, and from then on this page is the list.</p>`;
+  return (
     `${done ? `<p class="done" role="status">${done}</p>` : ""}${error ? errorBox(error) : ""}${bad ? errorBox("bad_list") : ""}<p class="note">Texts to the wall's number show on the wall only from these numbers. A text from anyone else is ignored.</p>` +
-      `${people}${source}${addForm(list.senders, names, form?.name, form?.number, form?.error)}`,
+    `${people}${source}${addForm(list.senders, names, form?.name, form?.number, form?.error)}`
   );
+}
+
+async function listPage(env: Env, user: string | null, error?: string, form?: { name: string; number: string; error: string }, done?: string): Promise<Response> {
+  const r = ready(env, user);
+  if ("code" in r) return page(statusOf(r.code), errorBox(r.code));
+  const got = await listOf(env, r.box);
+  if (!got) return page(503, errorBox("store_failed"));
+  return page(error ? statusOf(error) : form?.error ? statusOf(form.error) : 200, await listBody(env, got, error, form, done));
 }
 
 interface Posted {
@@ -290,7 +304,7 @@ async function handle(request: Request, env: Env, pathname: string, user: string
         200,
         `${facts(target)}<p>Texts from ${escape(target.name)} will no longer show on the wall. Notes already there stay until they are removed or their day ends.</p>` +
           `<form method="post" action="${BASE}/remove/commit">${hidden("number", target.number)}${stamp(list)}<button type="submit" class="btn main danger">Remove</button></form>` +
-          `<a class="btn" href="${BASE}">Keep ${escape(target.name)}</a>`,
+          `<a class="btn" href="${LIST}">Keep ${escape(target.name)}</a>`,
         `Remove ${target.name}?`,
       );
     case `${BASE}/remove/commit`: {

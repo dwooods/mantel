@@ -24,6 +24,7 @@
  *   routes return them as JSON strings and the screen must escape them too.
  */
 import { escape, renderPage } from "./page-shell";
+import { dayWords } from "./home-words";
 import { freshWhen } from "./fresh-when";
 import type { Env } from "./env";
 import { isSignedOut } from "./errors";
@@ -31,6 +32,7 @@ import { googleFor, type GoogleEventDto } from "./google";
 import { addDays, parseDate, toLocalIso, wallTimeToIso } from "./google-events";
 import type { EventDto } from "@davidwoods/skylight-mcp";
 import { placesReady, placesQuery, searchPlaces } from "./places";
+import { REPEAT_UNITS, WEEKDAY_CODES, aYearAfter, defaultUntil, eventRepeatWords, seriesOf, skipsWords, type EventRule, type RepeatUnit, type Weekday } from "./repeat-words";
 import { sessionFor, type CalendarChoices, type EditWish, type EventWish, type RemoveWish, type Result } from "./session";
 
 const MAX_BODY = 4096;
@@ -313,6 +315,8 @@ function editableSkylight(e: EventDto, timezone: string) {
     location: e.location,
     profiles: e.profiles,
     recurring: e.recurring,
+    // The rule as the library reads it (1.32.0), so the event sheet can say which days; null for a one-off.
+    repeat: e.repeat ?? null,
     editable: e.editable && (e.source === "skylight" || e.source === "google"),
   };
 }
@@ -380,7 +384,7 @@ async function jsonWrite(request: Request, env: Env, mode: Mode, user: string | 
   if (action === "create" && typeof wall.date === "string") {
     const text = (k: string): string => (typeof wall[k] === "string" ? (wall[k] as string) : "");
     const converted = toInput(
-      { title: text("title"), date: text("date"), startTime: text("startTime"), endTime: text("endTime"), allDay: wall.allDay === true, location: text("location"), people: [], calendar: "" },
+      { title: text("title"), date: text("date"), startTime: text("startTime"), endTime: text("endTime"), allDay: wall.allDay === true, location: text("location"), people: [], calendar: "", ...NO_REPEAT },
       env.SKYLIGHT_TIMEZONE ?? "",
     );
     if (converted === null) return json(fail(400, "invalid_time").body, 400);
@@ -452,7 +456,9 @@ export async function handleEvents(request: Request, env: Env, pathname: string,
 // ----- /app/add: a plain page to add one event -----
 
 function page(status: number, body: string, heading = "Add an event"): Response {
-  return renderPage(status, { title: "Add an event", heading, section: "calendar", body });
+  // The form's pages carry Where's type-ahead script (where-script.ts) when it has a Where to search; others none.
+  // WHERE_ATTRS has quotes, which escaped family text never does, so a title cannot turn the script on.
+  return renderPage(status, { title: "Add an event", heading, section: "calendar", body, style: REPEAT_STYLE, script: body.includes(WHERE_ATTRS) });
 }
 
 const MESSAGES: Record<string, string> = {
@@ -474,6 +480,10 @@ const MESSAGES: Record<string, string> = {
   calendar_not_writable: "That calendar is not one Skylight lets Mantel change. Pick another.",
   unknown_calendar: "That calendar is no longer in Skylight. Pick another.",
   calendar_required: "Pick a calendar for this event.",
+  repeat_end_required: "Pick the day the repeats end.",
+  invalid_interval: "Every needs a whole number from 1 to 99.",
+  invalid_repeat: "That repeat can't be used. The end must be after the first day and no more than a year later.",
+  repeat_unsupported: "Repeating events can only be added when Mantel adds to Skylight.",
   GOOGLE_SIGNED_OUT: "Mantel cannot reach the family calendar right now (signed out).",
   GOOGLE_FORBIDDEN: "Google refused the change. The calendar may no longer be shared with Mantel.",
   bad_origin: "Request refused. Open this page again and retry.",
@@ -491,9 +501,21 @@ export interface FormValues {
   people: string[];
   /** The calendar's opaque key. Empty until one is picked (or the default fills it in). */
   calendar: string;
+  /** Repeats On or Off, and the rule's parts as picked (Skylight only). Only read when `repeats` is true. */
+  repeats: boolean;
+  every: RepeatUnit;
+  interval: number;
+  /** Weekly: the days ticked besides the first day's, which is always one of them. Ignored for any other unit. */
+  weekdays: Weekday[];
+  monthlyOn: "date" | "weekday";
+  until: string;
+  /** A monthly repeat with no end. Ignored for any other unit. */
+  noEnd: boolean;
 }
 
-const EMPTY: FormValues = { title: "", date: "", startTime: "", endTime: "", allDay: false, location: "", people: [], calendar: "" };
+export const NO_REPEAT = { repeats: false, every: "week", interval: 1, weekdays: [] as Weekday[], monthlyOn: "date", until: "", noEnd: false } as const;
+const EMPTY: FormValues = { title: "", date: "", startTime: "", endTime: "", allDay: false, location: "", people: [], calendar: "", ...NO_REPEAT };
+const MAX_INTERVAL = 99;
 
 
 /** What the page needs to show a calendar picker: null on the Google backend (no picker), "unreadable" when Skylight cannot be asked. */
@@ -502,19 +524,69 @@ type Picker = CalendarChoices | "unreadable" | null;
 export function readForm(text: string): FormValues {
   const form = new URLSearchParams(text);
   const get = (k: string) => form.get(k) ?? "";
-  return { title: get("title"), date: get("date"), startTime: get("startTime"), endTime: get("endTime"), allDay: form.get("allDay") === "on", location: get("location"), people: form.getAll("people").slice(0, 10), calendar: get("calendar").slice(0, 64) };
+  const every = (REPEAT_UNITS as readonly string[]).includes(get("every")) ? (get("every") as RepeatUnit) : "week";
+  const raw = (form.get("interval") ?? "1").trim();
+  const n = /^\d{1,2}$/.test(raw) ? Number(raw) : 0;
+  return {
+    title: get("title"),
+    date: get("date"),
+    startTime: get("startTime"),
+    endTime: get("endTime"),
+    allDay: form.get("allDay") === "on",
+    location: get("location"),
+    people: form.getAll("people").slice(0, 10),
+    calendar: get("calendar").slice(0, 64),
+    repeats: form.get("repeat") === "on",
+    every,
+    // Anything that is not a whole number from 1 to 99 is kept as 0, which the repeat check refuses (never quietly 1).
+    interval: Number.isInteger(n) && n >= 1 && n <= MAX_INTERVAL ? n : 0,
+    // Day codes only, Sunday first, each once; anything else is dropped (the first day's is added when the rule is made).
+    weekdays: WEEKDAY_CODES.filter((d) => form.getAll("weekday").includes(d)),
+    monthlyOn: get("monthlyOn") === "weekday" ? "weekday" : "date",
+    until: get("until").slice(0, 10),
+    noEnd: form.get("noEnd") === "on",
+  };
 }
 
+/**
+ * The repeat as the library takes it, from what was picked: null for no repeat, or the problem's code. Mantel checks
+ * only what it can say plainly (an end that is a real day after the first one and at most a year after it; a monthly
+ * repeat may have no end, a yearly one never has one); the library checks the rule again and works out every date.
+ */
+export function repeatOf(v: FormValues): EventRule | null | "repeat_end_required" | "invalid_repeat" | "invalid_interval" {
+  if (!v.repeats) return null;
+  if (!Number.isInteger(v.interval) || v.interval < 1 || v.interval > MAX_INTERVAL) return "invalid_interval";
+  if (!(REPEAT_UNITS as readonly string[]).includes(v.every)) return "invalid_repeat";
+  // Weekly: the ticked days and always the first day's (the library refuses a set without it), Sunday first.
+  const first = DATE_ONLY.test(v.date) && parseDate(v.date) !== null ? WEEKDAY_CODES[weekdayIndex(v.date)]! : null;
+  const weekdays = v.every === "week" && first ? WEEKDAY_CODES.filter((d) => d === first || v.weekdays.includes(d)) : [];
+  const rule: EventRule = {
+    every: v.every,
+    interval: v.interval,
+    // One day (the first day's) is sent as before: the rule is the same, and the request stays the 1.29.0 shape.
+    ...(weekdays.length > 1 ? { weekdays } : {}),
+    ...(v.every === "month" ? { monthlyOn: v.monthlyOn } : {}),
+  };
+  if (v.every === "year" || (v.every === "month" && v.noEnd)) return rule;
+  if (v.until === "") return "repeat_end_required";
+  if (!DATE_ONLY.test(v.until) || parseDate(v.until) === null || !DATE_ONLY.test(v.date) || v.until <= v.date || v.until > aYearAfter(v.date)) return "invalid_repeat";
+  return { ...rule, until: v.until };
+}
+const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
+/** Day of the week of a YYYY-MM-DD, Sunday 0 (calendar days, no clock or time zone). */
+const weekdayIndex = (ymd: string): number => new Date(Date.UTC(Number(ymd.slice(0, 4)), Number(ymd.slice(5, 7)) - 1, Number(ymd.slice(8, 10)))).getUTCDay();
+
 /** The form as a create input. Times are wall-clock in the household's timezone. */
-export function toInput(v: FormValues, timezone: string): Record<string, unknown> | null {
+export function toInput(v: FormValues, timezone: string, rule: EventRule | null = null): Record<string, unknown> | null {
   const location = v.location.trim() ? { location: v.location } : {};
   const people = v.people.length ? { people: v.people } : {};
   const calendar = v.calendar ? { calendar: v.calendar } : {};
-  if (v.allDay) return { title: v.title, start: v.date, end: v.date, allDay: true, ...location, ...people, ...calendar };
+  const repeat = rule ? { repeat: rule } : {};
+  if (v.allDay) return { title: v.title, start: v.date, end: v.date, allDay: true, ...location, ...people, ...calendar, ...repeat };
   const start = wallTimeToIso(v.date, v.startTime, timezone);
   const end = wallTimeToIso(v.date, v.endTime, timezone);
   if (start === null || end === null) return null;
-  return { title: v.title, start, end, allDay: false, ...location, ...people, ...calendar };
+  return { title: v.title, start, end, allDay: false, ...location, ...people, ...calendar, ...repeat };
 }
 
 /** The names Skylight shows for people, for the picker. Empty when Skylight cannot be asked. */
@@ -587,22 +659,68 @@ function form(v: FormValues, error?: string, people: string[] = [], backend: Bac
     (find ? `<button type="submit" class="offscreen" tabindex="-1" aria-hidden="true">Preview</button>` : "") +
     `<div class="card">` +
     `<label class="field" for="title"><span class="field-label">Title</span></label><input type="text" id="title" name="title" maxlength="200" required ${val(v.title)}>` +
-    `<label class="field" for="location"><span class="field-label">Where (optional)</span></label><input type="text" id="location" name="location" maxlength="200" ${val(v.location)}>` +
-    (find ? `<button type="submit" formaction="/app/add/find" formnovalidate class="btn find">Find address</button>` : "") +
+    `<label class="field" for="location"><span class="field-label">Where (optional)</span></label><input type="text" id="location" name="location" maxlength="200" ${val(v.location)}${find ? WHERE_ATTRS : ""}>` +
+    (find ? `<button type="submit" formaction="/app/add/find" formnovalidate class="btn find">Find Address</button>` : "") +
     `</div><div class="card">` +
     `<label class="field" for="date"><span class="field-label">Date</span></label><input type="date" id="date" name="date" required ${val(v.date)}>` +
     `<fieldset><legend class="field-label">All day</legend><div class="seg">${allDay("off", "Off", !v.allDay)}${allDay("on", "On", v.allDay)}</div></fieldset>` +
     `<div class="row times"><div><label class="field" for="startTime"><span class="field-label">Starts</span></label><input type="time" id="startTime" name="startTime" ${val(v.startTime)}></div>` +
     `<div><label class="field" for="endTime"><span class="field-label">Ends</span></label><input type="time" id="endTime" name="endTime" ${val(v.endTime)}></div></div>` +
     `</div>` +
+    // Repeats are written through the Skylight library only (the Google path refuses them), so only there.
+    (backend === "skylight" ? repeatCard(v) : "") +
     (picker || calendars !== null ? `<div class="card">${picker}${calendarPicker(v, calendars, fresh)}</div>` : "") +
     (calendars === "unreadable" ? `</form>` : `<div class="bar"><button type="submit" class="btn main">Preview</button></div></form>`)
   );
 }
 
+/** What makes Where search as you type, where the page carries the script (where-script.ts). */
+export const WHERE_ATTRS = ` data-places autocomplete="off" aria-autocomplete="list"`;
+
+/**
+ * Repeats, in the wall's order and words (ux-standards section 6; the wall's Repeats step): Off or On; then Every
+ * (Day, Week, Month, Year) and how often; Month asks on the same date or the same weekday; Repeats until, except
+ * yearly (no end) and a monthly repeat set to No end. No script: CSS shows only what applies to the choice, and the
+ * hidden parts are ignored when the form is read. Opens Off; On starts every week, as on the wall and in Skylight.
+ */
+function repeatCard(v: FormValues): string {
+  const radio = (name: string, value: string, word: string, on: boolean) => `<label class="seg-btn"><input type="radio" name="${name}" value="${value}"${on ? " checked" : ""}>${word}</label>`;
+  const unitWord: Record<RepeatUnit, string> = { day: "Day", week: "Week", month: "Month", year: "Year" };
+  return (
+    `<div class="card repeat">` +
+    `<fieldset><legend class="field-label">Repeats</legend><div class="seg">${radio("repeat", "off", "Off", !v.repeats)}${radio("repeat", "on", "On", v.repeats)}</div></fieldset>` +
+    `<div class="if-repeat">` +
+    // The wall's "Every [n] [Day|Week|Month|Year]": how many, then the unit (1 to 99, as the wall's stepper).
+    `<fieldset><legend class="field-label">Every</legend><div class="every"><input type="number" id="interval" name="interval" min="1" max="${MAX_INTERVAL}" step="1" inputmode="numeric" aria-label="How many" value="${v.interval >= 1 ? v.interval : ""}">` +
+    `<div class="seg">${REPEAT_UNITS.map((u) => radio("every", u, unitWord[u], v.every === u)).join("")}</div></div></fieldset>` +
+    // Weekly on several days (library 1.32.0). No script, so the first day can't be locked as it is on the wall:
+    // it is always added when the form is read, and the note says so.
+    `<fieldset class="if-week"><legend class="field-label">On</legend><div class="chips days">${WEEKDAY_CODES.map((d, i) => `<label class="chip"><input type="checkbox" name="weekday" value="${d}"${v.weekdays.includes(d) ? " checked" : ""}>${DAYS[i]}</label>`).join("")}</div>` +
+    `<p class="note">The day it starts is always one of them.</p></fieldset>` +
+    `<fieldset class="if-month"><legend class="field-label">On</legend><div class="seg">${radio("monthlyOn", "date", "Same Date", v.monthlyOn !== "weekday")}${radio("monthlyOn", "weekday", "Same Weekday", v.monthlyOn === "weekday")}</div></fieldset>` +
+    `<p class="note if-year">No end: every year on the same day.</p>` +
+    `<div class="if-end"><div class="if-until"><label class="field" for="until"><span class="field-label">Repeats until</span></label><input type="date" id="until" name="until" value="${escape(v.until)}"></div>` +
+    `<div class="chips if-month"><label class="chip"><input type="checkbox" name="noEnd" value="on"${v.noEnd ? " checked" : ""}>No End</label></div></div>` +
+    `</div></div>`
+  );
+}
+
+/** What only applies to some repeat choices hides for the others (no script; without :has() everything shows). */
+export const REPEAT_STYLE =
+  `dd .line{display:block}` +
+  `.repeat .every{display:flex;gap:.5rem;align-items:stretch}.repeat input[type=number]{flex:none;width:4.2rem;min-height:2.75rem;padding:.4rem .5rem;font:inherit;text-align:center;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:.7em}` +
+  `.repeat .seg{display:flex;flex:1;min-width:0}.repeat .seg-btn{flex:1;min-width:0;padding:0 .3rem}` +
+  `.repeat:has(input[name=repeat][value=off]:checked) .if-repeat{display:none}` +
+  REPEAT_UNITS.map((u) => `.repeat:not(:has(input[name=every][value=${u}]:checked)) .if-${u}{display:none}`).join("") +
+  `.repeat:has(input[name=every][value=year]:checked) .if-end{display:none}` +
+  `.repeat:has(input[name=every][value=month]:checked):has(input[name=noEnd]:checked) .if-until{display:none}`;
+
 function hidden(v: FormValues): string {
   const field = (name: string, value: string) => `<input type="hidden" name="${name}" value="${escape(value)}">`;
-  return field("calendar", v.calendar) + field("title", v.title) + field("date", v.date) + field("startTime", v.startTime) + field("endTime", v.endTime) + field("location", v.location) + (v.allDay ? field("allDay", "on") : "") + v.people.map((name) => field("people", name)).join("");
+  const repeat = v.repeats
+    ? field("repeat", "on") + field("every", v.every) + field("interval", String(v.interval)) + v.weekdays.map((d) => field("weekday", d)).join("") + field("monthlyOn", v.monthlyOn) + field("until", v.until) + (v.noEnd ? field("noEnd", "on") : "")
+    : field("repeat", "off") + field("until", v.until);
+  return field("calendar", v.calendar) + field("title", v.title) + field("date", v.date) + field("startTime", v.startTime) + field("endTime", v.endTime) + field("location", v.location) + (v.allDay ? field("allDay", "on") : "") + v.people.map((name) => field("people", name)).join("") + repeat;
 }
 
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -630,13 +748,27 @@ export function when(p: { start: string; end: string; allDay: boolean }): string
   return a.period === b.period ? `${day}, ${a.text} \u2013 ${b.text} ${b.period}` : `${day}, ${a.text} ${a.period} \u2013 ${b.text} ${b.period}`;
 }
 
-function describe(p: { title: string; start: string; end: string; allDay: boolean; location: string | null; profiles?: string[]; calendar?: string }): string {
+/**
+ * The wall's preview rows for a series: the rule in words, then the library's own first days (one to a line, David
+ * 2026-11-22) and last day, or No end. Never a date Mantel worked out. What it skips goes under the list, as on the wall.
+ */
+function seriesRows(words: string, s: { first: string[]; last: string | null }): string {
+  const line = (text: string) => `<span class="line">${escape(text)}</span>`;
+  return (
+    `<dt>Repeats</dt><dd>${escape(words)}</dd>` +
+    `<dt>First</dt><dd>${s.first.slice(0, 5).map((d) => line(dayWords(d))).join("")}</dd>` +
+    `<dt>Last</dt><dd>${s.last ? line(`${dayWords(s.last)}, ${s.last.slice(0, 4)}`) : "No end"}</dd>`
+  );
+}
+
+function describe(p: { title: string; start: string; end: string; allDay: boolean; location: string | null; profiles?: string[]; calendar?: string }, repeat = ""): string {
   return (
     `<dl><dt>Title</dt><dd>${escape(p.title)}</dd><dt>When</dt><dd>${escape(when(p))}</dd>` +
-    // The wall's preview order: Title, When, Where, For, Calendar.
+    // The wall's preview order: Title, When, Where, For, Calendar, then the repeat.
     (p.location ? `<dt>Where</dt><dd>${escape(p.location)}</dd>` : "") +
     (p.profiles?.length ? `<dt>For</dt><dd>${escape(p.profiles.join(", "))}</dd>` : "") +
     (typeof p.calendar === "string" ? `<dt>Calendar</dt><dd>${escape(p.calendar)}</dd>` : "") +
+    repeat +
     `</dl>`
   );
 }
@@ -645,7 +777,12 @@ export async function handleAdd(request: Request, env: Env, pathname: string, us
   if (pathname === "/app/add") {
     if (request.method !== "GET") return new Response("Method not allowed", { status: 405, headers: { "Cache-Control": "no-store", Allow: "GET" } });
     if (user === null) return page(403, `<p class="error">${message("person_required")}</p>`);
-    return page(200, form({ ...EMPTY, ...freshWhen(env.SKYLIGHT_TIMEZONE ?? "") }, undefined, await peopleOf(env), backendOf(env) ?? "google", await pickerOf(env), true, placesReady(env)));
+    // An empty day on Calendar links here with its date (ux-standards section 12); any other date is ignored.
+    const asked = new URL(request.url).searchParams.get("date");
+    const today = todayIn(env.SKYLIGHT_TIMEZONE ?? "");
+    const day = asked && today && /^\d{4}-\d{2}-\d{2}$/.test(asked) && parseDate(asked) !== null && asked >= today && asked <= addDays(today, 365) ? { date: asked } : {};
+    const start = { ...EMPTY, ...freshWhen(env.SKYLIGHT_TIMEZONE ?? ""), ...day };
+    return page(200, form({ ...start, until: defaultUntil(start.date) }, undefined, await peopleOf(env), backendOf(env) ?? "google", await pickerOf(env), true, placesReady(env)));
   }
   if (pathname !== "/app/add/preview" && pathname !== "/app/add/commit" && pathname !== "/app/add/find") return new Response("Not found", { status: 404, headers: { "Cache-Control": "no-store" } });
   if (request.method !== "POST") return new Response("Method not allowed", { status: 405, headers: { "Cache-Control": "no-store", Allow: "POST" } });
@@ -655,31 +792,55 @@ export async function handleAdd(request: Request, env: Env, pathname: string, us
   const values = readForm(text);
   const backend = backendOf(env) ?? "google";
   if (pathname === "/app/add/find") return findAddress(env, values, new URLSearchParams(text).get("pick"));
-  const input = toInput(values, env.SKYLIGHT_TIMEZONE ?? "");
-  if (input === null) return page(400, form(values, message("invalid_time"), await peopleOf(env), backend, await pickerOf(env), false, placesReady(env)));
   const again = async (code: string) => form(values, message(code), await peopleOf(env), backend, await pickerOf(env), false, placesReady(env));
+  const rule = repeatOf(values);
+  if (typeof rule === "string") return page(400, await again(rule));
+  const input = toInput(values, env.SKYLIGHT_TIMEZONE ?? "", rule);
+  if (input === null) return page(400, await again("invalid_time"));
+  const ruleWords = rule ? eventRepeatWords(rule, values.date) : "";
 
   if (pathname === "/app/add/preview") {
     const result = await runWrite(env, "preview", "create", input, user);
     if (!result.body.ok) return page(result.status, await again(result.body.error.code));
-    const preview = result.body.data as { title: string; start: string; end: string; allDay: boolean; location: string | null; profiles?: string[]; calendar?: string };
+    const preview = result.body.data as { title: string; start: string; end: string; allDay: boolean; location: string | null; profiles?: string[]; calendar?: string; repeat?: unknown };
+    let series = "";
+    let skips = "";
+    if (rule) {
+      // A repeating event's preview shows the library's dates; without them there is no Add (as on the wall).
+      const dates = seriesOf(preview.repeat);
+      if (dates === null) return page(502, await again("unavailable"));
+      series = seriesRows(ruleWords, dates);
+      skips = skipsWords(dates.skipped);
+    }
     return page(
       200,
-      `<div class="card">${describe(preview)}</div>` +
+      `<div class="card">${describe(preview, series)}${skips ? `<p class="note">${escape(skips)}</p>` : ""}</div>` +
         // The main action first, Back last (David, 2026-12-04).
-        `<form method="post" action="/app/add/commit">${hidden(values)}<button type="submit" class="btn main">Add it</button></form>` +
+        `<form method="post" action="/app/add/commit">${hidden(values)}<button type="submit" class="btn main">Add</button></form>` +
         `<form method="post" action="/app/add/edit">${hidden(values)}<button type="submit" class="btn">Back</button></form>`,
       "Add this event?",
     );
   }
 
   const result = await runWrite(env, "commit", "create", input, user);
-  if (!result.body.ok) return page(result.status, await again(result.body.error.code));
+  const seeCalendar = `<a class="btn main" href="/app/calendar">View Calendar</a>`;
+  if (!result.body.ok) {
+    const code = result.body.error.code;
+    // It may have been added: the way on is to look, not the filled form with Preview again (design review fix 4).
+    if (code === "outcome_unknown" || code === "not_confirmed") return page(result.status, `<p class="error">${escape(message(code))}</p>${seeCalendar}`, "Not sure it was added");
+    return page(result.status, await again(code));
+  }
   const outcome = result.body.data as { event: { title: string; start: string; end: string; allDay: boolean; location: string | null; profiles?: string[] }; confirmed: boolean };
+  // Every done page names what happened and ends the same way: the list first, then Add another.
   return page(
     200,
-    `<p class="done">${outcome.confirmed ? "Added." : "Sent, but Mantel could not read it back. Check the calendar before adding it again."}</p><div class="card">${describe(outcome.event)}</div>` +
-      `<div class="bar"><a class="btn main" href="/app/add">Add another</a></div>`,
+    (outcome.confirmed
+      ? `<p class="done">Added ${escape(outcome.event.title)}</p>`
+      : `<p class="done">Sent, but not seen yet</p><p>Mantel could not read it back. Check the calendar before adding it again.</p>`) +
+      `<div class="card">${describe(outcome.event, rule ? `<dt>Repeats</dt><dd>${escape(ruleWords)}</dd>` : "")}</div>` +
+      seeCalendar +
+      (outcome.confirmed ? `<a class="btn" href="/app/add">Add Another</a>` : ""),
+    outcome.confirmed ? "Added" : "Not sure it was added",
   );
 }
 

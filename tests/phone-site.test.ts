@@ -9,7 +9,7 @@
 import { webcrypto } from "node:crypto";
 import type { Miniflare } from "miniflare";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
-import { shortDate, uploadUrl } from "../worker/home-words";
+import { repeatWords, shortDate, uploadUrl } from "../worker/home-words";
 import { PAGE_STYLE } from "../worker/page-style";
 import { ACCESS_HOST, build, FakeSkylight, start, type Built } from "./helpers/workerd";
 
@@ -91,28 +91,38 @@ describe("Set up checks every connection (design review finding 1)", () => {
     await boot({ WRITE_BACKEND: "skylight" });
     const ok = await get("/app/setup");
     expect(ok.status, ok.text).toBe(200);
-    expect(ok.text).toMatch(/Skylight<\/span><span class="item-meta"><span class="dot ok"[^>]*><\/span><span class="state">Working\.<\/span> Signed in\.<\/span>/);
+    // One row of square tiles (David, 2026-12-05): colour, symbol and short name, with the full words for screen readers.
+    expect(ok.text).toContain('<li class="tile ok" title="Skylight: Working. Signed in."><span class="sym" aria-hidden="true">✓</span><span class="nm" aria-hidden="true">Skylight</span><span class="st-sr">Skylight: Working. Signed in.</span></li>');
     expect(ok.text).not.toMatch(/Read today|\d s \(/);
-    expect(ok.text).toContain('href="/app/calendar-links"');
+    // Status is a display: no row opens anything (David, 2026-12-05: "Status should be a display").
+    // Status and Refresh share one box (David, 2026-12-06); Refresh is the box's only link.
+    const status = ok.text.slice(ok.text.indexOf('<section class="card st-box">'), ok.text.indexOf('<div class="st-tabs">'));
+    expect(status).toContain('<div class="st-top"><h2>Status</h2><a class="btn" href="/app/setup">Refresh</a></div><ul class="tiles">');
+    expect(status).toContain("Skylight");
+    expect(status.match(/<a /g)).toHaveLength(1);
+    expect(status).toMatch(/<\/section>$/);
+    expect(ok.text).not.toContain('<div class="acts"><a class="btn" href="/app/setup">Refresh</a>');
     await mf!.dispose();
     await boot({ WRITE_BACKEND: "skylight" }, false);
     const out = await get("/app/setup");
-    expect(out.text).toContain('<span class="state bad">Needs attention.</span> Signed out.');
-    expect(out.text).toContain("attention.</p>");
+    // A problem is spelled out under the tiles, not left to colour.
+    expect(out.text).toContain('<li class="tile bad" title="Skylight: Needs attention. Signed out.');
+    expect(out.text).toContain('<span class="state bad">Needs attention.</span> Skylight: Signed out.');
   });
 
   it("a failed Skylight read is not called working", async () => {
     await boot({ WRITE_BACKEND: "skylight" });
     fake.events = "not json" as unknown as typeof fake.events;
     const res = await get("/app/setup");
-    expect(res.text).not.toMatch(/Skylight<\/span><span class="item-meta"><span class="dot ok"/);
+    expect(res.text).not.toContain('<li class="tile ok" title="Skylight:');
   });
 
   it("the wall shows as seen only after the display's own token has called", async () => {
     await boot({ WRITE_BACKEND: "skylight", DISPLAY_CLIENT_ID: DISPLAY_ID });
-    expect((await get("/app/setup")).text).toContain("The wall</span><span class=\"item-meta\"><span class=\"dot off\"");
+    // Its sign-in is set, so a wall that has never called needs attention (not "not set up").
+    expect((await get("/app/setup")).text).toContain('<span class="state bad">Needs attention.</span> The wall: Not seen yet.');
     await get("/app/week");
-    expect((await get("/app/setup")).text).toContain("The wall</span><span class=\"item-meta\"><span class=\"dot off\"");
+    expect((await get("/app/setup")).text).toContain("Not seen yet.");
     await get("/app/week", true);
     expect((await get("/app/setup")).text).toContain("Last called just now.");
   });
@@ -120,20 +130,22 @@ describe("Set up checks every connection (design review finding 1)", () => {
   it("home control with nothing connected says Not set up, not Working", async () => {
     await boot({ WRITE_BACKEND: "skylight" });
     const res = await get("/app/setup");
-    expect(res.text).toMatch(/Thermostats \(Nest\)<\/span><span class="item-meta"><span class="dot off"[^>]*><\/span><span class="state">Not set up\.<\/span> Not connected\./);
-    expect(res.text).toMatch(/Lights and plugs \(Smart Life\)<\/span><span class="item-meta"><span class="dot off"[^>]*><\/span><span class="state">Not set up\.<\/span> No keys saved\./);
+    expect(res.text).toContain('<li class="tile off" title="Thermostats (Nest): Not set up. Not connected.">');
+    expect(res.text).toContain('<span class="state">Not set up.</span> Lights and plugs (Smart Life): No keys saved.');
+    // Needs attention is listed before Not set up.
+    expect(res.text.indexOf("Needs attention.</span>") === -1 || res.text.indexOf("Needs attention.</span>") < res.text.indexOf("Not set up.</span>")).toBe(true);
   });
 });
 
 describe("one frame on every page (navigation redesign, David 2026-12-05)", () => {
-  const SIDEBAR = ["/app/calendar", "/app/meal-plan", "/app/texts/people", "/app/house", "/app/setup"];
+  const SIDEBAR = ["/app/calendar", "/app/meal-plan", "/app/house", "/app/setup"];
   const TABS = ["/app/calendar", "/app/meal-plan", "/app/house", "/app/more"];
   const links = (html: string, cls: string): string[] => [...html.matchAll(new RegExp(`<a class="${cls}" href="([^"]+)"`, "g"))].map((m) => m[1]!);
   const current = (html: string, cls: string): string[] => [...html.matchAll(new RegExp(`<a class="${cls}" href="([^"]+)" aria-current="page"`, "g"))].map((m) => m[1]!);
 
   it("every page has the sidebar and the tab bar, with every section one tap away and at most one marked", async () => {
     await boot({ WRITE_BACKEND: "skylight", TEXTS_MAILBOX: "wall@example.com", TEXTS_FORWARDER: "your.name@gmail.com", TEXTS_SENDERS: "+15550100=Name" });
-    for (const path of ["/app/add", "/app/setup/skylight", "/app/setup/home", "/app/texts/people", "/app/calendar-links", "/app/calendar", "/app/meal-plan", "/app/meal-plan/add", "/app/setup", "/app/more"]) {
+    for (const path of ["/app/add", "/app/setup/skylight", "/app/setup/new-events", "/app/setup/home", "/app/texts/people", "/app/calendar-links", "/app/calendar", "/app/meal-plan", "/app/meal-plan/add", "/app/setup", "/app/more"]) {
       const { status, text } = await get(path);
       expect(status, path).toBe(200);
       expect(text, path).toMatch(/<body><aside class="side"><a class="brand" href="\/app\/calendar">/);
@@ -146,14 +158,16 @@ describe("one frame on every page (navigation redesign, David 2026-12-05)", () =
     }
   });
 
-  it("the section a page belongs to is the one marked; Texts and Set up are under More on a phone", async () => {
+  it("the section a page belongs to is the one marked; every settings page belongs to Set up, under More on a phone", async () => {
     await boot({ WRITE_BACKEND: "skylight" });
     const cases: [string, string, string][] = [
       ["/app/calendar", "/app/calendar", "/app/calendar"],
       ["/app/meal-plan", "/app/meal-plan", "/app/meal-plan"],
       ["/app/setup/skylight", "/app/setup", "/app/more"],
       ["/app/setup", "/app/setup", "/app/more"],
-      ["/app/texts/people", "/app/texts/people", "/app/more"],
+      ["/app/texts/people", "/app/setup", "/app/more"],
+      ["/app/setup/home", "/app/setup", "/app/more"],
+      ["/app/calendar-links", "/app/setup", "/app/more"],
     ];
     for (const [path, side, tab] of cases) {
       const text = (await get(path)).text;
@@ -165,11 +179,43 @@ describe("one frame on every page (navigation redesign, David 2026-12-05)", () =
     expect(current(more, "nav-link")).toEqual([]);
   });
 
-  it("More lists everything that is not a tab", async () => {
-    await boot({ WRITE_BACKEND: "skylight", PHOTOS_UPLOAD_URL: "http://192.168.1.50:8789/" });
+  it("every setting sits in a Set up tab; the old addresses open their tab; More holds only Photos and Set up (David's cards, 2026-12-05)", async () => {
+    await boot({ WRITE_BACKEND: "skylight", PHOTOS_UPLOAD_URL: "http://192.168.1.50:8789/", TEXTS_MAILBOX: "wall@example.com", TEXTS_FORWARDER: "your.name@gmail.com", TEXTS_SENDERS: "+15550100=Name" });
     const { status, text } = await get("/app/more");
     expect(status, text).toBe(200);
-    for (const href of ["/app/texts/people", "http://192.168.1.50:8789/", "/app/setup", "/app/setup/skylight", "/app/calendar-links", "/app/setup/home"]) expect(text, href).toContain(`<a class="item" href="${href}">`);
+    expect(links(text, "item")).toEqual(["http://192.168.1.50:8789/", "/app/setup"]);
+    const setup = (await get("/app/setup")).text;
+    expect([...setup.matchAll(/<label for="tab-([a-z]+)">([^<]+)<\/label>/g)].map((m) => m[2])).toEqual(["Calendars", "Texts", "Home", "Skylight", "Photos"]);
+    // The first tab is open unless the address names another; exactly one is.
+    expect(setup.match(/ checked>/g)?.length).toBeGreaterThan(0);
+    expect(setup).toMatch(/id="tab-calendars" value="calendars" checked>/);
+    const tabs: [string, string][] = [["/app/setup/skylight", "skylight"], ["/app/setup/new-events", "calendars"], ["/app/setup/home", "home"], ["/app/calendar-links", "calendars"], ["/app/texts/people", "texts"]];
+    for (const [href, tab] of tabs) {
+      expect(setup, href).not.toContain(`href="${href}"`);
+      expect(links(text, "item"), href).not.toContain(href);
+      const res = await mf!.dispatchFetch(`${ORIGIN}${href}`, { headers: { "Cf-Access-Jwt-Assertion": await accessToken() }, redirect: "manual" });
+      expect(res.status, href).toBe(302);
+      expect(res.headers.get("Location"), href).toBe(`/app/setup?tab=${tab}`);
+      const page = (await get(`/app/setup?tab=${tab}`)).text;
+      expect(page, href).toMatch(new RegExp(`id="tab-${tab}" value="${tab}" checked>`));
+      expect(page.match(/value="[a-z]+" checked>/g), href).toHaveLength(1);
+      expect(current(page, "tab"), href).toEqual(["/app/more"]);
+      expect(current(page, "nav-link"), href).toEqual(["/app/setup"]);
+    }
+    // A Home result code rides along to the tab; anything else in it is dropped.
+    const home = await mf!.dispatchFetch(`${ORIGIN}/app/setup/home?m=tuya_saved`, { headers: { "Cf-Access-Jwt-Assertion": await accessToken() }, redirect: "manual" });
+    expect(home.headers.get("Location")).toBe("/app/setup?tab=home&m=tuya_saved");
+    const odd = await mf!.dispatchFetch(`${ORIGIN}/app/setup/home?m=%3Cb%3E`, { headers: { "Cf-Access-Jwt-Assertion": await accessToken() }, redirect: "manual" });
+    expect(odd.headers.get("Location")).toBe("/app/setup?tab=home");
+    // An unknown tab opens the first one.
+    expect((await get("/app/setup?tab=nope")).text).toMatch(/id="tab-calendars" value="calendars" checked>/);
+    // Set up holds settings forms: the display's service token never opens it.
+    expect((await get("/app/setup", true)).status).toBe(403);
+    // Nor is it sent there from an old address: the old page refuses it, as before.
+    for (const [href] of tabs) {
+      const res = await mf!.dispatchFetch(`${ORIGIN}${href}`, { headers: { "Cf-Access-Jwt-Assertion": await accessToken(true) }, redirect: "manual" });
+      expect(res.status, href).not.toBe(302);
+    }
     const res = await mf!.dispatchFetch(`${ORIGIN}/app/more`, { method: "POST", headers: { "Cf-Access-Jwt-Assertion": await accessToken(), Origin: ORIGIN } });
     expect(res.status).toBe(405);
   });
@@ -180,12 +226,21 @@ describe("one frame on every page (navigation redesign, David 2026-12-05)", () =
     expect(PAGE_STYLE).not.toMatch(/\.(bar|btn|acts|head)[^{]*\{[^}]*position:(fixed|sticky)/);
   });
 
+  it("every button is filled blue, second buttons included (David's card, 2026-12-06: \"All buttons filled blue\")", () => {
+    const btn = PAGE_STYLE.match(/(?:^|[}`])\.btn\{([^}]*)\}/)![1]!;
+    expect(btn).toContain("background:var(--accent);color:#fff");
+    expect(btn).not.toContain("background:var(--card)");
+    // Deletes stay red, filled.
+    expect(PAGE_STYLE).toContain(".btn.danger{color:#fff;background:var(--bad)");
+    expect(PAGE_STYLE).toMatch(/\.main\{background:var\(--accent\)/);
+  });
+
   it("a list page's main action sits in the heading, before the list", async () => {
     await boot({ WRITE_BACKEND: "skylight" });
     const cal = (await get("/app/calendar")).text;
-    expect(cal).toContain('<div class="head"><h1>Calendar</h1><div class="acts"><a class="btn main" href="/app/add">Add an event</a><a class="btn" href="/app/calendar-links">Subscribe to a calendar</a></div></div>');
+    expect(cal).toContain('<div class="head"><h1>Calendar</h1><div class="acts"><a class="btn main" href="/app/add">Add Event</a><a class="btn" href="/app/setup?tab=calendars">Subscribe Calendar</a></div></div>');
     const meals = (await get("/app/meal-plan")).text;
-    expect(meals).toContain('<div class="head"><h1>Meals</h1><div class="acts"><a class="btn main" href="/app/meal-plan/add">Add a meal</a></div></div>');
+    expect(meals).toContain('<div class="head"><h1>Meals</h1><div class="acts"><a class="btn main" href="/app/meal-plan/add">Add Meal</a></div></div>');
   });
 });
 
@@ -196,6 +251,18 @@ describe("helpers", () => {
     expect(shortDate("not a date", 2026)).toBe("not a date");
   });
 
+  it("says a meal's repeat rule from the library's parts, and nothing it was not given", () => {
+    expect(repeatWords({ every: "week", interval: 1, weekdays: ["TH"], until: null })).toBe("Every week on Thu");
+    expect(repeatWords({ every: "week", interval: 2, weekdays: ["MO", "WE"], until: "2027-01-02" })).toBe("Every 2 weeks on Mon, Wed until Sat, Jan 2");
+    expect(repeatWords({ every: "day", interval: 1, until: "2026-12-31" })).toBe("Every day until Thu, Dec 31");
+    expect(repeatWords({ every: "month", interval: 1, monthlyOn: "weekday", until: null })).toBe("Every month, same weekday");
+    expect(repeatWords({ every: "year", interval: 1, until: null })).toBe("Every year");
+    // A rule the library can't describe, a missing one, or a bad end date: no made-up words.
+    expect(repeatWords({ every: "other" })).toBe("Yes, on a rule set in the Skylight app");
+    expect(repeatWords(null)).toBe("Yes, on a rule set in the Skylight app");
+    expect(repeatWords({ every: "week", interval: 1, until: "2026-13-40" })).toBe("Every week");
+  });
+
   it("accepts only plain http to a private address or a .local name for the upload page", () => {
     expect(uploadUrl("http://192.168.1.50:8789/")).toBe("http://192.168.1.50:8789/");
     expect(uploadUrl("http://10.0.0.4:8789")).toBe("http://10.0.0.4:8789/");
@@ -204,5 +271,91 @@ describe("helpers", () => {
     for (const bad of [undefined, "", "https://192.168.1.50:8789/", "http://8.8.8.8/", "http://172.32.0.1/", "http://192.168.1.50/x", "http://example.com/", "http://192.168.1.300/", "javascript:alert(1)"]) {
       expect(uploadUrl(bad), String(bad)).toBeNull();
     }
+  });
+});
+
+describe("Calendar shows who and every day (rubric re-score 2026-12-05)", () => {
+  const ymd = (offset: number) => new Intl.DateTimeFormat("en-CA", { timeZone: TIMEZONE, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(Date.now() + offset * 86_400_000));
+  const people = {
+    data: [
+      { id: "11", type: "category", attributes: { label: "Alex", color: "#2F6FB0", linked_to_profile: true } },
+      { id: "15", type: "category", attributes: { label: "<i>Sam", color: "red;background:url(x)", linked_to_profile: true } },
+      { id: "17", type: "category", attributes: { label: "Team", color: "#fdb305", linked_to_profile: false } },
+    ],
+  };
+  const event = (id: string, day: number, title: string, cats: string[]) => ({
+    id,
+    type: "calendar_event",
+    attributes: { summary: title, starts_at: `${ymd(day)}T23:00:00-08:00`, ends_at: `${ymd(day)}T23:30:00-08:00`, all_day: false, location: null, recurring: false, editable: true, source: "skylight" },
+    relationships: { categories: { data: cats.map((c) => ({ id: c })) } },
+  });
+
+  it("puts each person's initial on their own colour, never a label, and a bad colour never reaches a style", async () => {
+    await boot({ WRITE_BACKEND: "skylight" });
+    fake.categories = people;
+    fake.events = { data: [event("700", 0, "Dentist", ["11", "15", "17"])] };
+    const { text } = await get("/app/calendar");
+    expect(text).toContain('<span class="who"><i style="--c:#2f6fb0;--t:#ffffff" aria-hidden="true">A</i><i style="--c:#8a8f98;--t:#1d2129" aria-hidden="true">&lt;</i><span class="sr">For Alex, &lt;i&gt;Sam</span></span>');
+    expect(text).not.toContain("url(x)");
+    expect(text).not.toMatch(/>T<\/i>/);
+  });
+
+  it("lists all fourteen days; an empty day says Nothing planned and opens Add an event on that day", async () => {
+    await boot({ WRITE_BACKEND: "skylight" });
+    fake.events = { data: [event("701", 2, "Swim", [])] };
+    const { text } = await get("/app/calendar");
+    expect(text.match(/<p class="day">/g)).toHaveLength(14);
+    expect(text.match(/class="ev plan"/g)).toHaveLength(13);
+    expect(text).toContain(`<a class="ev plan" href="/app/add?date=${ymd(1)}"><span class="none">Nothing planned</span><b>Add</b></a>`);
+    expect(text).not.toContain(`href="/app/add?date=${ymd(2)}"`);
+    expect(text).not.toContain("Nothing planned in the next two weeks");
+    const add = await get(`/app/add?date=${ymd(1)}`);
+    expect(add.text).toMatch(new RegExp(`id="date" name="date"[^>]*value="${ymd(1)}"`));
+    // A day in the past, a year out or not a date is ignored: the form opens on today.
+    for (const bad of [ymd(-1), ymd(400), "2026-02-31", "x"]) expect((await get(`/app/add?date=${bad}`)).text, bad).toMatch(new RegExp(`id="date" name="date"[^>]*value="${ymd(0)}"`));
+  });
+
+  it("Today ends with tonight's dinner, as the wall pins it: the meal, or Plan when none, or nothing if meals can't be read", async () => {
+    await boot({ WRITE_BACKEND: "skylight" });
+    fake.events = { data: [event("701", 0, "Swim", [])] };
+    fake.mealSittings = {
+      data: [
+        { id: "901", type: "meal_sitting", attributes: { summary: "<b>Tacos</b>", instances: [ymd(0)], recurring: false }, relationships: { meal_category: { data: { id: "31" } }, meal_recipe: { data: null } } },
+        { id: "902", type: "meal_sitting", attributes: { summary: "Tomorrow's chili", instances: [ymd(1)], recurring: false }, relationships: { meal_category: { data: { id: "31" } }, meal_recipe: { data: null } } },
+      ],
+    };
+    let text = (await get("/app/calendar")).text;
+    expect(text).toContain('<a class="ev meal" href="/app/meal-plan"><span class="t">Dinner</span><b>&lt;b&gt;Tacos&lt;/b&gt;</b></a>');
+    expect(text.indexOf("Swim")).toBeLessThan(text.indexOf('class="ev meal"'));
+    expect(text.indexOf('class="ev meal"')).toBeLessThan(text.indexOf(`<p class="day">`, text.indexOf("Today,") + 1));
+    expect(text).not.toContain("chili");
+    fake.mealSittings = { data: [] };
+    text = (await get("/app/calendar")).text;
+    expect(text).toContain(`<a class="ev plan dinner" href="/app/meal-plan/add?date=${ymd(0)}&amp;kind=Dinner"><span class="t">Dinner</span><span class="none">Nothing planned</span><b>Plan</b></a>`);
+    fake.failing.add("/meals/sittings");
+    text = (await get("/app/calendar")).text;
+    expect(text).toContain("Swim");
+    expect(text).not.toContain(">Dinner<");
+  });
+
+  it("an event that has ended says Ended, and a read-only row keeps the arrow's space so initials line up", async () => {
+    await boot({ WRITE_BACKEND: "skylight" });
+    const early = { ...event("702", 0, "Breakfast run", []), attributes: { ...event("702", 0, "x", []).attributes, summary: "Breakfast run", starts_at: `${ymd(0)}T00:00:00-08:00`, ends_at: `${ymd(0)}T00:01:00-08:00` } };
+    fake.events = { data: [early, event("703", 0, "Later", [])] };
+    const { text } = await get("/app/calendar");
+    expect(text).toMatch(/class="ev past"><span class="t">12 AM<span class="ended">Ended<\/span><\/span><b>Breakfast run/);
+    expect(text).not.toMatch(/Ended<\/span><\/span><b>Later/);
+    expect(text).toContain(".ev.fixed::after{visibility:hidden}");
+    expect(text).not.toContain(".ev.fixed::after{content:none}");
+  });
+
+  it("Set up's headline never says everything works when something isn't set up", async () => {
+    await boot({ WRITE_BACKEND: "skylight" });
+    const { text } = await get("/app/setup");
+    expect(text).toMatch(/<p class="checked">Everything set up is working\. 4 things are not set up\. Checked [^<]+\.<\/p>/);
+    // Settings are tabs under the status (David's card, 2026-12-05: "Tabs").
+    expect(text).toContain('<div class="tab-strip"><label for="tab-calendars">Calendars</label>');
+    expect(text).toContain('<a class="btn" href="/app/setup">Refresh</a>');
+    expect(text).not.toContain("Check again");
   });
 });

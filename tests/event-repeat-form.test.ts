@@ -59,10 +59,21 @@ describe("the Repeats step for an event", () => {
     expect(html).not.toContain('class="key"');
   });
 
-  it("weekly says the event's own day instead of weekday chips (library 1.29.0)", () => {
+  it("weekly offers the seven days, the first day's on and locked (library 1.32.0)", () => {
     const html = R.renderAdd(open("week"), TZ, PEOPLE);
-    expect(html).not.toContain("data-add-repeat-day");
-    expect(html).toContain("Friday, the day it starts. For more days, add another event.");
+    expect(html.match(/data-add-repeat-day="/g)).toHaveLength(7);
+    expect(html).toContain('data-add-repeat-day="FR" aria-pressed="true" disabled');
+    expect(html).toContain('data-add-repeat-day="MO" aria-pressed="false">');
+    expect(html).not.toContain("For more days, add another event.");
+  });
+
+  it("a day tapped on joins the rule in Sunday-first order; the first day's can't be tapped off", () => {
+    let v = open("week").values;
+    v = R.toggleRepeatDay(v, "WE");
+    v = R.toggleRepeatDay(v, "MO");
+    expect(v.repeat.weekdays).toEqual(["MO", "WE", "FR"]);
+    expect(R.toggleRepeatDay(v, "FR").repeat.weekdays).toEqual(["MO", "WE", "FR"]);
+    expect(R.toggleRepeatDay(v, "WE").repeat.weekdays).toEqual(["MO", "FR"]);
   });
 
   it("monthly offers the date or the nth weekday, and No end", () => {
@@ -93,11 +104,12 @@ describe("the Repeats step for an event", () => {
 });
 
 describe("the day and the repeat", () => {
-  it("a weekly repeat follows a new day to its weekday, and only that day", () => {
+  it("a weekly repeat keeps its days on a new day and turns the new day's weekday on", () => {
     let v = R.setRepeatUnit(start().values, "week");
+    v = R.toggleRepeatDay(v, "MO");
     v = R.setEventDay(v, "2026-11-24");
     expect(v.date).toBe("2026-11-24");
-    expect(v.repeat.weekdays).toEqual(["TU"]);
+    expect(v.repeat.weekdays).toEqual(["MO", "TU", "FR"]);
   });
 
   it("the end stays after the day and within a year of it", () => {
@@ -168,5 +180,20 @@ describe("what a series skips, in words", () => {
     [["junk", 5], ""],
   ])("%j", (list, words) => {
     expect(R.eventSkipsLine(list)).toBe(words);
+  });
+});
+
+describe("a repeating event's sheet on the wall (library 1.32.0)", () => {
+  const item = { id: "1", date: "2027-04-07", version: "v", title: "Practice", start: "2027-04-07T19:00:00-07:00", end: "2027-04-07T20:00:00-07:00", allDay: false, location: null, profiles: [], recurring: true, editable: true };
+  const sheet = (it: object) => R.renderDay({ date: "2027-04-07", step: "event", items: [it], index: 0 }, TZ);
+
+  it("names the series' days from the library's rule (fails if the sheet still said only Yes)", () => {
+    const html = sheet({ ...item, repeat: { every: "week", interval: 1, weekdays: ["MO", "WE", "FR"], until: "2027-04-23" } });
+    expect(html).toContain("<dt>Repeats</dt><dd>Every Monday, Wednesday and Friday, until Apr 23, 2027</dd>");
+  });
+
+  it("says Yes when there is no rule Mantel reads", () => {
+    expect(sheet(item)).toContain("<dt>Repeats</dt><dd>Yes</dd>");
+    expect(sheet({ ...item, repeat: { every: "other" } })).toContain("<dt>Repeats</dt><dd>Yes</dd>");
   });
 });

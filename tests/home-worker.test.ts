@@ -7,6 +7,7 @@ import type { Miniflare } from "miniflare";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import { CLIENT_ID, CLIENT_SECRET, FakeHome, PROJECT, TUYA_ID, TUYA_SECRET } from "./helpers/home-fakes";
 import { ACCESS_HOST, build, FakeSkylight, start, type Built } from "./helpers/workerd";
+import { shortDate } from "../worker/home-words";
 
 const AUD = "test-audience-tag";
 const ORIGIN = "http://mantel.test";
@@ -97,8 +98,8 @@ async function home(who: Who = "display"): Promise<any> {
 describe("home setup page", () => {
   it("turns away a request with no Access token, and shows nothing saved", async () => {
     boot();
-    expect((await call("GET", "/app/setup/home", { who: null })).status).toBe(401);
-    const page = await call("GET", "/app/setup/home");
+    expect((await call("GET", "/app/setup?tab=home", { who: null })).status).toBe(401);
+    const page = await call("GET", "/app/setup?tab=home");
     expect(page.status).toBe(200);
     expect(page.headers.get("Content-Security-Policy")).toContain("default-src 'none'");
     expect(page.text).toContain("Not set up");
@@ -114,31 +115,30 @@ describe("home setup page", () => {
     expect((await op("setupStatus")).nest.client).toBe(false);
     const saved = await call("POST", "/app/setup/home/nest-keys", { form });
     expect(saved.status).toBe(303);
-    expect(saved.headers.get("Location")).toBe("/app/setup/home?m=nest_saved");
-    const page = await call("GET", "/app/setup/home?m=nest_saved");
-    expect(page.text).toContain("Keys saved, not connected");
+    expect(saved.headers.get("Location")).toBe("/app/setup?tab=home&m=nest_saved");
+    const page = await call("GET", "/app/setup?tab=home&m=nest_saved");
+    // The same live check and words as Set up: keys alone are not a connection.
+    expect(page.text).toContain('<p class="status-line"><span class="dot off" aria-hidden="true"></span><span class="state">Not set up.</span> Not connected.</p>');
     noSecrets(page.text);
     expect((await op("setupStatus")).nest).toEqual({ client: true, connected: false });
   });
 
-  it("with everything connected, the key forms fold away under the status; with nothing saved they show (review finding 10)", async () => {
+  it("nothing on the Home tab folds: the key forms and renewal steps always show (David, 2026-12-06)", async () => {
     boot();
-    const blank = await call("GET", "/app/setup/home");
-    expect(blank.text).not.toContain("<summary>Redirect address and Google keys</summary>");
-    expect(blank.text).not.toContain("<summary>Replace Tuya keys</summary>");
+    const blank = await call("GET", "/app/setup?tab=home");
     expect(blank.text).toContain('name="clientId"');
-    // The Tuya renewal steps are folded either way (Gemini review, 2026-12-05); the plan's date stays in view.
-    expect(blank.text).toContain('<details class="fold"><summary>How to renew</summary>');
     expect(blank.text).toContain('name="renewBy"');
+    expect(blank.text).toContain("open IoT Core and apply to extend");
     await seedConnected();
-    const page = await call("GET", "/app/setup/home");
+    const page = await call("GET", "/app/setup?tab=home");
     noSecrets(page.text);
-    expect(page.text).toContain('<details class="fold"><summary>Redirect address and Google keys</summary>');
-    expect(page.text).toContain('<details class="fold"><summary>Replace Tuya keys</summary>');
-    // The key inputs sit inside the folds, never open on the page.
-    const firstFold = page.text.indexOf('<details class="fold">');
-    expect(page.text.indexOf('name="clientId"')).toBeGreaterThan(firstFold);
-    expect(page.text.indexOf('name="accessId"')).toBeGreaterThan(firstFold);
+    // Connected or not, no fold: the key forms sit open under their own headings.
+    expect(page.text).not.toContain("<details");
+    expect(page.text).toContain("<h3>Redirect address and Google keys</h3>");
+    expect(page.text).toContain("<h3>Tuya keys</h3>");
+    expect(page.text).toContain('name="clientId"');
+    expect(page.text).toContain('name="accessId"');
+    expect(page.text).toContain("open IoT Core and apply to extend");
     // The redirect address can be copied in one piece.
     expect(page.text).toMatch(/<input type="text" class="copy" readonly value="[^"]*\/app\/setup\/home\/nest\/done"/);
   });
@@ -146,7 +146,7 @@ describe("home setup page", () => {
   it("refuses keys of the wrong shape and saves nothing", async () => {
     boot();
     const r = await call("POST", "/app/setup/home/nest-keys", { form: { clientId: "nope", clientSecret: CLIENT_SECRET, projectId: PROJECT } });
-    expect(r.headers.get("Location")).toBe("/app/setup/home?m=invalid");
+    expect(r.headers.get("Location")).toBe("/app/setup?tab=home&m=invalid");
     expect((await op("setupStatus")).nest.client).toBe(false);
   });
 
@@ -167,21 +167,21 @@ describe("home setup page", () => {
 
     // A different state is refused, and uses up the try.
     const wrong = await call("GET", `/app/setup/home/nest/done?code=${fake.goodCode}&state=${"0".repeat(32)}`);
-    expect(wrong.headers.get("Location")).toBe("/app/setup/home?m=state_mismatch");
+    expect(wrong.headers.get("Location")).toBe("/app/setup?tab=home&m=state_mismatch");
     const late = await call("GET", `/app/setup/home/nest/done?code=${fake.goodCode}&state=${state}`);
-    expect(late.headers.get("Location")).toBe("/app/setup/home?m=no_pending");
+    expect(late.headers.get("Location")).toBe("/app/setup?tab=home&m=no_pending");
     expect((await op("setupStatus")).nest.connected).toBe(false);
 
     const again = await call("POST", "/app/setup/home/nest/begin");
     const state2 = new URL(/href="(https:\/\/nestservices[^"]+)"/.exec(again.text)![1]!.replace(/&amp;/g, "&")).searchParams.get("state")!;
     const done = await call("GET", `/app/setup/home/nest/done?code=${fake.goodCode}&state=${state2}`);
     expect(done.status).toBe(303);
-    expect(done.headers.get("Location")).toBe("/app/setup/home?m=nest_connected");
+    expect(done.headers.get("Location")).toBe("/app/setup?tab=home&m=nest_connected");
     expect((await op("setupStatus")).nest.connected).toBe(true);
     const grant = fake.seen.find((s) => s.host === "oauth2.googleapis.com")!;
     expect(new URLSearchParams(grant.body).get("redirect_uri")).toBe(`${ORIGIN}/app/setup/home/nest/done`);
     // A replay of the same answer finds nothing pending.
-    expect((await call("GET", `/app/setup/home/nest/done?code=${fake.goodCode}&state=${state2}`)).headers.get("Location")).toBe("/app/setup/home?m=no_pending");
+    expect((await call("GET", `/app/setup/home/nest/done?code=${fake.goodCode}&state=${state2}`)).headers.get("Location")).toBe("/app/setup?tab=home&m=no_pending");
   });
 
   it("refuses Google's answer after ten minutes", async () => {
@@ -198,17 +198,17 @@ describe("home setup page", () => {
     await call("POST", "/app/setup/home/nest-keys", { form: { clientId: CLIENT_ID, clientSecret: CLIENT_SECRET, projectId: PROJECT } });
     await call("POST", "/app/setup/home/nest/begin");
     const r = await call("GET", "/app/setup/home/nest/done?error=access_denied");
-    expect(r.headers.get("Location")).toBe("/app/setup/home?m=denied");
+    expect(r.headers.get("Location")).toBe("/app/setup?tab=home&m=denied");
     expect((await op("setupStatus")).nest.connected).toBe(false);
   });
 
   it("saves Tuya keys only after Tuya gives a token for them", async () => {
     boot();
     const bad = await call("POST", "/app/setup/home/tuya-keys", { form: { accessId: TUYA_ID, accessSecret: "x".repeat(32) } });
-    expect(bad.headers.get("Location")).toBe("/app/setup/home?m=refused");
+    expect(bad.headers.get("Location")).toBe("/app/setup?tab=home&m=refused");
     expect((await op("setupStatus")).tuya.keys).toBe(false);
     const good = await call("POST", "/app/setup/home/tuya-keys", { form: { accessId: TUYA_ID, accessSecret: TUYA_SECRET } });
-    expect(good.headers.get("Location")).toBe("/app/setup/home?m=tuya_saved");
+    expect(good.headers.get("Location")).toBe("/app/setup?tab=home&m=tuya_saved");
     expect((await op("setupStatus")).tuya.keys).toBe(true);
     // The secret is the signing key only: never sent as a header or in a body.
     for (const s of fake.tuyaCalls()) {
@@ -221,18 +221,20 @@ describe("home setup page", () => {
     boot();
     const soon = new Date(Date.now() + 5 * 86_400_000).toISOString().slice(0, 10);
     const later = new Date(Date.now() + 60 * 86_400_000).toISOString().slice(0, 10);
-    expect((await call("POST", "/app/setup/home/tuya-renew", { form: { renewBy: "2020-01-01" } })).headers.get("Location")).toBe("/app/setup/home?m=bad_date");
+    expect((await call("POST", "/app/setup/home/tuya-renew", { form: { renewBy: "2020-01-01" } })).headers.get("Location")).toBe("/app/setup?tab=home&m=bad_date");
     await call("POST", "/app/setup/home/tuya-renew", { form: { renewBy: later } });
-    let page = await call("GET", "/app/setup/home");
-    expect(page.text).toContain(`Free plan ends on ${later} (in 60 days)`);
-    expect(page.text).not.toContain('class="status warn">Free plan');
+    // Dates in words, the same as Set up's status line ("Jan 2, 2027"), never the stored YYYY-MM-DD.
+    const words = (d: string) => shortDate(d, Number(new Date().toISOString().slice(0, 4)));
+    let page = await call("GET", "/app/setup?tab=home");
+    expect(page.text).toContain(`Free plan ends on ${words(later)} (in 60 days)`);
+    expect(page.text).not.toContain(`ends on ${later}`);
+    expect(page.text).not.toContain('Needs attention.</span> Free plan');
     // How to renew is always on the page, with the Tuya site as a plain https link.
     expect(page.text).toContain('<a href="https://us.platform.tuya.com/cloud/products" rel="noreferrer">Tuya Cloud Services</a> (or Cloud, then Cloud Services), open IoT Core and apply to extend.');
     expect((await home("person")).lights.renewSoon).toBe(false);
     await call("POST", "/app/setup/home/tuya-renew", { form: { renewBy: soon } });
-    page = await call("GET", "/app/setup/home");
-    expect(page.text).toContain(`Free plan ends on ${soon} (in 5 days)`);
-    expect(page.text).toContain(`class="status warn">Free plan ends on ${soon} (in 5 days)`);
+    page = await call("GET", "/app/setup?tab=home");
+    expect(page.text).toContain(`<span class="state bad">Needs attention.</span> Free plan ends on ${words(soon)} (in 5 days).`);
     expect(page.text).toContain("open IoT Core and apply to extend");
     const h = await home("person");
     expect(h.lights.renewSoon).toBe(true);
@@ -248,6 +250,9 @@ describe("reading the thermostats and lights", () => {
     expect(h.nest).toEqual({ state: "not_set_up", thermostats: [] });
     expect(h.lights.state).toBe("not_set_up");
     expect(fake.seen).toHaveLength(0);
+    // House says so, with the way to set it up as a button, not a sentence to follow (design review fix 6).
+    const page = await call("GET", "/app/house");
+    expect(page.text).toContain('<p>Nothing is set up yet.</p><a class="btn main" href="/app/setup?tab=home">Set Up Home</a>');
   });
 
   it("shows each thermostat in its own scale and each light, offline ones as offline, by opaque key", async () => {
@@ -566,8 +571,14 @@ describe("the phone's House page (/app/house, David 2026-12-04)", () => {
     expect(page.text).toContain("Inside ");
     expect(page.text).toContain("Porch &lt;b&gt;lights&lt;/b&gt;");
     expect(page.text).not.toContain("<b>lights</b>");
-    // Each switchable light says what a tap will do.
-    expect(page.text).toMatch(/name="on" value="on"[^>]*>Turn on</);
+    // Each switchable light says what a tap will do, in a filled button, and its state in words (David 2026-12-06:
+    // "It should say 'lights are on'", "the button needs to be a different color than white").
+    expect(page.text).toMatch(/name="on" value="on" class="switch"[^>]*>ON</);
+    expect(page.text).not.toContain("switch main");
+    expect(page.text).toMatch(/<span class="item-meta">Lights are (on|off)<\/span>/);
+    expect(page.text).toMatch(/\.switch\{[^}]*background:var\(--accent\);color:#fff/);
+    // The + and - buttons are filled blue like every button (David's card, 2026-12-06).
+    expect(page.text).toMatch(/\.step\{[^}]*background:var\(--accent\);color:#fff/);
     // An offline plug says what to check, not a bare "Offline" (Gemini review, 2026-12-05).
     expect(page.text).toContain("Offline: check it's plugged in and on Wi-Fi");
   });

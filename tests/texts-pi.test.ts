@@ -198,6 +198,9 @@ describe("the cards", () => {
     expect(R.notesToday(list, NOW).map((n: { id: string }) => n.id)).toEqual([id(1), id(5), id(30), id(60), id(90)]);
     const show = R.renderNotesShow(list, NOW);
     expect(show.match(/class="note[ "]/g)).toHaveLength(5);
+    // Each has its own x, naming that text (David, 2026-12-06: close a text from the photos).
+    expect(show.match(/data-note-dismiss="/g)).toHaveLength(5);
+    expect(show).toContain(`data-note-dismiss="${id(1)}"`);
     expect(show).not.toContain("more");
     expect(R.renderNotesShow(list, NOW, "right")).toBe("");
     expect(R.renderNotesStack([], NOW)).toBe("");
@@ -279,7 +282,7 @@ describe("the cards", () => {
     }
   });
 
-  it("escape the words and the name, keep links as text, and carry the x only on the panel", () => {
+  it("escape the words and the name, keep links as text, and carry an x on the panel and over the photos", () => {
     const evil = today(1, { from: '<b>"x"</b>', text: '<img src=x onerror=alert(1)> https://example.com/a' });
     for (const html of [R.renderNotesShow([evil], NOW), R.renderNotesStack([evil, today(2, { from: '<b>"y"</b>' })], NOW)]) {
       expect(html).not.toContain("<img");
@@ -287,7 +290,8 @@ describe("the cards", () => {
       expect(html).not.toContain("<a ");
       expect(html).toContain("https://example.com/a");
     }
-    expect(R.renderNotesShow([evil], NOW)).not.toContain("<button");
+    expect(R.renderNotesShow([evil], NOW)).toContain(`data-note-dismiss="${id(1)}"`);
+    expect(R.renderNotesShow([evil], NOW).match(/<button/g)).toHaveLength(1);
     expect(R.renderNotesStack([evil], NOW)).toContain(`data-note-dismiss="${id(1)}"`);
     expect(R.noteTime(new Date(2026, 11, 3, 7, 5).getTime())).toBe("7:05 AM");
     expect(R.noteTime(new Date(2026, 11, 3, 0, 0).getTime())).toBe("12:00 AM");

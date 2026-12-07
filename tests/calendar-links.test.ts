@@ -98,9 +98,12 @@ function onlyInAddBody(): void {
 describe("the list page", () => {
   it("lists every calendar; only link calendars open a page to change or remove", async () => {
     await boot();
+    // The list is Set up's Calendars tab now (David's card, 2026-12-05: "Tabs"); the old address opens it.
     const r = await get("/app/calendar-links");
     expect(r.status).toBe(200);
     expect(r.headers.get("Cache-Control")).toBe("no-store");
+    expect(r.text).toMatch(/id="tab-calendars" value="calendars" checked>/);
+    expect(r.text).toContain('<h2>Subscribed calendars <span class="count">');
     // Subscribe wording throughout (David, 2026-12-05: "then use subscribe").
     expect(r.text).toContain("<h2>Subscribe to a calendar</h2>");
     expect(r.text).toContain("Team schedule");
@@ -111,15 +114,18 @@ describe("the list page", () => {
     expect(r.text).toContain("Shared with us");
     expect(r.text).toContain("Subscribed calendars <span class=\"count\">(1)</span>");
     expect(r.text).toContain("From Google <span class=\"count\">(2)</span>");
-    expect(r.text.match(/<ul class="list">/g)).toHaveLength(2);
-    expect(r.text.indexOf("Team schedule")).toBeLessThan(r.text.indexOf("From Google"));
-    expect(r.text.indexOf("From Google")).toBeLessThan(r.text.indexOf("Mantel example calendar"));
+    // The tab opens with the new-events choices; the list starts at its own heading.
+    const from = r.text.indexOf('<h2>Subscribed calendars <span class="count">');
+    const tab = r.text.slice(from, r.text.indexOf("</section>", from));
+    expect(tab.match(/<ul class="list">/g)).toHaveLength(2);
+    expect(tab.indexOf("Team schedule")).toBeLessThan(tab.indexOf("From Google"));
+    expect(tab.indexOf("From Google")).toBeLessThan(tab.indexOf("Mantel example calendar"));
     // The link calendar's row opens its page; the account calendars' rows are not links and say where to change them.
     expect(r.text).toContain('href="/app/calendar-links/people?id=22"');
     expect(r.text).not.toMatch(/(people|remove)\?id=2[13]/);
     expect(r.text.match(/Change these in the Skylight app/g)).toHaveLength(1);
     // Link calendars (the ones that open) come first, the Google ones after.
-    expect(r.text.indexOf("Team schedule")).toBeLessThan(r.text.indexOf("Mantel example calendar"));
+    expect(tab.indexOf("Team schedule")).toBeLessThan(tab.indexOf("Mantel example calendar"));
     // Fails if the stored feed address (scheme and path) is shown instead of the host.
     expect(r.text).not.toContain("webcal://example.com/feed");
     expect(r.text).toContain('type="password" name="link"');
@@ -138,6 +144,13 @@ describe("the list page", () => {
 });
 
 describe("adding a calendar", () => {
+  it("shows where to find the link, always open, never folded (David, 2026-12-07)", async () => {
+    await boot();
+    const r = await get("/app/setup?tab=calendars");
+    expect(r.text).toContain("<div class=\"help\"><h3>Where's the link?</h3><dl>");
+    expect(r.text).not.toContain("<summary>Where's the link?</summary>");
+  });
+
   it("previews without sending the link anywhere, then adds once, links the person, and keeps the link out of every log and request address", async () => {
     await boot();
     const preview = await post("/app/calendar-links/add/preview", [["link", LINK], ["people", "Parent One"]]);
