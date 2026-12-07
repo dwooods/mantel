@@ -157,6 +157,16 @@ export interface RunOptions {
   save?: (file: string, token: string) => Promise<void>;
   /** Tests stop the loop with this. */
   stop?: () => boolean;
+  /** The doorbells, each time they are read (empty when signed out or unreachable): a ring from the browser takes its picture from these. */
+  onDoorbells?: (cameras: RingCameraLike[]) => void;
+}
+
+/**
+ * The doorbell a browser ring came from, to take its picture: the one with that name, else the only doorbell there
+ * is. Null when it can't be told (then the ring shows with no picture rather than another door's).
+ */
+export function doorbellFor(name: string, cameras: RingCameraLike[]): RingCameraLike | null {
+  return cameras.find((c) => cleanName(c.name) === name) ?? (cameras.length === 1 ? cameras[0]! : null);
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -196,11 +206,14 @@ export async function run(opts: RunOptions): Promise<void> {
         for (const camera of all) camera.onNewNotification?.subscribe((n) => log(`ring: alert from ${cleanName(camera.name)}: ${alertKind(n)}`));
         const cameras = all.filter((c) => c.isDoorbot);
         for (const camera of cameras) {
+          // Ring sends this library nothing today (2026-12-07; rings come from the browser, src/ring-alerts.ts). Kept in
+          // case it starts again: ringOnce makes the two reports of one ring a single popup.
           camera.onDoorbellPressed.subscribe(() => {
             const at = Date.now();
-            doorbell.ring(camera.name, at, () => frameFromLiveView(camera));
+            doorbell.ringOnce(camera.name, at, () => frameFromLiveView(camera));
           });
         }
+        opts.onDoorbells?.(cameras);
         doorbell.setState("ok");
         log(`ring: listening to ${cameras.length} doorbell${cameras.length === 1 ? "" : "s"}`);
         // The library keeps the push connection and reconnects by itself. Now and then, check that Ring still
@@ -217,6 +230,7 @@ export async function run(opts: RunOptions): Promise<void> {
           }
         }
       } catch (e) {
+        opts.onDoorbells?.([]);
         api?.disconnect();
         if (isSignedOutError(e)) {
           refused = token;
@@ -242,8 +256,15 @@ async function main() {
   const log = (line: string) => console.log(line);
   if (!existsSync(ffmpegPath)) log(`ring: no ffmpeg at ${ffmpegPath}; rings show with no picture (sudo apt install ffmpeg)`);
   const doorbell = new Doorbell({ log });
-  createRingServer(doorbell, { origin, port }).listen(port, "127.0.0.1", () => log(`ring: answering the wall page on 127.0.0.1:${port}`));
-  await run({ doorbell, tokenFile, load: () => loadRingModule(modules), log, ffmpegPath });
+  let doorbells: RingCameraLike[] = [];
+  // A ring from the Ring browser (src/ring-alerts-cli.ts). The picture needs this service signed in; without it the
+  // ring still shows, with no picture.
+  const onAlert = (name: string) => {
+    const camera = doorbellFor(name, doorbells);
+    doorbell.ringOnce(name, Date.now(), camera ? () => frameFromLiveView(camera) : async () => null);
+  };
+  createRingServer(doorbell, { origin, port, onAlert }).listen(port, "127.0.0.1", () => log(`ring: answering the wall page on 127.0.0.1:${port}`));
+  await run({ doorbell, tokenFile, load: () => loadRingModule(modules), log, ffmpegPath, onDoorbells: (c) => (doorbells = c) });
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {

@@ -2212,9 +2212,53 @@ async function pollDoorbell() {
   if (next) showDing(next);
 }
 
+// The chime (R.CHIME; David, 2026-12-07). Made with Web Audio, out of the monitor's speakers. Chromium lets a page play
+// sound only after a touch unless the kiosk starts with --autoplay-policy=no-user-gesture-required
+// (deploy/pi/mantel-kiosk.sh); any touch also lets it play, until the page reloads.
+let chimeCtx = null;
+function audio() {
+  if (!chimeCtx) {
+    const A = window.AudioContext || window.webkitAudioContext;
+    if (!A) return null;
+    chimeCtx = new A();
+  }
+  return chimeCtx;
+}
+document.addEventListener("pointerdown", () => { const c = audio(); if (c && c.state === "suspended") void c.resume(); }, { capture: true, passive: true });
+
+function playChime() {
+  const c = audio();
+  if (!c) return;
+  const play = () => {
+    const t0 = c.currentTime + 0.05;
+    for (const n of R.CHIME) {
+      // A bell: the note and a quieter overtone, struck and fading away.
+      for (const [mult, level] of [[1, 0.5], [2.76, 0.12]]) {
+        const o = c.createOscillator();
+        const g = c.createGain();
+        o.type = "sine";
+        o.frequency.value = n.hz * mult;
+        g.gain.setValueAtTime(0.0001, t0 + n.at);
+        g.gain.exponentialRampToValueAtTime(level, t0 + n.at + 0.01);
+        g.gain.exponentialRampToValueAtTime(0.0001, t0 + n.at + n.length);
+        o.connect(g).connect(c.destination);
+        o.start(t0 + n.at);
+        o.stop(t0 + n.at + n.length + 0.05);
+      }
+    }
+  };
+  if (c.state === "suspended") c.resume().then(play, () => undefined);
+  else play();
+}
+
 /** A ring: over whatever is on the wall, lit at any hour (David's card, 2026-12-06). */
 function showDing(ding) {
   dingSeen = ding.id;
+  if (R.chimeOn(state.settings)) {
+    // A dark monitor takes a moment to wake, and its speakers with it: chime once it is lit.
+    if (state.mode === "panel") playChime();
+    else setTimeout(playChime, 2500);
+  }
   if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
   // The viewer window would sit over it: close it (as going dark does).
   if (state.viewer) closeViewer();

@@ -17,5 +17,12 @@
       <action name="ResizeTo" width="1920" height="960" />
       <action name="ToggleAlwaysOnTop" />
     </windowRule>
+    <!--
+      The Ring browser (deploy/pi/mantel-ring-alerts.service) is an app window on account.ring.com, so the rule above
+      matches it too; this one, after it, minimises it at once. It must run for ring alerts, never be seen.
+    -->
+    <windowRule identifier="chrome-account.ring.com__*" skipTaskbar="yes">
+      <action name="Iconify" />
+    </windowRule>
   </windowRules>
 </labwc_config>

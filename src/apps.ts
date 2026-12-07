@@ -189,7 +189,7 @@ export function pickUrl(pick: YouTubePick, playerPage: string): string {
 }
 
 /** The services the wall has an icon for (public/panel-render.mjs APP_LOGOS). */
-export type AppIcon = "plex" | "primevideo" | "youtube" | "youtubetv";
+export type AppIcon = "plex" | "primevideo" | "youtube" | "youtubetv" | "spotify" | "pandora";
 /**
  * Which bundled icon a web app gets, from its address's host (David, 2026-12-03: "app blocks/tiles, with a image
  * icon as if we were clicking apps on a phone"). Only a key goes to the page, never the address; any other app
@@ -207,6 +207,9 @@ export function iconFor(url: string): AppIcon | null {
   if (on("youtube.com")) return "youtube";
   if (on("plex.tv")) return "plex";
   if (on("amazon.com") || on("primevideo.com")) return "primevideo";
+  // Music in the viewer window, sound from the monitor (David, 2026-12-07: web players only, no Spotify Connect).
+  if (on("spotify.com")) return "spotify";
+  if (on("pandora.com")) return "pandora";
   return null;
 }
 

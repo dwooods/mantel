@@ -78,7 +78,7 @@ type NavKey = Exclude<Section, "photos">;
 const SIDEBAR: { group: string; items: [NavKey, string, keyof typeof NAV_ICONS, string][] }[] = [
   { group: "Family", items: [["calendar", "/app/calendar", "calendar", "Calendar"], ["meals", "/app/meal-plan", "meals", "Meals"]] },
   { group: "House", items: [["house", "/app/house", "house", "Heat and lights"]] },
-  { group: "Settings", items: [["setup", "/app/setup", "setup", "Set up"]] },
+  { group: "Settings", items: [["setup", "/app/setup", "setup", "Manage"]] },
 ];
 const TABS: [NavKey | "more", string, keyof typeof NAV_ICONS, string][] = [
   ["calendar", "/app/calendar", "calendar", "Calendar"],

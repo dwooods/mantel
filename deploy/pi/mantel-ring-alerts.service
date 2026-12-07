@@ -1,0 +1,23 @@
+# Ring alerts for the doorbell popup (README, "Doorbell"; docs/runbook.md, "Doorbell: ring alerts"). Keeps a Chromium
+# window signed in to ring.com open (minimised by deploy/pi/labwc-rc.xml), reads the alerts Chromium hands to the
+# desktop's notification service, and passes each ring to the mantel-ring service on 127.0.0.1. A user service: the
+# window and the notification bus are the desktop user's.
+#
+# Install once, for the desktop user (not root): copy this file to ~/.config/systemd/user/ on the Pi, then
+#   systemctl --user daemon-reload && systemctl --user enable --now mantel-ring-alerts.service
+# `npm run deploy:pi` restarts it after each deploy once it is enabled.
+[Unit]
+Description=Mantel Ring alerts
+
+[Service]
+Environment=WAYLAND_DISPLAY=wayland-0
+# The Chromium profile signed in to ring.com. %h is the home folder.
+Environment=MANTEL_RING_PROFILE=%h/.config/mantel-ring-browser
+ExecStart=/usr/bin/node /opt/mantel/dist/ring-alerts-cli.js
+Restart=always
+RestartSec=10
+# Stopping the service closes the Ring browser with it.
+KillMode=control-group
+
+[Install]
+WantedBy=default.target

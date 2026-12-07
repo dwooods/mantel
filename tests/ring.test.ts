@@ -138,7 +138,9 @@ describe("the wall page's questions", () => {
       expect(pic.headers.get("content-type")).toBe("image/jpeg");
       expect(Buffer.from(await pic.arrayBuffer()).equals(jpeg(3))).toBe(true);
       expect((await fetch(`${base}/ding`, { headers: { Origin: "https://evil.example.com" } })).status).toBe(403);
-      expect((await fetch(`${base}/ding`, { method: "POST", headers: { Origin: "http://127.0.0.1:8787" } })).status).toBe(405);
+      // A page may never post, not even the wall's own: only a program on the Pi (no Origin) may report a ring.
+      expect((await fetch(`${base}/alert`, { method: "POST", headers: { Origin: "http://127.0.0.1:8787", "Content-Type": "application/json" }, body: "{}" })).status).toBe(403);
+      expect((await fetch(`${base}/ding`, { method: "PUT" })).status).toBe(405);
       expect((await fetch(`${base}/ding/0000000000000000.jpg`)).status).toBe(404);
       // A page that reaches the Pi under another name (DNS rebinding) is refused by Host.
       const port = Number(new URL(base).port);
@@ -380,6 +382,8 @@ describe("the service's files", () => {
     expect(lines).toContain("UMask=0077");
     expect(lines).toContain("ReadWritePaths=/var/lib/mantel-ring");
     expect(lines).toContain("ProtectSystem=strict");
+    // Live view needs the Pi's own addresses (netlink); without it every picture failed on the Pi (2026-12-07).
+    expect(lines.find((l) => l.startsWith("RestrictAddressFamilies="))?.split("=")[1]?.split(/\s+/)).toEqual(expect.arrayContaining(["AF_INET", "AF_INET6", "AF_UNIX", "AF_NETLINK"]));
     expect(lines.some((l) => /^Requires=.*network/.test(l))).toBe(false);
   });
 

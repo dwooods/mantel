@@ -25,8 +25,8 @@ const FAN_CHOICES: [number, string][] = [[15, "15 min"], [30, "30 min"], [60, "1
 
 /** Fixed sentences, picked by the code in ?m=. Nothing a vendor wrote reaches the page. */
 const MESSAGES: Record<string, string> = {
-  not_set_up: "This isn't set up yet. Use Home control under Set up.",
-  signed_out: "The house is signed out. Connect it again under Set up, Home control.",
+  not_set_up: "This isn't set up yet. Use the Home tab under Manage.",
+  signed_out: "The house is signed out. Connect it again in Manage, Home tab.",
   unavailable: "Couldn't reach the house just now. Try again in a minute.",
   rate_limited: "Asked too often. Try again in a minute.",
   busy: "The lights have reached today's limit on the free plan. They come back tomorrow.",
@@ -44,7 +44,7 @@ const MESSAGES: Record<string, string> = {
 
 const SECTION_WORDS = {
   thermostats: { signed_out: MESSAGES.signed_out, rate_limited: MESSAGES.rate_limited, default: "Couldn't reach the thermostats just now." },
-  lights: { signed_out: "Smart Life turned down the keys. Save them again under Set up, Home control.", busy: MESSAGES.busy, default: "Couldn't reach the lights just now." },
+  lights: { signed_out: "Smart Life turned down the keys. Save them again in Manage, Home tab.", busy: MESSAGES.busy, default: "Couldn't reach the lights just now." },
 } as const;
 
 const num = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);

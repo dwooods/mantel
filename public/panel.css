@@ -169,6 +169,10 @@ body.idle #panel button { cursor: none; }
 .app-icon-primevideo { background: #1a98ff; color: #fff; }
 .app-icon-primevideo .app-word { display: flex; flex-direction: column; align-items: center; font-weight: 700; font-size: calc(var(--icon) * 0.19); line-height: 1; text-align: center; letter-spacing: -0.02em; }
 .app-icon-primevideo .app-smile { width: 2.4em; height: 0.6em; margin-top: 0.15em; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.app-icon-spotify { background: #121212; color: #1ed760; }
+.app-icon-spotify svg { width: 66%; height: 66%; }
+.app-icon-pandora { background: #224099; color: #fff; }
+.app-icon-pandora svg { width: 52%; height: 52%; }
 .app-icon-letter { background: var(--accent); color: #fff; font-size: calc(var(--icon) * 0.42); font-weight: 700; }
 .app-name { font-size: max(1em, calc(var(--icon) * 0.095)); font-weight: 600; line-height: 1.2; text-align: center; max-width: 100%; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
 .photos-row { display: flex; align-items: center; gap: 1em; margin: 0 0 0.6em; }

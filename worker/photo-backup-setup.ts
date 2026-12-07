@@ -75,7 +75,7 @@ export async function handlePhotoBackupSetup(request: Request, env: Env, user: s
   const plain = (status: number, body: string, extra: Record<string, string> = {}) =>
     new Response(body, { status, headers: { "Cache-Control": "no-store", ...extra } });
   if (request.method !== "POST") return plain(405, "Method not allowed", { Allow: "POST" });
-  if (!user) return plain(403, "Set up is for a signed-in family member.");
+  if (!user) return plain(403, "Manage is for a signed-in family member.");
   if (!sameOrigin(request)) return plain(403, "Request refused.");
   if (!(request.headers.get("Content-Type") ?? "").startsWith("application/x-www-form-urlencoded")) return plain(400, "Bad request.");
   const text = await request.text();

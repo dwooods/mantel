@@ -19,7 +19,7 @@ export function handleMorePage(request: Request, env: Env): Response {
   const body =
     `<ul class="list">` +
     (photos ? item(photos, "Photos", "Add photos to the wall, home Wi-Fi only") : "") +
-    item("/app/setup", "Set up", "Status, Skylight, home control, calendars and texts") +
+    item("/app/setup", "Manage", "Status, Skylight, home control, calendars and texts") +
     `</ul>`;
   return renderPage(200, { title: "More", heading: "More", section: "more", body });
 }

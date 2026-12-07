@@ -225,7 +225,7 @@ try {
     // More apps later (David, 2026-12-03: Pandora, Spotify, iHeartRadio may be added): the same screen with 6 and with
     // the most it can hold (8 web apps and the picks tile) still fits, centred, with no name cut.
     for (const n of [6, 9]) {
-      const web = Array.from({ length: n - 1 }, (_, i) => ({ title: ["Plex", "Prime Video", "YouTube", "YouTube TV", "Pandora", "Spotify", "iHeartRadio", "A long app name here"][i], icon: null }));
+      const web = Array.from({ length: n - 1 }, (_, i) => ({ title: ["Plex", "Prime Video", "YouTube", "YouTube TV", "Pandora", "Spotify", "iHeartRadio", "A long app name here"][i], icon: ["plex", "primevideo", "youtube", "youtubetv", "pandora", "spotify", null, null][i] }));
       appsOverride = { youtube: [{ title: "x", kind: "channel" }], web, youtubeAt: 0 };
       await tap(p, '#rail button[data-view="photos"]');
       await tap(p, '#rail button[data-view="apps"]');

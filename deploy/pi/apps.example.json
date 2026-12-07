@@ -3,7 +3,9 @@
     { "title": "Plex", "url": "https://app.plex.tv/desktop/", "hosts": ["plex.tv"] },
     { "title": "Prime Video", "url": "https://www.amazon.com/gp/video/storefront", "hosts": ["amazon.com"], "chromebook": true },
     { "title": "YouTube", "url": "https://www.youtube.com/", "hosts": ["youtube.com", "accounts.google.com", "accounts.youtube.com"] },
-    { "title": "YouTube TV", "url": "https://tv.youtube.com/", "hosts": ["tv.youtube.com", "accounts.google.com", "accounts.youtube.com"], "chromebook": true }
+    { "title": "YouTube TV", "url": "https://tv.youtube.com/", "hosts": ["tv.youtube.com", "accounts.google.com", "accounts.youtube.com"], "chromebook": true },
+    { "title": "Spotify", "url": "https://open.spotify.com/", "hosts": ["spotify.com"] },
+    { "title": "Pandora", "url": "https://www.pandora.com/", "hosts": ["pandora.com"] }
   ],
   "youtube": []
 }

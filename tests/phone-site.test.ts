@@ -179,6 +179,18 @@ describe("one frame on every page (navigation redesign, David 2026-12-05)", () =
     expect(current(more, "nav-link")).toEqual([]);
   });
 
+  it("the settings page is called Manage everywhere a person reads it; its address stays /app/setup (David, 2026-12-07)", async () => {
+    await boot({ WRITE_BACKEND: "skylight", PHOTOS_UPLOAD_URL: "http://192.168.1.50:8789/" });
+    const setup = (await get("/app/setup")).text;
+    expect(setup).toContain("<title>Manage");
+    expect(setup).toMatch(/<h1[^>]*>Manage<\/h1>/);
+    for (const path of ["/app/setup", "/app/more", "/app/calendar", "/app/house"]) {
+      const text = (await get(path)).text;
+      expect(text, path).not.toMatch(/Set up/);
+      expect(text, path).toMatch(/href="\/app\/setup"[^>]*>(?:<[^>]+>)*[^<]*Manage/);
+    }
+  });
+
   it("every setting sits in a Set up tab; the old addresses open their tab; More holds only Photos and Set up (David's cards, 2026-12-05)", async () => {
     await boot({ WRITE_BACKEND: "skylight", PHOTOS_UPLOAD_URL: "http://192.168.1.50:8789/", TEXTS_MAILBOX: "wall@example.com", TEXTS_FORWARDER: "your.name@gmail.com", TEXTS_SENDERS: "+15550100=Name" });
     const { status, text } = await get("/app/more");

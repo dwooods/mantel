@@ -127,6 +127,10 @@ describe("the viewer's window rule (deploy/pi/labwc-rc.xml)", () => {
     expect(kiosk).not.toMatch(/--app[= ]/);
   });
 
+  it("lets the kiosk play the doorbell chime with no touch since the page loaded", () => {
+    expect(kiosk).toMatch(/exec chromium --kiosk[\s\S]*--autoplay-policy=no-user-gesture-required/);
+  });
+
   it("leaves the wall's Close bar visible: the bar is the top 120 px and the window starts below it, so the Pi's keyboard (from the bottom) never covers it", () => {
     expect(rule).toMatch(/<action name="MoveTo" x="0" y="120" \/>/);
     expect(rule).toMatch(/<action name="ResizeTo" width="1920" height="960" \/>/);

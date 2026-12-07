@@ -172,7 +172,7 @@ frame"). The NAS is switched off from 23:00 to 07:00. The full setup is in [phot
   SMB as Allow. From a Mac, `smb://NAS_NAME/photo` as `mantel-pi` must fail and a write to `mantel-frame` must be
   refused.
 - **Off-site photo backup (cloud):** an hourly copy of phone uploads and USB imports in the Worker's R2 bucket, with
-  or without a NAS. Check it on the phone: Set up, Photos tab (photos stored, newest, when the wall last checked in;
+  or without a NAS. Check it on the phone: Manage, Photos tab (photos stored, newest, when the wall last checked in;
   Off/On for new copies). On the Pi: `journalctl -u mantel-photos.service -n 20` shows `cloud backup: sent N, ...`
   each run. First-time setup (turn on R2, make the bucket, bind it in `wrangler.local.jsonc`, deploy, install the
   unit) and restore after a rebuilt Pi are in [photo-job.md](photo-job.md), "Cloud backup". While the bucket is
@@ -605,16 +605,62 @@ Doorbell: Working, and `journalctl -u mantel-ring -n 20` shows `ring: listening 
 
 **Signed out** (Status says "Signed out: sign in again on the Pi"): run the `ring-signin.js` line again. Never copy the
 token file to another machine: Ring rotates it, and two holders break each other.
-**A ring shows nothing on the wall** (the Ring phone app does get it): read `journalctl -u mantel-ring -n 50`.
-Every alert that reaches the Pi logs `ring: alert from <doorbell>: <kind>`, and the library's own errors log as
-`ring-client-api: ...`. No alert line at all means Ring sent nothing to the Pi. Then: stop the service, remove
-"Mantel wall" in the Ring app (Control Center > Authorized Client Devices), sign in again, start the service, wait a
-minute, ring. `Register request has failed with Error=PHONE_REGISTRATION_ERROR` followed by `Retry... 1` and
-nothing more is harmless (the next try went through).
+**A ring shows nothing on the wall** (the Ring phone app does get it): see "Doorbell: ring alerts" below; rings come
+from the Ring browser, not from this service. This service only takes the picture; its own push alerts no longer
+arrive (2026-12-07), and `Register request has failed with Error=PHONE_REGISTRATION_ERROR` in its journal is harmless.
+**No picture, and the journal shows `ICE connection failed`**: the unit in /etc/systemd/system is older than
+deploy/pi/mantel-ring.service (it lacks `AF_NETLINK`). Copy the new file over it as in the set-up steps above,
+`sudo systemctl daemon-reload`, then `sudo systemctl restart mantel-ring.service`.
 **No picture** on a ring: `journalctl -u mantel-ring` says `no ffmpeg` (install it) or `no picture`. Live view can
 fail on a battery doorbell with a weak Wi-Fi signal or a low battery; the ring still shows.
+**No chime** on a ring (the popup shows): Settings > Sections > Doorbell sound is On; the monitor's volume is up; the
+kiosk was started with `--autoplay-policy=no-user-gesture-required` (deploy/pi/mantel-kiosk.sh, copied to
+~/bin/mantel-kiosk.sh, then the wall's browser restarted). Without that flag the chime plays only after someone has
+touched the wall since the page last loaded.
 **Turn it off:** Settings > Sections > Doorbell Off (the wall stops asking), or
 `sudo systemctl disable --now mantel-ring.service` (the Doorbell lines leave Settings).
+
+### Doorbell: ring alerts (the Ring browser)
+Rings reach the wall from ring.com's own browser alerts (README, "Doorbell"). A Chromium window on the Pi, signed in to
+ring.com with alerts on, stays open and minimised; `mantel-ring-alerts` reads its alerts and tells `mantel-ring`.
+Set up once, after the deploy that brings `dist/ring-alerts-cli.js`. On the Mac, inside the repo:
+
+```
+scp deploy/pi/mantel-ring-alerts.service deploy/pi/labwc-rc.xml pi:/tmp/
+```
+
+Then on the Pi, as the desktop user (not sudo). The first line reuses the profile from the 2026-12-07 test, which is
+already signed in with alerts on; skip it on a Pi that never had that test, and sign in as below instead.
+
+```
+mv ~/.config/ring-push-test ~/.config/mantel-ring-browser
+cp /tmp/labwc-rc.xml ~/.config/labwc/rc.xml && labwc --reconfigure
+mkdir -p ~/.config/systemd/user && cp /tmp/mantel-ring-alerts.service ~/.config/systemd/user/
+systemctl --user daemon-reload && systemctl --user enable --now mantel-ring-alerts.service
+```
+
+Check: the Ring window does not show over the wall; `journalctl --user -u mantel-ring-alerts -n 20` says
+`ring alerts: watching for rings`; within a minute Settings > Display > Status no longer says "Not getting rings". Press the
+doorbell: the journal says `ring alerts: a ring from ring.com` and the popup opens.
+
+**Sign in to ring.com** (first time without the test profile, or when rings stop and the Ring window shows Ring's sign-in
+page). On the Pi, as the desktop user; the window opens over the wall:
+
+```
+systemctl --user stop mantel-ring-alerts.service
+systemd-run --user --unit=ring-signin-window --setenv=WAYLAND_DISPLAY=wayland-0 chromium --user-data-dir=$HOME/.config/mantel-ring-browser https://account.ring.com
+```
+
+Sign in (password and the code Ring sends), then in ring.com's Notification settings turn on Web Push for the doorbell
+and press Enable when the browser asks. Close the window, then `systemctl --user start mantel-ring-alerts.service`.
+ring.com lists this browser under Control Center > Authorized Client Devices; removing it there stops the rings.
+
+**Rings stop** with Status still "Working": ring.com may have signed the browser out (sign in as above), or changed the
+alert's wording. Watch for the alert while ringing:
+`export DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u)/bus; timeout 60 dbus-monitor --session "interface=org.freedesktop.Notifications,member=Notify"`.
+A Notify from Chromium whose title is not "Ding Alert", or whose text does not start with account.ring.com, means the
+wording changed (src/ring-alerts.ts). No Notify at all means the browser got nothing.
+**Turn it off:** `systemctl --user disable --now mantel-ring-alerts.service` (the Ring window closes with it).
 
 ### Not yet checked on the Pi
 Seen working on the Pi on 2026-11-15: the calendar with the real service token, the settings file under systemd,

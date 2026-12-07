@@ -319,15 +319,18 @@ describe("phone-style app tiles (David, 2026-12-03)", async () => {
     expect(iconFor("https://www.amazon.com/gp/video/storefront")).toBe("primevideo");
     expect(iconFor("https://www.youtube.com/")).toBe("youtube");
     expect(iconFor("https://tv.youtube.com/")).toBe("youtubetv");
+    expect(iconFor("https://open.spotify.com/")).toBe("spotify");
+    expect(iconFor("https://www.pandora.com/")).toBe("pandora");
+    expect(iconFor("https://notspotify.com/")).toBeNull();
     expect(iconFor("https://example.org/")).toBeNull();
     expect(iconFor("https://notplex.tv/")).toBeNull();
   });
   it("a tile is an icon with the name under it, and the page loads nothing from the services' sites", () => {
-    const html = R.renderAppsHome({ youtube: [], web: [{ title: "Plex", icon: "plex" }, { title: "Prime Video", icon: "primevideo" }, { title: "YouTube", icon: "youtube" }, { title: "YouTube TV", icon: "youtubetv" }, { title: "<b>zoo</b>", icon: "nope" }] }) as string;
-    for (const k of ["plex", "primevideo", "youtube", "youtubetv"]) expect(html).toContain(`app-icon-${k}"`);
+    const html = R.renderAppsHome({ youtube: [], web: [{ title: "Plex", icon: "plex" }, { title: "Prime Video", icon: "primevideo" }, { title: "YouTube", icon: "youtube" }, { title: "YouTube TV", icon: "youtubetv" }, { title: "Spotify", icon: "spotify" }, { title: "Pandora", icon: "pandora" }, { title: "<b>zoo</b>", icon: "nope" }] }) as string;
+    for (const k of ["plex", "primevideo", "youtube", "youtubetv", "spotify", "pandora"]) expect(html).toContain(`app-icon-${k}"`);
     expect(html).toContain('app-icon-letter">&lt;</span>');
     expect(html).not.toContain("<b>zoo");
     expect(html).not.toMatch(/https?:|<img|url\(/);
-    expect([...html.matchAll(/class="app-name">([^<]*)</g)].map((m) => m[1])).toEqual(["Plex", "Prime Video", "YouTube", "YouTube TV", "&lt;b&gt;zoo&lt;/b&gt;"]);
+    expect([...html.matchAll(/class="app-name">([^<]*)</g)].map((m) => m[1])).toEqual(["Plex", "Prime Video", "YouTube", "YouTube TV", "Spotify", "Pandora", "&lt;b&gt;zoo&lt;/b&gt;"]);
   });
 });

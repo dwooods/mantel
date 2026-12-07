@@ -1697,13 +1697,16 @@ const YT_ICON = `<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="5"
  * The marks are Simple Icons' (simple-icons 16.39.0, CC0; the trademarks are their owners', shown only to name the
  * service), bundled here so the wall never loads anything from the services' sites. Amazon has no mark there, so
  * Prime Video is its name in Amazon's blue. YouTube TV's mark is a wordmark that is unreadable in a square, so its
- * icon is drawn here: a TV with YouTube's play triangle (2026-12-03). Any other app gets its first letter on the accent.
+ * icon is drawn here: a TV with YouTube's play triangle (2026-12-03). Spotify and Pandora (David, 2026-12-07) are
+ * Simple Icons' marks too. Any other app gets its first letter on the accent.
  */
 const APP_LOGOS = {
   youtube: { cls: "youtube", svg: `<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z"/></svg>` },
   youtubetv: { cls: "youtubetv", svg: `<svg aria-hidden="true" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M5 3.500h14a3 3 0 0 1 3 3v9a3 3 0 0 1-3 3H5a3 3 0 0 1-3-3v-9a3 3 0 0 1 3-3Zm4.800 4.300v6.400l5.600-3.200Z"/><rect x="7" y="19.800" width="10" height="1.700" rx="0.850"/></svg>` },
   plex: { cls: "plex", svg: `<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3.987 8.409c-.96 0-1.587.28-2.12.933v-.72H0v8.88s.038.018.127.037c.138.03.821.187 1.331-.249.441-.377.542-.814.542-1.318v-1.283c.533.573 1.147.813 2 .813 1.84 0 3.253-1.493 3.253-3.48 0-2.12-1.36-3.613-3.266-3.613Zm16.748 5.595.406.591c.391.614.894.906 1.492.908.621-.012 1.064-.562 1.226-.755 0 0-.307-.27-.686-.72-.517-.614-1.214-1.755-1.24-1.803l-1.198 1.779Zm-3.205-1.955c0-2.08-1.52-3.64-3.52-3.64s-3.467 1.587-3.467 3.573a3.48 3.48 0 0 0 3.507 3.52c1.413 0 2.626-.84 3.253-2.293h-2.04l-.093.093c-.427.4-.72.533-1.227.533-.787 0-1.373-.506-1.453-1.266h4.986c.04-.214.054-.307.054-.52Zm-7.671-.219c0 .769.11 1.701.868 2.722l.056.069c-.306.526-.742.88-1.248.88-.399 0-.814-.211-1.138-.579a2.177 2.177 0 0 1-.538-1.441V6.409H9.86l-.001 5.421Zm9.283 3.46h-2.39l2.247-3.332-2.247-3.335h2.39l2.248 3.335-2.248 3.332Zm1.593-1.286Zm-17.162-.342c-.933 0-1.68-.773-1.68-1.72s.76-1.666 1.68-1.666c.92 0 1.68.733 1.68 1.68 0 .946-.733 1.706-1.68 1.706Zm18.361-1.974L24 8.622h-2.391l-.87 1.293 1.195 1.773Zm-9.404-.466c.16-.706.72-1.133 1.493-1.133.773 0 1.373.467 1.507 1.133h-3Z"/></svg>` },
   primevideo: { cls: "primevideo", svg: `<span class="app-word">prime<br>video<svg class="app-smile" viewBox="0 0 40 10" aria-hidden="true"><path d="M3 2.500q17 9 34 0"/><path d="M32 1.500l5.500 1-2 4.500"/></svg></span>` },
+  spotify: { cls: "spotify", svg: `<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 0C5.4 0 0 5.4 0 12s5.4 12 12 12 12-5.4 12-12S18.66 0 12 0zm5.521 17.34c-.24.359-.66.48-1.021.24-2.82-1.74-6.36-2.101-10.561-1.141-.418.122-.779-.179-.899-.539-.12-.421.18-.78.54-.9 4.56-1.021 8.52-.6 11.64 1.32.42.18.479.659.301 1.02zm1.44-3.3c-.301.42-.841.6-1.262.3-3.239-1.98-8.159-2.58-11.939-1.38-.479.12-1.02-.12-1.14-.6-.12-.48.12-1.021.6-1.141C9.6 9.9 15 10.561 18.72 12.84c.361.181.54.78.241 1.2zm.12-3.36C15.24 8.4 8.82 8.16 5.16 9.301c-.6.179-1.2-.181-1.38-.721-.18-.601.18-1.2.72-1.381 4.26-1.26 11.28-1.02 15.721 1.621.539.3.719 1.02.419 1.56-.299.421-1.02.599-1.559.3z"/></svg>` },
+  pandora: { cls: "pandora", svg: `<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M1.882 0v24H8.32a1.085 1.085 0 001.085-1.085v-4.61h1.612c7.88 0 11.103-4.442 11.103-9.636C22.119 2.257 17.247 0 12.662 0H1.882Z"/></svg>` },
 };
 
 function appIcon(key, title) {
@@ -2156,6 +2159,8 @@ export function renderSettings(settings, status, tab) {
       SECTIONS.map((x) => row(x.label, toggle(`sections.${x.key}`, sectionShown(s, x.key), x.label), sectionHint[x.key] || "")).join("") +
       row("Texts", toggle("texts", s.texts !== false, "Texts"), "texts sent to the wall's number") +
       (status.doorbell ? row("Doorbell", toggle("doorbell", s.doorbell !== false, "Doorbell"), "a picture when someone rings") : "") +
+      // Its own switch (David, 2026-12-07): the picture can stay on while the chime is off.
+      (status.doorbell ? row("Doorbell sound", toggle("doorbellSound", s.doorbellSound !== false, "Doorbell sound"), "a chime when someone rings") : "") +
       `<p class="set-hint">Off takes a section off the rail and off the rest of the wall. Calendar always shows.</p></section>`,
   };
   const bar =
@@ -4286,9 +4291,25 @@ export function renderDoorbell(ding, tz, pictureUrl) {
   return `<div class="sheet ding-sheet" role="dialog" aria-label="Someone's at the door">${head}${when}${body}</div>`;
 }
 
+/**
+ * The doorbell chime (David, 2026-12-07): two falling notes, "ding-dong", made in the page (no sound file).
+ * Each note is {at, hz, length} in seconds. A ring plays it only when the popup shows and Doorbell sound is on.
+ */
+export const CHIME = Object.freeze([
+  Object.freeze({ at: 0, hz: 659.25, length: 1.4 }),
+  Object.freeze({ at: 0.55, hz: 523.25, length: 1.8 }),
+]);
+
+/** True when a ring now on screen should chime: the popup is on and so is Doorbell sound. */
+export function chimeOn(settings) {
+  return Boolean(settings) && settings.doorbell !== false && settings.doorbellSound !== false;
+}
+
 /** Settings > Display > Status: the doorbell's line. `answer` is the service's /ding answer, or null when it did not answer. */
 export function doorbellStatus(answer) {
   const s = answer && typeof answer === "object" ? answer.state : null;
+  // Rings come from the Ring browser on the Pi (src/ring-alerts.ts); without it nothing rings, whatever the sign-in.
+  if (answer && answer.alerts === "off" && s !== "signed_out" && s !== "not_set_up") return "Not getting rings: check the Ring browser on the Pi";
   if (s === "ok") return "Working";
   if (s === "signed_out") return "Signed out: sign in again on the Pi";
   if (s === "unavailable") return "Can't reach Ring right now";

@@ -235,7 +235,7 @@ again. A wrong cloud setting is logged and makes the run exit 1, but never stops
    ```
    It writes only names the photo folder lacks, checks each is a whole JPEG, dates it from its name, and changes
    nothing in the bucket. Photos deleted on the wall come back too, as with the folder restore.
-5. **On the phone** (Set up, Photos tab, 2026-12-06): whether storage is connected, how many photos are stored, the
+5. **On the phone** (Manage, Photos tab, 2026-12-06): whether storage is connected, how many photos are stored, the
    newest one's day and when the wall last checked in, with Off / On for new copies and one Save. Off stops new copies
    (the Worker refuses them with 409 `off` and the Pi logs "turned off in Set up"); what is stored stays, and a
    restore still works. The switch lives in the bucket (`settings/backup.json`), on until turned off. The wall lists

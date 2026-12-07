@@ -8,3 +8,5 @@ photos/
 .wrangler/
 # Measuring the wall: results copied from the Pi (scripts/measure-pi.sh fetch).
 measure-results/
+# Files Claude saves on the Mac while working (screenshots, drafts); never part of the repo.
+Claude outputs/

@@ -65,6 +65,8 @@ export interface Settings {
   texts: boolean;
   /** The doorbell popup (src/ring.ts; David, 2026-12-06). Off: the wall does not ask about rings. */
   doorbell: boolean;
+  /** A chime from the wall's speakers when the doorbell rings (David, 2026-12-07), separate from the popup. */
+  doorbellSound: boolean;
 }
 
 export interface Sections {
@@ -101,6 +103,7 @@ export const DEFAULTS: Settings = Object.freeze({
   sections: { meals: true, weather: true, photos: true, house: true, apps: true },
   texts: true,
   doorbell: true,
+  doorbellSound: true,
 }) as Settings;
 
 type Check = (value: unknown) => boolean;
@@ -156,6 +159,7 @@ const SCHEMA: Record<string, Check | Record<string, Check>> = {
   sections: { meals: bool, weather: bool, photos: bool, house: bool, apps: bool },
   texts: bool,
   doorbell: bool,
+  doorbellSound: bool,
 };
 
 const own = (o: object, k: string): boolean => Object.prototype.hasOwnProperty.call(o, k);

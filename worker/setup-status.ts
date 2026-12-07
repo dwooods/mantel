@@ -88,7 +88,7 @@ export async function skylightRows(env: Env, now: number, readToday = true): Pro
   const rows: Row[] = [];
   try {
     const status = await withTimeout(session.status(), READ_TIMEOUT_MS);
-    if (!status.signedIn) rows.push({ name: "Skylight", href, level: "bad", words: "Signed out. Sign in again in Set up's Skylight tab." });
+    if (!status.signedIn) rows.push({ name: "Skylight", href, level: "bad", words: "Signed out. Sign in again in Manage, Skylight tab." });
     else if (!readToday) rows.push({ name: "Skylight", href, level: "ok", words: "Signed in." });
     else {
       const today = todayIn(env.SKYLIGHT_TIMEZONE ?? "") ?? new Date(now).toISOString().slice(0, 10);
@@ -132,7 +132,7 @@ export async function skylightRows(env: Env, now: number, readToday = true): Pro
 }
 
 const SECTION_WORDS: Record<string, string> = {
-  signed_out: "Signed out. Connect again in Set up's Home tab.",
+  signed_out: "Signed out. Connect again in Manage, Home tab.",
   unavailable: "Didn't answer just now.",
   rate_limited: "Asked too often; try again in a minute.",
   busy: "Busy; try again in a minute.",
@@ -190,7 +190,7 @@ export async function attentionStrip(env: Env): Promise<string> {
   if (!items.length) return "";
   return (
     `<a class="alert" href="/app/setup"><b>${items.length === 1 ? "1 thing needs" : `${items.length} things need`} attention</b>` +
-    `<ul>${items.map((i) => `<li>${escape(i.name)}: ${escape(i.words)}</li>`).join("")}</ul><span class="go">Open Set up</span></a>`
+    `<ul>${items.map((i) => `<li>${escape(i.name)}: ${escape(i.words)}</li>`).join("")}</ul><span class="go">Open Manage</span></a>`
   );
 }
 
@@ -249,7 +249,7 @@ const TAB_STYLE =
 export async function handleSetupStatus(request: Request, env: Env, user: string | null): Promise<Response> {
   if (request.method !== "GET") return new Response("Method not allowed", { status: 405, headers: { "Cache-Control": "no-store", Allow: "GET" } });
   // Set up holds settings forms, so the display's service token never opens it; the wall has no use for it.
-  if (!user) return renderPage(403, { title: "Set up", heading: "Set up", section: "setup", body: "<p>Set up is for a signed-in family member.</p>" });
+  if (!user) return renderPage(403, { title: "Manage", heading: "Manage", section: "setup", body: "<p>Manage is for a signed-in family member.</p>" });
   const now = Date.now();
   const asked = new URL(request.url).searchParams.get("tab");
   const open = TABS.find((t) => t.id === asked)?.id ?? TABS[0].id;
@@ -306,5 +306,5 @@ export async function handleSetupStatus(request: Request, env: Env, user: string
     (build ? `<p class="build">${build}</p>` : "");
   // Composed here, not at module top: home-setup.ts imports this module, so its exports aren't ready at load time.
   const style = STYLE + TAB_STYLE + HOME_STYLE + CAL_STYLE + TEXT_STYLE;
-  return renderPage(200, { title: "Set up", heading: "Set up", section: "setup", body, style });
+  return renderPage(200, { title: "Manage", heading: "Manage", section: "setup", body, style });
 }

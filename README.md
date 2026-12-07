@@ -65,7 +65,7 @@ They are saved in `MANTEL_SETTINGS_FILE`. A change is refused unless it comes fr
 | `MANTEL_UPLOAD_PORT` | off | Port (1024-65535) for adding photos from a phone on the home network; see "Photos from a phone". Unset, there is no upload listener at all |
 | `MANTEL_USB_ROOT` | off | Absolute folder whose direct subfolders are USB sticks (`/media` on the Pi); see "Photos from a USB stick". Unset, there is no USB step and every `/api/usb/*` route answers 404 |
 | `MANTEL_LINK_SITES` | off | Absolute path of the wall's link allowlist (`/etc/mantel/link-sites.json` on the Pi); see "Links in meals". Read by both the Pi server and the screen service. Unset, missing or unreadable: no link in a meal opens |
-| `MANTEL_APPS` | off | Absolute path of the Apps file (`/etc/mantel/apps.json` on the Pi); see "Apps: YouTube and Plex". Read by both the Pi server and the screen service. Unset, missing or unreadable: Apps says there are no apps |
+| `MANTEL_APPS` | off | Absolute path of the Apps file (`/etc/mantel/apps.json` on the Pi); see "Apps: YouTube, Plex and music". Read by both the Pi server and the screen service. Unset, missing or unreadable: Apps says there are no apps |
 | `MANTEL_WIFI` | off | `on` shows Wi-Fi in Settings > Display, to change the network the wall is on; see "Wi-Fi from the wall". Needs the polkit rule in `deploy/pi/`. Unset, there is no Wi-Fi line and every `/api/wifi*` route answers 404 |
 | `WEATHER_LAT` / `WEATHER_LON` | off | Where to read the weather for until a Home is picked on the wall (decimal degrees, both or neither). Two decimals is enough |
 
@@ -123,7 +123,7 @@ JPEG, PNG, WebP, MP4/M4V, WebM. Not supported: HEIC (iPhone originals) and MOV/H
 
 Keep the photos on a NAS and let the Pi keep a resized local copy, so the screensaver keeps working when the NAS or network is down. `npm run photos:sync` (run hourly by a systemd timer) mirrors a mounted, read-only NAS folder into the folder the screensaver serves: images only, HEIC converted to JPEG, longest side 1920 px, rotation applied, metadata removed, photos deleted on the NAS removed, and nothing deleted when the NAS is off or the listing looks wrong. The job deletes only what it made: files at the top of the folder named `upload-…` or `usb-…` (phone uploads and USB imports, added later) are never touched. Setup, the timer and the first real checks are in [docs/photo-job.md](docs/photo-job.md).
 
-The NAS is optional (2026-12-06): with no `PHOTO_SOURCE_DIR` the mirror is off and the photos come from phones and USB sticks alone. The same job backs those up each hour, add only, to a folder (`PHOTO_BACKUP_DIR`: a NAS share or a USB drive holding `.mantel-backup`) and off-site to the Worker's R2 bucket (`PHOTO_CLOUD_BACKUP=on`; the Worker routes `/app/photo-backup`, the wall's service token only, no delete). The phone's Set up has a Photos tab that shows the cloud copy (photos stored, newest, when the wall last checked in) and turns new copies off or on. `photo-restore-cli.js` puts them back after a rebuilt Pi, from the folder or with `--cloud`. Steps in [docs/photo-job.md](docs/photo-job.md), "A home with no NAS" and "Cloud backup".
+The NAS is optional (2026-12-06): with no `PHOTO_SOURCE_DIR` the mirror is off and the photos come from phones and USB sticks alone. The same job backs those up each hour, add only, to a folder (`PHOTO_BACKUP_DIR`: a NAS share or a USB drive holding `.mantel-backup`) and off-site to the Worker's R2 bucket (`PHOTO_CLOUD_BACKUP=on`; the Worker routes `/app/photo-backup`, the wall's service token only, no delete). The phone's Manage page has a Photos tab that shows the cloud copy (photos stored, newest, when the wall last checked in) and turns new copies off or on. `photo-restore-cli.js` puts them back after a rebuilt Pi, from the folder or with `--cloud`. Steps in [docs/photo-job.md](docs/photo-job.md), "A home with no NAS" and "Cloud backup".
 
 | Variable | Default | Meaning |
 |---|---|---|
@@ -200,10 +200,12 @@ sudo systemctl restart mantel-screensaver.service
 ```
 Then uncomment the `MANTEL_LINK_SITES` line in `~/.config/systemd/user/mantel-screen.service` and run `systemctl --user daemon-reload && systemctl --user restart mantel-screen.service`. The Pi server reads the list to draw the buttons; the screen service reads it to open them. Neither fetches a linked page itself.
 
-### Apps: YouTube and Plex (optional)
-Apps sits below Photos in the rail (David, 2026-12-02). It opens on a tile per app, in the `web` list's order; the word `"youtube"` in that list places the picks tile (shown only when the file lists picks), else it comes first. David's order (2026-12-02): Plex, Prime Video, YouTube, YouTube TV. Each tile is a square icon with the name under it, like a phone (David, 2026-12-03), large and centred on the screen: up to 4 apps in one row (icons about 340 px on a 1080p screen), 5 to 8 in rows of 4 and 9 in rows of 5 at smaller sizes, so the screen never scrolls (8 web apps at most, plus the picks tile). Icons are bundled, never loaded from the services: Plex and YouTube use [Simple Icons](https://simpleicons.org) marks (simple-icons 16.39.0, CC0; the trademarks belong to their owners and are shown only to name the service), YouTube TV is a TV with the play triangle drawn for Mantel (its wordmark cannot be read in a square), Prime Video is its name in white on blue (Simple Icons has no Amazon marks), and any other app gets its first letter. The icon is picked from the address's host (`src/apps.ts` `iconFor`); a new service needs its mark added to `APP_LOGOS` in `public/panel-render.mjs`, else it shows a letter. A picks tile opens its picks one step in, with "‹ Apps" where Week and Month sit on the calendar (Escape goes back too).
+### Apps: YouTube, Plex and music (optional)
+Apps sits below Photos in the rail (David, 2026-12-02). It opens on a tile per app, in the `web` list's order; the word `"youtube"` in that list places the picks tile (shown only when the file lists picks), else it comes first. David's order (2026-12-02): Plex, Prime Video, YouTube, YouTube TV. Each tile is a square icon with the name under it, like a phone (David, 2026-12-03), large and centred on the screen: up to 4 apps in one row (icons about 340 px on a 1080p screen), 5 to 8 in rows of 4 and 9 in rows of 5 at smaller sizes, so the screen never scrolls (8 web apps at most, plus the picks tile). Icons are bundled, never loaded from the services: Plex, YouTube, Spotify and Pandora use [Simple Icons](https://simpleicons.org) marks (simple-icons 16.39.0, CC0; the trademarks belong to their owners and are shown only to name the service), YouTube TV is a TV with the play triangle drawn for Mantel (its wordmark cannot be read in a square), Prime Video is its name in white on blue (Simple Icons has no Amazon marks), and any other app gets its first letter. The icon is picked from the address's host (`src/apps.ts` `iconFor`); a new service needs its mark added to `APP_LOGOS` in `public/panel-render.mjs`, else it shows a letter. A picks tile opens its picks one step in, with "‹ Apps" where Week and Month sit on the calendar (Escape goes back too).
 
 **Web apps (Plex; David, 2026-12-02).** A `web` entry `{ "title": "Plex", "url": "https://app.plex.tv/desktop/", "hosts": ["plex.tv"] }` is a tile that opens that address in the viewer window. The address must be https with a plain host name (no port, no IP address, no user name); `hosts` (1 to 6, default the address's own host) are the only sites the window may load pages from, each with its subdomains, and the address must be on one of them. The viewer's profile keeps the sign-in, so **whoever uses the wall uses that account**. Sign in once over Pi Connect with a real keyboard (the wall's keyboard types only into the wall page); a "Sign in with Google/Apple" button opens a new window, which the guard closes, so use email and password. Searching inside the app has the same keyboard limit; browsing by touch works. The page is told titles only; a tile asks the screen service for `{ "app": n }`. At most 8. **Prime Video** (David, 2026-12-02): `{ "title": "Prime Video", "url": "https://www.amazon.com/gp/video/storefront", "hosts": ["amazon.com"], "chromebook": true }`. Amazon refuses copy-protected video to Chromium on Linux ARM (error 7031, seen on the Pi); `"chromebook": true` makes that one window tell sites it is a Chromebook, and then it plays (seen on the Pi 2026-12-02, a live channel). Amazon can stop accepting this at any time. Prime Video is on amazon.com, so the guard cannot keep the tile out of the Amazon store: a signed-in tile is the whole Amazon account. David chose it knowing that; turn on Prime Video's purchase PIN (Prime Video, Settings, Parental Controls, Purchase restrictions) before signing in. The PIN covers video purchases only. **YouTube TV** (David, 2026-12-02): `{ "title": "YouTube TV", "url": "https://tv.youtube.com/", "hosts": ["tv.youtube.com", "accounts.google.com", "accounts.youtube.com"], "chromebook": true }`. Without the Chromebook setting it says "This video format is not supported"; with it a live channel played (seen on the Pi 2026-12-02). The hosts keep the window on YouTube TV and Google's sign-in pages: `tv.youtube.com` does not open `www.youtube.com`, and Gmail, Drive and the rest of Google stay blocked, though the window is signed in to the whole Google account. If the sign-in ends on Chromium's "blocked" page, note the address it shows: Google sent it to a host not listed.
+
+**Spotify and Pandora** (David, 2026-12-07): `{ "title": "Spotify", "url": "https://open.spotify.com/", "hosts": ["spotify.com"] }` and `{ "title": "Pandora", "url": "https://www.pandora.com/", "hosts": ["pandora.com"] }`. Each tile opens the service's own web player in the viewer window, signed in; sound comes from the monitor's speakers. That is all: no Spotify Connect, no now-playing on the wall, and music stops when the viewer closes (Close, 30 minutes with no touch, or the screen going off). Both players need Widevine; if one says the browser is not supported or will not play, add `"chromebook": true` to its entry, as for Prime Video. Spotify signs in on `accounts.spotify.com` (covered by `spotify.com`); use email and password, since its Google/Apple/Facebook buttons go to hosts not listed. Pandora streams in the US only. Not verified on the Pi: playback, sign-in, and whether either needs the Chromebook setting.
 
 **Full YouTube** (David, 2026-12-03, reversing his 12-02 choice of picks only): a `web` entry `{ "title": "YouTube", "url": "https://www.youtube.com/", "hosts": ["youtube.com", "accounts.google.com", "accounts.youtube.com"] }`. The tile opens the YouTube home page signed in to the household's Google account (the same viewer profile as YouTube TV, so one sign-in may cover both): feed, subscriptions, Shorts, recommendations and comments, with no limit on what can be watched. Search needs typing, which the wall cannot do in the viewer window (its keyboard types only into the wall page); browsing by touch works. Because the viewer has one profile and one guard, listing `youtube.com` here also lets a meal's video link wander from the player page to the full site. Ads play as on any browser; the viewer's ad blocker helps, unreliably. Not verified on the Pi: that Google's sign-in stays on the listed hosts.
 
@@ -234,9 +236,19 @@ Then uncomment the `MANTEL_APPS` line in `~/.config/systemd/user/mantel-screen.s
 ### Doorbell: a Ring popup (optional)
 When someone presses a Ring doorbell, the wall shows "Someone's at the door" with the doorbell's name, the time and
 one frame from its live view, over whatever is on screen, lighting a dark screen at any hour. It closes on Close or
-after two minutes. Rings only, never motion. Settings > Sections > Doorbell turns it off; Settings > Display > Status
-says whether it is working. Setup: docs/runbook.md, "Doorbell: set up".
+after two minutes, with a "ding-dong" chime from the monitor's speakers (made in the page, no sound file; Settings >
+Sections > Doorbell sound turns only the chime off). Rings only, never motion. Settings > Sections > Doorbell turns it off; Settings > Display > Status
+says whether it is working. Setup: docs/runbook.md, "Doorbell: set up" and "Doorbell: ring alerts".
 
+- **Where rings come from** (2026-12-07): ring.com's own browser alerts. Ring stopped delivering push alerts to
+  ring-client-api's sign-up (tested with its push library fixed), but still delivers them to a real ring.com browser
+  sign-up. So `mantel-ring-alerts` (`src/ring-alerts-cli.ts`, `deploy/pi/mantel-ring-alerts.service`, a desktop-user
+  service) keeps a Chromium app window signed in to ring.com open, minimised by `deploy/pi/labwc-rc.xml`, and reads the
+  alerts Chromium hands to the desktop's notification service (D-Bus `Notify`, via `dbus-monitor`). Only Chromium's
+  "Ding Alert" from account.ring.com counts. Each ring is posted to the doorbell service on 127.0.0.1; it checks in
+  every minute, and Status says "Not getting rings" when it goes quiet. The ring.com sign-in lives in that browser
+  profile on the Pi only. If ring.com changes the alert's wording, rings stop (Status still says Working): the
+  service's journal shows no "a ring from ring.com" line for a real ring.
 - A separate service, `mantel-ring` (`src/ring-cli.ts`, `deploy/pi/mantel-ring.service`), under its own user, so the
   wall's server never sees the Ring token. It uses [ring-client-api](https://github.com/dgreif/ring) 14.3.0, pinned in
   `ring/package-lock.json` and installed on the Pi with no install scripts. Ring has no public API; this library is
@@ -249,7 +261,10 @@ says whether it is working. Setup: docs/runbook.md, "Doorbell: set up".
 - The picture is one frame from live view (`ffmpeg` on the Pi turns it into a JPEG), because a battery doorbell without
   Ring Protect has no picture of the ring itself. A picture older than the ring is never shown. Pictures are kept in
   memory only, the latest ring's, for ten minutes.
-- The service answers only on 127.0.0.1:8790, only to the wall page, and only reads (`GET /ding`, `GET /ding/<id>.jpg`).
+- The service answers only on 127.0.0.1:8790, only to the wall page, and only reads (`GET /ding`, `GET /ding/<id>.jpg`),
+  except `POST /alert` and `POST /alive` from the ring-alerts service, which are refused when they carry an Origin
+  (every page sends one). A program on the Pi could fake a ring; it could only open the popup and take one picture.
+  Two reports within 30 s are one ring.
 
 ## Wi-Fi from the wall
 
@@ -424,11 +439,11 @@ The pages a person opens on a phone are one website (David, 2026-12-04): every p
 (`worker/page-shell.ts`) and the wall's font and colours (`worker/page-style.ts`). There is no home page (David,
 2026-12-05: Calendar, Meals and House already are the sections, so a Home added nothing): `/app/` and the "Mantel"
 link open Calendar. Navigation (redesigned 2026-12-05): on a wide screen a fixed left sidebar with the sections
-grouped (Family: Calendar, Meals, Texts; House: Heat and lights; Settings: Set up); on a phone a bottom tab bar
+grouped (Family: Calendar, Meals, Texts; House: Heat and lights; Settings: Manage); on a phone a bottom tab bar
 (Calendar, Meals, House, More), with Texts, Photos and the settings pages on **More** (`/app/more`). The current page
 is marked `aria-current`. A page's main actions sit in its heading (beside the title on a wide screen, under it on a
 phone). Calendar and Meals, the pages people land on, start with a red **Needs attention** strip only when one of the
-Set up checks fails (its reads skip the timed Skylight read, so the list pages stay quick); other pages leave it out
+Manage checks fails (its reads skip the timed Skylight read, so the list pages stay quick); other pages leave it out
 to avoid reading Nest and Smart Life on every tap. A failed calendar read says so in one sentence, never "Nothing
 planned". Navigation is the only thing pinned on screen; every other
 action sits right under what it acts on, main action first and Back last. Every delete or remove confirm uses the one
@@ -436,7 +451,7 @@ red button style (`btn main danger`). The pages run no script, with one exceptio
 `/app/where.js` for Where's type-ahead when address search is set up (below); their CSP opens for that one file and
 their own origin only, and they work the same without it.
 
-**Set up and status** (`/app/setup`, from the 2026-12-04 design review) checks each connection when the page opens
+**Manage, status and settings** (`/app/setup`, from the 2026-12-04 design review; called Set up until 2026-12-07, the address kept) checks each connection when the page opens
 and says Working, Needs attention or Not set up for: the wall (when the display's service token last called the
 Worker; quiet for 15 minutes is Needs attention), Skylight (signed in *and* a real read of today's calendar, timed,
 8 s limit), where changes go (the write backend), Nest and Smart Life (with Tuya's free-plan end date), and, when the
@@ -448,7 +463,7 @@ calendar** means the event is kept in Skylight only and is not copied to Google;
 **Skylight** (the sign-in). The tabs are radio inputs and CSS, so they need no script, and all four are drawn in the
 one load. `?tab=` opens one; the old addresses (`/app/setup/skylight`, `/app/setup/new-events`, `/app/setup/home`,
 `/app/calendar-links`, `/app/texts/people`) redirect a signed-in person to their tab, and the pages a form leads to
-are unchanged. Set up is for a signed-in person only; the display's service token gets 403. The wall's last call is
+are unchanged. Manage is for a signed-in person only; the display's service token gets 403. The wall's last call is
 stored at most once a minute in the session Durable Object, as a time only.
 
 The **House** page (`/app/house`, David 2026-12-04) shows the thermostats and lights the wall's House screen shows,

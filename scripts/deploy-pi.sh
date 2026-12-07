@@ -66,6 +66,11 @@ ssh -t "$host" 'set -e
   else
     echo "screen service: not installed (the dark screen stays a black page)"
   fi
+  # Ring alerts (docs/runbook.md, "Doorbell: ring alerts"): a desktop-user service; restarting it reopens the Ring browser.
+  if systemctl --user is-enabled --quiet mantel-ring-alerts.service 2>/dev/null; then
+    systemctl --user restart mantel-ring-alerts.service; sleep 1
+    echo "ring alerts: $(systemctl --user is-active mantel-ring-alerts.service)"
+  fi
   port=$(sudo sed -n "s/^SCREENSAVER_PORT=\([0-9][0-9]*\)$/\1/p" /etc/mantel-screensaver.env 2>/dev/null | tail -n 1)
   SCREENSAVER_PORT="${port:-8787}" node /opt/mantel/dist/smoke.js'
 echo "deploy-pi: done. The wall reloads itself within about a minute (not while a sheet is open)."

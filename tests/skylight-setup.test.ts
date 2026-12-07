@@ -192,7 +192,7 @@ describe("signing in", () => {
     boot();
     const out = (await call("GET", SETUP)).text;
     // The status sits in Set up's Status; the Skylight tab holds the sign-in (David's card, 2026-12-05: "Tabs").
-    expect(out).toContain(`<span class="state bad">Needs attention.</span> Skylight: Signed out. Sign in again in Set up&#39;s Skylight tab.</li>`);
+    expect(out).toContain(`<span class="state bad">Needs attention.</span> Skylight: Signed out. Sign in again in Manage, Skylight tab.</li>`);
     expect(out).toContain("you only need to do it once");
     await op("seed", [fake.credential(HOUR)]);
     const signedIn = (await call("GET", SETUP)).text;

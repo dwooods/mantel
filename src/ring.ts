@@ -12,7 +12,8 @@
  * - A picture is shown only if it was taken at or after the ring (a frame from live view, ring-cli.ts; Ring's cached
  *   snapshots of a battery doorbell are often older): an old picture is never shown as the person at the door.
  * - Pictures are kept in memory only, the latest ring's, and dropped KEEP_MS after the ring. Never on disk, never logged.
- * - The server answers only on 127.0.0.1, only to the wall page's origin (as src/screen.ts), and only reads.
+ * - The server answers only on 127.0.0.1, only to the wall page's origin (as src/screen.ts), and only reads, except two
+ *   posts from the ring-alerts service on the Pi itself (a ring, and "still listening"), which no page can send.
  */
 import { randomBytes } from "node:crypto";
 import { chmod, open, readFile, rename, unlink } from "node:fs/promises";
@@ -67,15 +68,27 @@ export interface DoorbellOptions {
   log?: (line: string) => void;
 }
 
-/** What the wall page sees: the state, and the latest ring while it is kept. */
+/** A ring this soon after the last one is the same ring (the browser alert and the library may both report it, and a
+ * second press while the popup is up adds nothing). */
+export const SAME_RING_MS = 30_000;
+/** The ring-alerts service (src/ring-alerts-cli.ts) says it is listening every minute; silent this long means it is off. */
+export const ALERTS_QUIET_MS = 3 * 60_000;
+
+/**
+ * What the wall page sees: the state, whether ring alerts are coming in, and the latest ring while it is kept.
+ * `state` is the doorbell sign-in (it takes the picture); `alerts` is the Ring browser that reports rings
+ * (src/ring-alerts.ts): "on" while it has said it is listening in the last ALERTS_QUIET_MS.
+ */
 export interface DoorbellStatus {
   state: DoorbellState;
+  alerts: "on" | "off";
   ding: Ding | null;
 }
 
 export class Doorbell {
   private state: DoorbellState = "not_set_up";
   private last: { ding: Ding; jpeg: Buffer | null } | null = null;
+  private alertsSeenAt = -Infinity;
   private readonly now: () => number;
   private readonly log: (line: string) => void;
 
@@ -113,6 +126,17 @@ export class Doorbell {
     return ding;
   }
 
+  /** A ring, unless one came in the last SAME_RING_MS (then that one, unchanged). */
+  ringOnce(rawName: unknown, at: number, getPicture: () => Promise<Picture | null>): Ding {
+    if (this.last && at - this.last.ding.at >= 0 && at - this.last.ding.at < SAME_RING_MS) return { ...this.last.ding };
+    return this.ring(rawName, at, getPicture);
+  }
+
+  /** The ring-alerts service is listening. */
+  alertsAlive(): void {
+    this.alertsSeenAt = this.now();
+  }
+
   private current(): { ding: Ding; jpeg: Buffer | null } | null {
     if (this.last && this.now() - this.last.ding.at > KEEP_MS) this.last = null;
     return this.last;
@@ -120,7 +144,7 @@ export class Doorbell {
 
   status(): DoorbellStatus {
     const c = this.current();
-    return { state: this.state, ding: c ? { ...c.ding } : null };
+    return { state: this.state, alerts: this.now() - this.alertsSeenAt < ALERTS_QUIET_MS ? "on" : "off", ding: c ? { ...c.ding } : null };
   }
 
   /** The latest ring's picture, by its id; null once replaced, dropped, or when there is none. */
@@ -170,7 +194,12 @@ export interface RingServerOptions {
   /** The wall page's origin, e.g. http://127.0.0.1:8787. Nothing else may call. */
   origin: string;
   port: number;
+  /** A ring reported by the ring-alerts service (POST /alert), with the doorbell's name as ring.com wrote it. */
+  onAlert?: (name: string) => void;
 }
+
+/** Bigger than any POST the ring-alerts service sends. */
+const MAX_POST_BYTES = 1024;
 
 export function hostAllowed(host: string | undefined, port: number): boolean {
   return host === `127.0.0.1:${port}` || host === `localhost:${port}`;
@@ -178,7 +207,6 @@ export function hostAllowed(host: string | undefined, port: number): boolean {
 
 export function createRingServer(doorbell: Doorbell, opts: RingServerOptions): http.Server {
   return http.createServer((req, res) => {
-    req.resume();
     const headers: Record<string, string> = { "Cache-Control": "no-store", Vary: "Origin", "X-Content-Type-Options": "nosniff" };
     if (req.headers.origin === opts.origin) headers["Access-Control-Allow-Origin"] = opts.origin;
     const send = (code: number, body?: unknown) => {
@@ -186,13 +214,55 @@ export function createRingServer(doorbell: Doorbell, opts: RingServerOptions): h
       res.writeHead(code, headers);
       res.end(body === undefined ? undefined : JSON.stringify(body));
     };
-    if (!hostAllowed(req.headers.host, opts.port)) return send(403);
+    if (!hostAllowed(req.headers.host, opts.port)) {
+      req.resume();
+      return send(403);
+    }
     // A page from anywhere else may not call. A request with no Origin (an <img> from the wall page sends none
-    // for a same-site load, and curl on the Pi) may only read, which is all there is.
+    // for a same-site load, and curl on the Pi) may only read, except the ring-alerts service's two posts below.
     const origin = req.headers.origin;
-    if (origin !== undefined && origin !== opts.origin) return send(403);
-    if (req.method !== "GET") return send(405);
+    if (origin !== undefined && origin !== opts.origin) {
+      req.resume();
+      return send(403);
+    }
     const url = new URL(req.url ?? "/", `http://127.0.0.1:${opts.port}`);
+    if (req.method === "POST") {
+      // Only a program on the Pi itself, never a page: a browser always sends Origin on a POST, so any Origin
+      // (the wall's own included) is refused. A fake ring from a local program can only open the popup and take
+      // one picture; it cannot read or change anything (written trade-off, design-2026-12-07-route-a.md).
+      if (origin !== undefined || (url.pathname !== "/alert" && url.pathname !== "/alive")) {
+        req.resume();
+        return send(origin !== undefined ? 403 : 404);
+      }
+      if (!/^application\/json\b/i.test(req.headers["content-type"] ?? "")) {
+        req.resume();
+        return send(415);
+      }
+      const chunks: Buffer[] = [];
+      let size = 0;
+      let tooBig = false;
+      req.on("data", (c: Buffer) => {
+        size += c.length;
+        if (size > MAX_POST_BYTES) tooBig = true;
+        else chunks.push(c);
+      });
+      req.on("end", () => {
+        if (tooBig) return send(413);
+        let body: unknown;
+        try {
+          body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+        } catch {
+          return send(400);
+        }
+        if (!body || typeof body !== "object" || Array.isArray(body)) return send(400);
+        doorbell.alertsAlive();
+        if (url.pathname === "/alert") opts.onAlert?.(cleanName((body as { name?: unknown }).name));
+        return send(200, { ok: true });
+      });
+      return;
+    }
+    req.resume();
+    if (req.method !== "GET") return send(405);
     if (url.pathname === "/ding") return send(200, doorbell.status());
     const pic = /^\/ding\/([0-9a-f]{16})\.jpg$/.exec(url.pathname);
     if (pic) {

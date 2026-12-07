@@ -136,7 +136,7 @@ export async function handleSetup(request: Request, env: Env, pathname: string):
   if (!redirect) return page(400, `<p>${escape(MESSAGES.bad_redirect_url!)}</p>` + startForm(false));
   const done = await stub.completeLogin(redirect);
   if (!done.ok) return page(400, `<p>${escape(MESSAGES[done.error.code] ?? "Sign-in failed. Start again.")}</p>` + startForm(false));
-  return page(200, `<p class="done">Signed in.</p><p>Mantel can now read Skylight.</p><a class="btn main" href="/app/setup">See Set up</a>`);
+  return page(200, `<p class="done">Signed in.</p><p>Mantel can now read Skylight.</p><a class="btn main" href="/app/setup">See Manage</a>`);
 }
 
 /** The sign-in, as Set up's Skylight tab shows it; the status line is in Set up's Status above it. */

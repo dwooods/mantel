@@ -76,10 +76,41 @@ describe("Settings", () => {
     expect(R.doorbellStatus(answer(null, "unavailable"))).toBe("Can't reach Ring right now");
     expect(R.doorbellStatus(answer(null, "<script>"))).toBe("Not set up");
   });
+  it("says when ring alerts are off, unless the sign-in needs doing first", () => {
+    const off = (state: string) => ({ ...answer(null, state), alerts: "off" });
+    expect(R.doorbellStatus(off("ok"))).toBe("Not getting rings: check the Ring browser on the Pi");
+    expect(R.doorbellStatus(off("unavailable"))).toBe("Not getting rings: check the Ring browser on the Pi");
+    expect(R.doorbellStatus(off("signed_out"))).toBe("Signed out: sign in again on the Pi");
+    expect(R.doorbellStatus({ ...answer(null, "ok"), alerts: "on" })).toBe("Working");
+  });
   it("the Doorbell switch saves, and nothing but true or false", () => {
     expect(DEFAULTS.doorbell).toBe(true);
     const off = applyPatch(DEFAULTS, { doorbell: false });
     expect(off.ok && off.settings.doorbell).toBe(false);
     expect(applyPatch(DEFAULTS, { doorbell: "no" }).ok).toBe(false);
+  });
+});
+
+describe("the doorbell chime (David, 2026-12-07)", () => {
+  const base = { week: {}, photos: 0, persistent: true, readingNow: false, wifi: null };
+  it("has its own switch, on by default, shown only where the service answered, saving only true or false", () => {
+    expect(DEFAULTS.doorbellSound).toBe(true);
+    const off = applyPatch(DEFAULTS, { doorbellSound: false });
+    expect(off.ok && off.settings.doorbellSound).toBe(false);
+    expect(off.ok && off.settings.doorbell).toBe(true);
+    expect(applyPatch(DEFAULTS, { doorbellSound: 1 }).ok).toBe(false);
+    expect(R.renderSettings(DEFAULTS, { ...base, doorbell: answer(null) }, "sections")).toContain('data-set="doorbellSound"');
+    expect(R.renderSettings(DEFAULTS, { ...base, doorbell: null }, "sections")).not.toContain("doorbellSound");
+  });
+  it("chimes only when both the popup and the sound are on", () => {
+    expect(R.chimeOn(DEFAULTS)).toBe(true);
+    expect(R.chimeOn({ ...DEFAULTS, doorbellSound: false })).toBe(false);
+    expect(R.chimeOn({ ...DEFAULTS, doorbell: false })).toBe(false);
+    expect(R.chimeOn(null)).toBe(false);
+  });
+  it("is two falling notes, the second after the first", () => {
+    expect(R.CHIME).toHaveLength(2);
+    expect(R.CHIME[1].at).toBeGreaterThan(R.CHIME[0].at);
+    expect(R.CHIME[1].hz).toBeLessThan(R.CHIME[0].hz);
   });
 });

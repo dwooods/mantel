@@ -32,7 +32,9 @@ PrivateDevices=yes
 ProtectKernelTunables=yes
 ProtectKernelModules=yes
 ProtectControlGroups=yes
-RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+# AF_NETLINK: Node lists the Pi's network addresses through it (os.networkInterfaces). Without it the live view
+# behind the picture had no addresses to offer Ring and ended "ICE connection failed" (seen on the Pi 2026-12-07).
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
 ReadWritePaths=/var/lib/mantel-ring
 
 [Install]

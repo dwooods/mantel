@@ -503,6 +503,36 @@ for (const [size, ts] of [["small", 1.75], ["medium", 2], ["large", 2.3]]) for (
   console.log(`${fits ? "fits" : "FAIL"}  ${size.padEnd(6)} settings screensaver, ${times} time(s) each  bottom ${r.bottom} of ${r.vh}, over ${r.over}, stacked ${r.stacked}`);
 }
 
+// Settings > Sections with the doorbell service installed (David, 2026-12-07: Doorbell sound got its own switch): every
+// row, Doorbell and Doorbell sound included, fits without scrolling at every size.
+for (const [size, ts] of [["small", 1.75], ["medium", 2], ["large", 2.3]]) {
+  const r = await tab.evaluate(async ({ ts, size }) => {
+    const R = await import("/panel-render.mjs");
+    const panel = document.getElementById("panel");
+    panel.style.setProperty("--ts", String(ts)); panel.dataset.text = size;
+    const main = document.getElementById("pmain");
+    const rail = document.createElement("nav"); rail.id = "rail"; rail.style.height = "100%"; panel.insertBefore(rail, main);
+    const win = [{ from: 360, to: 510 }];
+    const s = { screensaver: { weather: true, clock: true, events: true, meals: true }, schedule: { enabled: true, weekdays: win, weekends: win },
+      sleep: { enabled: true, from: 1200, to: 420 }, idleSeconds: 180, slideshow: { order: "shuffle", fit: "fit", blur: true, seconds: 10 },
+      calendar: { weekStart: "sunday", dimPast: true, shadeWeekends: false, view: "week" }, calendarMeals: { breakfast: false, lunch: false, dinner: true, snack: false },
+      mealTimes: {}, textSize: size, themes: true, texts: true, doorbell: true, doorbellSound: true, sections: { meals: true, weather: true, photos: true, house: true, apps: true } };
+    main.innerHTML = `<header id="phead"><div id="pdate">Wed, Dec 30</div><div id="ptime">10:33 AM</div></header><div id="pview">` +
+      R.renderSettings(s, { week: {}, photos: 3, persistent: true, readingNow: false, wifi: null, doorbell: { state: "ok", alerts: "on", ding: null } }, "sections") + `</div>`;
+    await document.fonts.ready;
+    const v = document.getElementById("pview");
+    const rows = v.querySelectorAll("[data-set]").length;
+    const last = [...v.querySelectorAll("section")].pop().getBoundingClientRect();
+    const out = { over: v.scrollHeight - v.clientHeight, bottom: Math.round(last.bottom), vh: innerHeight, rows, sound: Boolean(v.querySelector('[data-set="doorbellSound"]')) };
+    main.innerHTML = ""; rail.remove();
+    return out;
+  }, { ts, size });
+  const fits = r.over <= 0 && r.bottom <= r.vh && r.sound;
+  if (!fits) bad++;
+  if (shots) await tab.screenshot({ path: path.join(shots, `settings-sections-${size}.png`) });
+  console.log(`${fits ? "fits" : "FAIL"}  ${size.padEnd(6)} settings sections with the doorbell  bottom ${r.bottom} of ${r.vh}, over ${r.over}, ${r.rows} switches`);
+}
+
 await browser.close();
 srv.close();
 console.log(bad ? `sheet-fit: ${bad} case(s) do not fit` : "sheet-fit: every case fits");
