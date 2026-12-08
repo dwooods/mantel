@@ -62,7 +62,7 @@ export interface ViewerOptions {
    * bring it back before it closes. Default 20 minutes (a done timer clears itself after 15).
    */
   holdMs?: number;
-  /** Longest the music stays turned down for a ring, if the wall never says it ended (a reload). Default 3 minutes. */
+  /** Longest the music stays turned down for the chime, if the wall never asks it back up (a reload). Default 30 s. */
   duckMs?: number;
   /** The wall's video page (public/player.html) on the Pi server; default http://127.0.0.1:8787/player.html. */
   playerPage?: string;
@@ -300,8 +300,8 @@ export class Viewer {
   }
 
   /**
-   * A ring at the door (David, 2026-12-07): a music app's sound goes down while the ring is on the wall and back up
-   * after. Anything else is left alone. Turned down, it comes back up by itself after `duckMs` at the latest, so a
+   * The door chime (David, 2026-12-07; 2026-12-08 only for the chime itself): a music app's sound dips while the
+   * chime sounds and comes back up to full. Anything else is left alone. Turned down, it comes back up by itself after `duckMs` at the latest, so a
    * wall that reloads mid-ring never leaves the music quiet for good.
    */
   async duck(on: boolean): Promise<boolean> {
@@ -315,7 +315,7 @@ export class Viewer {
       const t = setTimeout(() => {
         this.quietTimer = null;
         if (this.proc === proc) void quiet.call(this.opts.music, pid, false).catch(() => false);
-      }, this.opts.duckMs ?? 3 * 60_000);
+      }, this.opts.duckMs ?? 30_000);
       t.unref?.();
       this.quietTimer = t;
     }

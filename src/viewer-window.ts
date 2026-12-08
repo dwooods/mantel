@@ -7,8 +7,9 @@
  * - Dropping the window behind the wall and bringing it back: `wlrctl` (Debian package wlrctl) over the
  *   compositor's foreign-toplevel protocol, matched by the window's exact app id, so the Ring browser (also a
  *   Chromium app window, kept minimised) is never touched. Each move is checked with `wlrctl toplevel find`.
- * - Turning the music down for a ring at the door and back up: `wpctl` (WirePlumber) on the viewer's own output
- *   streams, by their PipeWire ids, each put back to the volume it had.
+ * - Turning the music down for the door chime and back up: `wpctl` (WirePlumber) on the viewer's own output
+ *   streams, by their PipeWire ids, down to a quarter of what each had, then back up to full (David, 2026-12-08:
+ *   "go back playing the music at high volume").
  *
  * Chromium names an app window "chrome-" + host + "_" + path, with "/" as "_", + "-" + the profile folder's name,
  * which is "Default" with --user-data-dir (deploy/pi/labwc-rc.xml): https://open.spotify.com/ is
@@ -83,8 +84,10 @@ export function readVolume(text: string): number | null {
   return Number.isFinite(v) && v >= 0 && v <= 4 ? v : null;
 }
 
-/** How far the music goes down for a ring: a quarter of what it was. */
+/** How far the music goes down for the chime: a quarter of what it was. */
 export const DUCK = 0.25;
+/** Where it comes back to: full (1.0 is PipeWire's 100%; more than that would distort). */
+export const FULL = 1;
 
 /** The parent of `pid`, read from /proc; null when the process is gone. */
 export function parentOf(pid: number, read: (p: string) => string = (p) => fs.readFileSync(p, "utf8")): number | null {
@@ -122,7 +125,7 @@ const run: Run = (cmd, args) =>
 /** The desktop's sound and window control for the viewer. `runner` and `parent` are faked in tests. */
 export function desktopMusic(log: (line: string) => void = () => undefined, runner: Run = run, parent?: (pid: number) => number | null): ViewerMusic {
   let warned = false;
-  /** Each turned-down stream's volume before the ring, by PipeWire id. */
+  /** Each turned-down stream's volume before the chime, by PipeWire id (the dip is a quarter of it). */
   const before = new Map<number, number>();
   const missing = (what: string) => {
     if (!warned) log(`viewer: ${what} is not available; apps close after the idle time instead of playing on behind the wall`);
@@ -166,9 +169,8 @@ export function desktopMusic(log: (line: string) => void = () => undefined, runn
       }
       let all = true;
       for (const s of mine) {
-        const v = before.get(s.id);
-        if (v === undefined) continue;
-        if ((await runner("wpctl", ["set-volume", String(s.id), v.toFixed(3)])).code !== 0) all = false;
+        if (!before.has(s.id)) continue;
+        if ((await runner("wpctl", ["set-volume", String(s.id), FULL.toFixed(3)])).code !== 0) all = false;
       }
       before.clear();
       return all;

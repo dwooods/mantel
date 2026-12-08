@@ -145,20 +145,33 @@ const check = (ok, what) => {
   p.close();
 }
 
-// Music playing in the viewer (David, 2026-12-07): a ring turns it down while the ring is up, and back up after.
+// Music playing in the viewer (David, 2026-12-08: "only lower the music for a brief second for the Ring chime"):
+// it dips while the chime sounds, then comes back up while the ring is still on the wall.
 {
   const bell = { state: "ok", ding: null };
   const p = await load(bell, { sleep: { enabled: false, from: 0, to: 0 } }, { open: true, host: "Spotify", hidden: false, app: 4, music: true });
   await wait(1200);
   bell.ding = { id: ID, at: p.window.Date.now(), name: "Front Door", picture: "none" };
-  await wait(2600);
+  await wait(2200);
   check(p.sheet().includes("Someone's at the door"), "music on: the ring shows");
   const at = (c) => p.calls.indexOf(c);
-  check(at("POST /viewer/away") >= 0 && at("POST /viewer/quiet?on=1") >= 0 && at("POST /viewer/quiet?on=0") < 0, `music on: the player goes behind the wall and is turned down (${p.calls.filter((c) => c.includes("/viewer/")).join(", ")})`);
+  check(at("POST /viewer/away") >= 0 && at("POST /viewer/quiet?on=1") >= 0, `music on: the player goes behind the wall and dips for the chime (${p.calls.filter((c) => c.includes("/viewer/")).join(", ")})`);
+  await wait(3000);
+  check(at("POST /viewer/quiet?on=0") > at("POST /viewer/quiet?on=1") && p.sheet().includes("Someone's at the door"), "music on: back up once the chime has sounded, with the ring still up");
   await p.tap('[data-ding="close"]');
   await wait(200);
-  check(at("POST /viewer/quiet?on=0") > at("POST /viewer/quiet?on=1"), "music on: Close turns it back up");
+  check(p.calls.filter((c) => c.includes("/viewer/quiet")).length === 2, "music on: Close asks nothing more");
   check(p.errors.length === 0, `music on: no page errors (${p.errors.join("; ")})`);
+  p.close();
+}
+{
+  // Doorbell sound off: no chime, so the music never dips.
+  const bell = { state: "ok", ding: null };
+  const p = await load(bell, { sleep: { enabled: false, from: 0, to: 0 }, doorbellSound: false }, { open: true, host: "Spotify", hidden: false, app: 4, music: true });
+  await wait(1200);
+  bell.ding = { id: ID, at: p.window.Date.now(), name: "Front Door", picture: "none" };
+  await wait(4500);
+  check(p.sheet().includes("Someone's at the door") && !p.calls.some((c) => c.includes("/viewer/quiet")), "Doorbell sound off: the ring shows and the music never dips");
   p.close();
 }
 
