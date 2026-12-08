@@ -23,6 +23,7 @@ import { appsFile, loadApps } from "./apps.js";
 import { loadLinkSites } from "./link-sites.js";
 import { createScreenServer, rpiConnectShare, ScreenService, watchInputs, wlopmSwitch } from "./screen.js";
 import fs from "node:fs";
+import { desktopMusic } from "./viewer-window.js";
 import { Viewer } from "./viewer.js";
 import { writeGuard } from "./viewer-guard.js";
 import { squeekboard } from "./os-keyboard.js";
@@ -55,8 +56,9 @@ async function main() {
   if (adblock && (!adblock.startsWith("/") || adblock.includes(","))) throw new Error("MANTEL_VIEWER_ADBLOCK must be an absolute folder path with no comma");
   const extensions = () => (adblock && fs.existsSync(path.join(adblock, "manifest.json")) ? [guardDir, adblock] : [guardDir]);
   if (adblock && extensions().length === 1) log("viewer: the ad blocker folder has no manifest.json; the viewer runs without it");
-  const viewer = new Viewer({ sites: () => sites, youtube: () => apps.youtube, web: () => apps.web, profileDir: path.join(os.homedir(), ".config", "mantel-viewer"), extensions, playerPage, idleMs, log });
-  setInterval(() => viewer.tick(), 15_000);
+  // Music behind the wall (David, 2026-12-07): an Apps web app still playing drops behind the wall instead of closing.
+  const viewer = new Viewer({ sites: () => sites, youtube: () => apps.youtube, web: () => apps.web, profileDir: path.join(os.homedir(), ".config", "mantel-viewer"), extensions, playerPage, idleMs, music: desktopMusic(log), log });
+  setInterval(() => void viewer.tick().catch(() => undefined), 15_000);
   const watch = watchInputs({ dir: inputs, onInput: () => { viewer.touched(); void service.touched(); }, log });
   await watch.scan();
   setInterval(() => void service.check(), 5_000);

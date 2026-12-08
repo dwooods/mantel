@@ -23,6 +23,19 @@ export interface ViewerProcess {
   once(event: "exit", listener: () => void): unknown;
 }
 
+/**
+ * Music behind the wall (David, 2026-12-07: "music keeps on, wall comes back"). Whether the viewer is making sound,
+ * and the window's minimise and restore, come from the desktop session (src/viewer-window.ts); faked in tests.
+ */
+export interface ViewerMusic {
+  /** True while a process of the viewer (`pid`, the browser that was spawned) is playing sound. */
+  playing(pid: number): Promise<boolean>;
+  /** Minimises the viewer window (`url` is the address it was opened with). Resolves false if that failed. */
+  hide(url: string): Promise<boolean>;
+  /** Brings the minimised window back over the wall. Resolves false if that failed. */
+  show(url: string): Promise<boolean>;
+}
+
 export interface ViewerOptions {
   sites: () => readonly LinkSite[];
   /** Apps > YouTube's picks (src/apps.ts), the same file the Pi server reads. Absent: none. */
@@ -31,8 +44,14 @@ export interface ViewerOptions {
   web?: () => readonly WebApp[];
   /** The viewer's own Chromium profile folder (never the kiosk's). */
   profileDir: string;
-  /** How long with no touch before the window closes itself. */
+  /** How long with no touch before the window closes itself (while it makes no sound). */
   idleMs: number;
+  /** Music behind the wall. Absent: an app window closes after `idleMs` like any other. */
+  music?: ViewerMusic;
+  /** How long with no touch before an app that is playing drops behind the wall. Default 5 minutes. */
+  hideMs?: number;
+  /** How long a window behind the wall may be silent (paused, finished) before it closes. Default 10 minutes. */
+  quietMs?: number;
   /** The wall's video page (public/player.html) on the Pi server; default http://127.0.0.1:8787/player.html. */
   playerPage?: string;
   /** Unpacked extension folders loaded into the viewer (the guard, and the ad blocker when installed). */
@@ -48,6 +67,10 @@ export interface ViewerStatus {
   open: boolean;
   /** The site shown, for the Close bar ("example.org"); never the path. */
   host: string | null;
+  /** Minimised behind the wall, still playing (an Apps web app only). */
+  hidden: boolean;
+  /** The Apps web app's place in the list when the window is one, so the wall can mark its tile; else null. */
+  app: number | null;
 }
 
 /** The Chromium arguments for the viewer window. Exported for tests: no flag that weakens the browser. */
@@ -94,6 +117,12 @@ const chromium = (url: string, profileDir: string, extensions: readonly string[]
 export class Viewer {
   private proc: ViewerProcess | null = null;
   private host: string | null = null;
+  private url: string | null = null;
+  private app: number | null = null;
+  private hidden = false;
+  /** When the viewer was last heard making sound (or was hidden, or brought back). */
+  private lastSound = 0;
+  private probing = false;
   private lastTouch: number;
   private readonly opts: ViewerOptions;
   private readonly spawnFn: (url: string, profileDir: string, extensions: readonly string[], userAgent?: string) => ViewerProcess;
@@ -111,7 +140,8 @@ export class Viewer {
   }
 
   status(): ViewerStatus {
-    return { open: this.proc !== null, host: this.proc ? this.host : null };
+    const open = this.proc !== null;
+    return { open, host: open ? this.host : null, hidden: open && this.hidden, app: open ? this.app : null };
   }
 
   /** Opens a link in the viewer window. Refuses anything not on the allowlist. */
@@ -119,7 +149,7 @@ export class Viewer {
     const m = typeof link === "string" ? matchLink(link, this.opts.sites()) : null;
     const target = m ? viewerUrl(m.url, this.opts.playerPage) : null;
     if (!m || !target) return { ok: false, reason: "not_allowed" };
-    return this.show(target, m.url.hostname.replace(/^www\./, ""));
+    return this.launch(target, m.url.hostname.replace(/^www\./, ""));
   }
 
   /**
@@ -130,7 +160,7 @@ export class Viewer {
     const picks = this.opts.youtube?.() ?? [];
     const pick = typeof n === "number" && Number.isInteger(n) && n >= 0 && n < picks.length ? picks[n] : null;
     if (!pick) return { ok: false, reason: "not_allowed" };
-    return this.show(pickUrl(pick, this.opts.playerPage ?? PLAYER_PAGE), "YouTube");
+    return this.launch(pickUrl(pick, this.opts.playerPage ?? PLAYER_PAGE), "YouTube");
   }
 
   /** Opens Apps' web app at place `n` (Plex, David 2026-12-02). As with picks, the page sends only the place. */
@@ -138,10 +168,10 @@ export class Viewer {
     const web = this.opts.web?.() ?? [];
     const app = typeof n === "number" && Number.isInteger(n) && n >= 0 && n < web.length ? web[n] : null;
     if (!app) return { ok: false, reason: "not_allowed" };
-    return this.show(app.url, app.title, app.chromebook ? CHROMEBOOK_UA : undefined);
+    return this.launch(app.url, app.title, app.chromebook ? CHROMEBOOK_UA : undefined, n as number);
   }
 
-  private show(target: string, host: string, userAgent?: string): { ok: true } | { ok: false; reason: "failed" } {
+  private launch(target: string, host: string, userAgent?: string, app: number | null = null): { ok: true } | { ok: false; reason: "failed" } {
     this.close("another link");
     let proc: ViewerProcess;
     try {
@@ -151,6 +181,10 @@ export class Viewer {
     }
     this.proc = proc;
     this.host = host;
+    this.url = target;
+    this.app = app;
+    this.hidden = false;
+    this.lastSound = 0;
     this.lastTouch = this.now();
     proc.once("exit", () => {
       // Closed from its own title bar, crashed, or killed by close(): either way it is gone.
@@ -169,6 +203,9 @@ export class Viewer {
     const proc = this.proc;
     if (!proc) return;
     this.proc = null;
+    this.hidden = false;
+    this.app = null;
+    this.url = null;
     this.log(`viewer: closing (${why})`);
     if (proc.pid === undefined) return;
     const pid = proc.pid;
@@ -188,13 +225,96 @@ export class Viewer {
     t.unref?.();
   }
 
-  /** Any touch on the screen, in either window. */
+  /** Any touch on the screen, in either window. Behind the wall, only silence closes the window (tick). */
   touched(): void {
     this.lastTouch = this.now();
   }
 
-  /** Called every few seconds: a window nobody has touched for `idleMs` is closed. */
-  tick(): void {
-    if (this.proc && this.now() - this.lastTouch >= this.opts.idleMs) this.close("nobody touched it");
+  /**
+   * Brings an app playing behind the wall back over it (its tile on Apps, David 2026-12-07). False when there is
+   * nothing behind the wall, or the window would not come back (then it is closed, so the wall is never left
+   * with a window it cannot reach).
+   */
+  async unhide(): Promise<boolean> {
+    const proc = this.proc;
+    if (!proc || !this.hidden || !this.url || !this.opts.music) return false;
+    const ok = await this.opts.music.show(this.url).catch(() => false);
+    if (this.proc !== proc) return false;
+    if (!ok) {
+      this.close("it would not come back");
+      return false;
+    }
+    this.hidden = false;
+    this.lastTouch = this.now();
+    this.log("viewer: back over the wall");
+    return true;
+  }
+
+  /**
+   * The wall is going elsewhere (the slideshow, a ring at the door, a timer): an app that is playing drops behind
+   * the wall and goes on playing; anything else closes, as before.
+   */
+  async away(why: string): Promise<void> {
+    const proc = this.proc;
+    if (!proc) return;
+    if (this.hidden) return;
+    if (await this.isPlaying(proc)) {
+      if (this.proc === proc && !this.hidden) await this.hideNow(proc, why);
+      return;
+    }
+    if (this.proc === proc) this.close(why);
+  }
+
+  /**
+   * Called every few seconds. Shown: an app still playing with nobody touching for `hideMs` drops behind the wall;
+   * a window nobody has touched for `idleMs` closes once it is silent. Behind the wall: it closes after `quietMs`
+   * of silence (paused, or the music ended).
+   */
+  async tick(): Promise<void> {
+    const proc = this.proc;
+    if (!proc) return;
+    const now = this.now();
+    const idle = now - this.lastTouch;
+    if (this.hidden) {
+      await this.isPlaying(proc);
+      if (this.proc === proc && this.hidden && this.now() - this.lastSound >= (this.opts.quietMs ?? 10 * 60_000)) this.close("silent behind the wall");
+      return;
+    }
+    const hideMs = this.opts.hideMs ?? 5 * 60_000;
+    // Only an Apps web app is ever heard (isPlaying), so a link or a video closes as before.
+    if (idle >= Math.min(hideMs, this.opts.idleMs)) {
+      if (await this.isPlaying(proc)) {
+        if (this.proc === proc && !this.hidden) await this.hideNow(proc, "nobody touched it, still playing");
+        return;
+      }
+    }
+    if (this.proc === proc && !this.hidden && this.now() - this.lastTouch >= this.opts.idleMs) this.close("nobody touched it");
+  }
+
+  /** Asks the desktop whether the viewer is making sound; remembers when it last was. Never throws. */
+  private async isPlaying(proc: ViewerProcess): Promise<boolean> {
+    const music = this.opts.music;
+    if (!music || this.app === null || proc.pid === undefined || this.probing) return false;
+    this.probing = true;
+    try {
+      const on = await music.playing(proc.pid).catch(() => false);
+      if (on && this.proc === proc) this.lastSound = this.now();
+      return on;
+    } finally {
+      this.probing = false;
+    }
+  }
+
+  private async hideNow(proc: ViewerProcess, why: string): Promise<void> {
+    const ok = this.url ? await this.opts.music!.hide(this.url).catch(() => false) : false;
+    if (this.proc !== proc) return;
+    if (!ok) {
+      // A window that would not drop behind the wall keeps the old rule: it closes, never covers the wall for good.
+      this.close(`${why}; it would not go behind the wall`);
+      return;
+    }
+    this.hidden = true;
+    this.lastSound = this.now();
+    this.log(`viewer: behind the wall (${why})`);
   }
 }

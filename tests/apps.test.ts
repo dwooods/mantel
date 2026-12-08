@@ -117,7 +117,7 @@ describe("the viewer opens a pick by its place only", () => {
   it("opens the listed playlist or video in the player, named YouTube on the Close bar", () => {
     const { viewer, spawned } = make();
     expect(viewer.openPick(0)).toEqual({ ok: true });
-    expect(viewer.status()).toEqual({ open: true, host: "YouTube" });
+    expect(viewer.status()).toEqual({ open: true, host: "YouTube", hidden: false, app: null });
     expect(viewer.openPick(1)).toEqual({ ok: true });
     expect(spawned).toEqual([`${PLAYER}?list=${UPLOADS}`, `${PLAYER}?v=${VIDEO}`]);
   });
@@ -170,7 +170,7 @@ describe("the routes", () => {
     expect(spawned).toEqual([]);
     const r = await call(port, "POST", "/viewer/open", wall, '{"youtube":0}');
     expect(r.status).toBe(200);
-    expect(JSON.parse(r.body)).toEqual({ open: true, host: "YouTube" });
+    expect(JSON.parse(r.body)).toEqual({ open: true, host: "YouTube", hidden: false, app: null });
     expect(spawned).toEqual([`${PLAYER}?list=${LIST}`]);
   });
 
@@ -268,7 +268,7 @@ describe("web apps (Plex, David 2026-12-02)", () => {
     for (const n of [1, -1, "0", null, PLEX.url]) expect(v.openWeb(n)).toEqual({ ok: false, reason: "not_allowed" });
     expect(v.open(PLEX.url)).toEqual({ ok: false, reason: "not_allowed" });
     expect(v.openWeb(0)).toEqual({ ok: true });
-    expect(v.status()).toEqual({ open: true, host: "Plex" });
+    expect(v.status()).toEqual({ open: true, host: "Plex", hidden: false, app: 0 });
     expect(spawned).toEqual([PLEX.url]);
     expect(JSON.stringify(webForPage([PLEX]))).toBe('[{"title":"Plex","icon":"plex"}]');
   });
