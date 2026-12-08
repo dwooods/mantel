@@ -46,7 +46,7 @@ describe("the viewer", () => {
     expect(spawned).toHaveLength(0);
     expect(viewer.open("https://www.example.org/sliders?x=1")).toEqual({ ok: true });
     expect(spawned.map((s) => s.url)).toEqual(["https://www.example.org/sliders?x=1"]);
-    expect(viewer.status()).toEqual({ open: true, host: "example.org", hidden: false, app: null });
+    expect(viewer.status()).toEqual({ open: true, host: "example.org", hidden: false, app: null, music: false });
   });
 
   it("keeps one window: a new link closes the old one first", () => {
@@ -55,12 +55,12 @@ describe("the viewer", () => {
     viewer.open("https://video.example.net/watch?v=1");
     expect(spawned).toHaveLength(2);
     expect(kills).toEqual([[100, "SIGTERM"]]);
-    expect(viewer.status()).toEqual({ open: true, host: "video.example.net", hidden: false, app: null });
+    expect(viewer.status()).toEqual({ open: true, host: "video.example.net", hidden: false, app: null, music: false });
     // The old window's exit arriving late must not clear the new one.
     spawned[0].proc.exit();
     expect(viewer.status().open).toBe(true);
     spawned[1].proc.exit();
-    expect(viewer.status()).toEqual({ open: false, host: null, hidden: false, app: null });
+    expect(viewer.status()).toEqual({ open: false, host: null, hidden: false, app: null, music: false });
   });
 
   it("closes after the idle time with no touch, and a touch restarts the count", async () => {
@@ -198,8 +198,8 @@ describe("the viewer's routes on the screen service", () => {
 
     const opened = await call(port, "POST", "/viewer/open", wall, link);
     expect(opened.status).toBe(200);
-    expect(JSON.parse(opened.body)).toEqual({ open: true, host: "example.org", hidden: false, app: null });
-    expect(JSON.parse((await call(port, "GET", "/viewer", { host })).body)).toEqual({ open: true, host: "example.org", hidden: false, app: null });
+    expect(JSON.parse(opened.body)).toEqual({ open: true, host: "example.org", hidden: false, app: null, music: false });
+    expect(JSON.parse((await call(port, "GET", "/viewer", { host })).body)).toEqual({ open: true, host: "example.org", hidden: false, app: null, music: false });
 
     expect((await call(port, "POST", "/viewer/close", { host, origin: "https://evil.example" })).status).toBe(403);
     expect(kills).toEqual([]);

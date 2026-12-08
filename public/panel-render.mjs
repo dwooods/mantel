@@ -3406,12 +3406,16 @@ export function linkedText(text, sites, field) {
  *
  * No keyboard button (David, 2026-12-03: "i do not want a keyboard button"). The Pi's own keyboard has no key to
  * put itself away; Close puts it away with the window.
+ *
+ * A music app open (`v.music`) also gets Back to wall (David, 2026-12-07): the player drops behind the wall and
+ * keeps playing; its tile on Apps brings it back. Close still stops it. Video apps and links never get it.
  */
 export function renderViewerBar(v) {
   if (!v) return "";
   const host = v.host ? esc(v.host) : "the site";
   const text = v.status === "failed" ? `Couldn't open ${host}. Try again in a moment.` : v.status === "opening" ? `Opening ${host}...` : `Showing ${host}`;
-  return `<div class="viewer-bar-text" aria-live="polite">${text}</div><button type="button" class="btn btn-primary viewer-close" data-viewer="close">Close</button>`;
+  const back = v.status === "open" && v.music === true ? `<button type="button" class="btn viewer-back" data-viewer="back">Back to wall</button>` : "";
+  return `<div class="viewer-bar-text" aria-live="polite">${text}</div>${back}<button type="button" class="btn btn-primary viewer-close" data-viewer="close">Close</button>`;
 }
 
 /**

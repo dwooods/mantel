@@ -67,6 +67,7 @@ let kbAsks = 0;
 // Music behind the wall (David, 2026-12-07): the service says the app went behind; its tile brings it back.
 let hidden = false;
 let shows = 0;
+let backs = 0;
 const reply = (body, status = 200) => ({ ok: status < 400, status, json: async () => body });
 const fakeFetch = async (url, init = {}) => {
   const u = String(url);
@@ -80,8 +81,9 @@ const fakeFetch = async (url, init = {}) => {
   }
   if (u === "http://127.0.0.1:8788/viewer/close") { closes++; viewerOpen = false; return reply({ open: false, host: null }); }
   if (u.startsWith("http://127.0.0.1:8788/viewer/keyboard")) { kbAsks++; return reply({ visible: true }); }
-  if (u === "http://127.0.0.1:8788/viewer/show") { shows++; hidden = false; return reply({ open: viewerOpen, host: "Spotify", hidden: false, app: 0 }); }
-  if (u === "http://127.0.0.1:8788/viewer") return reply(hidden ? { open: viewerOpen, host: "Spotify", hidden: viewerOpen, app: 0 } : { open: viewerOpen, host: viewerOpen ? "example.org" : null, hidden: false, app: null });
+  if (u === "http://127.0.0.1:8788/viewer/show") { shows++; hidden = false; return reply({ open: viewerOpen, host: "Spotify", hidden: false, app: 0, music: true }); }
+  if (u === "http://127.0.0.1:8788/viewer/back") { backs++; hidden = true; return reply({ open: viewerOpen, host: "Spotify", hidden: true, app: 0, music: true }); }
+  if (u === "http://127.0.0.1:8788/viewer") return reply(hidden ? { open: viewerOpen, host: "Spotify", hidden: viewerOpen, app: 0, music: true } : { open: viewerOpen, host: viewerOpen ? (shows ? "Spotify" : "example.org") : null, hidden: false, app: viewerOpen && shows ? 0 : null, music: viewerOpen && shows > 0 });
   if (u.startsWith("/api/apps")) return reply({ youtube: [], web: [{ title: "Spotify", icon: "spotify" }] });
   if (u.startsWith("http://127.0.0.1:8788/screen")) return reply({ power: "on", wakes: 0 });
   if (u.startsWith("/api/links")) return reply({ sites: [{ host: "example.org", kind: "recipe" }] });
@@ -136,6 +138,7 @@ check("...and the Close bar shows the site, not the path", !bar().hidden && bar(
 check("the meal stays open under the viewer", sheet().includes("Leftovers night."));
 await tick(1200);
 check("no keyboard button on the bar, only Close (David, 2026-12-03)", !$('#viewerbar [data-viewer="keyboard"]') && !!$('#viewerbar [data-viewer="close"]'), bar().innerHTML);
+check("...and no Back to wall for a link: only music apps get it (David, 2026-12-07)", !$('#viewerbar [data-viewer="back"]'), bar().innerHTML);
 check("...and the page never asks the service about the keyboard", kbAsks === 0, `asks ${kbAsks}`);
 // Ten minutes pass with no touch the wall can see (the idle limit here is 30 s).
 const realNow = window.Date.now.bind(window.Date);
@@ -205,6 +208,15 @@ check("...and the rail reads Apps again", railApps().textContent.trim() === "App
 hidden = true;
 await tick(3400);
 check("dropped behind the wall by the service: the bar goes at the next check", d3.querySelector("#viewerbar").hidden && railApps().textContent.trim() === "Playing");
+// Back to wall (David, 2026-12-07): bring it back, then send it behind the wall from the bar.
+d3.querySelector("#pview [data-app-show]").dispatchEvent(new dom3.window.MouseEvent("click", { bubbles: true }));
+await tick(100);
+const backBtn = d3.querySelector('#viewerbar [data-viewer="back"]');
+check("a music app's bar has Back to wall beside Close", !!backBtn && backBtn.textContent.trim() === "Back to wall" && !!d3.querySelector('#viewerbar [data-viewer="close"]'), d3.querySelector("#viewerbar").innerHTML);
+const closesBefore = closes;
+backBtn.dispatchEvent(new dom3.window.MouseEvent("click", { bubbles: true }));
+await tick(100);
+check("...Back to wall asks the service to send it behind, never to close it; the bar goes and the rail reads Playing", backs === 1 && closes === closesBefore && d3.querySelector("#viewerbar").hidden && railApps().textContent.trim() === "Playing", `backs ${backs}, closes ${closes - closesBefore}`);
 viewerOpen = false;
 await tick(3400);
 check("...and once it closes (silent), the rail reads Apps", railApps().textContent.trim() === "Apps");

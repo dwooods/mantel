@@ -71,6 +71,8 @@ export interface ViewerStatus {
   hidden: boolean;
   /** The Apps web app's place in the list when the window is one, so the wall can mark its tile; else null. */
   app: number | null;
+  /** A music app (src/apps.ts WebApp.music): the bar offers Back to wall. Video and links never go behind the wall. */
+  music: boolean;
 }
 
 /** The Chromium arguments for the viewer window. Exported for tests: no flag that weakens the browser. */
@@ -119,6 +121,8 @@ export class Viewer {
   private host: string | null = null;
   private url: string | null = null;
   private app: number | null = null;
+  /** The open app is a music app: only then may it play on behind the wall. */
+  private musicApp = false;
   private hidden = false;
   /** When the viewer was last heard making sound (or was hidden, or brought back). */
   private lastSound = 0;
@@ -141,7 +145,7 @@ export class Viewer {
 
   status(): ViewerStatus {
     const open = this.proc !== null;
-    return { open, host: open ? this.host : null, hidden: open && this.hidden, app: open ? this.app : null };
+    return { open, host: open ? this.host : null, hidden: open && this.hidden, app: open ? this.app : null, music: open && this.musicApp };
   }
 
   /** Opens a link in the viewer window. Refuses anything not on the allowlist. */
@@ -168,10 +172,10 @@ export class Viewer {
     const web = this.opts.web?.() ?? [];
     const app = typeof n === "number" && Number.isInteger(n) && n >= 0 && n < web.length ? web[n] : null;
     if (!app) return { ok: false, reason: "not_allowed" };
-    return this.launch(app.url, app.title, app.chromebook ? CHROMEBOOK_UA : undefined, n as number);
+    return this.launch(app.url, app.title, app.chromebook ? CHROMEBOOK_UA : undefined, n as number, app.music === true);
   }
 
-  private launch(target: string, host: string, userAgent?: string, app: number | null = null): { ok: true } | { ok: false; reason: "failed" } {
+  private launch(target: string, host: string, userAgent?: string, app: number | null = null, music = false): { ok: true } | { ok: false; reason: "failed" } {
     this.close("another link");
     let proc: ViewerProcess;
     try {
@@ -183,6 +187,7 @@ export class Viewer {
     this.host = host;
     this.url = target;
     this.app = app;
+    this.musicApp = app !== null && music;
     this.hidden = false;
     this.lastSound = 0;
     this.lastTouch = this.now();
@@ -205,6 +210,7 @@ export class Viewer {
     this.proc = null;
     this.hidden = false;
     this.app = null;
+    this.musicApp = false;
     this.url = null;
     this.log(`viewer: closing (${why})`);
     if (proc.pid === undefined) return;
@@ -251,6 +257,17 @@ export class Viewer {
   }
 
   /**
+   * Back to wall (David, 2026-12-07): a music app drops behind the wall at once, playing or paused; behind the wall
+   * it closes after `quietMs` of silence as usual. False for anything else, which stays as it is.
+   */
+  async backToWall(): Promise<boolean> {
+    const proc = this.proc;
+    if (!proc || this.hidden || !this.musicApp || !this.opts.music) return false;
+    await this.hideNow(proc, "Back to wall tapped");
+    return this.proc === proc && this.hidden;
+  }
+
+  /**
    * The wall is going elsewhere (the slideshow, a ring at the door, a timer): an app that is playing drops behind
    * the wall and goes on playing; anything else closes, as before.
    */
@@ -281,7 +298,7 @@ export class Viewer {
       return;
     }
     const hideMs = this.opts.hideMs ?? 5 * 60_000;
-    // Only an Apps web app is ever heard (isPlaying), so a link or a video closes as before.
+    // Only a music app is ever heard (isPlaying), so a link, a pick or a video app closes as before.
     if (idle >= Math.min(hideMs, this.opts.idleMs)) {
       if (await this.isPlaying(proc)) {
         if (this.proc === proc && !this.hidden) await this.hideNow(proc, "nobody touched it, still playing");
@@ -294,7 +311,8 @@ export class Viewer {
   /** Asks the desktop whether the viewer is making sound; remembers when it last was. Never throws. */
   private async isPlaying(proc: ViewerProcess): Promise<boolean> {
     const music = this.opts.music;
-    if (!music || this.app === null || proc.pid === undefined || this.probing) return false;
+    // Only a music app is ever heard: a film on Plex or Prime closes at the idle time, never plays on unseen.
+    if (!music || !this.musicApp || proc.pid === undefined || this.probing) return false;
     this.probing = true;
     try {
       const on = await music.playing(proc.pid).catch(() => false);

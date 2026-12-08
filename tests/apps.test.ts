@@ -117,7 +117,7 @@ describe("the viewer opens a pick by its place only", () => {
   it("opens the listed playlist or video in the player, named YouTube on the Close bar", () => {
     const { viewer, spawned } = make();
     expect(viewer.openPick(0)).toEqual({ ok: true });
-    expect(viewer.status()).toEqual({ open: true, host: "YouTube", hidden: false, app: null });
+    expect(viewer.status()).toEqual({ open: true, host: "YouTube", hidden: false, app: null, music: false });
     expect(viewer.openPick(1)).toEqual({ ok: true });
     expect(spawned).toEqual([`${PLAYER}?list=${UPLOADS}`, `${PLAYER}?v=${VIDEO}`]);
   });
@@ -170,7 +170,7 @@ describe("the routes", () => {
     expect(spawned).toEqual([]);
     const r = await call(port, "POST", "/viewer/open", wall, '{"youtube":0}');
     expect(r.status).toBe(200);
-    expect(JSON.parse(r.body)).toEqual({ open: true, host: "YouTube", hidden: false, app: null });
+    expect(JSON.parse(r.body)).toEqual({ open: true, host: "YouTube", hidden: false, app: null, music: false });
     expect(spawned).toEqual([`${PLAYER}?list=${LIST}`]);
   });
 
@@ -268,9 +268,38 @@ describe("web apps (Plex, David 2026-12-02)", () => {
     for (const n of [1, -1, "0", null, PLEX.url]) expect(v.openWeb(n)).toEqual({ ok: false, reason: "not_allowed" });
     expect(v.open(PLEX.url)).toEqual({ ok: false, reason: "not_allowed" });
     expect(v.openWeb(0)).toEqual({ ok: true });
-    expect(v.status()).toEqual({ open: true, host: "Plex", hidden: false, app: 0 });
+    expect(v.status()).toEqual({ open: true, host: "Plex", hidden: false, app: 0, music: false });
     expect(spawned).toEqual([PLEX.url]);
     expect(JSON.stringify(webForPage([PLEX]))).toBe('[{"title":"Plex","icon":"plex"}]');
+  });
+});
+
+describe("music apps (David, 2026-12-07: Back to wall for Spotify, Pandora or any music app without video)", () => {
+  it("Spotify and Pandora are music by default; video apps are not; the file can say either way; nothing else is read", () => {
+    const r = parseApps(JSON.stringify({ web: [
+      { title: "Spotify", url: "https://open.spotify.com/", hosts: ["spotify.com"] },
+      { title: "Pandora", url: "https://www.pandora.com/", hosts: ["pandora.com"] },
+      { title: "Plex", url: "https://app.plex.tv/desktop/" },
+      { title: "Prime Video", url: "https://www.amazon.com/gp/video/storefront", hosts: ["amazon.com"], chromebook: true },
+      { title: "YouTube", url: "https://www.youtube.com/" },
+      { title: "YouTube TV", url: "https://tv.youtube.com/" },
+      { title: "Radio", url: "https://radio.example.org/", music: true },
+      { title: "Spotify video", url: "https://open.spotify.com/", music: false },
+      { title: "Odd", url: "https://radio.example.org/", music: "yes" },
+    ] }));
+    expect(r.web.map((w) => [w.title, w.music === true])).toEqual([
+      ["Spotify", true], ["Pandora", true], ["Plex", false], ["Prime Video", false], ["YouTube", false], ["YouTube TV", false], ["Radio", true], ["Spotify video", false],
+    ]);
+    expect(r.problems).toEqual(["apps: web app 9's music must be true or false; dropped"]);
+  });
+
+  it("the bar offers Back to wall only for an open music app", async () => {
+    const R = await import("../public/panel-render.mjs");
+    expect(R.renderViewerBar({ status: "open", host: "Spotify", music: true })).toContain('data-viewer="back"');
+    for (const v of [{ status: "open", host: "Plex", music: false }, { status: "open", host: "example.org" }, { status: "opening", host: "Spotify", music: true }, { status: "failed", host: "Spotify", music: true }]) {
+      expect(R.renderViewerBar(v)).not.toContain('data-viewer="back"');
+      expect(R.renderViewerBar(v)).toContain('data-viewer="close"');
+    }
   });
 });
 

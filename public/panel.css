@@ -687,6 +687,7 @@ body.clean-show #clock, body.clean-show #date, body.clean-show #weather, body.cl
 #panel #viewerbar { position: fixed; left: 0; right: 0; top: 0; height: var(--viewer-bar, 120px); z-index: 50; display: flex; align-items: center; gap: 1em; padding: 0 2em; background: var(--card, #fff); border-bottom: 1px solid var(--line, #ddd); box-shadow: 0 4px 16px rgba(0,0,0,0.15); font-size: 1.6em; }
 #panel #viewerbar[hidden] { display: none; }
 #panel #viewerbar .viewer-bar-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; flex: 1; min-width: 0; }
+#panel #viewerbar .viewer-back { height: 88px; min-height: 0; padding-top: 0; padding-bottom: 0; min-width: 240px; font-size: 1.1em; white-space: nowrap; }
 #panel #viewerbar .viewer-close { height: 88px; min-height: 0; padding-top: 0; padding-bottom: 0; min-width: 240px; font-size: 1.1em; }
 
 /* Wi-Fi (Settings > Display): a network's name on the left, its lock and signal in words on the right; a long name wraps. */
