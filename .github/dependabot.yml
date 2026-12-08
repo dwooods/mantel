@@ -1,0 +1,27 @@
+# Weekly update PRs for npm and for GitHub Actions. Actions are pinned by commit
+# SHA (a tag can be moved, as happened to trivy-action in 2026-03), so Dependabot
+# is what keeps those SHAs current.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      dev-tooling:
+        dependency-type: development
+        update-types: [minor, patch]
+    ignore:
+      # Pinned to an exact version on purpose: every bump needs the library's
+      # README ("Use as a library") and SECURITY.md re-read first.
+      - dependency-name: "@davidwoods/skylight-mcp"
+      # Major versions are a deliberate choice, not a weekly PR: TypeScript 7,
+      # vite 8 and @types/node 26 (which must match the Node we run, 22) were
+      # closed on 2026-11-17. Minor and patch updates still come in the group.
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
