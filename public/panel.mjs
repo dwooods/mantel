@@ -40,6 +40,12 @@ const state = {
   viewer: null,
   // A ring at the door on screen (renderDoorbell): {id, at, name, picture} or null. It sits over every other sheet.
   ding: null,
+  // Kitchen timers (renderTimersSheet; David, 2026-12-07): { running, done }, kept in the page's storage. The Timers
+  // sheet while open: { pick } (the minutes a new timer will run), or null.
+  timers: { running: [], done: [] },
+  timerSheet: null,
+  // The timer alarm while "Timer done" is up: {from, last} (R.timerRingDue).
+  timerRing: null,
   // Apps > YouTube's picks (/api/apps; David, 2026-12-02): [{title, kind}], or null until read. The page, and
   // how many tiles fit one (measured, as on Photos).
   apps: null,
@@ -72,6 +78,8 @@ const state = {
   // open over it ({id, item, busy, error}), and a short line on the bar after a delete.
   heldId: null,
   photoDelete: null,
+  // "Delete this photo?" from the X on a Photos tile (2026-12-07): {id, item, busy, error}, or null.
+  gridDelete: null,
   // The Sleep button was pressed: dark until someone touches the screen (David, 2026-11-27).
   manualSleep: false,
   // The screen service's wake count the page has acted on; null until its first answer.
@@ -544,7 +552,7 @@ async function dismissNote(id) {
 
 function drawUpcoming() {
   const s = state.settings;
-  $("upnext").innerHTML = R.renderUpcoming(state.reading.data, Date.now(), s
+  $("upnext").innerHTML = R.renderUpcomingTimers(state.timers, Date.now()) + R.renderUpcoming(state.reading.data, Date.now(), s
     ? { events: s.screensaver.events, meals: s.screensaver.meals !== false, shown: s.calendarMeals, times: s.mealTimes }
     : { events: true });
 }
@@ -819,13 +827,17 @@ function localNow() {
 }
 
 function drawAdd() {
+  drawTimerRail();
   const sheet = $("sheet");
   if (state.ding) { sheet.hidden = false; sheet.innerHTML = R.renderDoorbell(state.ding, zone(), `${RING}/ding/${state.ding.id}.jpg`); return; }
+  if (state.timers.done.length) { sheet.hidden = false; sheet.innerHTML = R.renderTimerDone(state.timers); return; }
+  if (state.timerSheet) { sheet.hidden = false; sheet.innerHTML = R.renderTimersSheet(state.timers, state.timerSheet.pick, Date.now(), state.timerSheet.name); return; }
   if (state.wifi) { sheet.hidden = false; sheet.innerHTML = R.renderWifi(state.wifi); return; }
   if (state.home) { sheet.hidden = false; sheet.innerHTML = R.renderHome(state.home); return; }
   if (state.phone) { sheet.hidden = false; sheet.innerHTML = R.renderPhoneUpload(state.phone); return; }
   if (state.usb) { sheet.hidden = false; sheet.innerHTML = R.renderUsbImport(state.usb); return; }
   if (state.photosAdd) { sheet.hidden = false; sheet.innerHTML = R.renderPhotosAdd({ phone: uploadOn, usb: usbOn }); return; }
+  if (state.gridDelete) { const g = state.gridDelete; sheet.hidden = false; sheet.innerHTML = R.renderPhotoDelete({ item: g.item, now: Date.now(), busy: g.busy, error: g.error, grid: true }); return; }
   sheet.hidden = !state.add && !state.day && !state.meal;
   const d = state.reading.data;
   const names = d && d.profiles && Array.isArray(d.profiles.items) ? d.profiles.items.map((p) => p && p.label).filter((n) => typeof n === "string") : [];
@@ -1046,6 +1058,19 @@ const houseFailText = (reason) => HOUSE_FAIL[reason] || "That change didn't reac
 function drawHouseRail() {
   const btn = document.querySelector('#rail button[data-view="house"]');
   if (btn) btn.hidden = !house.setUp || !R.sectionShown(state.settings, "house");
+  fitRail();
+}
+
+/**
+ * The rail never scrolls: when its buttons and the art do not all fit (Large text with House and Timer, 2026-12-07),
+ * the art gives way. It is decoration; every button stays.
+ */
+function fitRail() {
+  const rail = $("rail");
+  const art = $("rail-theme");
+  if (!rail || !art) return;
+  art.hidden = false;
+  if (rail.scrollHeight > rail.clientHeight + 1) art.hidden = true;
 }
 
 async function loadHouse() {
@@ -1704,7 +1729,7 @@ function drawTheme(today) {
   // The rail's art shows on every screen (David, 2026-12-04: "i want this on all pages"), the holiday's or else
   // the season's ("for all seasons"); the tint, border and scenes stay on THEME_VIEWS.
   const rail = R.themeRail(state.settings.themes !== false ? R.railDecor(today) : null);
-  if ($("rail-theme").innerHTML !== rail) $("rail-theme").innerHTML = rail;
+  if ($("rail-theme").innerHTML !== rail) { $("rail-theme").innerHTML = rail; fitRail(); }
 }
 
 /**
@@ -1749,7 +1774,7 @@ function draw() {
   addbtn.setAttribute("aria-label", mealsAdd ? "Add meal" : photosAdd ? "Add photos" : "Add event");
   // The same "+ Add" on both, so the button and the week bar keep exactly the same places; the
   // screen says what it adds, and so does the button's spoken label.
-  for (const b of document.querySelectorAll("#rail button")) b.classList.toggle("on", b.dataset.view === state.view);
+  for (const b of document.querySelectorAll("#rail button[data-view]")) b.classList.toggle("on", b.dataset.view === state.view);
   drawTheme(b.today);
   const data = state.reading.data;
   // The people row under the header, on Calendar only (Week and Month alike).
@@ -1834,7 +1859,7 @@ function tick() {
   // While the viewer window is up the wall never sees a touch (they land in the other window), so it never
   // counts as left alone: the screen service closes the viewer after its own idle time instead.
   // A ring at the door stays up until Close or its own two minutes (pollDoorbell), whatever the idle time.
-  const idleLimitMs = state.viewer || state.ding ? Infinity : state.settings.idleSeconds * 1000;
+  const idleLimitMs = state.viewer || state.ding || state.timers.done.length ? Infinity : state.settings.idleSeconds * 1000;
   const next = R.nextMode({
     mode: state.mode, manualShow: state.manualShow, manualSleep: state.manualSleep, inWindow, wasInWindow: state.wasInWindow, idleMs, idleLimitMs,
     asleep: R.asleep(state.settings.sleep, now),
@@ -1842,8 +1867,10 @@ function tick() {
   state.wasInWindow = inWindow;
   // Left alone, the panel goes back to this week's calendar.
   // Week or Month stays as chosen (David, 2026-11-27); the month goes back to this one.
-  if (state.mode === "panel" && idleMs >= idleLimitMs && (state.view !== "calendar" || state.weekOffset !== 0 || state.monthOffset !== 0 || state.weekPick || state.add || state.day || state.meal || state.usb || state.phone || state.photosAdd || state.person)) {
+  if (state.mode === "panel" && idleMs >= idleLimitMs && (state.view !== "calendar" || state.weekOffset !== 0 || state.monthOffset !== 0 || state.weekPick || state.add || state.day || state.meal || state.usb || state.phone || state.photosAdd || state.person || state.timerSheet || state.gridDelete)) {
     state.weekPick = null;
+    state.timerSheet = null;
+    state.gridDelete = null;
     state.person = null;
     state.add = null;
     state.day = null;
@@ -1910,6 +1937,12 @@ panel.addEventListener("click", (event) => {
   const t = event.target.closest("button");
   // A ring at the door sits over everything and takes every tap; its one button is Close.
   if (state.ding) { if (t && panel.contains(t) && t.dataset.ding === "close") closeDing(); return; }
+  // A timer that has ended sits over everything else (below a ring) and takes every tap: Stop, or +1 min.
+  if (state.timers.done.length) { if (t && panel.contains(t)) onTimer(t.dataset); return; }
+  // The rail's Timer opens the Timers sheet from any screen, over whatever sheet is not open.
+  if (t && t.dataset.timers === "open" && !state.wifi && !state.home && !state.phone && !state.usb && !state.photosAdd && !state.gridDelete && !state.add && !state.day && !state.meal) { openTimers(); return; }
+  // The Timers sheet takes every tap while it is open.
+  if (state.timerSheet) { if (t && panel.contains(t)) onTimer(t.dataset); return; }
   // The Wi-Fi sheet takes every tap while it is open.
   if (state.wifi) { if (t && panel.contains(t)) onWifi(t.dataset); return; }
   // The Home sheet takes every tap while it is open.
@@ -1923,6 +1956,8 @@ panel.addEventListener("click", (event) => {
   if (state.usb) { if (t && panel.contains(t)) onUsb(t.dataset); return; }
   // So does the "Add photos" step.
   if (state.photosAdd) { if (t && panel.contains(t)) onPhotosAdd(t.dataset); return; }
+  // So does "Delete this photo?" from a tile's X.
+  if (state.gridDelete) { if (t && panel.contains(t)) onGridDelete(t.dataset.photoDel); return; }
   // A tap on the add sheet away from any button closes Where's type-ahead list.
   if (!t && state.add && !state.add.suggestOff) { state.add.suggestOff = true; drawAdd(); return; }
   if (!t || !panel.contains(t)) return;
@@ -1992,6 +2027,7 @@ panel.addEventListener("click", (event) => {
   if (d.appsOpen !== undefined) { if (d.appsOpen === "youtube") { state.appsOpen = "youtube"; state.appsPage = 0; draw(); } return; }
   if (d.appsBack !== undefined) { state.appsOpen = null; draw(); return; }
   if (d.app !== undefined) { openWebApp(Number(d.app), d.app); return; }
+  if (d.photoDel && ID.test(d.photoDel)) { openGridDelete(d.photoDel); return; }
   if (d.photo && ID.test(d.photo)) { state.manualShow = true; setMode("show", d.photo); return; }
   if (d.set) { save(setPath(d.set, parse(d.value))); return; }
   if (d.step) {
@@ -2058,6 +2094,37 @@ function openPhotoDelete() {
   if (show && show.pause) show.pause();
   drawShowUi();
   return true;
+}
+// The X on a Photos tile (David's card, 2026-12-07): the same question as the long press, asked over the grid.
+function openGridDelete(id) {
+  const item = show && show.items ? show.items().find((i) => i.id === id) || null : null;
+  if (!R.canDeletePhoto(item)) return;
+  state.gridDelete = { id, item, busy: false, error: false };
+  drawAdd();
+}
+function onGridDelete(act) {
+  if (act === "close") { state.gridDelete = null; drawAdd(); return; }
+  if (act === "commit") void commitGridDelete();
+}
+async function commitGridDelete() {
+  const g = state.gridDelete;
+  if (!g || g.busy) return;
+  g.busy = true;
+  g.error = false;
+  drawAdd();
+  const r = await postJson("/api/photos/delete", { id: g.id });
+  if (state.gridDelete !== g) return;
+  if (r && (r.ok === true || r.error === "not_found")) {
+    state.gridDelete = null;
+    drawAdd();
+    toast("Deleted.");
+    // The grid reads the list again from the Pi (the slideshow is not running, so nothing is discarded from it).
+    if (show && show.refresh) show.refresh().then(() => { if (state.view === "photos" && state.mode === "panel") draw(); }, () => {});
+    return;
+  }
+  g.busy = false;
+  g.error = true;
+  drawAdd();
 }
 function closePhotoDelete() {
   if (!state.photoDelete) return;
@@ -2226,12 +2293,12 @@ function audio() {
 }
 document.addEventListener("pointerdown", () => { const c = audio(); if (c && c.state === "suspended") void c.resume(); }, { capture: true, passive: true });
 
-function playChime() {
+function playChime(notes = R.CHIME) {
   const c = audio();
   if (!c) return;
   const play = () => {
     const t0 = c.currentTime + 0.05;
-    for (const n of R.CHIME) {
+    for (const n of notes) {
       // A bell: the note and a quieter overtone, struck and fading away.
       for (const [mult, level] of [[1, 0.5], [2.76, 0.12]]) {
         const o = c.createOscillator();
@@ -2269,6 +2336,107 @@ function showDing(ding) {
     wakePanel(0, "calendar");
     return;
   }
+  drawAdd();
+  void syncScreen();
+}
+
+// Kitchen timers (David, 2026-12-07). Kept in the page's own storage, so a reload (nightly, or the watchdog) keeps them.
+const TIMERS_KEY = "mantel.timers";
+function saveTimers() {
+  try { localStorage.setItem(TIMERS_KEY, JSON.stringify(state.timers)); } catch { /* storage off: they last until a reload */ }
+}
+function loadTimers() {
+  let raw = null;
+  try { raw = localStorage.getItem(TIMERS_KEY); } catch { raw = null; }
+  state.timers = R.readTimers(raw, Date.now());
+}
+let timerSeq = 0;
+const timerId = () => (Date.now().toString(36) + (timerSeq++).toString(36)).slice(-24);
+
+function openTimers(name) {
+  if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
+  state.weekPick = null;
+  state.timerSheet = { pick: 10, name: typeof name === "string" ? name : undefined };
+  drawAdd();
+  drawTimerRail();
+}
+
+function setTimers(next) {
+  state.timers = next;
+  saveTimers();
+  drawTimerRail();
+  drawUpcoming();
+}
+
+function onTimer(d) {
+  const now = Date.now();
+  const sheet = state.timerSheet;
+  if (d.timer === "close") { state.timerSheet = null; drawAdd(); return; }
+  if (d.timer === "stop") { setTimers({ ...state.timers, done: [] }); drawAdd(); return; }
+  if (d.timer === "again") { setTimers(R.timerMore(state.timers, d.id, now, Number(d.extra) || 1)); drawAdd(); return; }
+  if (d.timer === "restart" && !sheet) { setTimers(R.restartTimer(state.timers, d.id, now)); drawAdd(); return; }
+  if (!sheet) return;
+  if (d.timer === "pick") sheet.pick = Number(d.minutes);
+  else if (d.timer === "less" || d.timer === "plus") sheet.pick = R.timerStep(sheet.pick, d.timer === "plus" ? 1 : -1);
+  else if (d.timer === "more") setTimers(R.timerMore(state.timers, d.id, now, Number(d.extra) || 1));
+  else if (d.timer === "restart") setTimers(R.restartTimer(state.timers, d.id, now));
+  else if (d.timer === "cancel") setTimers(R.cancelTimer(state.timers, d.id));
+  else if (d.timer === "start") {
+    const next = R.startTimer(state.timers, sheet.pick, now, timerId(), sheet.name);
+    if (next !== state.timers) { setTimers(next); state.timerSheet = null; toast(`${R.timerLength(sheet.pick)} timer started.`); }
+  }
+  drawAdd();
+}
+
+/** The rail's Timer button: the soonest timer's time left while one runs, marked as on while the sheet is open. */
+function drawTimerRail() {
+  const b = document.querySelector("#rail button[data-timers]");
+  if (!b) return;
+  const label = R.railTimerLabel(state.timers, Date.now());
+  const span = b.querySelector("span");
+  if (span && span.textContent !== label) span.textContent = label;
+  b.classList.toggle("on", Boolean(state.timerSheet));
+  b.classList.toggle("timer-running", state.timers.running.length > 0);
+}
+
+/** Once a second: the countdowns on screen, and a timer that has just ended. */
+function tickTimers() {
+  if (!state.timers.running.length && !state.timers.done.length) return;
+  const now = Date.now();
+  const before = state.timers.done.length;
+  const settled = R.settleTimers(state.timers, now);
+  const ended = settled.done.length > before;
+  const gone = settled.done.length < before;
+  if (ended || gone || settled.running.length !== state.timers.running.length) { state.timers = settled; saveTimers(); }
+  drawTimerRail();
+  drawUpcoming();
+  if (ended) { showTimerDone(); return; }
+  ringTimer(now);
+  if (gone) { drawAdd(); return; }
+  // Only the numbers change, so a finger on a button is never redrawn from under it.
+  if (state.timerSheet) {
+    const cells = document.querySelectorAll("#sheet .timer-left");
+    state.timers.running.forEach((t, i) => { if (cells[i]) cells[i].textContent = R.clockLeft(R.timerLeftMs(t, now)); });
+  }
+}
+
+/** A timer ended: over whatever is on the wall, lit at any hour, as a ring at the door is. */
+/** The alarm: R.TIMER_CHIME every few seconds while a done timer is up, for two minutes at most. */
+function ringTimer(now) {
+  if (!state.timers.done.length) { state.timerRing = null; return; }
+  if (!R.timerSoundOn(state.settings) || !R.timerRingDue(state.timerRing, now)) return;
+  state.timerRing.last = now;
+  playChime(R.TIMER_CHIME);
+}
+
+function showTimerDone() {
+  // A dark monitor takes a moment to wake, and its speakers with it (as for the doorbell).
+  const now = Date.now();
+  if (!state.timerRing || now - state.timerRing.from >= R.TIMER_RING_MS) state.timerRing = { from: now + (state.mode === "panel" ? 0 : 2500), last: null };
+  if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
+  if (state.viewer) closeViewer();
+  state.lastInput = Date.now();
+  if (state.mode !== "panel") { wakePanel(0, "calendar"); return; }
   drawAdd();
   void syncScreen();
 }
@@ -2788,6 +2956,14 @@ function onMeal(d) {
   const meal = state.meal;
   if (d.mealAct === "close") { state.meal = null; drawAdd(); return; }
   if (meal.busy) return;
+  // A timer for this meal: the Timers sheet, with the meal's name on the new timer.
+  if (d.mealAct === "timer") {
+    const items = Array.isArray(meal.items) ? meal.items : [];
+    const item = typeof meal.index === "number" ? items[meal.index] : items.length === 1 ? items[0] : null;
+    state.meal = null;
+    openTimers(item && item.title);
+    return;
+  }
   if (d.mealLink !== undefined) { openLink(meal, d.mealLinkField, Number(d.mealLink)); return; }
   if (meal.step === "add" || meal.step === "add-preview") { onMealAdd(d); return; }
   if (d.mealAct === "add") {
@@ -2845,6 +3021,11 @@ async function begin() {
   if (first === "panel") void findOpenViewer();
   screenReady = true;
   void syncScreen();
+  // Timers kept from before a reload; one that ended while the page was away shows now (it lights the screen).
+  loadTimers();
+  drawTimerRail();
+  drawUpcoming();
+  if (state.timers.done.length) showTimerDone();
   drawHeader();
   drawWeather();
   draw();
@@ -2852,6 +3033,7 @@ async function begin() {
   // Off unless the Pi says measuring is on; see public/measure.mjs.
   startMeasuring(() => state.view);
   setInterval(drawHeader, 1000);
+  setInterval(tickTimers, 1000);
   setInterval(tick, 5000);
   setInterval(loadWeek, 60000);
   // The grid and its now line change on the minute, as the header clock does.

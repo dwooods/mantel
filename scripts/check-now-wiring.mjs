@@ -59,7 +59,7 @@ async function run(newBuild) {
   });
   await p.goto(`http://127.0.0.1:${PORT}/`, { waitUntil: "networkidle0" });
   await wait(800); // the first version read sets the page's own build
-  await p.mouse.click(78, 470); // the empty rail wakes the panel
+  await p.keyboard.press("Shift"); // a key wakes the panel (the rail's middle now holds Timer)
   await wait(900);
   await p.click('#rail button[data-view="settings"]');
   await wait(600);

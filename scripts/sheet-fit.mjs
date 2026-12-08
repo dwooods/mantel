@@ -504,7 +504,8 @@ for (const [size, ts] of [["small", 1.75], ["medium", 2], ["large", 2.3]]) for (
 }
 
 // Settings > Sections with the doorbell service installed (David, 2026-12-07: Doorbell sound got its own switch): every
-// row, Doorbell and Doorbell sound included, fits without scrolling at every size.
+// row, Doorbell and Doorbell sound included (and Timer sound, 2026-12-07, in an Alerts and sounds card beside Sections),
+// fits without scrolling at every size.
 for (const [size, ts] of [["small", 1.75], ["medium", 2], ["large", 2.3]]) {
   const r = await tab.evaluate(async ({ ts, size }) => {
     const R = await import("/panel-render.mjs");
@@ -524,13 +525,44 @@ for (const [size, ts] of [["small", 1.75], ["medium", 2], ["large", 2.3]]) {
     const rows = v.querySelectorAll("[data-set]").length;
     const last = [...v.querySelectorAll("section")].pop().getBoundingClientRect();
     const out = { over: v.scrollHeight - v.clientHeight, bottom: Math.round(last.bottom), vh: innerHeight, rows, sound: Boolean(v.querySelector('[data-set="doorbellSound"]')) };
-    main.innerHTML = ""; rail.remove();
     return out;
   }, { ts, size });
   const fits = r.over <= 0 && r.bottom <= r.vh && r.sound;
   if (!fits) bad++;
   if (shots) await tab.screenshot({ path: path.join(shots, `settings-sections-${size}.png`) });
+  await tab.evaluate(() => { document.getElementById("pmain").innerHTML = ""; document.getElementById("rail").remove(); });
   console.log(`${fits ? "fits" : "FAIL"}  ${size.padEnd(6)} settings sections with the doorbell  bottom ${r.bottom} of ${r.vh}, over ${r.over}, ${r.rows} switches`);
+}
+
+// Kitchen timers (2026-12-07): the Timers sheet with three running (all named after the longest meal name kept, 60
+// characters) and the new-timer sheet opened from a meal; the "done" alert with three, and with one (+1, +5, Restart, Stop). On screen, never scrolling, every
+// button at least 48 px tall.
+for (const [size, ts] of [["small", 1.75], ["medium", 2], ["large", 2.3]]) for (const which of ["empty", "meal", "full", "done", "done1"]) {
+  const r = await tab.evaluate(async ({ ts, which }) => {
+    const R = await import("/panel-render.mjs");
+    document.getElementById("panel").style.setProperty("--ts", String(ts));
+    const host = document.getElementById("sheet");
+    const now = Date.UTC(2026, 11, 7, 17, 0);
+    const name = "Slow-roasted lemon garlic chicken with rosemary potatoes and gr".slice(0, 60);
+    const t = (i, endsIn) => ({ id: "t" + i, minutes: 75, endsAt: now + endsIn, name });
+    const run3 = { running: [t(1, 3_725_000), t(2, 4_000_000), t(3, 4_100_000)], done: [] };
+    host.innerHTML = which === "empty" ? R.renderTimersSheet({ running: [], done: [] }, 75, now)
+      : which === "meal" ? R.renderTimersSheet({ running: [t(1, 3_725_000), t(2, 4_000_000)], done: [] }, 75, now, name)
+      : which === "full" ? R.renderTimersSheet(run3, 75, now)
+      : which === "done1" ? R.renderTimerDone({ running: [], done: [t(1, -1000)] })
+      : R.renderTimerDone({ running: [], done: [t(1, -1000), t(2, -2000), t(3, -3000)] });
+    await document.fonts.ready;
+    const s = host.querySelector(".sheet");
+    const box = s.getBoundingClientRect();
+    const btns = [...s.querySelectorAll("button")].map((b) => b.getBoundingClientRect());
+    const minH = Math.round(Math.min(...btns.map((b) => b.height)));
+    const outside = btns.some((b) => b.right > box.right + 0.5 || b.left < box.left - 0.5);
+    return { top: Math.round(box.top), bottom: Math.round(box.bottom), over: s.scrollHeight - s.clientHeight, overX: s.scrollWidth - s.clientWidth, vh: innerHeight, minH, outside };
+  }, { ts, which });
+  const fits = r.top >= 0 && r.bottom <= r.vh && r.over <= 0 && r.overX <= 0 && r.minH >= 48 && !r.outside;
+  if (!fits) bad++;
+  if (shots) await tab.screenshot({ path: path.join(shots, `timers-${size}-${which}.png`) });
+  console.log(`${fits ? "fits" : "FAIL"}  ${size.padEnd(6)} timers ${which.padEnd(5)}  sheet ${r.top}-${r.bottom} of ${r.vh}, over ${r.over}/${r.overX}, smallest button ${r.minH} px`);
 }
 
 await browser.close();

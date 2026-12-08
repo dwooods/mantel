@@ -67,6 +67,8 @@ export interface Settings {
   doorbell: boolean;
   /** A chime from the wall's speakers when the doorbell rings (David, 2026-12-07), separate from the popup. */
   doorbellSound: boolean;
+  /** An alarm from the wall's speakers when a kitchen timer ends (David, 2026-12-07: "sound alarm"). */
+  timerSound: boolean;
 }
 
 export interface Sections {
@@ -104,6 +106,7 @@ export const DEFAULTS: Settings = Object.freeze({
   texts: true,
   doorbell: true,
   doorbellSound: true,
+  timerSound: true,
 }) as Settings;
 
 type Check = (value: unknown) => boolean;
@@ -160,6 +163,7 @@ const SCHEMA: Record<string, Check | Record<string, Check>> = {
   texts: bool,
   doorbell: bool,
   doorbellSound: bool,
+  timerSound: bool,
 };
 
 const own = (o: object, k: string): boolean => Object.prototype.hasOwnProperty.call(o, k);

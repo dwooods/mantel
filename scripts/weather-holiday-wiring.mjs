@@ -92,7 +92,7 @@ async function weatherOn(today, hhmm = "09:29", extra = 0) {
     r.continue();
   });
   await p.goto(`http://127.0.0.1:${PORT}/`, { waitUntil: "networkidle0" });
-  await p.mouse.click(78, 470); // the empty rail wakes the panel
+  await p.keyboard.press("Shift"); // a key wakes the panel (the rail's middle now holds Timer)
   await wait(1200);
   await p.click('#rail button[data-view="weather"]');
   await wait(1200);

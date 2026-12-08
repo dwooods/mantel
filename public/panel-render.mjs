@@ -1623,7 +1623,22 @@ export function photoPages(groups, m) {
   const pages = [];
   let page = [];
   let used = 0;
+  // Short runs share a row (rubric tracker row 11, seen on the Pi 2026-12-01: three short days filled the left half
+  // of a page): a day that fits in one row goes beside the one before it while the row has room, each under its own
+  // heading. Entries in one row carry the same `band` number; a band costs one heading and one row.
+  let band = null;
+  let bands = 0;
   for (const g of groups) {
+    const n = g.items.length;
+    if (n <= m.cols) {
+      if (band && band.free >= n) { page.push({ label: g.label, cont: false, items: g.items, band: band.id }); band.free -= n; continue; }
+      if (page.length && used + m.headH + rowH > m.capacity) { pages.push(page); page = []; used = 0; }
+      band = { id: ++bands, free: m.cols - n };
+      page.push({ label: g.label, cont: false, items: g.items, band: band.id });
+      used += m.headH + rowH;
+      continue;
+    }
+    band = null;
     let at = 0;
     let cont = false;
     while (at < g.items.length) {
@@ -1654,10 +1669,28 @@ export function renderPhotos(items, view = {}) {
   if (!count) return `<div class="photos-row"><p class="photos-note">No photos yet.</p></div>`;
   const pages = photoPages(groups, view.measure);
   const page = pages[Math.min(Math.max(Number.isInteger(view.page) ? view.page : 0, 0), pages.length - 1)];
-  return page.map((g) => {
-    const tiles = g.items.map((i) => `<button type="button" data-photo="${i.id}" aria-label="${SOURCES[sourceKey(i.source)].label}"><img loading="lazy" decoding="async" alt="" src="/thumb/${i.id}"></button>`).join("");
-    return `<h3 class="photos-day">${g.label}${g.cont ? " (continued)" : ""}</h3><div class="photos">${tiles}</div>`;
-  }).join("");
+  const tile = (i) =>
+    `<div class="photo-tile"><button type="button" data-photo="${i.id}" aria-label="${SOURCES[sourceKey(i.source)].label}"><img loading="lazy" decoding="async" alt="" src="/thumb/${i.id}"></button>` +
+    // An X on every photo (David's card, 2026-12-07: the long press was hidden); it asks "Delete this photo?" first.
+    (canDeletePhoto(i) ? `<button type="button" class="photo-x" data-photo-del="${i.id}" aria-label="Delete this photo"><span aria-hidden="true">&times;</span></button>` : "") +
+    `</div>`;
+  const run = (g) => `<h3 class="photos-day">${g.label}${g.cont ? " (continued)" : ""}</h3><div class="photos">${g.items.map(tile).join("")}</div>`;
+  const cols = view.measure && Number.isInteger(view.measure.cols) ? view.measure.cols : 0;
+  let html = "";
+  for (let k = 0; k < page.length; k++) {
+    const g = page[k];
+    if (!g.band || !cols) { html += run(g); continue; }
+    // One row shared by short runs: a grid of the page's columns, each run spanning as many as it has photos.
+    let row = "";
+    for (; k < page.length && page[k].band === g.band; k++) {
+      const n = page[k].items.length;
+      row += `<div class="photos-run" style="grid-column:span ${n}"><h3 class="photos-day">${page[k].label}</h3>` +
+        `<div class="photos" style="grid-template-columns:repeat(${n},minmax(0,1fr))">${page[k].items.map(tile).join("")}</div></div>`;
+    }
+    k--;
+    html += `<div class="photos-band" style="grid-template-columns:repeat(${cols},minmax(0,1fr))">${row}</div>`;
+  }
+  return html;
 }
 
 /** How many pages the grid has for these items under this measure (1 when nothing is measured yet). */
@@ -1805,10 +1838,14 @@ export function renderPhotoDelete(p = {}) {
   // The same question for every photo (David, 2026-11-30): where it came from is the back end's business, not the family's.
   const named = when && when !== "Date unknown" ? `From ${when === "Today" || when === "Yesterday" ? when.toLowerCase() : when}. ` : "";
   const error = p.error ? `<div class="banner banner-bad">Couldn't delete the photo. Try again.</div>` : "";
+  // From the slideshow its buttons are data-show; from the grid's X (2026-12-07) they are data-photo-del, with the
+  // photo itself shown small so it is clear which one goes.
+  const act = p.grid ? "data-photo-del" : "data-show";
+  const pic = p.grid && typeof item.id === "string" && /^[0-9a-f]{16}$/.test(item.id) ? `<img class="photo-del-pic" alt="" src="/thumb/${item.id}">` : "";
   return (
-    `<div class="sheet sheet-small"><header class="sheet-head"><h2>Delete this photo?</h2><button type="button" class="btn" data-show="close">Cancel</button></header>${error}` +
+    `<div class="sheet sheet-small"><header class="sheet-head"><h2>Delete this photo?</h2><button type="button" class="btn" ${act}="close">Cancel</button></header>${error}${pic}` +
     `<p class="sheet-note">${esc(named)}It is removed from the wall.</p>` +
-    `<div class="sheet-actions"><button type="button" class="btn btn-danger" data-show="delete-commit"${p.busy ? " disabled" : ""}>${p.busy ? "Deleting..." : "Delete"}</button></div></div>`
+    `<div class="sheet-actions"><button type="button" class="btn btn-danger" ${act}="${p.grid ? "commit" : "delete-commit"}"${p.busy ? " disabled" : ""}>${p.busy ? "Deleting..." : "Delete"}</button></div></div>`
   );
 }
 
@@ -2157,11 +2194,16 @@ export function renderSettings(settings, status, tab) {
     sections:
       `<section><h2>Sections</h2>` +
       SECTIONS.map((x) => row(x.label, toggle(`sections.${x.key}`, sectionShown(s, x.key), x.label), sectionHint[x.key] || "")).join("") +
+      `<p class="set-hint">Off takes a section off the rail and off the rest of the wall. Calendar always shows.</p></section>` +
+      // Messages and sounds in their own card beside Sections (2026-12-07: with Timer sound the one list ran 21 px
+      // past the screen at Large).
+      `<section><h2>Alerts and sounds</h2>` +
       row("Texts", toggle("texts", s.texts !== false, "Texts"), "texts sent to the wall's number") +
       (status.doorbell ? row("Doorbell", toggle("doorbell", s.doorbell !== false, "Doorbell"), "a picture when someone rings") : "") +
       // Its own switch (David, 2026-12-07): the picture can stay on while the chime is off.
       (status.doorbell ? row("Doorbell sound", toggle("doorbellSound", s.doorbellSound !== false, "Doorbell sound"), "a chime when someone rings") : "") +
-      `<p class="set-hint">Off takes a section off the rail and off the rest of the wall. Calendar always shows.</p></section>`,
+      row("Timer sound", toggle("timerSound", s.timerSound !== false, "Timer sound"), "an alarm when a kitchen timer ends") +
+      `</section>`,
   };
   const bar =
     `<div class="seg set-tabs" role="tablist">` +
@@ -3433,7 +3475,8 @@ export function renderMealSheet(meal, people = [], sites = [], textSize = "mediu
   const block = (label, value, field) =>
     typeof value === "string" && value.trim() ? `<section class="meal-block"><h3>${label}</h3><p class="meal-text-block">${linkedText(value, sites, field)}</p></section>` : "";
   const live = liveFor(item, meal.live);
-  const addBtn = `<button type="button" class="btn meal-add-other" data-meal-act="add">Add a meal</button>`;
+  // A kitchen timer named after this meal (David, 2026-12-07).
+  const addBtn = `<button type="button" class="btn meal-add-other" data-meal-act="add">Add a meal</button><button type="button" class="btn" data-meal-act="timer">Timer</button>`;
   const actions = live
     ? `<div class="sheet-actions">${addBtn}<button type="button" class="btn" data-meal-act="delete"${meal.busy ? " disabled" : ""}>Delete</button>` +
       `<button type="button" class="btn btn-primary" data-meal-act="edit"${meal.busy ? " disabled" : ""}>Edit</button></div>`
@@ -4314,4 +4357,201 @@ export function doorbellStatus(answer) {
   if (s === "signed_out") return "Signed out: sign in again on the Pi";
   if (s === "unavailable") return "Can't reach Ring right now";
   return "Not set up";
+}
+
+/*
+ * Kitchen timers (David, 2026-12-07: "Add kitchen timers"; Skylight and Echo Show both have them). Up to three run at
+ * once. They live on this page only (no Worker, no Skylight); the list is kept in the page's own storage so a reload
+ * keeps them. A timer is { id, minutes, endsAt, name? }; `name` is a meal's title when started from the meal (David,
+ * 2026-12-07: "a button to start timer" on the meal), family-typed text, so escaped wherever it shows. One that ends moves to the "done" list, which shows over everything
+ * until Stop, as the doorbell does, and lights a dark screen. The wall has no speaker yet, so it is seen, not heard.
+ */
+export const TIMER_MAX = 3;
+/** The quick picks on the Timers sheet, in minutes. */
+export const TIMER_PRESETS = [1, 5, 10, 15, 30];
+/** The longest timer: four hours. */
+export const TIMER_MAX_MINUTES = 240;
+/** A finished timer nobody stopped goes away after this long, so the screen is not left lit all night. */
+export const TIMER_DONE_SHOW_MS = 15 * 60_000;
+
+/** The next value for the minutes stepper: by 1 up to 10, by 5 up to 60, then by 15; 1 to TIMER_MAX_MINUTES. */
+export function timerStep(minutes, dir) {
+  const m = Number.isInteger(minutes) ? minutes : 10;
+  let next;
+  if (dir > 0) next = m < 10 ? m + 1 : m < 60 ? m - (m % 5) + 5 : m - (m % 15) + 15;
+  else next = m <= 10 ? m - 1 : m <= 60 ? Math.ceil(m / 5) * 5 - 5 : Math.ceil(m / 15) * 15 - 15;
+  return Math.min(TIMER_MAX_MINUTES, Math.max(1, next));
+}
+
+/** "10 min", "1 hr", "1 hr 30 min". */
+export function timerLength(minutes) {
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  if (!h) return `${m} min`;
+  return m ? `${h} hr ${m} min` : `${h} hr`;
+}
+
+/** A timer's name as the wall says it, escaped: the meal's title, or "10 min timer". */
+export function timerName(t) {
+  return typeof t.name === "string" && t.name.trim() ? esc(t.name.trim()) : `${timerLength(t.minutes)} timer`;
+}
+
+/** The longest name kept for a timer (a meal's title). */
+export const TIMER_NAME_MAX = 60;
+const timerNameOf = (name) => (typeof name === "string" && name.trim() ? name.trim().slice(0, TIMER_NAME_MAX) : undefined);
+
+/** Milliseconds left, never below 0. */
+export function timerLeftMs(t, now) {
+  return Math.max(0, t.endsAt - now);
+}
+
+/** Time left as a clock: "4:32", "0:05", "1:02:05". Rounded up, so it reads 0:00 only when it has ended. */
+export function clockLeft(ms) {
+  const s = Math.ceil(Math.max(0, ms) / 1000);
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const ss = String(s % 60).padStart(2, "0");
+  return h ? `${h}:${String(m).padStart(2, "0")}:${ss}` : `${m}:${ss}`;
+}
+
+const TIMER_ID = /^[0-9a-z]{1,24}$/;
+const goodTimer = (t) => Boolean(t) && typeof t === "object" && typeof t.id === "string" && TIMER_ID.test(t.id)
+  && Number.isInteger(t.minutes) && t.minutes >= 1 && t.minutes <= TIMER_MAX_MINUTES && Number.isFinite(t.endsAt);
+
+/**
+ * The timers kept in the page's storage, read back after a reload: { running, done }. Anything malformed is dropped;
+ * a running one that ended while the page was away becomes done, and a done one older than TIMER_DONE_SHOW_MS goes.
+ */
+export function readTimers(raw, now) {
+  let v = null;
+  try { v = typeof raw === "string" ? JSON.parse(raw) : null; } catch { v = null; }
+  const list = (x) => (Array.isArray(x) ? x.filter(goodTimer).map((t) => {
+    const name = timerNameOf(t.name);
+    return name ? { id: t.id, minutes: t.minutes, endsAt: t.endsAt, name } : { id: t.id, minutes: t.minutes, endsAt: t.endsAt };
+  }) : []);
+  return settleTimers({ running: list(v && v.running).slice(0, TIMER_MAX), done: list(v && v.done).slice(0, TIMER_MAX) }, now);
+}
+
+/** Moves timers that have ended from running to done (soonest first) and drops done ones past TIMER_DONE_SHOW_MS. */
+export function settleTimers(timers, now) {
+  const ended = timers.running.filter((t) => t.endsAt <= now);
+  const running = timers.running.filter((t) => t.endsAt > now).sort((a, b) => a.endsAt - b.endsAt);
+  const done = [...timers.done, ...ended].filter((t) => now - t.endsAt < TIMER_DONE_SHOW_MS).sort((a, b) => a.endsAt - b.endsAt);
+  return { running, done };
+}
+
+/** A new timer of `minutes` (named after a meal when `name` is given), or the same list when TIMER_MAX are already running. */
+export function startTimer(timers, minutes, now, id, name) {
+  if (timers.running.length >= TIMER_MAX || !Number.isInteger(minutes) || minutes < 1 || minutes > TIMER_MAX_MINUTES) return timers;
+  const t = { id, minutes, endsAt: now + minutes * 60_000 };
+  const n = timerNameOf(name);
+  if (n) t.name = n;
+  return settleTimers({ ...timers, running: [...timers.running, t] }, now);
+}
+
+/** The "more time" buttons on a running timer, in minutes (David, 2026-12-07: "add/extend 1/5/10 minutes"). */
+export const TIMER_EXTRA = [1, 5, 10];
+
+/**
+ * `extra` more minutes on a running timer (never past TIMER_MAX_MINUTES from now); on a done one it runs again for
+ * `extra` minutes (its name stays), if there is room.
+ */
+export function timerMore(timers, id, now, extra = 1) {
+  if (!TIMER_EXTRA.includes(extra)) return timers;
+  const run = timers.running.find((t) => t.id === id);
+  const cap = now + TIMER_MAX_MINUTES * 60_000;
+  if (run) return settleTimers({ ...timers, running: timers.running.map((t) => (t.id === id ? { ...t, endsAt: Math.min(cap, t.endsAt + extra * 60_000) } : t)) }, now);
+  const done = timers.done.find((t) => t.id === id);
+  if (!done || timers.running.length >= TIMER_MAX) return timers;
+  return settleTimers({ running: [...timers.running, { ...done, endsAt: now + extra * 60_000 }], done: timers.done.filter((t) => t.id !== id) }, now);
+}
+
+/** One more minute (kept for callers that predate TIMER_EXTRA). */
+export function timerOneMore(timers, id, now) {
+  return timerMore(timers, id, now, 1);
+}
+
+/** Starts a timer over at its full length, running or done (David, 2026-12-07: "reset"). */
+export function restartTimer(timers, id, now) {
+  const run = timers.running.find((t) => t.id === id);
+  if (run) return settleTimers({ ...timers, running: timers.running.map((t) => (t.id === id ? { ...t, endsAt: now + t.minutes * 60_000 } : t)) }, now);
+  const done = timers.done.find((t) => t.id === id);
+  if (!done || timers.running.length >= TIMER_MAX) return timers;
+  return settleTimers({ running: [...timers.running, { ...done, endsAt: now + done.minutes * 60_000 }], done: timers.done.filter((t) => t.id !== id) }, now);
+}
+
+/** Cancels a running timer (one tap, no question: it is not a family record, and nothing else changes). */
+export function cancelTimer(timers, id) {
+  return { ...timers, running: timers.running.filter((t) => t.id !== id) };
+}
+
+/** The rail button's word: "Timer", or the soonest timer's time left while one runs. */
+export function railTimerLabel(timers, now) {
+  const t = timers.running[0];
+  return t ? clockLeft(timerLeftMs(t, now)) : "Timer";
+}
+
+/** The Timers sheet: the running timers, then a new one (quick picks, a stepper) and Start. */
+export function renderTimersSheet(timers, pick, now, name) {
+  const head = `<header class="sheet-head"><h2>Timers</h2><button type="button" class="btn" data-timer="close">Close</button></header>`;
+  const rows = timers.running.map((t) =>
+    `<li class="timer-row"><span class="timer-left">${clockLeft(timerLeftMs(t, now))}</span><span class="timer-name">${timerName(t)}</span>` +
+    `<span class="timer-more">${TIMER_EXTRA.map((m) => `<button type="button" class="btn" data-timer="more" data-extra="${m}" data-id="${t.id}" aria-label="${m} more min">+${m}</button>`).join("")}</span>` +
+    `<button type="button" class="btn" data-timer="restart" data-id="${t.id}">Restart</button>` +
+    `<button type="button" class="btn" data-timer="cancel" data-id="${t.id}">Cancel</button></li>`).join("");
+  const running = rows ? `<ul class="timer-list">${rows}</ul>` : "";
+  const full = timers.running.length >= TIMER_MAX;
+  const picks = `<div class="seg timer-picks" role="group" aria-label="Quick picks">${TIMER_PRESETS.map((m) => segBtn(`data-timer="pick" data-minutes="${m}"`, pick === m, timerLength(m))).join("")}</div>`;
+  const step = `<div class="stepper"><button type="button" data-timer="less" aria-label="Less">&minus;</button>` +
+    `<span class="step-value timer-value">${timerLength(pick)}</span><button type="button" data-timer="plus" aria-label="More">+</button></div>`;
+  const make = full
+    ? `<p class="sheet-note">Three timers are running. Cancel one to start another.</p>`
+    : `<div class="timer-new"><span class="field-label">${timerNameOf(name) ? `New timer for ${esc(timerNameOf(name))}` : "New timer"}</span>${picks}${step}</div>`;
+  const start = full ? "" : `<div class="sheet-actions"><button type="button" class="btn btn-primary" data-timer="start">Start</button></div>`;
+  return `<div class="sheet timer-sheet" role="dialog" aria-label="Timers">${head}${running}${make}${start}</div>`;
+}
+
+/** A timer has ended: over everything until Stop. "+1 min", "+5 min" and Restart run it again (only one timer, and room). */
+export function renderTimerDone(timers) {
+  const done = timers.done;
+  const title = done.length > 1 ? `${done.length} timers done` : "Timer done";
+  const names = done.map((t) => `<li>${timerName(t)}</li>`).join("");
+  const again = done.length === 1 && timers.running.length < TIMER_MAX
+    ? `<button type="button" class="btn" data-timer="again" data-extra="1" data-id="${done[0].id}">+1 min</button>` +
+      `<button type="button" class="btn" data-timer="again" data-extra="5" data-id="${done[0].id}">+5 min</button>` +
+      `<button type="button" class="btn" data-timer="restart" data-id="${done[0].id}">Restart</button>` : "";
+  return `<div class="sheet timer-done" role="alertdialog" aria-label="${title}"><h2 class="timer-done-title">${title}</h2>` +
+    `<ul class="timer-done-list">${names}</ul><div class="sheet-actions">${again}<button type="button" class="btn btn-primary" data-timer="stop">Stop</button></div></div>`;
+}
+
+/** The screensaver's corner: one line per running timer, above the next events. */
+export function renderUpcomingTimers(timers, now) {
+  return timers.running.map((t) => `<div class="up up-timer"><span class="up-time">${clockLeft(timerLeftMs(t, now))}</span><span class="up-title">${timerName(t)}</span></div>`).join("");
+}
+
+/**
+ * The timer alarm (David, 2026-12-07: "sound alarm"): three short high beeps, played through the doorbell's chime path
+ * (playChime in panel.mjs) every TIMER_RING_EVERY_MS while "Timer done" is up, for at most TIMER_RING_MS, so a timer
+ * nobody hears does not beep all night. The alert itself stays up until Stop or TIMER_DONE_SHOW_MS.
+ */
+export const TIMER_CHIME = Object.freeze([
+  Object.freeze({ at: 0, hz: 1046.5, length: 0.22 }),
+  Object.freeze({ at: 0.3, hz: 1046.5, length: 0.22 }),
+  Object.freeze({ at: 0.6, hz: 1046.5, length: 0.22 }),
+]);
+export const TIMER_RING_EVERY_MS = 4000;
+export const TIMER_RING_MS = 2 * 60_000;
+
+/** True when the timer alarm should sound: Timer sound is on. */
+export function timerSoundOn(settings) {
+  return !settings || settings.timerSound !== false;
+}
+
+/**
+ * Whether the alarm beeps now. `ring` is {from, last}: when it may start (a dark monitor gets a moment to wake) and
+ * when it last beeped (null before the first).
+ */
+export function timerRingDue(ring, now) {
+  if (!ring || now < ring.from || now - ring.from >= TIMER_RING_MS) return false;
+  return ring.last == null || now - ring.last >= TIMER_RING_EVERY_MS;
 }

@@ -19,6 +19,24 @@ describe("the Photos screen", () => {
     expect(R.renderPhotos([])).not.toContain("<button");
   });
 
+  it("puts an X on every photo that can be deleted, never on a video", () => {
+    const html = R.renderPhotos([pic("0123456789abcdef"), { id: "fedcba9876543210", type: "video" }]);
+    expect(html).toContain('data-photo-del="0123456789abcdef" aria-label="Delete this photo"');
+    expect(html).not.toContain('data-photo-del="fedcba9876543210"');
+  });
+
+  it("asks before the X deletes, with the grid's own buttons and the photo shown", () => {
+    const html = R.renderPhotoDelete({ item: pic("0123456789abcdef"), grid: true });
+    expect(html).toContain("Delete this photo?");
+    expect(html).toContain('data-photo-del="close"');
+    expect(html).toContain('data-photo-del="commit"');
+    expect(html).not.toContain("data-show=");
+    expect(html).toContain('src="/thumb/0123456789abcdef"');
+    expect(R.renderPhotoDelete({ item: pic("x\"><img src=y>"), grid: true })).not.toContain("<img src=y");
+    // The slideshow's question is unchanged.
+    expect(R.renderPhotoDelete({ item: pic("0123456789abcdef") })).toContain('data-show="delete-commit"');
+  });
+
   it("draws only images with a well-formed id", () => {
     const html = R.renderPhotos([pic("0123456789abcdef"), pic("x\"><script>"), { id: "fedcba9876543210", type: "video" }, null]);
     expect(html.match(/data-photo=/g)).toHaveLength(1);
@@ -248,12 +266,48 @@ describe("paging the grid (David, 2026-11-30: paged, never an endless scroll)", 
       const seen = pages.flatMap((p: { items: { id: string }[] }[]) => p.flatMap((g) => g.items.map((i) => i.id)));
       expect(seen).toEqual(groups(...sizes).flatMap((g) => g.items.map((i) => i.id)));
       for (const p of pages) {
-        const used = p.reduce((tt: number, g: { items: unknown[] }) => tt + 20 + Math.ceil(g.items.length / cols) * 110, 0);
+        // A row of short runs (same `band`) costs one heading and one row, however many runs share it.
+        const seenBands = new Set<number>();
+        const used = p.reduce((tt: number, g: { items: unknown[]; band?: number }) => {
+          if (g.band) { if (seenBands.has(g.band)) return tt; seenBands.add(g.band); return tt + 20 + 110; }
+          return tt + 20 + Math.ceil(g.items.length / cols) * 110;
+        }, 0);
+        for (const b of seenBands) {
+          const run = p.filter((g: { band?: number }) => g.band === b);
+          expect(run.reduce((n: number, g: { items: unknown[] }) => n + g.items.length, 0)).toBeLessThanOrEqual(cols);
+        }
         // Only a page of a single heading and row may be taller than the grid (a grid too small for one row).
-        expect(used <= cap || (p.length === 1 && Math.ceil(p[0].items.length / cols) === 1)).toBe(true);
+        expect(used <= cap || seenBands.size + p.filter((g: { band?: number }) => !g.band).length === 1 && (p[0].band || Math.ceil(p[0].items.length / cols) === 1)).toBe(true);
       }
     }
     expect(cost([{ items: new Array(4) }])).toBe(130);
+  });
+
+  it("puts short runs side by side in one row while the row has room (rubric row 11)", () => {
+    // 4 to a row: days of 1, 2 and 1 share one row; a day of 3 next does not fit beside them and starts a row.
+    const pages = R.photoPages(groups(1, 2, 1, 3), m(500));
+    expect(pages).toHaveLength(1);
+    const bands = pages[0].map((g: { band?: number }) => g.band);
+    expect(bands[0]).toBe(bands[1]);
+    expect(bands[1]).toBe(bands[2]);
+    expect(bands[3]).not.toBe(bands[2]);
+    // Two rows of one heading each: 2 x (20 + 110) = 260 fits; 259 does not.
+    expect(R.photoPages(groups(1, 2, 1, 3), m(260))).toHaveLength(1);
+    expect(R.photoPages(groups(1, 2, 1, 3), m(259))).toHaveLength(2);
+    // A day of more than a row never shares one.
+    const big = R.photoPages(groups(1, 6, 1), m(900))[0];
+    expect(big[1].band).toBeUndefined();
+    expect(big[0].band).not.toBe(big[2].band);
+  });
+
+  it("draws a shared row as runs spanning their photos, each under its own heading", () => {
+    const items = [at(1, NOW), at(2, NOW - 86_400_000), at(3, NOW - 86_400_000)];
+    const html = R.renderPhotos(items, { measure: m(500), now: NOW, tz: TZ });
+    expect(html).toContain('class="photos-band" style="grid-template-columns:repeat(4,minmax(0,1fr))"');
+    expect(html).toContain('style="grid-column:span 1"><h3 class="photos-day">Today</h3>');
+    expect(html).toContain('style="grid-column:span 2"><h3 class="photos-day">Yesterday</h3>');
+    // Not measured yet: plain runs, no shared row.
+    expect(R.renderPhotos(items, { now: NOW, tz: TZ })).not.toContain("photos-band");
   });
 
   it("shows the page asked for, and keeps a page that is out of range inside the pages there are", () => {

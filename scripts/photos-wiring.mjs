@@ -507,6 +507,38 @@ const ON = { on: true, url: URL_, name: "raspberrypi.local:8789", qr: QR, wifi: 
   p.close();
 }
 
+// The X on a Photos tile (David's card, 2026-12-07): the same question, asked over the grid; nothing is deleted until Delete.
+{
+  const NOW = Date.now();
+  const p = await load({ on: false }, 300, [
+    { id: "aaaaaaaaaaaaaaaa", type: "image", source: "upload", at: NOW - 3600e3 },
+    { id: "bbbbbbbbbbbbbbbb", type: "image", source: "nas", at: NOW - 86400e3 * 3 },
+  ]);
+  await p.tap('#rail button[data-view="photos"]');
+  check(p.window.document.querySelectorAll("[data-photo]").length === 2 && p.window.document.querySelectorAll("[data-photo-del]").length === p.window.document.querySelectorAll("[data-photo]").length, "every photo on Photos has an X");
+  await p.tap('[data-photo-del="aaaaaaaaaaaaaaaa"]');
+  check(/Delete this photo\?/.test(p.$("#sheet").textContent) && !p.$("#sheet").hidden, "the X asks first");
+  check(!p.$("#panel").hidden && p.box.starts === 0, "and does not open the slideshow");
+  check(p.box.deletes.length === 0, "nothing is deleted yet");
+  await p.tap('[data-photo="bbbbbbbbbbbbbbbb"]');
+  check(p.box.starts === 0 && /Delete this photo\?/.test(p.$("#sheet").textContent), "a photo behind the question does not start the slideshow");
+  await p.tap('[data-photo-del="close"]');
+  check(p.$("#sheet").hidden && p.box.deletes.length === 0, "Cancel closes it and deletes nothing");
+  p.box.deleteStatus = 500; p.box.deleteBody = { ok: false, error: "failed" };
+  await p.tap('[data-photo-del="aaaaaaaaaaaaaaaa"]');
+  await p.tap('[data-photo-del="commit"]');
+  await wait(60);
+  check(/Couldn't delete the photo/.test(p.$("#sheet").textContent) && p.box.deletes.length === 1 && JSON.parse(p.box.deletes[0].body).id === "aaaaaaaaaaaaaaaa", "a failed delete says so; the request names the photo");
+  p.box.deleteStatus = 200; p.box.deleteBody = { ok: true };
+  const before = p.box.refreshes;
+  await p.tap('[data-photo-del="commit"]');
+  await wait(60);
+  check(p.$("#sheet").hidden && /Deleted\./.test(p.$("#toast").textContent) && p.box.refreshes > before, "Delete closes the question, says Deleted. and re-reads the photo list");
+  check(p.box.discards.length === 0 && p.box.starts === 0, "the slideshow is not started or touched");
+  check(p.errors.length === 0, `no page errors (${p.errors.join("; ")})`);
+  p.close();
+}
+
 if (failures.length) { console.error(`photos-wiring: ${failures.length} failed`); process.exit(1); }
 console.log("photos-wiring: all checks passed");
 process.exit(0);

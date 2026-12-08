@@ -131,7 +131,19 @@ body.idle #panel button { cursor: none; }
 
 /* Photos */
 .photos { display: grid; grid-template-columns: repeat(auto-fill, minmax(9em, 1fr)); gap: 0.5em; margin-bottom: 0.5em; }
-#panel .photos button { aspect-ratio: 1; border-radius: 0.6em; overflow: hidden; background: #dfe3ea; }
+#panel .photos button[data-photo] { aspect-ratio: 1; width: 100%; border-radius: 0.6em; overflow: hidden; background: #dfe3ea; }
+/* A tile and its X (David's card, 2026-12-07: delete was a hidden long press). The X sits in the photo's top-right
+   corner, a dark round button at least 48 px, so it reads on any photo. */
+.photo-tile { position: relative; min-width: 0; }
+#panel .photo-x { position: absolute; top: 0.25em; right: 0.25em; width: max(48px, 1.9em); height: max(48px, 1.9em); padding: 0; border-radius: 50%;
+  background: rgba(20, 24, 31, 0.62); color: #fff; font-size: 1em; line-height: 1; display: flex; align-items: center; justify-content: center; }
+#panel .photo-x span { font-size: 1.5em; font-weight: 600; }
+/* Short runs share a row (rubric row 11): the row is the page's own columns, each run spans its photos. */
+.photos-band { display: grid; column-gap: 0.5em; margin-bottom: 0.5em; }
+.photos-band .photos { margin-bottom: 0; }
+.photos-run { min-width: 0; }
+.photos-run .photos-day { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; display: block; line-height: 1.8em; }
+.photo-del-pic { display: block; width: 8em; height: 8em; object-fit: cover; border-radius: 0.6em; margin: 0.4em 0; }
 /* A square tile crops a portrait photo top and bottom; frame it a quarter of the way down, where faces
    usually are, not at the middle (G8, Photos phase C). A landscape photo fills the height, so only its
    sides are cropped and this changes nothing for it. */
@@ -818,3 +830,25 @@ body.clean-show #clock, body.clean-show #date, body.clean-show #weather, body.cl
 .ding-pic img { display: block; max-width: 100%; max-height: 100%; object-fit: contain; }
 .ding-nopic { background: #eef1f5; }
 .ding-nopic .sheet-note { font-size: 1.2em; }
+
+/* Kitchen timers (David, 2026-12-07). The rail's Timer shows the soonest time left while one runs, in the accent, in
+   tabular figures so the rail does not jiggle each second. The sheet: running timers as rows (time left, name, +1 min,
+   Cancel), then New timer (quick picks and a stepper) and Start. A timer that ends: a big sheet over everything. */
+#rail button.timer-running { color: var(--accent); font-weight: 600; font-variant-numeric: tabular-nums; }
+.sheet.timer-sheet { width: min(56em, 96%); }
+.timer-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.6em; }
+.timer-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto auto; align-items: center; gap: 0.8em; padding: 0.5em 0.8em; border-radius: 0.7em; background: #eef1f6; }
+.timer-left { font-size: 1.6em; font-weight: 700; font-variant-numeric: tabular-nums; min-width: 3.3em; white-space: nowrap; }
+.timer-name { font-size: 1.1em; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.timer-more { display: flex; gap: 0.3em; }
+.timer-more .btn { min-width: 3em; padding-inline: 0.5em; }
+.timer-new { display: flex; flex-direction: column; align-items: flex-start; gap: 0.6em; }
+.timer-value { min-width: 6.5em; text-align: center; }
+.up-timer { --c: var(--accent); }
+.sheet.timer-done { width: min(40em, 90%); align-items: center; text-align: center; gap: 1em; padding: 2em; border: 0.25em solid var(--accent); }
+.timer-done-title { margin: 0; font-family: inherit; font-weight: 700; font-size: 3em; color: var(--accent); }
+.timer-done-list { list-style: none; margin: 0; padding: 0; font-size: 1.6em; align-self: stretch; min-width: 0; }
+.timer-done-list li { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sheet.timer-done .sheet-actions { align-self: stretch; justify-content: center; }
+.sheet.timer-done .btn { font-size: 1.4em; min-width: 6em; }
+#rail-theme[hidden] { display: none; }
