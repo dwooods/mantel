@@ -185,6 +185,9 @@ body.idle #panel button { cursor: none; }
 .app-icon-spotify svg { width: 66%; height: 66%; }
 .app-icon-pandora { background: #224099; color: #fff; }
 .app-icon-pandora svg { width: 52%; height: 52%; }
+.app-icon-timer { background: var(--accent); color: #fff; }
+.app-icon-timer svg { width: 58%; height: 58%; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.timer-tag { font-variant-numeric: tabular-nums; }
 .app-icon-letter { background: var(--accent); color: #fff; font-size: calc(var(--icon) * 0.42); font-weight: 700; }
 /* The app playing behind the wall: a filled accent pill under its name (David, 2026-12-07). */
 .app-playing-tag { background: var(--accent); color: #fff; font-weight: 600; font-size: max(0.9em, calc(var(--icon) * 0.075)); line-height: 1; padding: 0.35em 0.9em; border-radius: 999px; }

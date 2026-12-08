@@ -334,9 +334,9 @@ describe("the tiles' order (David, 2026-12-02: plex, prime, youtube, youtube tv)
     expect(r.problems).toEqual([]);
     expect(r.youtubeAt).toBe(2);
     const order = (apps: unknown) => [...(R.renderAppsHome(apps) as string).matchAll(/class="app-name">([^<]*)</g)].map((m) => m[1]);
-    expect(order({ youtube: [{ title: "A", kind: "video" }], web: r.web.map((w) => ({ title: w.title })), youtubeAt: r.youtubeAt })).toEqual(["Plex", "Prime Video", "YouTube picks", "YouTube TV"]);
+    expect(order({ youtube: [{ title: "A", kind: "video" }], web: r.web.map((w) => ({ title: w.title })), youtubeAt: r.youtubeAt })).toEqual(["Plex", "Prime Video", "YouTube picks", "YouTube TV", "Timer"]);
     expect(parseApps(JSON.stringify({ web: web.filter((w) => w !== "youtube") })).youtubeAt).toBe(0);
-    expect(order({ youtube: [{ title: "A", kind: "video" }], web: [{ title: "Plex" }] })).toEqual(["YouTube picks", "Plex"]);
+    expect(order({ youtube: [{ title: "A", kind: "video" }], web: [{ title: "Plex" }] })).toEqual(["YouTube picks", "Plex", "Timer"]);
     expect(parseApps(JSON.stringify({ web: ["youtube", "youtube"] })).problems).toEqual(['apps: "youtube" is in the web list twice; the first place is kept']);
   });
 });
@@ -360,6 +360,6 @@ describe("phone-style app tiles (David, 2026-12-03)", async () => {
     expect(html).toContain('app-icon-letter">&lt;</span>');
     expect(html).not.toContain("<b>zoo");
     expect(html).not.toMatch(/https?:|<img|url\(/);
-    expect([...html.matchAll(/class="app-name">([^<]*)</g)].map((m) => m[1])).toEqual(["Plex", "Prime Video", "YouTube", "YouTube TV", "Spotify", "Pandora", "&lt;b&gt;zoo&lt;/b&gt;"]);
+    expect([...html.matchAll(/class="app-name">([^<]*)</g)].map((m) => m[1])).toEqual(["Plex", "Prime Video", "YouTube", "YouTube TV", "Spotify", "Pandora", "&lt;b&gt;zoo&lt;/b&gt;", "Timer"]);
   });
 });

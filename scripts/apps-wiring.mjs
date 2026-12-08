@@ -10,7 +10,8 @@
 //   - Apps opens on a tile per app: YouTube (with its count) and each web app (Plex, David 2026-12-02); a web app's
 //     tile asks the screen service for {app: n} and the Close bar names it; the page never holds its address;
 //   - YouTube's picks are one step in, with "‹ Apps" in the Week/Month slot, and Escape goes back too;
-//   - with no apps file: "No apps on the wall yet.", no bar.
+//   - Timer is Apps' last tile, always (David, 2026-12-08); the rail has no Timer while none runs;
+//   - with no apps file: only the Timer tile, no bar.
 // Exit 0 only if every check holds. Touch is proven only on the Pi.
 //
 // Not part of `npm test` (it needs Chrome and a build):  npm run build && node scripts/apps-wiring.mjs [shot-folder]
@@ -169,8 +170,8 @@ try {
     await wait(600);
     const home = await look(p);
     if (SHOTS) await p.screenshot({ path: path.join(SHOTS, `apps-home-${size}.png`) });
-    check(JSON.stringify(home.names) === JSON.stringify(["YouTube picks", "Plex", "<i>Films</i>"]) && !home.italic, `${size}: Apps shows YouTube picks, then the web apps as text (${home.names.join(", ")})`);
-    check(JSON.stringify(home.icons) === JSON.stringify(["app-icon-youtube", "app-icon-plex", "app-icon-letter"]), `${size}: each tile has its service's icon, else a letter (${home.icons.join(", ")})`);
+    check(JSON.stringify(home.names) === JSON.stringify(["YouTube picks", "Plex", "<i>Films</i>", "Timer"]) && !home.italic, `${size}: Apps shows YouTube picks, then the web apps as text (${home.names.join(", ")})`);
+    check(JSON.stringify(home.icons) === JSON.stringify(["app-icon-youtube", "app-icon-plex", "app-icon-letter", "app-icon-timer"]), `${size}: each tile has its service's icon, else a letter, Timer its own (${home.icons.join(", ")})`);
     check(home.iconSquare && home.launchFits && !home.nameCut, `${size}: square icons of 96 px or more, every tile and name in view`);
     check(home.iconMin >= 300 && home.rows === 1 && home.centred, `${size}: up to 4 apps sit in one centred row of icons 300 px or more (${home.iconMin} px, ${home.rows} row)`);
     check(home.remote === 0, `${size}: no image loaded from anywhere on Apps`);
@@ -179,6 +180,25 @@ try {
     check(photos.theme === null && photos.railArt === 3, `${size}: Photos has the rail art (${photos.railArt}) but no theme (${photos.theme})`);
     check(home.label === null && home.back === false, `${size}: no page bar and no Back on Apps itself`);
     check(!home.addresses, `${size}: no web app's address in the page`);
+    // A running timer (David, 2026-12-08): the Timer tile starts it; the rail gains its countdown and still fits; the
+    // tile carries the same countdown; Cancel takes the rail's away again.
+    await tap(p, "#pview .app-timer");
+    await tap(p, '[data-timer="pick"][data-minutes="5"]');
+    await tap(p, '[data-timer="start"]');
+    await wait(1200);
+    const run = await p.evaluate(() => {
+      const b = document.querySelector('#rail [data-timers="open"]');
+      const tag = document.querySelector("#pview .app-timer .timer-tag");
+      const rail = document.getElementById("rail");
+      return { shown: !!b && !b.hidden, label: b ? b.textContent.trim() : null, tag: tag ? tag.textContent : null,
+        fits: rail.scrollHeight <= rail.clientHeight + 1, tap: b ? Math.round(b.getBoundingClientRect().height) : 0 };
+    });
+    if (SHOTS) await p.screenshot({ path: path.join(SHOTS, `apps-timer-running-${size}.png`) });
+    check(run.shown && /^[45]:\d\d$/.test(run.label) && run.tag && run.tag.slice(0, 2) === run.label.slice(0, 2) && run.fits && run.tap >= 48, `${size}: a running timer: the rail shows ${run.label} and fits, the tile shows ${run.tag}`);
+    await tap(p, '#rail [data-timers="open"]');
+    await tap(p, '[data-timer="cancel"]');
+    await tap(p, '[data-timer="close"]');
+    check(await p.evaluate(() => document.querySelector('#rail [data-timers="open"]').hidden), `${size}: Cancel: the rail's timer goes`);
     await p.click('[data-app="0"]'); await wait(800);
     check(asked.at(-1) === JSON.stringify({ app: 0 }) && (await look(p)).bar === "Showing Plex", `${size}: Plex's tile asks for {app: 0}; the Close bar names Plex (${asked.at(-1)})`);
     await p.click('[data-viewer="close"]'); await wait(900);
@@ -189,7 +209,7 @@ try {
     check(a.back === true, `${size}: YouTube's picks have "‹ Apps"`);
     check(a.theme === "christmas" && !a.sceneOver, `${size}: YouTube picks keep the theme, no scene on a tile`);
     if (SHOTS) await p.screenshot({ path: path.join(SHOTS, `apps-${size}.png`) });
-    check(JSON.stringify(a.rail) === JSON.stringify(["Calendar", "Meals", "Weather", "Photos", "Apps", "Timer", "Settings", "Sleep"]), `${size}: the rail reads ${a.rail.join(", ")}`);
+    check(JSON.stringify(a.rail) === JSON.stringify(["Calendar", "Meals", "Weather", "Photos", "Apps", "Settings", "Sleep"]), `${size}: the rail reads ${a.rail.join(", ")}`);
     check(a.railFits, `${size}: the rail fits the screen`);
     check(a.railMinTap >= 48, `${size}: rail buttons are at least 48 px (${a.railMinTap})`);
     check(a.on === "Apps", `${size}: Apps is marked as the screen shown (${a.on})`);
@@ -230,11 +250,11 @@ try {
       appsOverride = { youtube: [{ title: "x", kind: "channel" }], web, youtubeAt: 0 };
       await tap(p, '#rail button[data-view="photos"]');
       await tap(p, '#rail button[data-view="apps"]');
-      await p.waitForFunction((n) => document.querySelectorAll("#pview .app-launch").length === n, n, { timeout: 5000 }).catch(() => {});
+      await p.waitForFunction((n) => document.querySelectorAll("#pview .app-launch").length === n + 1, n, { timeout: 5000 }).catch(() => {});
       await wait(300);
       const m = await look(p);
       check(!m.sceneOver, `${size}: ${n} apps: no holiday scene on a tile`);
-      check(m.names.length === n && m.iconSquare && m.launchFits && !m.nameCut && m.centred && m.rows === 2, `${size}: ${n} apps fit in 2 centred rows, no name cut (${m.iconMin} px icons)`);
+      check(m.names.length === n + 1 && m.names.at(-1) === "Timer" && m.iconSquare && m.launchFits && !m.nameCut && m.centred && m.rows === 2, `${size}: ${n} apps and Timer fit in 2 centred rows, no name cut (${m.iconMin} px icons)`);
       if (SHOTS) await p.screenshot({ path: path.join(SHOTS, `apps-home-${n}-${size}.png`) });
     }
     // Music behind the wall (David, 2026-12-07): the playing app's tile says Playing, the rail's Apps too, and
@@ -279,7 +299,7 @@ try {
   await tap(p, '#rail button[data-view="apps"]');
   const e = await look(p);
   if (SHOTS) await p.screenshot({ path: path.join(SHOTS, `apps-medium-none.png`) });
-  check(e.empty === "No apps on the wall yet." && e.tiles === 0 && e.label === null, `no apps file: "${e.empty}", no tiles, no bar`);
+  check(JSON.stringify(e.names) === JSON.stringify(["Timer"]) && e.tiles === 0 && e.label === null && e.launchFits && e.centred, `no apps file: only the Timer tile, centred, no bar (${e.names.join(", ")})`);
   await ctx.close();
 } finally {
   await browser.close();

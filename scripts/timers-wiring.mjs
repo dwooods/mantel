@@ -2,13 +2,16 @@
 // Are the kitchen timers wired right on the real page (David, 2026-12-07)? Bundles public/panel.mjs (with the real
 // panel-render.mjs) and runs it in jsdom against the real public/index.html, with /api/* and the screen service
 // (127.0.0.1:8788) answered by fakes. Checks:
-//   1. the rail's Timer opens the sheet; Start saves the timer and the rail shows its countdown; +5 and Restart work;
+//   1. no timer: no Timer in the rail; Apps' Timer tile opens the sheet; Start saves the timer, and the rail and the
+//      tile show its countdown; the rail's countdown opens the sheet too; +5 and Restart work; Cancel hides the rail's;
 //   2. a timer that ends at night lights the dark wall (asks the screen on) and shows "Timer done" over everything;
 //   3. it beeps (fake Web Audio), goes quiet after two minutes while the alert stays; past the idle time the alert stays;
 //      Stop clears it and the wall goes dark again; Timer sound Off plays nothing; Stop stops the beeps;
 //   4. a running timer shows in the screensaver's corner;
 //   5. a timer survives a reload, and one that ended while the page was away shows as done;
-//   6. the meal sheet's Timer opens a timer named after the meal.
+//   6. the meal sheet's Timer opens a timer named after the meal;
+//   7. a timer that ends while an app is open over the wall sends it away (an app still playing stays behind the
+//      wall, the rail's Apps reading Playing) and "Timer done" shows (David, 2026-12-08: it pops back up).
 // Exit 0 only if every check holds.
 //
 // Not part of `npm test` (it needs jsdom). Run it after changing the timers or panel.mjs:
@@ -77,11 +80,13 @@ async function load(extra = {}, stored = null, skew0 = 0) {
       calls.push(`${init && init.method === "POST" ? "POST" : "GET"} ${u.slice("http://127.0.0.1:8788".length)}`);
       if (/\/screen\/on$/.test(u)) screen.power = "on";
       if (/\/screen\/off/.test(u)) screen.power = "off";
+      if (/\/viewer\/away$/.test(u)) return reply({ open: true, hidden: true, app: 0, host: "Spotify" });
       return reply({ ...screen });
     }
     if (u.startsWith("/api/week")) return reply({ state: "ok", fetchedAt: new Date().toISOString(), data: WEEK });
     if (u.startsWith("/api/settings")) return reply({ settings: settings(extra), persistent: true });
     if (u.startsWith("/api/version")) return reply({ build: "aaaabbbbcccc" });
+    if (u.startsWith("/api/apps")) return reply({ youtube: [], web: [{ title: "Spotify", icon: "spotify" }] });
     return reply({}, 503);
   };
   const dom = new JSDOM(html, { url: "http://127.0.0.1:8787/", runScripts: "outside-only", pretendToBeVisual: true });
@@ -123,28 +128,42 @@ const check = (ok, what) => {
 };
 const day = { sleep: { enabled: false, from: 1200, to: 420 } };
 
-// 1. Start one from the rail.
+// 1. Start one from Apps (David, 2026-12-08: Timer is an Apps tile; the rail shows only a running countdown).
 {
   const p = await load(day);
-  await p.tap("#rail [data-view=\"calendar\"]");
-  await p.tap('#rail [data-timers="open"]');
-  check(p.sheet().includes("New timer"), `the rail's Timer opens the sheet (${p.sheet().slice(0, 40)})`);
+  await p.tap('#rail [data-view="calendar"]');
+  const railTimer = () => p.$('#rail [data-timers="open"]');
+  check(railTimer() && railTimer().hidden, "no timer running: no Timer in the rail");
+  await p.tap('#rail [data-view="apps"]');
+  await wait(300);
+  const tile = () => p.$("#pview .app-timer");
+  check(Boolean(tile()) && !tile().querySelector(".timer-tag"), "Apps has a Timer tile, with no countdown yet");
+  await p.tap("#pview .app-timer");
+  check(p.sheet().includes("New timer"), `the Timer tile opens the sheet (${p.sheet().slice(0, 40)})`);
   await p.tap('[data-timer="pick"][data-minutes="5"]');
   await p.tap('[data-timer="start"]');
   const s = p.stored();
   check(s && s.running.length === 1 && s.running[0].minutes === 5, `Start saves a 5 minute timer (${JSON.stringify(s)})`);
   await wait(1200);
-  const label = p.$('#rail [data-timers="open"] span').textContent;
+  check(!railTimer().hidden, "a timer runs: the rail shows it");
+  const label = railTimer().querySelector("span").textContent;
   check(/^[45]:\d\d$/.test(label), `the rail shows the countdown (${label})`);
-  check(p.$('#rail [data-timers="open"]').classList.contains("timer-running"), "the rail button is marked running");
+  check(railTimer().classList.contains("timer-running"), "the rail button is marked running");
+  const tag = tile() && tile().querySelector(".timer-tag");
+  check(Boolean(tag) && tag.textContent === railTimer().querySelector("span").textContent, `the tile shows the same countdown (${tag && tag.textContent})`);
   await p.tap('#rail [data-timers="open"]');
+  check(p.sheet().includes("New timer"), "the rail's countdown opens the sheet");
   const end0 = p.stored().running[0].endsAt;
   await p.tap('[data-timer="more"][data-extra="5"]');
   check(p.stored().running[0].endsAt === end0 + 5 * 60_000, "+5 adds five minutes");
   await p.tap('[data-timer="restart"]');
   const left = p.stored().running[0].endsAt - p.window.Date.now();
   check(left > 4.9 * 60_000 && left <= 5 * 60_000, `Restart starts it over at 5 minutes (${Math.round(left / 1000)} s left)`);
+  await p.tap('[data-timer="cancel"]');
   await p.tap('[data-timer="close"]');
+  await wait(1200);
+  check(railTimer().hidden, "Cancel: the rail's timer goes");
+  check(Boolean(tile()) && !tile().querySelector(".timer-tag"), "and the tile's countdown goes");
   check(p.errors.length === 0, `no page errors (${p.errors.join("; ")})`);
   p.close();
 }
@@ -232,6 +251,24 @@ const day = { sleep: { enabled: false, from: 1200, to: 420 } };
     const s = p.stored();
     check(s && s.running.length === 1 && s.running[0].name === "Roast chicken", `the saved timer keeps the meal's name (${JSON.stringify(s)})`);
   }
+  check(p.errors.length === 0, `no page errors (${p.errors.join("; ")})`);
+  p.close();
+}
+
+// 7. A timer ends while an app is open over the wall: the app goes (a playing one stays behind the wall), the alert shows.
+{
+  const p = await load(day, (t) => JSON.stringify({ running: [{ id: "t9", minutes: 5, endsAt: t + 3000 }], done: [] }));
+  await p.tap('#rail [data-view="apps"]');
+  await wait(300);
+  await p.tap('#pview [data-app="0"]');
+  await wait(300);
+  check(!p.$("#viewerbar").hidden, "Spotify is open over the wall");
+  await wait(3500);
+  check(p.calls.includes("POST /viewer/away"), "the timer ends: the wall sends the app away");
+  check(p.sheet().includes("Timer done"), `and "Timer done" shows (${p.sheet().slice(0, 40)})`);
+  check(p.$("#viewerbar").hidden && p.$('#rail [data-view="apps"] span').textContent === "Playing", "the playing app stays behind the wall: the rail's Apps reads Playing");
+  await p.tap('[data-timer="stop"]');
+  check(p.sheet() === "", "Stop closes it");
   check(p.errors.length === 0, `no page errors (${p.errors.join("; ")})`);
   p.close();
 }

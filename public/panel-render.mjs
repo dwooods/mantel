@@ -1756,11 +1756,12 @@ function appIcon(key, title) {
  * /api/apps, or null while it is read. A web tile carries only its place; the screen service finds the address.
  * Titles are the household's text, escaped.
  */
-export function renderAppsHome(apps, playing = null) {
-  if (apps === null) return `<div class="empty apps-empty">Reading the list...</div>`;
+export function renderAppsHome(apps, playing = null, timerLeft = null) {
+  // The kitchen Timer is an app of the wall's own (David, 2026-12-08): always last, whatever the Pi's file lists,
+  // and there even while the list is read or when the file is missing, so a timer can always be started.
+  const timer = timerTile(timerLeft);
   const youtube = apps && Array.isArray(apps.youtube) ? apps.youtube : [];
   const web = apps && Array.isArray(apps.web) ? apps.web : [];
-  if (!youtube.length && !web.length) return `<div class="empty apps-empty">No apps on the wall yet.</div>`;
   const yt = youtube.length
     ? `<button type="button" class="app-launch" data-apps-open="youtube" aria-label="YouTube picks, ${youtube.length} to choose from">${appIcon("youtube", "YouTube")}<span class="app-name">YouTube picks</span></button>`
     : "";
@@ -1773,11 +1774,25 @@ export function renderAppsHome(apps, playing = null) {
   });
   // The picks tile goes where the Pi's file places it among the others (first when it says nothing).
   const at = Number.isInteger(apps && apps.youtubeAt) ? Math.min(Math.max(apps.youtubeAt, 0), tiles.length) : 0;
-  const all = [...tiles.slice(0, at), yt, ...tiles.slice(at)].filter(Boolean);
+  const all = [...tiles.slice(0, at), yt, ...tiles.slice(at), timer].filter(Boolean);
   // Big tiles centred on the screen (David, 2026-12-03: "we have a lot of space"): one row up to 4 apps, then
   // smaller tiles in rows of 4 (5 to 8) or 5 (9 or more), so added apps never push a tile off the screen.
   const fit = all.length <= 4 ? "few" : all.length <= 8 ? "some" : "many";
   return `<div class="apps-home"><div class="apps-row apps-${fit}">${all.join("")}</div></div>`;
+}
+
+/** The stopwatch drawn as the rail's Timer was, on the accent: Mantel's own app, so no service's mark. */
+const TIMER_ICON = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21a8 8 0 1 0 0-16 8 8 0 0 0 0 16ZM9.500 2.500h5M12 2.500V5M12 13V9M18.500 6.500 20 5"/></svg>`;
+
+/**
+ * The Timer tile: opens the Timers sheet. While a timer runs it carries the soonest time left, as the playing app
+ * carries "Playing" (`timerLeft` is railTimerLabel's text then, otherwise null).
+ */
+export function timerTile(timerLeft = null) {
+  const left = typeof timerLeft === "string" && timerLeft ? timerLeft : null;
+  const label = left ? `Timer, ${left} left` : "Timer";
+  return `<button type="button" class="app-launch app-timer" data-timers="open" aria-label="${esc(label)}"><span class="app-icon app-icon-timer">${TIMER_ICON}</span><span class="app-name">Timer</span>` +
+    (left ? `<span class="app-playing-tag timer-tag">${esc(left)}</span>` : "") + `</button>`;
 }
 
 /** Back from YouTube's picks to Apps, in the slot Week and Month use on the calendar. */
@@ -4491,13 +4506,20 @@ export function cancelTimer(timers, id) {
   return { ...timers, running: timers.running.filter((t) => t.id !== id) };
 }
 
-/** The rail button's word: "Timer", or the soonest timer's time left while one runs. */
 /**
  * The rail's Apps word: "Playing" while an app plays on behind the wall (David, 2026-12-07), so the way back to it
  * is in sight from every screen; otherwise "Apps".
  */
 export function railAppsLabel(viewer) {
   return viewer && viewer.hidden ? "Playing" : "Apps";
+}
+
+/**
+ * The rail's timer: the soonest timer's time left while one runs (David, 2026-12-08: Timer lives in Apps now; the
+ * rail shows only a running countdown), else "Timer". The button is hidden when nothing runs (railTimerShown).
+ */
+export function railTimerShown(timers) {
+  return Boolean(timers && Array.isArray(timers.running) && timers.running.length > 0);
 }
 
 export function railTimerLabel(timers, now) {
