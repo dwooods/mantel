@@ -372,7 +372,7 @@ describe("the desktop side (src/viewer-window.ts)", () => {
     expect(lines.filter((l) => l.includes("not available"))).toHaveLength(1);
   });
 
-  it("turns down only the viewer's own streams, to a quarter, and puts each back to the volume it had", async () => {
+  it("turns down only the viewer's own streams, to a quarter, and brings each back to full (David, 2026-12-08)", async () => {
     expect(readVolume("Volume: 0.85")).toBe(0.85);
     expect(readVolume("Volume: 1.00 [MUTED]")).toBe(1);
     expect(readVolume("nope")).toBeNull();
@@ -398,7 +398,10 @@ describe("the desktop side (src/viewer-window.ts)", () => {
     expect(await music.quiet!(100, true)).toBe(true);
     expect(sets.slice(2)).toEqual(["61=0.200", "62=0.250"]);
     expect(await music.quiet!(100, false)).toBe(true);
-    expect(sets.slice(4)).toEqual(["61=0.800", "62=1.000"]);
+    expect(sets.slice(4)).toEqual(["61=1.000", "62=1.000"]);
+    // Back up once: a second "back up" touches nothing.
+    expect(await music.quiet!(100, false)).toBe(true);
+    expect(sets).toHaveLength(6);
     // The kiosk's own chime (pid 300) is never touched.
     expect(sets.some((s) => s.startsWith("70="))).toBe(false);
   });

@@ -4364,6 +4364,11 @@ export const CHIME = Object.freeze([
   Object.freeze({ at: 0.55, hz: 523.25, length: 1.8 }),
 ]);
 
+/** How long the door chime sounds, in ms: its last note's start plus its length. */
+export function chimeMs(notes = CHIME) {
+  return Math.round(Math.max(...notes.map((n) => (n.at + n.length) * 1000)));
+}
+
 /** True when a ring now on screen should chime: the popup is on and so is Doorbell sound. */
 export function chimeOn(settings) {
   return Boolean(settings) && settings.doorbell !== false && settings.doorbellSound !== false;
