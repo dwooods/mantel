@@ -504,28 +504,45 @@ describe("the reconnect watchdog", () => {
   });
 
   it("never runs alongside a join: a join meanwhile is busy, and the watchdog waits while one runs", async () => {
+    // Each `connection up` / `connect` is held open until the test lets it go, so the checks run while the
+    // other operation is really in flight. (A fixed sleep here raced the fake's own delays on a slow CI runner.)
     let t = 0;
     const nm = fakeDown();
-    const wifi = new WifiControl({ nmcli: nm.nmcli, now: () => t });
+    let upStarted!: () => void;
+    const upRunning = new Promise<void>((r) => (upStarted = r));
+    let releaseUp!: () => void;
+    const upHeld = new Promise<void>((r) => (releaseUp = r));
+    const held: Nmcli = async (args, o) => {
+      if (args.includes("up")) { upStarted(); await upHeld; }
+      return nm.nmcli(args, o);
+    };
+    const wifi = new WifiControl({ nmcli: held, now: () => t });
     await wifi.watch();
     t = 130_000;
     const asking = wifi.watch();
-    await delay(12);
+    await upRunning;
     expect(await wifi.join("Example Home", "home-pass-123")).toMatchObject({ ok: false, reason: "busy" });
     expect(await wifi.status()).toMatchObject({ busy: true });
+    releaseUp();
     expect(await asking).toBe("asked");
 
     const joinNm = fakeNm();
-    let slowConnect = true;
+    let connectStarted!: () => void;
+    const connectRunning = new Promise<void>((r) => (connectStarted = r));
+    let releaseConnect!: () => void;
+    const connectHeld = new Promise<void>((r) => (releaseConnect = r));
+    let first = true;
     const slow: Nmcli = async (args, o) => {
-      if (args.includes("connect") && slowConnect) { slowConnect = false; await delay(40); }
+      if (args.includes("connect") && first) { first = false; connectStarted(); await connectHeld; }
       return joinNm.nmcli(args, o);
     };
     const w2 = new WifiControl({ nmcli: slow });
     await w2.scan();
     const joining = w2.join(NEW, PASSWORD);
-    await delay(15);
+    await connectRunning;
     expect(await w2.watch()).toBe("waiting");
+    releaseConnect();
     expect(await joining).toEqual({ ok: true, current: NEW });
   });
+
 });
