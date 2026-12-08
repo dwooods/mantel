@@ -57,6 +57,11 @@ export interface ViewerOptions {
   hideMs?: number;
   /** How long a window behind the wall may be silent (paused, finished) before it closes. Default 10 minutes. */
   quietMs?: number;
+  /**
+   * Longest a page held behind the wall for a timer's alarm (a recipe, David 2026-12-08) waits there for the wall to
+   * bring it back before it closes. Default 20 minutes (a done timer clears itself after 15).
+   */
+  holdMs?: number;
   /** Longest the music stays turned down for the chime, if the wall never asks it back up (a reload). Default 30 s. */
   duckMs?: number;
   /** The wall's video page (public/player.html) on the Pi server; default http://127.0.0.1:8787/player.html. */
@@ -78,8 +83,13 @@ export interface ViewerStatus {
   hidden: boolean;
   /** The Apps web app's place in the list when the window is one, so the wall can mark its tile; else null. */
   app: number | null;
-  /** A music app (src/apps.ts WebApp.music): the bar offers Back to wall. Video and links never go behind the wall. */
+  /** A music app (src/apps.ts WebApp.music): the bar offers Back to wall. Video never goes behind the wall. */
   music: boolean;
+  /**
+   * Hidden only while a timer's alarm is up (David, 2026-12-08: a recipe stays open behind the alarm and comes back
+   * after Stop). Not playing: the wall does not mark Apps as Playing for it.
+   */
+  held: boolean;
 }
 
 /** The Chromium arguments for the viewer window. Exported for tests: no flag that weakens the browser. */
@@ -130,7 +140,11 @@ export class Viewer {
   private app: number | null = null;
   /** The open app is a music app: only then may it play on behind the wall. */
   private musicApp = false;
+  /** A link's page (a recipe, a Google Doc), not a video: it may wait behind a timer's alarm. */
+  private page = false;
   private hidden = false;
+  /** Behind the wall for a timer's alarm (not playing): since when, or 0. */
+  private heldSince = 0;
   /** When the viewer was last heard making sound (or was hidden, or brought back). */
   private lastSound = 0;
   private probing = false;
@@ -154,7 +168,7 @@ export class Viewer {
 
   status(): ViewerStatus {
     const open = this.proc !== null;
-    return { open, host: open ? this.host : null, hidden: open && this.hidden, app: open ? this.app : null, music: open && this.musicApp };
+    return { open, host: open ? this.host : null, hidden: open && this.hidden, app: open ? this.app : null, music: open && this.musicApp, held: open && this.hidden && this.heldSince > 0 };
   }
 
   /** Opens a link in the viewer window. Refuses anything not on the allowlist. */
@@ -162,7 +176,10 @@ export class Viewer {
     const m = typeof link === "string" ? matchLink(link, this.opts.sites()) : null;
     const target = m ? viewerUrl(m.url, this.opts.playerPage) : null;
     if (!m || !target) return { ok: false, reason: "not_allowed" };
-    return this.launch(target, m.url.hostname.replace(/^www\./, ""));
+    const r = this.launch(target, m.url.hostname.replace(/^www\./, ""));
+    // A YouTube link opens in the wall's player page: a video, which never waits behind the wall.
+    if (r.ok) this.page = !target.startsWith(this.opts.playerPage ?? PLAYER_PAGE);
+    return r;
   }
 
   /**
@@ -197,6 +214,8 @@ export class Viewer {
     this.url = target;
     this.app = app;
     this.musicApp = app !== null && music;
+    this.page = false;
+    this.heldSince = 0;
     this.hidden = false;
     this.lastSound = 0;
     this.lastTouch = this.now();
@@ -220,6 +239,8 @@ export class Viewer {
     this.hidden = false;
     this.app = null;
     this.musicApp = false;
+    this.page = false;
+    this.heldSince = 0;
     this.url = null;
     if (this.quietTimer) { clearTimeout(this.quietTimer); this.quietTimer = null; }
     this.log(`viewer: closing (${why})`);
@@ -261,6 +282,7 @@ export class Viewer {
       return false;
     }
     this.hidden = false;
+    this.heldSince = 0;
     this.lastTouch = this.now();
     this.log("viewer: back over the wall");
     return true;
@@ -303,9 +325,11 @@ export class Viewer {
 
   /**
    * The wall is going elsewhere (the slideshow, a ring at the door, a timer): an app that is playing drops behind
-   * the wall and goes on playing; anything else closes, as before.
+   * the wall and goes on playing; anything else closes, as before. For a timer's alarm (`forTimer`, David
+   * 2026-12-08) a link's page (a recipe) is held behind the wall instead, for the wall to bring back after Stop;
+   * held, it closes after `holdMs` if the wall never does. A video still closes.
    */
-  async away(why: string): Promise<void> {
+  async away(why: string, forTimer = false): Promise<void> {
     const proc = this.proc;
     if (!proc) return;
     if (this.hidden) return;
@@ -313,7 +337,13 @@ export class Viewer {
       if (this.proc === proc && !this.hidden) await this.hideNow(proc, why);
       return;
     }
-    if (this.proc === proc) this.close(why);
+    if (this.proc !== proc) return;
+    if (forTimer && this.page && this.opts.music) {
+      await this.hideNow(proc, `${why}, held for the timer`);
+      if (this.proc === proc && this.hidden) this.heldSince = this.now();
+      return;
+    }
+    this.close(why);
   }
 
   /**
@@ -326,6 +356,11 @@ export class Viewer {
     if (!proc) return;
     const now = this.now();
     const idle = now - this.lastTouch;
+    if (this.hidden && this.heldSince > 0) {
+      // Held for a timer: no sound is expected, so only the hold's limit closes it.
+      if (now - this.heldSince >= (this.opts.holdMs ?? 20 * 60_000)) this.close("held too long behind the wall");
+      return;
+    }
     if (this.hidden) {
       await this.isPlaying(proc);
       if (this.proc === proc && this.hidden && this.now() - this.lastSound >= (this.opts.quietMs ?? 10 * 60_000)) this.close("silent behind the wall");

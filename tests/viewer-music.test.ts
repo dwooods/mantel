@@ -59,7 +59,7 @@ describe("an app playing with nobody touching drops behind the wall", () => {
     expect(m.viewer.status().hidden).toBe(false);
     m.advance(MIN);
     await m.viewer.tick();
-    expect(m.viewer.status()).toEqual({ open: true, host: "Spotify", hidden: true, app: 0, music: true });
+    expect(m.viewer.status()).toEqual({ open: true, host: "Spotify", hidden: true, app: 0, music: true, held: false });
     expect(m.moves).toEqual(["hide https://open.spotify.com/"]);
     expect(m.kills).toEqual([]);
   });
@@ -173,7 +173,7 @@ describe("the wall moving on (slideshow, a ring, a timer)", () => {
     const going = m.viewer.away("slideshow");
     m.viewer.close("Close tapped");
     await going;
-    expect(m.viewer.status()).toEqual({ open: false, host: null, hidden: false, app: null, music: false });
+    expect(m.viewer.status()).toEqual({ open: false, host: null, hidden: false, app: null, music: false, held: false });
     expect(m.moves).toEqual([]);
   });
 });
@@ -303,17 +303,106 @@ describe("the routes", () => {
     }
     expect(m.viewer.status().hidden).toBe(false);
     const away = await call(port, "/viewer/away", wall);
-    expect([away.status, JSON.parse(away.body)]).toEqual([200, { open: true, host: "Spotify", hidden: true, app: 0, music: true }]);
+    expect([away.status, JSON.parse(away.body)]).toEqual([200, { open: true, host: "Spotify", hidden: true, app: 0, music: true, held: false }]);
     const back = await call(port, "/viewer/show", wall);
     expect([back.status, JSON.parse(back.body).hidden]).toEqual([200, false]);
     m.sound.on = false;
     const backToWall = await call(port, "/viewer/back", wall);
-    expect([backToWall.status, JSON.parse(backToWall.body)]).toEqual([200, { open: true, host: "Spotify", hidden: true, app: 0, music: true }]);
+    expect([backToWall.status, JSON.parse(backToWall.body)]).toEqual([200, { open: true, host: "Spotify", hidden: true, app: 0, music: true, held: false }]);
     expect((await call(port, "/viewer/quiet?on=1", { host, origin: "https://evil.example" })).status).toBe(403);
     expect((await call(port, "/viewer/quiet?on=yes", wall)).status).toBe(400);
     expect(JSON.parse((await call(port, "/viewer/quiet?on=1", wall)).body)).toEqual({ quiet: true });
     expect(JSON.parse((await call(port, "/viewer/quiet?on=0", wall)).body)).toEqual({ quiet: false });
     expect(m.moves.slice(-2)).toEqual(["quiet 100 true", "quiet 100 false"]);
+  });
+});
+
+describe("a timer going off holds a recipe behind the wall (David, 2026-12-08: yes)", () => {
+  const PLAYER = "http://127.0.0.1:8787/player.html";
+  it("for a timer, a recipe drops behind the wall, held, not closed; Show brings it back as it was", async () => {
+    const m = make();
+    m.viewer.open("https://example.org/r");
+    await m.viewer.away("the wall moved on", true);
+    expect(m.viewer.status()).toEqual({ open: true, host: "example.org", hidden: true, app: null, music: false, held: true });
+    expect(m.moves).toEqual(["hide https://example.org/r"]);
+    expect(m.kills).toEqual([]);
+    expect(await m.viewer.unhide()).toBe(true);
+    expect(m.viewer.status()).toEqual({ open: true, host: "example.org", hidden: false, app: null, music: false, held: false });
+    expect(m.moves).toEqual(["hide https://example.org/r", "show https://example.org/r"]);
+  });
+
+  it("the slideshow or a ring still closes a recipe; a timer still closes a video app or a link's video", async () => {
+    const m = make();
+    m.viewer.open("https://example.org/r");
+    await m.viewer.away("slideshow");
+    expect(m.viewer.status().open).toBe(false);
+
+    const v = make();
+    v.viewer.openWeb(1);
+    await v.viewer.away("the wall moved on", true);
+    expect(v.viewer.status().open).toBe(false);
+    expect(v.moves).toEqual([]);
+  });
+
+  it("held, it is not killed for being silent; it closes only after 20 minutes if nobody brings it back", async () => {
+    const m = make();
+    m.viewer.open("https://example.org/r");
+    await m.viewer.away("the wall moved on", true);
+    m.advance(15 * MIN);
+    await m.viewer.tick();
+    expect(m.viewer.status()).toMatchObject({ open: true, hidden: true, held: true });
+    m.advance(5 * MIN);
+    await m.viewer.tick();
+    expect(m.viewer.status().open).toBe(false);
+  });
+
+  it("a recipe that will not drop behind the wall closes, as before; without the desktop's window moves it closes too", async () => {
+    const m = make({ hideOk: false });
+    m.viewer.open("https://example.org/r");
+    await m.viewer.away("the wall moved on", true);
+    expect(m.viewer.status().open).toBe(false);
+
+    const bare = new Viewer({ sites: () => [{ host: "example.org", kind: "recipe" as const }], profileDir: "/p", idleMs: 60 * MIN, spawn: () => new FakeProc(7), kill: () => undefined });
+    bare.open("https://example.org/r");
+    await bare.away("the wall moved on", true);
+    expect(bare.status().open).toBe(false);
+  });
+
+  it("a YouTube link (the wall's player page) is a video: a timer closes it", async () => {
+    const kills: number[] = [];
+    const moves: string[] = [];
+    const music: ViewerMusic = { playing: async () => false, hide: async (u) => { moves.push(u); return true; }, show: async () => true };
+    const v = new Viewer({ sites: () => [{ host: "youtube.com", kind: "video" as const }], profileDir: "/p", idleMs: 60 * MIN, music, playerPage: PLAYER, spawn: () => new FakeProc(9), kill: (pid) => { kills.push(pid); } });
+    expect(v.open("https://www.youtube.com/watch?v=dQw4w9WgXcQ")).toEqual({ ok: true });
+    await v.away("the wall moved on", true);
+    expect(v.status().open).toBe(false);
+    expect(moves).toEqual([]);
+  });
+
+  it("the route: /viewer/away?for=timer holds a recipe; plain /viewer/away closes one", async () => {
+    const service = new ScreenService({ screen: new StillScreen(), failSafeMs: 120_000 });
+    await service.start();
+    const m = make();
+    const server = createScreenServer(service, { origin: "http://127.0.0.1:8787", port: 0, viewer: m.viewer });
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+    const port = (server.address() as AddressInfo).port;
+    const post = (p: string) => new Promise<string>((resolve, reject) => {
+      const req = http.request({ host: "127.0.0.1", port, method: "POST", path: p, headers: { host: "127.0.0.1:0", origin: "http://127.0.0.1:8787" } }, (res) => {
+        let b = "";
+        res.on("data", (c) => (b += c));
+        res.on("end", () => resolve(b));
+      });
+      req.on("error", reject);
+      req.end();
+    });
+    try {
+      m.viewer.open("https://example.org/r");
+      expect(JSON.parse(await post("/viewer/away?for=timer"))).toMatchObject({ open: true, hidden: true, held: true });
+      expect(JSON.parse(await post("/viewer/show"))).toMatchObject({ open: true, hidden: false, held: false });
+      expect(JSON.parse(await post("/viewer/away"))).toMatchObject({ open: false });
+    } finally {
+      server.close();
+    }
   });
 });
 

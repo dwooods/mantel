@@ -2365,10 +2365,12 @@ function openTimers(name) {
 }
 
 function setTimers(next) {
+  const had = state.timers.done.length;
   state.timers = next;
   saveTimers();
   drawTimerRail();
   drawUpcoming();
+  if (had && !next.done.length) bringBackHeld();
 }
 
 function onTimer(d) {
@@ -2428,6 +2430,7 @@ function tickTimers() {
   const ended = settled.done.length > before;
   const gone = settled.done.length < before;
   if (ended || gone || settled.running.length !== state.timers.running.length) { state.timers = settled; saveTimers(); }
+  if (before && !settled.done.length) bringBackHeld();
   drawTimerRail();
   drawUpcoming();
   if (ended) { showTimerDone(); return; }
@@ -2454,7 +2457,8 @@ function showTimerDone() {
   const now = Date.now();
   if (!state.timerRing || now - state.timerRing.from >= R.TIMER_RING_MS) state.timerRing = { from: now + (state.mode === "panel" ? 0 : 2500), last: null };
   if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
-  if (viewerUp()) awayViewer();
+  // A recipe open over the wall waits behind it for the alarm and comes back after (bringBackHeld).
+  if (viewerUp()) awayViewer("/viewer/away?for=timer");
   state.lastInput = Date.now();
   if (state.mode !== "panel") { wakePanel(0, "calendar"); return; }
   drawAdd();
@@ -2800,8 +2804,8 @@ function drawViewer() {
   const span = apps && apps.querySelector("span");
   const label = R.railAppsLabel(state.viewer);
   if (span && span.textContent !== label) span.textContent = label;
-  if (apps) apps.classList.toggle("apps-playing", Boolean(state.viewer && state.viewer.hidden));
-  const playing = state.viewer && state.viewer.hidden ? state.viewer.app : null;
+  if (apps) apps.classList.toggle("apps-playing", label === "Playing");
+  const playing = state.viewer && state.viewer.hidden && !state.viewer.held ? state.viewer.app : null;
   const shown = document.querySelector("#pview [data-app-show]");
   const shownAt = shown ? Number(shown.dataset.appShow) : null;
   if (state.mode === "panel" && state.view === "apps" && !state.appsOpen && shownAt !== playing) draw();
@@ -2812,6 +2816,8 @@ function takeViewerStatus(v, j) {
   v.hidden = j.hidden === true;
   v.app = Number.isInteger(j.app) ? j.app : null;
   v.music = j.music === true;
+  // Held behind a timer's alarm (a recipe, David 2026-12-08): hidden, but not playing.
+  v.held = j.held === true;
   if (typeof j.host === "string") v.host = j.host;
 }
 
@@ -2832,10 +2838,25 @@ async function awayViewer(path = "/viewer/away") {
     const j = r.ok ? await r.json() : null;
     if (state.viewer !== v) return;
     if (!j || j.open !== true) viewerGone();
-    else { takeViewerStatus(v, j); drawViewer(); }
+    else {
+      takeViewerStatus(v, j);
+      drawViewer();
+      // Stop was tapped before the service answered: the page comes straight back.
+      if (v.held) bringBackHeld();
+    }
   } catch {
     if (state.viewer === v) viewerGone();
   }
+}
+
+/**
+ * The timer's alarm is over (Stop, +1 min, Restart, or it cleared itself): a page held behind the wall for it (a
+ * recipe, David 2026-12-08: "yes") comes back over the wall, as it was.
+ */
+function bringBackHeld() {
+  const v = state.viewer;
+  if (!v || !v.hidden || !v.held || state.timers.done.length || state.mode !== "panel") return;
+  void showViewer();
 }
 
 /** The playing app's tile: the screen service brings the window back over the wall. */
