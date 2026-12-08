@@ -20,14 +20,14 @@
     "measure": "bash scripts/measure-pi.sh"
   },
   "devDependencies": {
-    "@cloudflare/workers-types": "^5.20261128.1",
+    "@cloudflare/workers-types": "^5.20261203.1",
     "@types/node": "^22.20.7",
     "jsqr": "1.4.0",
     "miniflare": "4.20260730.0",
     "typescript": "^5.6.0",
     "vite": "^7.3.8",
     "vitest": "^5.1.2",
-    "wrangler": "^4.169.0"
+    "wrangler": "^4.171.0"
   },
   "dependencies": {
     "@davidwoods/skylight-mcp": "1.32.0"
