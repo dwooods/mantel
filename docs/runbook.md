@@ -550,6 +550,27 @@ These live in NetworkManager on the Pi, not in the repo, and a deploy does not t
   `ip route get` to a neighbour says `via` the router, and `journalctl | grep "conflict detected"` shows what removed it.
   Undo: delete `/etc/NetworkManager/conf.d/mantel.conf` and reboot.
 
+### Slow Wi-Fi: the throughput watchdog
+For the stall where the Pi stays on Wi-Fi and ping works but downloads crawl (README, "Throughput watchdog"). It is a
+root timer, separate from the server, and a deploy does not install or change it. Install or update it from the Mac,
+in the repo folder:
+```sh
+scp deploy/pi/mantel-wifi-throughput.sh deploy/pi/mantel-wifi-throughput.service deploy/pi/mantel-wifi-throughput.timer pi:/tmp/
+ssh -t pi 'sudo install -m 755 /tmp/mantel-wifi-throughput.sh /usr/local/sbin/mantel-wifi-throughput && sudo install -m 644 /tmp/mantel-wifi-throughput.service /tmp/mantel-wifi-throughput.timer /etc/systemd/system/ && sudo systemctl daemon-reload && sudo systemctl enable --now mantel-wifi-throughput.timer && rm /tmp/mantel-wifi-throughput.*'
+```
+- **Check it:** `ssh pi 'systemctl list-timers mantel-wifi-throughput.timer --no-pager; journalctl -u mantel-wifi-throughput --since today --no-pager | grep wifi-throughput'`.
+  A fast probe logs nothing; every slow probe and every action logs a `wifi-throughput:` line. Actions and their
+  times (which the daily caps count) are in `/var/lib/mantel-wifi-throughput/actions`.
+- **Only log, act on nothing:** `ssh -t pi "echo WT_MODE=watch | sudo tee /etc/mantel-wifi-throughput.env"`.
+  **Off:** the same with `WT_MODE=off`, or `ssh -t pi 'sudo systemctl disable --now mantel-wifi-throughput.timer'`.
+  Back to acting: `ssh -t pi 'sudo rm /etc/mantel-wifi-throughput.env'`. The file is read at each run; no restart.
+- **Other settings** go in the same file, one `NAME=value` a line: `WT_BYTES` (probe size), `WT_MAX_SECONDS`,
+  `WT_MAX_RELOADS`, `WT_MAX_REBOOTS` (a day each), `WT_IFACE` (watch only that device, such as a USB adapter's).
+- **Never reload the Wi-Fi driver over ssh by hand:** `modprobe -r` cuts the ssh session's own link before the reload
+  finishes and leaves the Pi off Wi-Fi until a power cycle (2026-12-08). The watchdog runs it inside its own service.
+- **With a USB adapter:** nothing to change; it probes whichever Wi-Fi device is connected and reloads that device's
+  driver. Turn it off as above if the adapter never stalls and the data is not wanted.
+
 ### Home control: set up (thermostats and lights)
 
 Once, after the change that adds it is deployed. Every key goes into the setup page, never a chat, a file or a
