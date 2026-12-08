@@ -122,6 +122,13 @@ describe("the viewer's window rule (deploy/pi/labwc-rc.xml)", () => {
     expect(viewerArgs("https://example.org/a", "/p")[0]).toBe("--app=https://example.org/a");
   });
 
+  it("leaves the viewer visible to wlrctl: skipTaskbar on chrome-* would drop its toplevel handle (seen on the Pi)", () => {
+    const viewerRule = rule.match(/<windowRule identifier="chrome-\*"[^>]*>/)?.[0] ?? "";
+    expect(viewerRule).not.toBe("");
+    expect(viewerRule).not.toMatch(/skipTaskbar/);
+    expect(rule).toMatch(/<windowRule identifier="chrome-account\.ring\.com__\*" skipTaskbar="yes">/);
+  });
+
   it("never catches the kiosk: it is a --kiosk window, not an app window", () => {
     expect(kiosk).toMatch(/chromium --kiosk/);
     expect(kiosk).not.toMatch(/--app[= ]/);

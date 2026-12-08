@@ -9,10 +9,15 @@
   flag, so the rule matches chrome-*. The kiosk runs in kiosk mode, not as an app window
   (deploy/pi/mantel-kiosk.sh), so it is a normal browser window and the rule never reaches it.
   tests/viewer.test.ts holds both facts. (An XML comment may not hold two hyphens in a row.)
+
+  No skipTaskbar on the viewer: in labwc it removes the window's foreign toplevel handle, and wlrctl (music behind
+  the wall, src/viewer-window.ts) can only find, minimise and restore a window that has one (seen on the Pi
+  2026-12-07: with skipTaskbar the Spotify window was invisible to wlrctl). The kiosk covers the panel, so the
+  taskbar entry is never seen. The Ring rule keeps skipTaskbar; labwc takes the first rule that sets a property.
 -->
 <labwc_config>
   <windowRules>
-    <windowRule identifier="chrome-*" serverDecoration="no" skipTaskbar="yes">
+    <windowRule identifier="chrome-*" serverDecoration="no">
       <action name="MoveTo" x="0" y="120" />
       <action name="ResizeTo" width="1920" height="960" />
       <action name="ToggleAlwaysOnTop" />
