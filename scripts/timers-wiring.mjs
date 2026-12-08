@@ -11,7 +11,9 @@
 //   5. a timer survives a reload, and one that ended while the page was away shows as done;
 //   6. the meal sheet's Timer opens a timer named after the meal;
 //   7. a timer that ends while an app is open over the wall sends it away (an app still playing stays behind the
-//      wall, the rail's Apps reading Playing) and "Timer done" shows (David, 2026-12-08: it pops back up).
+//      wall, the rail's Apps reading Playing) and "Timer done" shows (David, 2026-12-08: it pops back up);
+//   8. a recipe open when a timer ends waits behind the wall (Apps does not read Playing) and comes back after Stop,
+//      and after a done timer clears itself (David, 2026-12-08: yes).
 // Exit 0 only if every check holds.
 //
 // Not part of `npm test` (it needs jsdom). Run it after changing the timers or panel.mjs:
@@ -69,7 +71,9 @@ const reply = (body, status = 200) => ({ ok: status < 400, status, json: async (
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** Loads the page. `stored` is what localStorage holds before the page runs. */
-async function load(extra = {}, stored = null, skew0 = 0) {
+async function load(extra = {}, stored = null, skew0 = 0, recipe = false) {
+  // `recipe`: a recipe page is open in the viewer when the page loads (the screen service holds it for a timer).
+  const page = { hidden: false };
   const calls = [];
   const screen = { power: "off", wakes: 0 };
   let skew = skew0;
@@ -80,7 +84,13 @@ async function load(extra = {}, stored = null, skew0 = 0) {
       calls.push(`${init && init.method === "POST" ? "POST" : "GET"} ${u.slice("http://127.0.0.1:8788".length)}`);
       if (/\/screen\/on$/.test(u)) screen.power = "on";
       if (/\/screen\/off/.test(u)) screen.power = "off";
-      if (/\/viewer\/away$/.test(u)) return reply({ open: true, hidden: true, app: 0, host: "Spotify" });
+      if (recipe) {
+        if (/\/viewer\/away\?for=timer$/.test(u)) page.hidden = true;
+        else if (/\/viewer\/show$/.test(u)) page.hidden = false;
+        else if (/\/viewer\/away$/.test(u)) return reply({ open: false, host: null, hidden: false, app: null, music: false, held: false });
+        if (/\/viewer(\/|$|\?)/.test(u)) return reply({ open: true, host: "example.org", hidden: page.hidden, app: null, music: false, held: page.hidden });
+      }
+      if (/\/viewer\/away(\?|$)/.test(u)) return reply({ open: true, hidden: true, app: 0, host: "Spotify", music: true, held: false });
       return reply({ ...screen });
     }
     if (u.startsWith("/api/week")) return reply({ state: "ok", fetchedAt: new Date().toISOString(), data: WEEK });
@@ -264,13 +274,38 @@ const day = { sleep: { enabled: false, from: 1200, to: 420 } };
   await wait(300);
   check(!p.$("#viewerbar").hidden, "Spotify is open over the wall");
   await wait(3500);
-  check(p.calls.includes("POST /viewer/away"), "the timer ends: the wall sends the app away");
+  check(p.calls.includes("POST /viewer/away?for=timer"), "the timer ends: the wall sends the app away, saying it is for a timer");
   check(p.sheet().includes("Timer done"), `and "Timer done" shows (${p.sheet().slice(0, 40)})`);
   check(p.$("#viewerbar").hidden && p.$('#rail [data-view="apps"] span').textContent === "Playing", "the playing app stays behind the wall: the rail's Apps reads Playing");
   await p.tap('[data-timer="stop"]');
   check(p.sheet() === "", "Stop closes it");
   check(p.errors.length === 0, `no page errors (${p.errors.join("; ")})`);
   p.close();
+}
+
+// 8. A recipe open when a timer ends: held behind the wall, back over it after Stop (David, 2026-12-08: yes).
+{
+  const p = await load(day, (t) => JSON.stringify({ running: [{ id: "r1", minutes: 5, endsAt: t + 3000 }], done: [] }), 0, true);
+  await wait(400);
+  const bar = () => !p.$("#viewerbar").hidden;
+  check(bar(), "a recipe is open over the wall (its Close bar shows)");
+  await wait(3500);
+  check(p.calls.includes("POST /viewer/away?for=timer"), "the timer ends: the wall asks for the recipe to wait, for a timer");
+  check(p.sheet().includes("Timer done") && !bar(), "Timer done shows; the recipe's bar is gone");
+  check(p.$('#rail [data-view="apps"] span').textContent === "Apps", `a held recipe is not "Playing" (${p.$('#rail [data-view="apps"] span').textContent})`);
+  await p.tap('[data-timer="stop"]');
+  await wait(300);
+  check(p.calls.includes("POST /viewer/show") && bar(), "Stop brings the recipe back over the wall, its Close bar with it");
+  check(p.errors.length === 0, `no page errors (${p.errors.join("; ")})`);
+  p.close();
+  // Nobody stops it: the done timer clears itself after 15 minutes and the recipe comes back then.
+  const q = await load(day, (t) => JSON.stringify({ running: [{ id: "r2", minutes: 5, endsAt: t + 2000 }], done: [] }), 0, true);
+  await wait(3000);
+  check(q.sheet().includes("Timer done") && q.$("#viewerbar").hidden, "second run: Timer done shows, recipe held");
+  q.skip(16 * 60_000);
+  await wait(2500);
+  check(q.sheet() === "" && q.calls.includes("POST /viewer/show") && !q.$("#viewerbar").hidden, "the alert clears itself after 15 minutes and the recipe comes back");
+  q.close();
 }
 
 console.log(failures.length ? `timers-wiring: ${failures.length} check(s) failed` : "timers-wiring: every check holds");

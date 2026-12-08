@@ -4511,7 +4511,8 @@ export function cancelTimer(timers, id) {
  * is in sight from every screen; otherwise "Apps".
  */
 export function railAppsLabel(viewer) {
-  return viewer && viewer.hidden ? "Playing" : "Apps";
+  // A page held behind a timer's alarm (a recipe, 2026-12-08) is hidden but not playing.
+  return viewer && viewer.hidden && !viewer.held ? "Playing" : "Apps";
 }
 
 /**
