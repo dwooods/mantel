@@ -2326,14 +2326,12 @@ function showDing(ding) {
   dingSeen = ding.id;
   if (R.chimeOn(state.settings)) {
     // A dark monitor takes a moment to wake, and its speakers with it: chime once it is lit.
-    if (state.mode === "panel") playChime();
-    else setTimeout(playChime, 2500);
+    if (state.mode === "panel") doorChime();
+    else setTimeout(doorChime, 2500);
   }
   if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
-  // The viewer window would sit over it: send it away (an app still playing goes on behind the wall), and turn a
-  // music app down so the ring is heard (David, 2026-12-07); closeDing turns it back up.
+  // The viewer window would sit over it: send it away (a music app still playing goes on behind the wall).
   if (viewerUp()) awayViewer();
-  if (state.viewer && state.viewer.status === "open") quietViewer(true);
   state.ding = ding;
   state.lastInput = Date.now();
   if (state.mode !== "panel") {
@@ -2463,14 +2461,27 @@ function showTimerDone() {
   void syncScreen();
 }
 
-/** A music app's sound down for a ring at the door, or back up. The service turns it up by itself after 3 minutes. */
+/** A music app's sound down for the door chime, or back up to full. The service turns it up by itself if never asked. */
 function quietViewer(on) {
   fetch(SCREEN + "/viewer/quiet?on=" + (on ? "1" : "0"), { method: "POST", cache: "no-store" }).catch(() => undefined);
 }
 
+/** From asking the music down to the chime's first note: time for the service to turn it down. */
+const DUCK_LEAD_MS = 300;
+/**
+ * The door chime over music (David, 2026-12-08: "only lower the music for a brief second for the Ring chime to work,
+ * then go back playing the music at high volume"): a music app dips only while the chime sounds, then comes back up
+ * to full, while the ring stays on the wall. No music open: the chime plays at once, as before.
+ */
+function doorChime() {
+  if (!(state.viewer && state.viewer.status === "open")) { playChime(); return; }
+  quietViewer(true);
+  setTimeout(playChime, DUCK_LEAD_MS);
+  setTimeout(() => quietViewer(false), DUCK_LEAD_MS + R.chimeMs() + 200);
+}
+
 function closeDing() {
   state.ding = null;
-  if (state.viewer && state.viewer.status === "open") quietViewer(false);
   drawAdd();
 }
 

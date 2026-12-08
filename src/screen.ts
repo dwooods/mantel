@@ -458,7 +458,7 @@ export function createScreenServer(service: ScreenService, opts: ScreenServerOpt
         .catch(() => send(500, viewer.status()));
       return;
     }
-    // A ring at the door (David, 2026-12-07): a music app goes quiet while the ring is up (?on=1) and back after (?on=0).
+    // The door chime (David, 2026-12-08): a music app dips while the chime sounds (?on=1) and comes back to full (?on=0).
     if (url.pathname === "/viewer/quiet" && req.method === "POST") {
       req.resume();
       if (!viewer) return send(404);
