@@ -1804,7 +1804,7 @@ function draw() {
   }
   else if (state.view === "photos") view.innerHTML = photosHtml(ph || photosState());
   else if (state.view === "apps" && picks) { view.innerHTML = R.renderApps(picks, { page: state.appsPage, perPage: state.appsPer }); fitApps(); clearTheme(); }
-  else if (state.view === "apps") { view.innerHTML = R.renderAppsHome(state.apps); clearTheme(); }
+  else if (state.view === "apps") { view.innerHTML = R.renderAppsHome(state.apps, state.viewer && state.viewer.hidden ? state.viewer.app : null); clearTheme(); }
   else if (state.view === "house") {
     $("pbanner").innerHTML = R.houseBanner(house.read);
     view.innerHTML = R.renderHouse(house.read, house.pending, { tz: zone(), now: Date.now(), open: house.open });
@@ -1839,7 +1839,8 @@ function setMode(mode, fromId) {
   if (mode === "panel") stickOn(document.getElementById("todaynotes"));
   if (mode === "show") { stickOn($("notes")); stickOn($("notes-right")); }
   // The photos or a dark screen never sit under the viewer: leaving the panel closes it.
-  if (mode !== "panel" && state.viewer) closeViewer();
+  // An app still playing drops behind the wall instead (David, 2026-12-07); the screen service decides which.
+  if (mode !== "panel" && viewerUp()) awayViewer();
   // A photo touched on the Photos page shows the photo alone; the idle screensaver keeps its extras.
   document.body.classList.toggle("clean-show", R.cleanShow(mode, state.manualShow));
   if (!show) return;
@@ -1859,7 +1860,7 @@ function tick() {
   // While the viewer window is up the wall never sees a touch (they land in the other window), so it never
   // counts as left alone: the screen service closes the viewer after its own idle time instead.
   // A ring at the door stays up until Close or its own two minutes (pollDoorbell), whatever the idle time.
-  const idleLimitMs = state.viewer || state.ding || state.timers.done.length ? Infinity : state.settings.idleSeconds * 1000;
+  const idleLimitMs = viewerUp() || state.ding || state.timers.done.length ? Infinity : state.settings.idleSeconds * 1000;
   const next = R.nextMode({
     mode: state.mode, manualShow: state.manualShow, manualSleep: state.manualSleep, inWindow, wasInWindow: state.wasInWindow, idleMs, idleLimitMs,
     asleep: R.asleep(state.settings.sleep, now),
@@ -2026,6 +2027,7 @@ panel.addEventListener("click", (event) => {
   if (d.youtube !== undefined) { openPick(Number(d.youtube), d.youtube); return; }
   if (d.appsOpen !== undefined) { if (d.appsOpen === "youtube") { state.appsOpen = "youtube"; state.appsPage = 0; draw(); } return; }
   if (d.appsBack !== undefined) { state.appsOpen = null; draw(); return; }
+  if (d.appShow !== undefined) { void showViewer(); return; }
   if (d.app !== undefined) { openWebApp(Number(d.app), d.app); return; }
   if (d.photoDel && ID.test(d.photoDel)) { openGridDelete(d.photoDel); return; }
   if (d.photo && ID.test(d.photo)) { state.manualShow = true; setMode("show", d.photo); return; }
@@ -2327,8 +2329,8 @@ function showDing(ding) {
     else setTimeout(playChime, 2500);
   }
   if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
-  // The viewer window would sit over it: close it (as going dark does).
-  if (state.viewer) closeViewer();
+  // The viewer window would sit over it: send it away (an app still playing goes on behind the wall).
+  if (viewerUp()) awayViewer();
   state.ding = ding;
   state.lastInput = Date.now();
   if (state.mode !== "panel") {
@@ -2434,7 +2436,7 @@ function showTimerDone() {
   const now = Date.now();
   if (!state.timerRing || now - state.timerRing.from >= R.TIMER_RING_MS) state.timerRing = { from: now + (state.mode === "panel" ? 0 : 2500), last: null };
   if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
-  if (state.viewer) closeViewer();
+  if (viewerUp()) awayViewer();
   state.lastInput = Date.now();
   if (state.mode !== "panel") { wakePanel(0, "calendar"); return; }
   drawAdd();
@@ -2596,7 +2598,7 @@ document.addEventListener("keydown", (e) => {
     if (e.key === "ArrowRight") { e.preventDefault(); goWeek(1); return; }
   }
   // On Apps they turn the page too.
-  if (!state.viewer && state.mode === "panel" && state.view === "apps" && state.appsOpen && !e.ctrlKey && !e.metaKey && !e.altKey) {
+  if (!viewerUp() && state.mode === "panel" && state.view === "apps" && state.appsOpen && !e.ctrlKey && !e.metaKey && !e.altKey) {
     if (e.key === "Escape") { e.preventDefault(); state.appsOpen = null; draw(); return; }
     if (e.key === "ArrowLeft") { e.preventDefault(); goAppsPage(-1); return; }
     if (e.key === "ArrowRight") { e.preventDefault(); goAppsPage(1); return; }
@@ -2672,7 +2674,7 @@ async function checkBuild() {
   const now = await readBuild();
   if (loadedBuild === null) { loadedBuild = now; return; }
   // The viewer counts as busy: its touches never reach this page, and a reload under it lost the Close bar (2026-12-03).
-  const busy = Boolean(state.add || state.day || state.meal || state.usb || state.viewer) || Date.now() - state.lastInput < 30000;
+  const busy = Boolean(state.add || state.day || state.meal || state.usb || viewerUp()) || Date.now() - state.lastInput < 30000;
   if (R.shouldReload(loadedBuild, now, busy)) location.reload();
 }
 
@@ -2747,11 +2749,70 @@ async function openViewer(ask, host) {
   if (!ok) setTimeout(() => { if (state.viewer === v) { state.viewer = null; drawViewer(); } }, 5000);
 }
 
-/** The Close bar, or nothing. */
+/** The viewer window is over the wall (not closed, not playing on behind it). */
+function viewerUp() {
+  return Boolean(state.viewer && !state.viewer.hidden);
+}
+
+/** The Close bar, or nothing; and while an app plays behind the wall, the rail's Apps word and its tile. */
 function drawViewer() {
   const bar = $("viewerbar");
-  bar.innerHTML = R.renderViewerBar(state.viewer);
-  bar.hidden = !state.viewer;
+  bar.innerHTML = viewerUp() ? R.renderViewerBar(state.viewer) : "";
+  bar.hidden = !viewerUp();
+  const apps = document.querySelector('#rail button[data-view="apps"]');
+  const span = apps && apps.querySelector("span");
+  const label = R.railAppsLabel(state.viewer);
+  if (span && span.textContent !== label) span.textContent = label;
+  if (apps) apps.classList.toggle("apps-playing", Boolean(state.viewer && state.viewer.hidden));
+  const playing = state.viewer && state.viewer.hidden ? state.viewer.app : null;
+  const shown = document.querySelector("#pview [data-app-show]");
+  const shownAt = shown ? Number(shown.dataset.appShow) : null;
+  if (state.mode === "panel" && state.view === "apps" && !state.appsOpen && shownAt !== playing) draw();
+}
+
+/** What the screen service says about the window, kept on the wall's own record of it. */
+function takeViewerStatus(v, j) {
+  v.hidden = j.hidden === true;
+  v.app = Number.isInteger(j.app) ? j.app : null;
+  if (typeof j.host === "string") v.host = j.host;
+}
+
+/**
+ * The wall moves on (the slideshow, a ring, a timer): the screen service drops an app that is still playing behind
+ * the wall and closes anything else. The bar goes at once either way.
+ */
+async function awayViewer() {
+  const v = state.viewer;
+  if (!v || v.hidden) return;
+  if (v.status === "failed") { viewerGone(); return; }
+  v.hidden = true;
+  state.swallowUntil = Math.max(state.swallowUntil || 0, Date.now() + 500);
+  drawViewer();
+  try {
+    const r = await fetch(SCREEN + "/viewer/away", { method: "POST", cache: "no-store" });
+    const j = r.ok ? await r.json() : null;
+    if (state.viewer !== v) return;
+    if (!j || j.open !== true) viewerGone();
+    else { takeViewerStatus(v, j); drawViewer(); }
+  } catch {
+    if (state.viewer === v) viewerGone();
+  }
+}
+
+/** The playing app's tile: the screen service brings the window back over the wall. */
+async function showViewer() {
+  const v = state.viewer;
+  if (!v || !v.hidden) return;
+  try {
+    const r = await fetch(SCREEN + "/viewer/show", { method: "POST", cache: "no-store" });
+    const j = r.ok ? await r.json() : null;
+    if (state.viewer !== v) return;
+    if (!j || j.open !== true) { viewerGone(); return; }
+    takeViewerStatus(v, j);
+  } catch {
+    /* The service is down: the tile stays as it is. */
+  }
+  drawViewer();
 }
 
 /** The viewer is gone: the bar goes, and the next half second of taps is dropped, so a finger still down presses nothing under it. */
@@ -2779,7 +2840,8 @@ async function findOpenViewer() {
     const r = await fetch(SCREEN + "/viewer", { cache: "no-store" });
     const j = r.ok ? await r.json() : null;
     if (!j || j.open !== true || state.viewer) return;
-    state.viewer = { status: "open", host: typeof j.host === "string" ? j.host : null };
+    state.viewer = { status: "open", host: typeof j.host === "string" ? j.host : null, hidden: false, app: null };
+    takeViewerStatus(state.viewer, j);
     drawViewer();
   } catch {
     /* The service is down: there is no viewer to show. */
@@ -2793,7 +2855,16 @@ setInterval(async () => {
   try {
     const r = await fetch(SCREEN + "/viewer", { cache: "no-store" });
     const j = r.ok ? await r.json() : null;
-    if (state.viewer === v && j && j.open === false) viewerGone();
+    if (state.viewer !== v || !j) return;
+    if (j.open === false) { viewerGone(); return; }
+    // The service drops a playing app behind the wall on its own after a while with no touch.
+    const was = v.hidden;
+    takeViewerStatus(v, j);
+    if (v.hidden && !was) {
+      state.swallowUntil = Math.max(state.swallowUntil || 0, Date.now() + 500);
+      state.lastInput = Date.now();
+    }
+    if (v.hidden !== was) drawViewer();
   } catch {
     /* The service is down: the bar stays, and Close still clears it. */
   }

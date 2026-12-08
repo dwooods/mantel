@@ -440,6 +440,23 @@ export function createScreenServer(service: ScreenService, opts: ScreenServerOpt
       void opts.keyboard?.setVisible(false);
       return send(200, viewer.status());
     }
+    // Music behind the wall (David, 2026-12-07). The wall going to the slideshow, a ring or a timer sends the viewer
+    // away: an app that is playing drops behind the wall, anything else closes. A playing app's tile brings it back.
+    if ((url.pathname === "/viewer/away" || url.pathname === "/viewer/show") && req.method === "POST") {
+      req.resume();
+      if (!viewer) return send(404);
+      if (origin !== opts.origin) return send(403);
+      const away = url.pathname === "/viewer/away";
+      const done = away ? viewer.away("the wall moved on") : viewer.unhide();
+      void done
+        .then(() => {
+          // A keyboard a page brought up would stay over the wall.
+          if (away) void opts.keyboard?.setVisible(false);
+          send(200, viewer.status());
+        })
+        .catch(() => send(500, viewer.status()));
+      return;
+    }
     const act = /^\/screen\/(on|off)$/.exec(url.pathname);
     if (req.method === "POST" && act) {
       if (origin !== opts.origin) return send(403);

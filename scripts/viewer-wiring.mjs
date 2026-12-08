@@ -64,6 +64,9 @@ const opened = [];
 let closes = 0;
 let viewerOpen = false;
 let kbAsks = 0;
+// Music behind the wall (David, 2026-12-07): the service says the app went behind; its tile brings it back.
+let hidden = false;
+let shows = 0;
 const reply = (body, status = 200) => ({ ok: status < 400, status, json: async () => body });
 const fakeFetch = async (url, init = {}) => {
   const u = String(url);
@@ -77,7 +80,9 @@ const fakeFetch = async (url, init = {}) => {
   }
   if (u === "http://127.0.0.1:8788/viewer/close") { closes++; viewerOpen = false; return reply({ open: false, host: null }); }
   if (u.startsWith("http://127.0.0.1:8788/viewer/keyboard")) { kbAsks++; return reply({ visible: true }); }
-  if (u === "http://127.0.0.1:8788/viewer") return reply({ open: viewerOpen, host: viewerOpen ? "example.org" : null });
+  if (u === "http://127.0.0.1:8788/viewer/show") { shows++; hidden = false; return reply({ open: viewerOpen, host: "Spotify", hidden: false, app: 0 }); }
+  if (u === "http://127.0.0.1:8788/viewer") return reply(hidden ? { open: viewerOpen, host: "Spotify", hidden: viewerOpen, app: 0 } : { open: viewerOpen, host: viewerOpen ? "example.org" : null, hidden: false, app: null });
+  if (u.startsWith("/api/apps")) return reply({ youtube: [], web: [{ title: "Spotify", icon: "spotify" }] });
   if (u.startsWith("http://127.0.0.1:8788/screen")) return reply({ power: "on", wakes: 0 });
   if (u.startsWith("/api/links")) return reply({ sites: [{ host: "example.org", kind: "recipe" }] });
   if (u.startsWith("/api/meals/day")) return reply({ ok: false, reason: "unavailable" }, 503);
@@ -174,6 +179,36 @@ bar2.querySelector('[data-viewer="close"]').dispatchEvent(new dom2.window.MouseE
 await tick(60);
 check("...and its Close closes the viewer", !viewerOpen && bar2.hidden, `open ${viewerOpen}`);
 dom2.window.close();
+
+// An app playing behind the wall: no bar, the rail says Playing, and its tile on Apps brings it back.
+viewerOpen = true;
+hidden = true;
+const dom3 = new JSDOM(html, { url: "http://127.0.0.1:8787/", runScripts: "outside-only", pretendToBeVisual: true });
+dom3.window.fetch = fakeFetch;
+dom3.window.addEventListener("error", (e) => errors.push(e.message));
+dom3.window.eval(code);
+await tick(300);
+const d3 = dom3.window.document;
+const railApps = () => d3.querySelector('#rail button[data-view="apps"]');
+check("behind the wall: no Close bar over the wall", d3.querySelector("#viewerbar").hidden, d3.querySelector("#viewerbar").outerHTML);
+check("...and the rail's Apps reads Playing, in the accent", railApps().textContent.trim() === "Playing" && railApps().classList.contains("apps-playing"), railApps().outerHTML.slice(0, 80));
+railApps().dispatchEvent(new dom3.window.MouseEvent("click", { bubbles: true }));
+await tick(200);
+const tile = d3.querySelector("#pview [data-app-show]");
+check("...Apps marks the playing app's tile, which brings it back instead of opening it again", !!tile && tile.dataset.appShow === "0" && tile.textContent.includes("Playing") && !d3.querySelector("#pview [data-app]"), d3.querySelector("#pview") && d3.querySelector("#pview").innerHTML.slice(0, 200));
+const openedBefore = opened.length;
+tile.dispatchEvent(new dom3.window.MouseEvent("click", { bubbles: true }));
+await tick(100);
+check("...the tile asks the service to show it, and the Close bar is back", shows === 1 && opened.length === openedBefore && !d3.querySelector("#viewerbar").hidden && d3.querySelector("#viewerbar").textContent.includes("Showing Spotify"), `shows ${shows}`);
+check("...and the rail reads Apps again", railApps().textContent.trim() === "Apps" && !railApps().classList.contains("apps-playing"));
+// The service drops it behind the wall on its own: the next status check takes the bar away.
+hidden = true;
+await tick(3400);
+check("dropped behind the wall by the service: the bar goes at the next check", d3.querySelector("#viewerbar").hidden && railApps().textContent.trim() === "Playing");
+viewerOpen = false;
+await tick(3400);
+check("...and once it closes (silent), the rail reads Apps", railApps().textContent.trim() === "Apps");
+dom3.window.close();
 
 check("nothing threw", errors.length === 0, errors.join("; "));
 console.log(failed === 0 ? "viewer-wiring: all checks hold" : `viewer-wiring: ${failed} failed`);

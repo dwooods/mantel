@@ -77,7 +77,8 @@ const SHOTS = process.argv[2] || null;
 if (SHOTS) fs.mkdirSync(SHOTS, { recursive: true });
 
 const browser = await chromium.launch({ args: ["--no-proxy-server"] });
-let appsOverride = null; // a stand-in /api/apps answer, to draw more apps through the real screen
+let appsOverride = null;
+let viewerAnswer = { open: true, host: "YouTube" }; // what GET /viewer says // a stand-in /api/apps answer, to draw more apps through the real screen
 async function open() {
   const ctx = await browser.newContext({ viewport: { width: 1920, height: 1080 }, timezoneId: "America/Los_Angeles" });
   const p = await ctx.newPage();
@@ -87,7 +88,7 @@ async function open() {
     const json = (body, status = 200) => r.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
     if (u.port === "8788") {
       if (u.pathname === "/viewer/open") { const b = r.request().postData(); asked.push(b); return json({ open: true, host: JSON.parse(b).app === 0 ? "Plex" : "YouTube" }); }
-      if (u.pathname === "/viewer") return json({ open: true, host: "YouTube" });
+      if (u.pathname === "/viewer") return json(viewerAnswer);
       return r.fulfill({ status: 404, body: "" });
     }
     if (appsOverride && u.pathname === "/api/apps") return json(appsOverride);
@@ -188,7 +189,7 @@ try {
     check(a.back === true, `${size}: YouTube's picks have "‹ Apps"`);
     check(a.theme === "christmas" && !a.sceneOver, `${size}: YouTube picks keep the theme, no scene on a tile`);
     if (SHOTS) await p.screenshot({ path: path.join(SHOTS, `apps-${size}.png`) });
-    check(JSON.stringify(a.rail) === JSON.stringify(["Calendar", "Meals", "Weather", "Photos", "Apps", "Settings", "Sleep"]), `${size}: the rail reads ${a.rail.join(", ")}`);
+    check(JSON.stringify(a.rail) === JSON.stringify(["Calendar", "Meals", "Weather", "Photos", "Apps", "Timer", "Settings", "Sleep"]), `${size}: the rail reads ${a.rail.join(", ")}`);
     check(a.railFits, `${size}: the rail fits the screen`);
     check(a.railMinTap >= 48, `${size}: rail buttons are at least 48 px (${a.railMinTap})`);
     check(a.on === "Apps", `${size}: Apps is marked as the screen shown (${a.on})`);
@@ -236,6 +237,25 @@ try {
       check(m.names.length === n && m.iconSquare && m.launchFits && !m.nameCut && m.centred && m.rows === 2, `${size}: ${n} apps fit in 2 centred rows, no name cut (${m.iconMin} px icons)`);
       if (SHOTS) await p.screenshot({ path: path.join(SHOTS, `apps-home-${n}-${size}.png`) });
     }
+    // Music behind the wall (David, 2026-12-07): the playing app's tile says Playing, the rail's Apps too, and
+    // nothing moves or gets cut.
+    appsOverride = { youtube: [], web: ["Plex", "Prime Video", "YouTube", "YouTube TV", "Spotify", "Pandora"].map((title, i) => ({ title, icon: ["plex", "primevideo", "youtube", "youtubetv", "spotify", "pandora"][i] })) };
+    viewerAnswer = { open: true, host: "Spotify", hidden: true, app: 4 };
+    await p.reload();
+    await p.waitForTimeout(800);
+    await tap(p, '#rail button[data-view="apps"]');
+    await p.waitForFunction(() => document.querySelector("#pview [data-app-show]"), null, { timeout: 5000 }).catch(() => {});
+    const pl = await look(p);
+    const playing = await p.evaluate(() => {
+      const t = document.querySelector("#pview [data-app-show]");
+      const tag = t && t.querySelector(".app-playing-tag");
+      const r = t && t.getBoundingClientRect();
+      const rail = document.querySelector('#rail button[data-view="apps"]');
+      return { at: t ? t.dataset.appShow : null, tag: tag ? tag.textContent : null, inView: !!r && r.bottom <= innerHeight && r.right <= innerWidth, rail: rail.textContent.trim(), bar: document.querySelector("#viewerbar").hidden };
+    });
+    check(playing.at === "4" && playing.tag === "Playing" && playing.inView && playing.rail === "Playing" && playing.bar && pl.launchFits && !pl.nameCut, `${size}: Spotify playing behind the wall: its tile says Playing, the rail says Playing, no bar, all in view (${JSON.stringify(playing)})`);
+    if (SHOTS) await p.screenshot({ path: path.join(SHOTS, `apps-playing-${size}.png`) });
+    viewerAnswer = { open: true, host: "YouTube" };
     appsOverride = null;
     await ctx.close();
   }

@@ -46,7 +46,7 @@ describe("the viewer", () => {
     expect(spawned).toHaveLength(0);
     expect(viewer.open("https://www.example.org/sliders?x=1")).toEqual({ ok: true });
     expect(spawned.map((s) => s.url)).toEqual(["https://www.example.org/sliders?x=1"]);
-    expect(viewer.status()).toEqual({ open: true, host: "example.org" });
+    expect(viewer.status()).toEqual({ open: true, host: "example.org", hidden: false, app: null });
   });
 
   it("keeps one window: a new link closes the old one first", () => {
@@ -55,25 +55,25 @@ describe("the viewer", () => {
     viewer.open("https://video.example.net/watch?v=1");
     expect(spawned).toHaveLength(2);
     expect(kills).toEqual([[100, "SIGTERM"]]);
-    expect(viewer.status()).toEqual({ open: true, host: "video.example.net" });
+    expect(viewer.status()).toEqual({ open: true, host: "video.example.net", hidden: false, app: null });
     // The old window's exit arriving late must not clear the new one.
     spawned[0].proc.exit();
     expect(viewer.status().open).toBe(true);
     spawned[1].proc.exit();
-    expect(viewer.status()).toEqual({ open: false, host: null });
+    expect(viewer.status()).toEqual({ open: false, host: null, hidden: false, app: null });
   });
 
-  it("closes after the idle time with no touch, and a touch restarts the count", () => {
+  it("closes after the idle time with no touch, and a touch restarts the count", async () => {
     const { viewer, kills, advance } = make(60_000);
     viewer.open("https://example.org/a");
     advance(50_000);
-    viewer.tick();
+    await viewer.tick();
     viewer.touched();
     advance(50_000);
-    viewer.tick();
+    await viewer.tick();
     expect(kills).toEqual([]);
     advance(10_000);
-    viewer.tick();
+    await viewer.tick();
     expect(kills).toEqual([[100, "SIGTERM"]]);
     expect(viewer.status().open).toBe(false);
   });
@@ -120,6 +120,13 @@ describe("the viewer's window rule (deploy/pi/labwc-rc.xml)", () => {
   it("catches Chromium app windows, which is what the viewer opens", () => {
     expect(rule).toMatch(/<windowRule identifier="chrome-\*"/);
     expect(viewerArgs("https://example.org/a", "/p")[0]).toBe("--app=https://example.org/a");
+  });
+
+  it("leaves the viewer visible to wlrctl: skipTaskbar on chrome-* would drop its toplevel handle (seen on the Pi)", () => {
+    const viewerRule = rule.match(/<windowRule identifier="chrome-\*"[^>]*>/)?.[0] ?? "";
+    expect(viewerRule).not.toBe("");
+    expect(viewerRule).not.toMatch(/skipTaskbar/);
+    expect(rule).toMatch(/<windowRule identifier="chrome-account\.ring\.com__\*" skipTaskbar="yes">/);
   });
 
   it("never catches the kiosk: it is a --kiosk window, not an app window", () => {
@@ -191,8 +198,8 @@ describe("the viewer's routes on the screen service", () => {
 
     const opened = await call(port, "POST", "/viewer/open", wall, link);
     expect(opened.status).toBe(200);
-    expect(JSON.parse(opened.body)).toEqual({ open: true, host: "example.org" });
-    expect(JSON.parse((await call(port, "GET", "/viewer", { host })).body)).toEqual({ open: true, host: "example.org" });
+    expect(JSON.parse(opened.body)).toEqual({ open: true, host: "example.org", hidden: false, app: null });
+    expect(JSON.parse((await call(port, "GET", "/viewer", { host })).body)).toEqual({ open: true, host: "example.org", hidden: false, app: null });
 
     expect((await call(port, "POST", "/viewer/close", { host, origin: "https://evil.example" })).status).toBe(403);
     expect(kills).toEqual([]);

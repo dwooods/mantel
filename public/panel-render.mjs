@@ -1756,7 +1756,7 @@ function appIcon(key, title) {
  * /api/apps, or null while it is read. A web tile carries only its place; the screen service finds the address.
  * Titles are the household's text, escaped.
  */
-export function renderAppsHome(apps) {
+export function renderAppsHome(apps, playing = null) {
   if (apps === null) return `<div class="empty apps-empty">Reading the list...</div>`;
   const youtube = apps && Array.isArray(apps.youtube) ? apps.youtube : [];
   const web = apps && Array.isArray(apps.web) ? apps.web : [];
@@ -1767,6 +1767,8 @@ export function renderAppsHome(apps) {
   const tiles = web.map((w, i) => {
     const raw = w && typeof w.title === "string" ? w.title : "";
     const title = esc(raw);
+    // The app playing behind the wall (David, 2026-12-07): its tile brings the player back, marked "Playing".
+    if (playing === i) return `<button type="button" class="app-launch app-playing" data-app-show="${i}" aria-label="${title}, playing. Show it">${appIcon(w && w.icon, raw)}<span class="app-name">${title}</span><span class="app-playing-tag">Playing</span></button>`;
     return `<button type="button" class="app-launch" data-app="${i}" aria-label="${title}">${appIcon(w && w.icon, raw)}<span class="app-name">${title}</span></button>`;
   });
   // The picks tile goes where the Pi's file places it among the others (first when it says nothing).
@@ -4486,6 +4488,14 @@ export function cancelTimer(timers, id) {
 }
 
 /** The rail button's word: "Timer", or the soonest timer's time left while one runs. */
+/**
+ * The rail's Apps word: "Playing" while an app plays on behind the wall (David, 2026-12-07), so the way back to it
+ * is in sight from every screen; otherwise "Apps".
+ */
+export function railAppsLabel(viewer) {
+  return viewer && viewer.hidden ? "Playing" : "Apps";
+}
+
 export function railTimerLabel(timers, now) {
   const t = timers.running[0];
   return t ? clockLeft(timerLeftMs(t, now)) : "Timer";
