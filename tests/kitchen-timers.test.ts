@@ -228,3 +228,28 @@ describe("Timer is an Apps tile; the rail shows only a running countdown (David,
     expect(R.renderAppsHome({ youtube: [], web: four.web.slice(1) })).toContain("apps-few");
   });
 });
+
+describe("the floating timer (David, 2026-12-08: \"like a floating movable timer\")", () => {
+  const box = { w: 1920, h: 1080, fw: 300, fh: 60, railW: 160 };
+  it("starts at the bottom right, right of the rail; a saved place is kept as a share of the room, inside the panel", () => {
+    expect(R.timerFloatPlace(null, box)).toEqual({ x: 1920 - 300 - 8, y: 1080 - 60 - 8 });
+    expect(R.timerFloatPlace({ fx: 0, fy: 0 }, box)).toEqual({ x: 168, y: 8 });
+    expect(R.timerFloatPlace({ fx: 5, fy: -3 }, box)).toEqual({ x: 1612, y: 8 });
+    expect(R.timerFloatPlace({ fx: "x", fy: 0 }, box)).toEqual({ x: 1612, y: 1012 });
+  });
+  it("a spot it is dragged to is saved and comes back to the same spot; past an edge it stops at the edge", () => {
+    for (const [x, y] of [[700, 400], [168, 8], [1612, 1012]]) expect(R.timerFloatPlace(R.timerFloatSave(x, y, box), box)).toEqual({ x, y });
+    expect(R.timerFloatPlace(R.timerFloatSave(-500, 5000, box), box)).toEqual({ x: 168, y: 1012 });
+    // Larger text (a taller card) keeps it on screen in the same corner.
+    const saved = R.timerFloatSave(1612, 1012, box);
+    expect(R.timerFloatPlace(saved, { ...box, fh: 200, fw: 500 })).toEqual({ x: 1920 - 500 - 8, y: 1080 - 200 - 8 });
+  });
+  it("shows each running timer's time left and its name, escaped", () => {
+    const ts = R.settleTimers({ running: [t("a", 5, 4 * 60_000, "<b>Soup</b>"), t("b", 10, 9 * 60_000)], done: [] }, NOW);
+    const html = R.renderTimerFloat(ts, NOW) as string;
+    expect([...html.matchAll(/class="tf-left">([^<]*)</g)].map((m) => m[1])).toEqual(["4:00", "9:00"]);
+    expect(html).toContain("&lt;b&gt;Soup&lt;/b&gt;");
+    expect(html).not.toContain("<b>Soup");
+    expect(R.timerFloatLabel(ts, NOW)).toContain("4:00 left");
+  });
+});

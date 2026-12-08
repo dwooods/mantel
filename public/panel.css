@@ -841,6 +841,16 @@ body.clean-show #clock, body.clean-show #date, body.clean-show #weather, body.cl
    tabular figures so the rail does not jiggle each second. The sheet: running timers as rows (time left, name, +1 min,
    Cancel), then New timer (quick picks and a stepper) and Start. A timer that ends: a big sheet over everything. */
 #rail button.apps-playing { color: var(--accent); font-weight: 600; }
+/* The floating timer (David, 2026-12-08): a card over every screen while a timer runs, dragged like a note. Below
+   the sheets (z 3), above the screen. */
+#panel #timerfloat { position: absolute; z-index: 2; display: flex; align-items: center; gap: 0.7em; padding: 0.55em 1em 0.55em 0.8em; min-height: 48px; max-width: 26em; border: 0.15em solid var(--accent); border-radius: 0.9em; background: var(--card); color: var(--ink); font: inherit; text-align: left; box-shadow: 0 0.35em 1em rgba(0, 0, 0, 0.22); touch-action: none; cursor: grab; }
+#panel #timerfloat[hidden] { display: none; }
+#panel #timerfloat.dragging { box-shadow: 0 0.7em 1.6em rgba(0, 0, 0, 0.38); cursor: grabbing; }
+#panel #timerfloat .tf-icon svg { width: 2.2em; height: 2.2em; fill: none; stroke: var(--accent); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; display: block; }
+#panel #timerfloat .tf-rows { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: baseline; column-gap: 0.6em; row-gap: 0.1em; min-width: 0; }
+#panel #timerfloat .tf-row { display: contents; }
+#panel #timerfloat .tf-left { text-align: right; font-size: 2.1em; font-weight: 700; color: var(--accent); font-variant-numeric: tabular-nums; white-space: nowrap; }
+#panel #timerfloat .tf-name { font-size: 1.15em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 #rail button.timer-running { color: var(--accent); font-weight: 600; font-variant-numeric: tabular-nums; }
 .sheet.timer-sheet { width: min(56em, 96%); }
 .timer-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.6em; }
