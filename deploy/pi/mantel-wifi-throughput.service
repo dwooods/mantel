@@ -1,0 +1,23 @@
+# The throughput watchdog (deploy/pi/mantel-wifi-throughput.sh; docs/runbook.md, "Slow Wi-Fi: the throughput
+# watchdog"). Root, because it reloads the Wi-Fi driver and may reboot. Run by mantel-wifi-throughput.timer.
+# Settings below are the defaults; override them in /etc/mantel-wifi-throughput.env (WT_MODE=watch to only log,
+# WT_MODE=off to stop it), not here.
+[Unit]
+Description=Mantel Wi-Fi throughput watchdog (reload the driver, then reboot, when Wi-Fi stalls)
+After=NetworkManager.service
+
+[Service]
+Type=oneshot
+Environment=WT_MODE=act
+Environment=WT_BYTES=2000000
+Environment=WT_MAX_SECONDS=4
+Environment=WT_MAX_RELOADS=3
+Environment=WT_MAX_REBOOTS=1
+EnvironmentFile=-/etc/mantel-wifi-throughput.env
+ExecStart=/usr/local/sbin/mantel-wifi-throughput
+StateDirectory=mantel-wifi-throughput
+# A confirmed stall takes about 9 minutes of probes, then a reload, a rejoin and up to 3 more probes: under 20 minutes.
+TimeoutStartSec=25min
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=full

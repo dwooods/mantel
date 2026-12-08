@@ -311,6 +311,20 @@ new router or password, not first-time setup: the wall must already be on a netw
   `wifi: on Wi-Fi with no address for 2 minutes; asking to rejoin the network`. Why: the Pi's address expired exactly
   24 hours after boot although NetworkManager had logged two renewals; Wi-Fi stayed joined, so the disconnect check
   never fired and the wall sat off the network for 20 minutes until a power cycle.
+- **Throughput watchdog (2026-12-08):** a separate root timer (`deploy/pi/mantel-wifi-throughput.sh`, `.service`,
+  `.timer`; installed by hand, see docs/runbook.md, "Slow Wi-Fi: the throughput watchdog"), on whether or not
+  `MANTEL_WIFI` is. Every 15 minutes it downloads 2 MB from Cloudflare's speed test (about 190 MB a day); over 4 s, a
+  failed or a short download is slow. A slow probe is acted on only when ping to 1.1.1.1 still answers (else the internet
+  is down, not the chip) and 3 more probes 3 minutes apart are slow too: 9 minutes slow without a break, because
+  opening a video app at the wall collapsed downloads (2 MB in 21 to 30 s) for about 3 minutes and then they recovered
+  by themselves. Then it reloads the Wi-Fi device's driver (`modprobe -r` its holders such as `brcmfmac_cyw`, then the
+  driver, then loads both), waits up to 2 minutes for NetworkManager to rejoin and probes up to 3 times a minute apart;
+  still slow, or still off Wi-Fi, it reboots. Caps: 3 reloads and 1 reboot a
+  day (a reload that left the Pi off Wi-Fi may always reboot). It watches whichever Wi-Fi device is connected, so a USB
+  adapter is covered; `WT_MODE=watch` only logs, `WT_MODE=off` stops it. Why: the built-in chip stalled three times in
+  two days, mostly during long streaming in the Apps viewer, while still joined and answering ping, so the reconnect
+  watchdog never fired; a reboot fixed it each time. Whether a driver reload alone fixes the stall is not known yet:
+  the log will say.
 - **No duplicate-address check (2026-12-05):** `deploy/pi/networkmanager-mantel.conf` (installed by hand, see
   docs/runbook.md) turns off NetworkManager's IPv4 duplicate-address detection. It reported a conflict with no real
   device behind it and deleted the Pi's route for the home network, so replies to the Mac went through the router and

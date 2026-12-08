@@ -1,0 +1,12 @@
+# Every 15 minutes, starting 10 minutes after boot. One 2 MB download each time (about 190 MB a day), more only while
+# the Wi-Fi looks stalled.
+[Unit]
+Description=Check the wall's Wi-Fi throughput every 15 minutes
+
+[Timer]
+OnBootSec=10min
+OnUnitInactiveSec=15min
+RandomizedDelaySec=60
+
+[Install]
+WantedBy=timers.target
