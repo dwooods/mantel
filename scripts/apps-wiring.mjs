@@ -187,18 +187,20 @@ try {
     await tap(p, '[data-timer="start"]');
     await wait(1200);
     const run = await p.evaluate(() => {
-      const b = document.querySelector('#rail [data-timers="open"]');
+      const b = document.querySelector("#timerfloat");
       const tag = document.querySelector("#pview .app-timer .timer-tag");
       const rail = document.getElementById("rail");
-      return { shown: !!b && !b.hidden, label: b ? b.textContent.trim() : null, tag: tag ? tag.textContent : null,
-        fits: rail.scrollHeight <= rail.clientHeight + 1, tap: b ? Math.round(b.getBoundingClientRect().height) : 0 };
+      const r = b ? b.getBoundingClientRect() : null;
+      return { shown: !!b && !b.hidden, label: b ? b.querySelector(".tf-left").textContent : null, tag: tag ? tag.textContent : null,
+        fits: rail.scrollHeight <= rail.clientHeight + 1, tap: r ? Math.round(r.height) : 0,
+        inside: !!r && r.left >= rail.getBoundingClientRect().right && r.right <= innerWidth && r.bottom <= innerHeight && r.top >= 0 };
     });
     if (SHOTS) await p.screenshot({ path: path.join(SHOTS, `apps-timer-running-${size}.png`) });
-    check(run.shown && /^[45]:\d\d$/.test(run.label) && run.tag && run.tag.slice(0, 2) === run.label.slice(0, 2) && run.fits && run.tap >= 48, `${size}: a running timer: the rail shows ${run.label} and fits, the tile shows ${run.tag}`);
-    await tap(p, '#rail [data-timers="open"]');
+    check(run.shown && /^[45]:\d\d$/.test(run.label) && run.tag && run.tag.slice(0, 2) === run.label.slice(0, 2) && run.fits && run.tap >= 48 && run.inside, `${size}: a running timer floats on screen, right of the rail (${run.label}), the tile shows ${run.tag}`);
+    await tap(p, "#timerfloat");
     await tap(p, '[data-timer="cancel"]');
     await tap(p, '[data-timer="close"]');
-    check(await p.evaluate(() => document.querySelector('#rail [data-timers="open"]').hidden), `${size}: Cancel: the rail's timer goes`);
+    check(await p.evaluate(() => document.querySelector("#timerfloat").hidden), `${size}: Cancel: the floating timer goes`);
     await p.click('[data-app="0"]'); await wait(800);
     check(asked.at(-1) === JSON.stringify({ app: 0 }) && (await look(p)).bar === "Showing Plex", `${size}: Plex's tile asks for {app: 0}; the Close bar names Plex (${asked.at(-1)})`);
     await p.click('[data-viewer="close"]'); await wait(900);

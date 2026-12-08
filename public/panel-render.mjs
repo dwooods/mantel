@@ -4533,6 +4533,45 @@ export function railTimerLabel(timers, now) {
   return t ? clockLeft(timerLeftMs(t, now)) : "Timer";
 }
 
+/**
+ * The floating timer (David, 2026-12-08: "make the timer movable like you did notes", "like a floating movable
+ * timer"): the running timers, soonest first, each its time left and name, on a card that floats over every screen
+ * and can be dragged anywhere. A tap opens the Timers sheet. Names are family text (a meal's title), escaped.
+ */
+export function renderTimerFloat(timers, now) {
+  const rows = timers.running.map((t) => `<span class="tf-row"><span class="tf-left">${clockLeft(timerLeftMs(t, now))}</span><span class="tf-name">${timerName(t)}</span></span>`);
+  return `<span class="tf-icon" aria-hidden="true">${TIMER_ICON}</span><span class="tf-rows">${rows.join("")}</span>`;
+}
+
+/** The floating timer's words for a screen reader: each timer's time left and name. */
+export function timerFloatLabel(timers, now) {
+  return `Timers: ${timers.running.map((t) => `${clockLeft(timerLeftMs(t, now))} left, ${timerName(t)}`).join("; ")}. Tap to open, drag to move.`;
+}
+
+/**
+ * Where the floating timer sits, in the panel's pixels: a saved place ({fx, fy}, fractions of the room it can move
+ * in, so a text size change or a resize keeps it in the same corner), else the bottom right. Always inside the
+ * panel, right of the rail.
+ */
+export function timerFloatPlace(saved, box) {
+  const minX = box.railW + 8;
+  const maxX = Math.max(minX, box.w - box.fw - 8);
+  const maxY = Math.max(8, box.h - box.fh - 8);
+  const ok = saved && Number.isFinite(saved.fx) && Number.isFinite(saved.fy);
+  const fx = ok ? Math.min(Math.max(saved.fx, 0), 1) : 1;
+  const fy = ok ? Math.min(Math.max(saved.fy, 0), 1) : 1;
+  return { x: Math.round(minX + fx * (maxX - minX)), y: Math.round(8 + fy * (maxY - 8)) };
+}
+
+/** The saved place for a spot the timer was dragged to: the inverse of timerFloatPlace. */
+export function timerFloatSave(x, y, box) {
+  const minX = box.railW + 8;
+  const maxX = Math.max(minX, box.w - box.fw - 8);
+  const maxY = Math.max(8, box.h - box.fh - 8);
+  const f = (v, lo, hi) => (hi > lo ? Math.min(Math.max((v - lo) / (hi - lo), 0), 1) : 0);
+  return { fx: f(x, minX, maxX), fy: f(y, 8, maxY) };
+}
+
 /** The Timers sheet: the running timers, then a new one (quick picks, a stepper) and Start. */
 export function renderTimersSheet(timers, pick, now, name) {
   const head = `<header class="sheet-head"><h2>Timers</h2><button type="button" class="btn" data-timer="close">Close</button></header>`;

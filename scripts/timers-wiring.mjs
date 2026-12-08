@@ -2,8 +2,9 @@
 // Are the kitchen timers wired right on the real page (David, 2026-12-07)? Bundles public/panel.mjs (with the real
 // panel-render.mjs) and runs it in jsdom against the real public/index.html, with /api/* and the screen service
 // (127.0.0.1:8788) answered by fakes. Checks:
-//   1. no timer: no Timer in the rail; Apps' Timer tile opens the sheet; Start saves the timer, and the rail and the
-//      tile show its countdown; the rail's countdown opens the sheet too; +5 and Restart work; Cancel hides the rail's;
+//   1. no timer: no Timer in the rail and no floating timer; Apps' Timer tile opens the sheet; Start saves the timer,
+//      and the floating timer and the tile show its countdown; a tap on the floating timer opens the sheet (and it
+//      hides while the sheet is up); +5 and Restart work; Cancel hides it;
 //   2. a timer that ends at night lights the dark wall (asks the screen on) and shows "Timer done" over everything;
 //   3. it beeps (fake Web Audio), goes quiet after two minutes while the alert stays; past the idle time the alert stays;
 //      Stop clears it and the wall goes dark again; Timer sound Off plays nothing; Stop stops the beeps;
@@ -142,8 +143,9 @@ const day = { sleep: { enabled: false, from: 1200, to: 420 } };
 {
   const p = await load(day);
   await p.tap('#rail [data-view="calendar"]');
-  const railTimer = () => p.$('#rail [data-timers="open"]');
-  check(railTimer() && railTimer().hidden, "no timer running: no Timer in the rail");
+  const railTimer = () => p.$("#timerfloat");
+  check(!p.$('#rail [data-timers="open"]'), "the rail has no Timer at all");
+  check(railTimer() && railTimer().hidden, "no timer running: no floating timer");
   await p.tap('#rail [data-view="apps"]');
   await wait(300);
   const tile = () => p.$("#pview .app-timer");
@@ -155,14 +157,14 @@ const day = { sleep: { enabled: false, from: 1200, to: 420 } };
   const s = p.stored();
   check(s && s.running.length === 1 && s.running[0].minutes === 5, `Start saves a 5 minute timer (${JSON.stringify(s)})`);
   await wait(1200);
-  check(!railTimer().hidden, "a timer runs: the rail shows it");
-  const label = railTimer().querySelector("span").textContent;
-  check(/^[45]:\d\d$/.test(label), `the rail shows the countdown (${label})`);
-  check(railTimer().classList.contains("timer-running"), "the rail button is marked running");
+  check(!railTimer().hidden, "a timer runs: the floating timer shows");
+  const label = railTimer().querySelector(".tf-left").textContent;
+  check(/^[45]:\d\d$/.test(label) && railTimer().textContent.includes("5 min timer"), `it shows the countdown and the timer's name (${railTimer().textContent})`);
   const tag = tile() && tile().querySelector(".timer-tag");
-  check(Boolean(tag) && tag.textContent === railTimer().querySelector("span").textContent, `the tile shows the same countdown (${tag && tag.textContent})`);
-  await p.tap('#rail [data-timers="open"]');
-  check(p.sheet().includes("New timer"), "the rail's countdown opens the sheet");
+  check(Boolean(tag) && tag.textContent === label, `the tile shows the same countdown (${tag && tag.textContent})`);
+  await p.tap("#timerfloat");
+  check(p.sheet().includes("New timer"), "a tap on the floating timer opens the sheet");
+  check(railTimer().hidden, "the floating timer hides while the sheet is up");
   const end0 = p.stored().running[0].endsAt;
   await p.tap('[data-timer="more"][data-extra="5"]');
   check(p.stored().running[0].endsAt === end0 + 5 * 60_000, "+5 adds five minutes");
@@ -172,7 +174,7 @@ const day = { sleep: { enabled: false, from: 1200, to: 420 } };
   await p.tap('[data-timer="cancel"]');
   await p.tap('[data-timer="close"]');
   await wait(1200);
-  check(railTimer().hidden, "Cancel: the rail's timer goes");
+  check(railTimer().hidden, "Cancel: the floating timer goes");
   check(Boolean(tile()) && !tile().querySelector(".timer-tag"), "and the tile's countdown goes");
   check(p.errors.length === 0, `no page errors (${p.errors.join("; ")})`);
   p.close();

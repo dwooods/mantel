@@ -1941,7 +1941,7 @@ panel.addEventListener("click", (event) => {
   if (state.ding) { if (t && panel.contains(t) && t.dataset.ding === "close") closeDing(); return; }
   // A timer that has ended sits over everything else (below a ring) and takes every tap: Stop, or +1 min.
   if (state.timers.done.length) { if (t && panel.contains(t)) onTimer(t.dataset); return; }
-  // The Apps screen's Timer tile, or the rail's countdown while one runs, opens the Timers sheet over whatever sheet is not open.
+  // The Apps screen's Timer tile, or the floating timer while one runs, opens the Timers sheet over whatever sheet is not open.
   if (t && t.dataset.timers === "open" && !state.wifi && !state.home && !state.phone && !state.usb && !state.photosAdd && !state.gridDelete && !state.add && !state.day && !state.meal) { openTimers(); return; }
   // The Timers sheet takes every tap while it is open.
   if (state.timerSheet) { if (t && panel.contains(t)) onTimer(t.dataset); return; }
@@ -2394,22 +2394,84 @@ function onTimer(d) {
 }
 
 /**
- * The rail's Timer: shown only while a timer runs (David, 2026-12-08: the Timer itself is an Apps tile now), with the
- * soonest timer's time left; marked as on while the sheet is open. The Apps tile's countdown goes with it.
+ * A running timer floats over the wall (David, 2026-12-08: "like a floating movable timer"), in place of the rail's
+ * countdown: shown while one runs, except while the Timers sheet or "Timer done" is up. The Apps tile's countdown
+ * goes with it.
  */
 function drawTimerRail() {
-  const b = document.querySelector("#rail button[data-timers]");
-  if (b) {
-    const label = R.railTimerLabel(state.timers, Date.now());
-    const span = b.querySelector("span");
-    if (span && span.textContent !== label) span.textContent = label;
-    b.classList.toggle("on", Boolean(state.timerSheet));
-    b.classList.toggle("timer-running", state.timers.running.length > 0);
-    const hide = !R.railTimerShown(state.timers);
-    if (b.hidden !== hide) { b.hidden = hide; fitRail(); }
-  }
+  drawTimerFloat();
   drawTimerTile();
 }
+
+// Where the floating timer was dragged to, kept in the page's storage so a reload keeps it (as the timers are kept).
+const TIMER_FLOAT_KEY = "mantel.timerFloat";
+let timerFloatAt = null;
+try { timerFloatAt = JSON.parse(localStorage.getItem(TIMER_FLOAT_KEY) || "null"); } catch { timerFloatAt = null; }
+let floatDrag = null;
+
+function timerFloatBox(f) {
+  const panelEl = $("panel");
+  const rail = $("rail");
+  return { w: panelEl.clientWidth, h: panelEl.clientHeight, fw: f.offsetWidth, fh: f.offsetHeight, railW: rail ? rail.offsetWidth : 0 };
+}
+
+function drawTimerFloat() {
+  const f = $("timerfloat");
+  if (!f) return;
+  const show = R.railTimerShown(state.timers) && !state.timerSheet && !state.timers.done.length;
+  if (!show) { if (!f.hidden) f.hidden = true; return; }
+  const now = Date.now();
+  // Only the numbers change each second; the card is redrawn when the timers themselves change, so a finger
+  // dragging it is never redrawn from under it.
+  const key = state.timers.running.map((t) => t.id).join(",");
+  if (f.dataset.key !== key || f.hidden) {
+    f.innerHTML = R.renderTimerFloat(state.timers, now);
+    f.dataset.key = key;
+    f.hidden = false;
+  } else {
+    const cells = f.querySelectorAll(".tf-left");
+    state.timers.running.forEach((t, i) => { const c = cells[i]; const v = R.clockLeft(R.timerLeftMs(t, now)); if (c && c.textContent !== v) c.textContent = v; });
+  }
+  f.setAttribute("aria-label", R.timerFloatLabel(state.timers, now));
+  if (floatDrag && floatDrag.moved) return;
+  const at = R.timerFloatPlace(timerFloatAt, timerFloatBox(f));
+  f.style.left = `${at.x}px`;
+  f.style.top = `${at.y}px`;
+}
+
+// Drag it anywhere, as the notes drag (a touch, or a mouse over Pi Connect). A small move is still a tap, which opens
+// the Timers sheet; a real drag swallows the click it ends with.
+$("timerfloat")?.addEventListener("pointerdown", (e) => {
+  if (!e.isPrimary) return;
+  const f = e.currentTarget;
+  floatDrag = { x0: e.clientX, y0: e.clientY, left: parseFloat(f.style.left) || 0, top: parseFloat(f.style.top) || 0, moved: false };
+});
+document.addEventListener("pointermove", (e) => {
+  if (!floatDrag) return;
+  const dx = e.clientX - floatDrag.x0;
+  const dy = e.clientY - floatDrag.y0;
+  if (!floatDrag.moved && Math.hypot(dx, dy) < 8) return;
+  floatDrag.moved = true;
+  const f = $("timerfloat");
+  f.classList.add("dragging");
+  const box = timerFloatBox(f);
+  const spot = R.timerFloatPlace(R.timerFloatSave(floatDrag.left + dx, floatDrag.top + dy, box), box);
+  f.style.left = `${spot.x}px`;
+  f.style.top = `${spot.y}px`;
+});
+function endFloatDrag() {
+  if (!floatDrag) return;
+  const f = $("timerfloat");
+  if (floatDrag.moved) {
+    state.swallowUntil = Date.now() + 400;
+    timerFloatAt = R.timerFloatSave(parseFloat(f.style.left) || 0, parseFloat(f.style.top) || 0, timerFloatBox(f));
+    try { localStorage.setItem(TIMER_FLOAT_KEY, JSON.stringify(timerFloatAt)); } catch { /* storage off: it stays put until a reload */ }
+  }
+  f.classList.remove("dragging");
+  floatDrag = null;
+}
+document.addEventListener("pointerup", endFloatDrag);
+document.addEventListener("pointercancel", endFloatDrag);
 
 /** The Apps screen's Timer tile: only its countdown changes each second, so a finger on it is never redrawn from under it. */
 function drawTimerTile() {
