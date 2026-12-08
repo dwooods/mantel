@@ -442,12 +442,13 @@ export function createScreenServer(service: ScreenService, opts: ScreenServerOpt
     }
     // Music behind the wall (David, 2026-12-07). The wall going to the slideshow, a ring or a timer sends the viewer
     // away: an app that is playing drops behind the wall, anything else closes. A playing app's tile brings it back.
-    if ((url.pathname === "/viewer/away" || url.pathname === "/viewer/show") && req.method === "POST") {
+    // Back to wall (David, 2026-12-07): a music app's bar button sends it behind the wall at once.
+    if ((url.pathname === "/viewer/away" || url.pathname === "/viewer/show" || url.pathname === "/viewer/back") && req.method === "POST") {
       req.resume();
       if (!viewer) return send(404);
       if (origin !== opts.origin) return send(403);
-      const away = url.pathname === "/viewer/away";
-      const done = away ? viewer.away("the wall moved on") : viewer.unhide();
+      const away = url.pathname !== "/viewer/show";
+      const done = url.pathname === "/viewer/away" ? viewer.away("the wall moved on") : away ? viewer.backToWall() : viewer.unhide();
       void done
         .then(() => {
           // A keyboard a page brought up would stay over the wall.

@@ -1929,6 +1929,7 @@ panel.addEventListener("click", (event) => {
   if (Date.now() < state.swallowUntil) return;
   // The viewer's Close bar sits over everything and takes its taps first.
   if (event.target.closest("[data-viewer=close]")) { closeViewer(); return; }
+  if (event.target.closest("[data-viewer=back]")) { void awayViewer("/viewer/back"); return; }
   // A text's Dismiss, in the row under the header, works whatever screen is open.
   const dismiss = event.target.closest("[data-note-dismiss]");
   if (dismiss && !state.weekPick) { void dismissNote(dismiss.dataset.noteDismiss); return; }
@@ -2774,14 +2775,16 @@ function drawViewer() {
 function takeViewerStatus(v, j) {
   v.hidden = j.hidden === true;
   v.app = Number.isInteger(j.app) ? j.app : null;
+  v.music = j.music === true;
   if (typeof j.host === "string") v.host = j.host;
 }
 
 /**
- * The wall moves on (the slideshow, a ring, a timer): the screen service drops an app that is still playing behind
- * the wall and closes anything else. The bar goes at once either way.
+ * The wall moves on (the slideshow, a ring, a timer): the screen service drops a music app that is still playing
+ * behind the wall and closes anything else. Back to wall (`/viewer/back`) drops a music app behind the wall even
+ * when paused. The bar goes at once either way.
  */
-async function awayViewer() {
+async function awayViewer(path = "/viewer/away") {
   const v = state.viewer;
   if (!v || v.hidden) return;
   if (v.status === "failed") { viewerGone(); return; }
@@ -2789,7 +2792,7 @@ async function awayViewer() {
   state.swallowUntil = Math.max(state.swallowUntil || 0, Date.now() + 500);
   drawViewer();
   try {
-    const r = await fetch(SCREEN + "/viewer/away", { method: "POST", cache: "no-store" });
+    const r = await fetch(SCREEN + path, { method: "POST", cache: "no-store" });
     const j = r.ok ? await r.json() : null;
     if (state.viewer !== v) return;
     if (!j || j.open !== true) viewerGone();

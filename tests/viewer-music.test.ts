@@ -19,7 +19,10 @@ class FakeProc implements ViewerProcess {
 
 const delay = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const MIN = 60_000;
-const WEB = [{ title: "Spotify", url: "https://open.spotify.com/", hosts: ["spotify.com"] }];
+const WEB = [
+  { title: "Spotify", url: "https://open.spotify.com/", hosts: ["spotify.com"], music: true as const },
+  { title: "Plex", url: "https://app.plex.tv/desktop/", hosts: ["plex.tv"] },
+];
 
 function make({ idleMs = 60 * MIN, hideOk = true, showOk = true } = {}) {
   let now = 1_000_000;
@@ -54,7 +57,7 @@ describe("an app playing with nobody touching drops behind the wall", () => {
     expect(m.viewer.status().hidden).toBe(false);
     m.advance(MIN);
     await m.viewer.tick();
-    expect(m.viewer.status()).toEqual({ open: true, host: "Spotify", hidden: true, app: 0 });
+    expect(m.viewer.status()).toEqual({ open: true, host: "Spotify", hidden: true, app: 0, music: true });
     expect(m.moves).toEqual(["hide https://open.spotify.com/"]);
     expect(m.kills).toEqual([]);
   });
@@ -168,7 +171,7 @@ describe("the wall moving on (slideshow, a ring, a timer)", () => {
     const going = m.viewer.away("slideshow");
     m.viewer.close("Close tapped");
     await going;
-    expect(m.viewer.status()).toEqual({ open: false, host: null, hidden: false, app: null });
+    expect(m.viewer.status()).toEqual({ open: false, host: null, hidden: false, app: null, music: false });
     expect(m.moves).toEqual([]);
   });
 });
@@ -178,6 +181,55 @@ class StillScreen implements ScreenSwitch {
   async read(): Promise<Power> { return this.actual; }
   async set(t: Target): Promise<void> { this.actual = t; }
 }
+
+describe("music apps only (David, 2026-12-07: a film on Plex, Prime, YouTube or YouTube TV must not play on behind the wall)", () => {
+  it("a video app playing with nobody touching never hides: it stays up, then closes at the idle time", async () => {
+    const m = make({ idleMs: 30 * MIN });
+    m.viewer.openWeb(1);
+    expect(m.viewer.status()).toMatchObject({ open: true, host: "Plex", music: false });
+    m.advance(10 * MIN);
+    await m.viewer.tick();
+    expect(m.viewer.status()).toMatchObject({ open: true, hidden: false });
+    m.advance(20 * MIN);
+    await m.viewer.tick();
+    expect(m.viewer.status().open).toBe(false);
+    expect(m.moves).toEqual([]);
+  });
+
+  it("the wall moving on (slideshow, ring, timer) closes a video app even while it plays", async () => {
+    const m = make();
+    m.viewer.openWeb(1);
+    await m.viewer.away("the wall moved on");
+    expect(m.viewer.status().open).toBe(false);
+    expect(m.moves).toEqual([]);
+  });
+
+  it("Back to wall hides a music app at once, even paused, and refuses a video app or a link", async () => {
+    const m = make();
+    m.sound.on = false;
+    m.viewer.openWeb(0);
+    expect(await m.viewer.backToWall()).toBe(true);
+    expect(m.viewer.status()).toMatchObject({ open: true, hidden: true, app: 0, music: true });
+    // Paused behind the wall: it closes after the quiet time, as any music behind the wall.
+    m.advance(10 * MIN);
+    await m.viewer.tick();
+    expect(m.viewer.status().open).toBe(false);
+    m.viewer.openWeb(1);
+    expect(await m.viewer.backToWall()).toBe(false);
+    expect(m.viewer.status()).toMatchObject({ open: true, hidden: false });
+    m.viewer.open("https://example.org/r");
+    expect(await m.viewer.backToWall()).toBe(false);
+    expect(m.viewer.status()).toMatchObject({ open: true, hidden: false, music: false });
+    expect(m.moves).toEqual(["hide https://open.spotify.com/"]);
+  });
+
+  it("Back to wall on a window that will not move closes it rather than leave it over the wall", async () => {
+    const m = make({ hideOk: false });
+    m.viewer.openWeb(0);
+    expect(await m.viewer.backToWall()).toBe(false);
+    expect(m.viewer.status().open).toBe(false);
+  });
+});
 
 describe("the routes", () => {
   const servers: http.Server[] = [];
@@ -204,15 +256,18 @@ describe("the routes", () => {
     servers.push(server);
     const port = (server.address() as AddressInfo).port;
     m.viewer.openWeb(0);
-    for (const p of ["/viewer/away", "/viewer/show"]) {
+    for (const p of ["/viewer/away", "/viewer/show", "/viewer/back"]) {
       expect((await call(port, p, { host, origin: "https://evil.example" })).status).toBe(403);
       expect((await call(port, p, { host })).status).toBe(403);
     }
     expect(m.viewer.status().hidden).toBe(false);
     const away = await call(port, "/viewer/away", wall);
-    expect([away.status, JSON.parse(away.body)]).toEqual([200, { open: true, host: "Spotify", hidden: true, app: 0 }]);
+    expect([away.status, JSON.parse(away.body)]).toEqual([200, { open: true, host: "Spotify", hidden: true, app: 0, music: true }]);
     const back = await call(port, "/viewer/show", wall);
     expect([back.status, JSON.parse(back.body).hidden]).toEqual([200, false]);
+    m.sound.on = false;
+    const backToWall = await call(port, "/viewer/back", wall);
+    expect([backToWall.status, JSON.parse(backToWall.body)]).toEqual([200, { open: true, host: "Spotify", hidden: true, app: 0, music: true }]);
   });
 });
 

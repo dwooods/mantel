@@ -34,7 +34,16 @@ export interface WebApp {
   hosts: string[];
   /** Tell the site the window is a Chromebook (src/viewer.ts CHROMEBOOK_UA): Prime Video plays only then on the Pi. */
   chromebook?: true;
+  /**
+   * A music app (David, 2026-12-07: "a Back to wall button if im on Spotify, Pandora or any music app that doesnt
+   * have video"; a film on Plex, Prime, YouTube or YouTube TV must never play on behind the wall). Only a music app
+   * goes behind the wall and gets Back to wall. Spotify and Pandora are music unless the file says `"music": false`;
+   * any other app only with `"music": true`.
+   */
+  music?: true;
 }
+/** Hosts that are music apps unless the file says otherwise. */
+const MUSIC_ICONS = new Set<AppIcon>(["spotify", "pandora"]);
 export const MAX_WEB_APPS = 8;
 const MAX_HOSTS = 6;
 /** A bare DNS name: lower-case labels, at least one dot, not an IP address (as src/link-sites.ts). */
@@ -83,7 +92,15 @@ export function parseWebApp(entry: unknown, n: number): { app: WebApp | null; pr
   if (o!.chromebook !== undefined && o!.chromebook !== true && o!.chromebook !== false) {
     return { app: null, problems: [...problems, `apps: web app ${n}'s chromebook must be true or false; dropped`] };
   }
-  return { app: { title, url: url.href, hosts, ...(o!.chromebook === true ? { chromebook: true as const } : {}) }, problems };
+  if (o!.music !== undefined && o!.music !== true && o!.music !== false) {
+    return { app: null, problems: [...problems, `apps: web app ${n}'s music must be true or false; dropped`] };
+  }
+  const icon = iconFor(url.href);
+  const music = o!.music === undefined ? icon !== null && MUSIC_ICONS.has(icon) : o!.music === true;
+  return {
+    app: { title, url: url.href, hosts, ...(o!.chromebook === true ? { chromebook: true as const } : {}), ...(music ? { music: true as const } : {}) },
+    problems,
+  };
 }
 
 /** Parses the file's text. Returns the good picks and web apps and a line per dropped one (no ids or addresses echoed). */
