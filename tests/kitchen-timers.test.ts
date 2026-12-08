@@ -199,3 +199,32 @@ describe("the timer alarm", () => {
     expect(R.renderSettings(DEFAULTS, { week: {}, photos: 0, persistent: true, readingNow: false, wifi: null, doorbell: null }, "sections")).toContain('data-set="timerSound"');
   });
 });
+
+describe("Timer is an Apps tile; the rail shows only a running countdown (David, 2026-12-08)", () => {
+  const names = (html: string) => [...html.matchAll(/class="app-name">([^<]*)</g)].map((m) => m[1]);
+  it("the rail's timer shows only while a timer runs, not for one that has ended", () => {
+    expect(R.railTimerShown(none())).toBe(false);
+    expect(R.railTimerShown({ running: [], done: [t("d", 5, -1000)] })).toBe(false);
+    expect(R.railTimerShown({ running: [t("a", 5, 60_000)], done: [] })).toBe(true);
+    expect(R.railTimerShown(null)).toBe(false);
+  });
+  it("Apps always has the Timer tile, last, even while the list is read or with no apps file", () => {
+    expect(names(R.renderAppsHome(null))).toEqual(["Timer"]);
+    expect(names(R.renderAppsHome({ youtube: [], web: [] }))).toEqual(["Timer"]);
+    expect(names(R.renderAppsHome({ youtube: [], web: [{ title: "Plex", icon: "plex" }] }))).toEqual(["Plex", "Timer"]);
+    expect(R.renderAppsHome({ youtube: [], web: [] })).toContain('data-timers="open"');
+  });
+  it("the tile carries the countdown while one runs, and nothing extra otherwise", () => {
+    const idle = R.renderAppsHome({ youtube: [], web: [] }, null, null) as string;
+    expect(idle).not.toContain("timer-tag");
+    expect(idle).toContain('aria-label="Timer"');
+    const running = R.renderAppsHome({ youtube: [], web: [] }, null, "4:00") as string;
+    expect(running).toContain('<span class="app-playing-tag timer-tag">4:00</span>');
+    expect(running).toContain('aria-label="Timer, 4:00 left"');
+  });
+  it("the Timer tile counts toward the grid's size, so a fifth tile moves to rows of four", () => {
+    const four = { youtube: [], web: ["A", "B", "C", "D"].map((title) => ({ title })) };
+    expect(R.renderAppsHome(four)).toContain("apps-some");
+    expect(R.renderAppsHome({ youtube: [], web: four.web.slice(1) })).toContain("apps-few");
+  });
+});

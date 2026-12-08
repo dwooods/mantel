@@ -1062,7 +1062,7 @@ function drawHouseRail() {
 }
 
 /**
- * The rail never scrolls: when its buttons and the art do not all fit (Large text with House and Timer, 2026-12-07),
+ * The rail never scrolls: when its buttons and the art do not all fit (Large text with House and a running Timer, 2026-12-07),
  * the art gives way. It is decoration; every button stays.
  */
 function fitRail() {
@@ -1804,7 +1804,7 @@ function draw() {
   }
   else if (state.view === "photos") view.innerHTML = photosHtml(ph || photosState());
   else if (state.view === "apps" && picks) { view.innerHTML = R.renderApps(picks, { page: state.appsPage, perPage: state.appsPer }); fitApps(); clearTheme(); }
-  else if (state.view === "apps") { view.innerHTML = R.renderAppsHome(state.apps, state.viewer && state.viewer.hidden ? state.viewer.app : null); clearTheme(); }
+  else if (state.view === "apps") { view.innerHTML = R.renderAppsHome(state.apps, state.viewer && state.viewer.hidden ? state.viewer.app : null, R.railTimerShown(state.timers) ? R.railTimerLabel(state.timers, Date.now()) : null); clearTheme(); }
   else if (state.view === "house") {
     $("pbanner").innerHTML = R.houseBanner(house.read);
     view.innerHTML = R.renderHouse(house.read, house.pending, { tz: zone(), now: Date.now(), open: house.open });
@@ -1941,7 +1941,7 @@ panel.addEventListener("click", (event) => {
   if (state.ding) { if (t && panel.contains(t) && t.dataset.ding === "close") closeDing(); return; }
   // A timer that has ended sits over everything else (below a ring) and takes every tap: Stop, or +1 min.
   if (state.timers.done.length) { if (t && panel.contains(t)) onTimer(t.dataset); return; }
-  // The rail's Timer opens the Timers sheet from any screen, over whatever sheet is not open.
+  // The Apps screen's Timer tile, or the rail's countdown while one runs, opens the Timers sheet over whatever sheet is not open.
   if (t && t.dataset.timers === "open" && !state.wifi && !state.home && !state.phone && !state.usb && !state.photosAdd && !state.gridDelete && !state.add && !state.day && !state.meal) { openTimers(); return; }
   // The Timers sheet takes every tap while it is open.
   if (state.timerSheet) { if (t && panel.contains(t)) onTimer(t.dataset); return; }
@@ -2393,15 +2393,32 @@ function onTimer(d) {
   drawAdd();
 }
 
-/** The rail's Timer button: the soonest timer's time left while one runs, marked as on while the sheet is open. */
+/**
+ * The rail's Timer: shown only while a timer runs (David, 2026-12-08: the Timer itself is an Apps tile now), with the
+ * soonest timer's time left; marked as on while the sheet is open. The Apps tile's countdown goes with it.
+ */
 function drawTimerRail() {
   const b = document.querySelector("#rail button[data-timers]");
-  if (!b) return;
-  const label = R.railTimerLabel(state.timers, Date.now());
-  const span = b.querySelector("span");
-  if (span && span.textContent !== label) span.textContent = label;
-  b.classList.toggle("on", Boolean(state.timerSheet));
-  b.classList.toggle("timer-running", state.timers.running.length > 0);
+  if (b) {
+    const label = R.railTimerLabel(state.timers, Date.now());
+    const span = b.querySelector("span");
+    if (span && span.textContent !== label) span.textContent = label;
+    b.classList.toggle("on", Boolean(state.timerSheet));
+    b.classList.toggle("timer-running", state.timers.running.length > 0);
+    const hide = !R.railTimerShown(state.timers);
+    if (b.hidden !== hide) { b.hidden = hide; fitRail(); }
+  }
+  drawTimerTile();
+}
+
+/** The Apps screen's Timer tile: only its countdown changes each second, so a finger on it is never redrawn from under it. */
+function drawTimerTile() {
+  const tile = document.querySelector("#pview .app-timer");
+  if (!tile) return;
+  const left = R.railTimerShown(state.timers) ? R.railTimerLabel(state.timers, Date.now()) : null;
+  const tag = tile.querySelector(".timer-tag");
+  if (Boolean(tag) !== Boolean(left)) { tile.outerHTML = R.timerTile(left); return; }
+  if (tag && tag.textContent !== left) { tag.textContent = left; tile.setAttribute("aria-label", `Timer, ${left} left`); }
 }
 
 /** Once a second: the countdowns on screen, and a timer that has just ended. */
