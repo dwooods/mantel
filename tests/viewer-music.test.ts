@@ -7,7 +7,7 @@ import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
 import { createScreenServer, ScreenService, type Power, type ScreenSwitch, type Target } from "../src/screen.js";
-import { appIdFor, descendsFrom, desktopMusic, parentOf, playingPids } from "../src/viewer-window.js";
+import { appIdFor, descendsFrom, desktopMusic, outputStreams, parentOf, playingPids, readVolume } from "../src/viewer-window.js";
 import { Viewer, type ViewerMusic, type ViewerProcess } from "../src/viewer.js";
 
 class FakeProc implements ViewerProcess {
@@ -24,7 +24,7 @@ const WEB = [
   { title: "Plex", url: "https://app.plex.tv/desktop/", hosts: ["plex.tv"] },
 ];
 
-function make({ idleMs = 60 * MIN, hideOk = true, showOk = true } = {}) {
+function make({ idleMs = 60 * MIN, hideOk = true, showOk = true, duckMs = 3 * MIN } = {}) {
   let now = 1_000_000;
   let next = 100;
   const kills: [number, string][] = [];
@@ -34,12 +34,14 @@ function make({ idleMs = 60 * MIN, hideOk = true, showOk = true } = {}) {
     playing: async (pid) => { await delay(5); return sound.on && pid >= 100; },
     hide: async (url) => { await delay(5); moves.push(`hide ${url}`); return hideOk; },
     show: async (url) => { await delay(5); moves.push(`show ${url}`); return showOk; },
+    quiet: async (pid, on) => { await delay(5); moves.push(`quiet ${pid} ${on}`); return true; },
   };
   const viewer = new Viewer({
     sites: () => [{ host: "example.org", kind: "recipe" as const }],
     web: () => WEB,
     profileDir: "/p",
     idleMs,
+    duckMs,
     music,
     spawn: () => new FakeProc(next++),
     kill: (pid, sig) => { kills.push([pid, sig]); },
@@ -231,6 +233,45 @@ describe("music apps only (David, 2026-12-07: a film on Plex, Prime, YouTube or 
   });
 });
 
+describe("a ring at the door turns a music app down (David, 2026-12-07)", () => {
+  it("down for a music app, back up after; a video app or a link is never touched", async () => {
+    const m = make();
+    m.viewer.openWeb(0);
+    expect(await m.viewer.duck(true)).toBe(true);
+    expect(await m.viewer.duck(false)).toBe(true);
+    expect(m.moves).toEqual(["quiet 100 true", "quiet 100 false"]);
+    m.viewer.openWeb(1);
+    expect(await m.viewer.duck(true)).toBe(false);
+    m.viewer.open("https://example.org/r");
+    expect(await m.viewer.duck(true)).toBe(false);
+    m.viewer.close("test");
+    expect(await m.viewer.duck(true)).toBe(false);
+    expect(m.moves).toHaveLength(2);
+  });
+
+  it("comes back up by itself if the wall never says the ring ended, and not twice if it does", async () => {
+    const m = make({ duckMs: 30 });
+    m.viewer.openWeb(0);
+    await m.viewer.duck(true);
+    await delay(80);
+    expect(m.moves).toEqual(["quiet 100 true", "quiet 100 false"]);
+    await m.viewer.duck(true);
+    await m.viewer.duck(false);
+    await delay(80);
+    expect(m.moves).toEqual(["quiet 100 true", "quiet 100 false", "quiet 100 true", "quiet 100 false"]);
+  });
+
+  it("a window closed while turned down leaves no timer to touch the next one", async () => {
+    const m = make({ duckMs: 30 });
+    m.viewer.openWeb(0);
+    await m.viewer.duck(true);
+    m.viewer.close("Close tapped");
+    m.viewer.openWeb(0);
+    await delay(80);
+    expect(m.moves).toEqual(["quiet 100 true"]);
+  });
+});
+
 describe("the routes", () => {
   const servers: http.Server[] = [];
   afterEach(() => servers.splice(0).forEach((s) => s.close()));
@@ -268,6 +309,11 @@ describe("the routes", () => {
     m.sound.on = false;
     const backToWall = await call(port, "/viewer/back", wall);
     expect([backToWall.status, JSON.parse(backToWall.body)]).toEqual([200, { open: true, host: "Spotify", hidden: true, app: 0, music: true }]);
+    expect((await call(port, "/viewer/quiet?on=1", { host, origin: "https://evil.example" })).status).toBe(403);
+    expect((await call(port, "/viewer/quiet?on=yes", wall)).status).toBe(400);
+    expect(JSON.parse((await call(port, "/viewer/quiet?on=1", wall)).body)).toEqual({ quiet: true });
+    expect(JSON.parse((await call(port, "/viewer/quiet?on=0", wall)).body)).toEqual({ quiet: false });
+    expect(m.moves.slice(-2)).toEqual(["quiet 100 true", "quiet 100 false"]);
   });
 });
 
@@ -320,8 +366,40 @@ describe("the desktop side (src/viewer-window.ts)", () => {
     expect(calls.at(-2)).toEqual(["wlrctl", "toplevel", "focus", "app_id:chrome-open.spotify.com__-Default"]);
 
     const gone = desktopMusic((l) => lines.push(l), async () => ({ code: -1, stdout: "" }));
+    expect(await gone.quiet!(100, true)).toBe(false);
     expect(await gone.hide("https://open.spotify.com/")).toBe(false);
     expect(await gone.hide("https://open.spotify.com/")).toBe(false);
     expect(lines.filter((l) => l.includes("not available"))).toHaveLength(1);
+  });
+
+  it("turns down only the viewer's own streams, to a quarter, and puts each back to the volume it had", async () => {
+    expect(readVolume("Volume: 0.85")).toBe(0.85);
+    expect(readVolume("Volume: 1.00 [MUTED]")).toBe(1);
+    expect(readVolume("nope")).toBeNull();
+    const dump = JSON.stringify([
+      { id: 61, info: { state: "running", props: { "media.class": "Stream/Output/Audio", "application.process.id": 205 } } },
+      { id: 62, info: { state: "idle", props: { "media.class": "Stream/Output/Audio", "application.process.id": 206 } } },
+      { id: 70, info: { state: "running", props: { "media.class": "Stream/Output/Audio", "application.process.id": 300 } } },
+      { id: 80, info: { state: "running", props: { "media.class": "Stream/Input/Audio", "application.process.id": 205 } } },
+    ]);
+    expect(outputStreams(dump)).toEqual([{ id: 61, pid: 205 }, { id: 62, pid: 206 }, { id: 70, pid: 300 }]);
+    const sets: string[] = [];
+    const vol: Record<string, string> = { "61": "Volume: 0.80", "62": "Volume: 1.00", "70": "Volume: 1.00" };
+    const music = desktopMusic(() => undefined, async (cmd, args) => {
+      await delay(2);
+      if (cmd === "pw-dump") return { code: 0, stdout: dump };
+      if (args[0] === "get-volume") return { code: 0, stdout: vol[args[1]!] ?? "" };
+      if (args[0] === "set-volume") { sets.push(`${args[1]}=${args[2]}`); vol[args[1]!] = `Volume: ${args[2]}`; return { code: 0, stdout: "" }; }
+      return { code: 1, stdout: "" };
+    }, (p) => ({ 205: 150, 206: 150, 150: 100, 300: 1 } as Record<number, number>)[p] ?? null);
+    expect(await music.quiet!(100, true)).toBe(true);
+    expect(sets).toEqual(["61=0.200", "62=0.250"]);
+    // A second ring while still down keeps the volume from before the first.
+    expect(await music.quiet!(100, true)).toBe(true);
+    expect(sets.slice(2)).toEqual(["61=0.200", "62=0.250"]);
+    expect(await music.quiet!(100, false)).toBe(true);
+    expect(sets.slice(4)).toEqual(["61=0.800", "62=1.000"]);
+    // The kiosk's own chime (pid 300) is never touched.
+    expect(sets.some((s) => s.startsWith("70="))).toBe(false);
   });
 });

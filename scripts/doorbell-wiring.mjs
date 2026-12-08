@@ -66,7 +66,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const ID = "0123456789abcdef";
 
 /** Loads the page. `bell` is the fake doorbell service's answer (changed in place), or null for "not installed". */
-async function load(bell, extra = {}) {
+async function load(bell, extra = {}, viewer = null) {
   const calls = [];
   const screen = { power: "off", wakes: 0 };
   let skew = 0;
@@ -81,6 +81,9 @@ async function load(bell, extra = {}) {
       calls.push(`${init && init.method === "POST" ? "POST" : "GET"} ${u.slice("http://127.0.0.1:8788".length)}`);
       if (/\/screen\/on$/.test(u)) screen.power = "on";
       if (/\/screen\/off/.test(u)) screen.power = "off";
+      // A music app open in the viewer (David, 2026-12-07: turn it down for a ring), when the load asks for one.
+      if (viewer && /\/viewer(\/away|\/back)?$/.test(u)) { if (/away|back/.test(u)) viewer.hidden = true; return reply({ ...viewer }); }
+      if (viewer && /\/viewer\/quiet/.test(u)) return reply({ quiet: /on=1/.test(u) });
       return reply({ ...screen });
     }
     if (u.startsWith("/api/week")) return reply({ state: "ok", fetchedAt: new Date().toISOString(), data: WEEK });
@@ -137,7 +140,25 @@ const check = (ok, what) => {
   check(p.sheet() === "", "Close closes it");
   await wait(2600);
   check(p.sheet() === "", "the same ring does not show again");
+  check(!p.calls.some((c) => c.includes("/viewer/quiet")), "no viewer open: the music is never asked to go quiet");
   check(p.errors.length === 0, `no page errors (${p.errors.join("; ")})`);
+  p.close();
+}
+
+// Music playing in the viewer (David, 2026-12-07): a ring turns it down while the ring is up, and back up after.
+{
+  const bell = { state: "ok", ding: null };
+  const p = await load(bell, { sleep: { enabled: false, from: 0, to: 0 } }, { open: true, host: "Spotify", hidden: false, app: 4, music: true });
+  await wait(1200);
+  bell.ding = { id: ID, at: p.window.Date.now(), name: "Front Door", picture: "none" };
+  await wait(2600);
+  check(p.sheet().includes("Someone's at the door"), "music on: the ring shows");
+  const at = (c) => p.calls.indexOf(c);
+  check(at("POST /viewer/away") >= 0 && at("POST /viewer/quiet?on=1") >= 0 && at("POST /viewer/quiet?on=0") < 0, `music on: the player goes behind the wall and is turned down (${p.calls.filter((c) => c.includes("/viewer/")).join(", ")})`);
+  await p.tap('[data-ding="close"]');
+  await wait(200);
+  check(at("POST /viewer/quiet?on=0") > at("POST /viewer/quiet?on=1"), "music on: Close turns it back up");
+  check(p.errors.length === 0, `music on: no page errors (${p.errors.join("; ")})`);
   p.close();
 }
 

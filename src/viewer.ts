@@ -34,6 +34,11 @@ export interface ViewerMusic {
   hide(url: string): Promise<boolean>;
   /** Brings the minimised window back over the wall. Resolves false if that failed. */
   show(url: string): Promise<boolean>;
+  /**
+   * Turns the viewer's sound down (`on`) or back to where it was (David, 2026-12-07: a ring at the door must be
+   * heard over the music). Optional: without it the music plays on at its own volume.
+   */
+  quiet?(pid: number, on: boolean): Promise<boolean>;
 }
 
 export interface ViewerOptions {
@@ -52,6 +57,8 @@ export interface ViewerOptions {
   hideMs?: number;
   /** How long a window behind the wall may be silent (paused, finished) before it closes. Default 10 minutes. */
   quietMs?: number;
+  /** Longest the music stays turned down for a ring, if the wall never says it ended (a reload). Default 3 minutes. */
+  duckMs?: number;
   /** The wall's video page (public/player.html) on the Pi server; default http://127.0.0.1:8787/player.html. */
   playerPage?: string;
   /** Unpacked extension folders loaded into the viewer (the guard, and the ad blocker when installed). */
@@ -127,6 +134,8 @@ export class Viewer {
   /** When the viewer was last heard making sound (or was hidden, or brought back). */
   private lastSound = 0;
   private probing = false;
+  /** The music is turned down for a ring; the timer turns it back up if the wall never says the ring ended. */
+  private quietTimer: ReturnType<typeof setTimeout> | null = null;
   private lastTouch: number;
   private readonly opts: ViewerOptions;
   private readonly spawnFn: (url: string, profileDir: string, extensions: readonly string[], userAgent?: string) => ViewerProcess;
@@ -212,6 +221,7 @@ export class Viewer {
     this.app = null;
     this.musicApp = false;
     this.url = null;
+    if (this.quietTimer) { clearTimeout(this.quietTimer); this.quietTimer = null; }
     this.log(`viewer: closing (${why})`);
     if (proc.pid === undefined) return;
     const pid = proc.pid;
@@ -265,6 +275,30 @@ export class Viewer {
     if (!proc || this.hidden || !this.musicApp || !this.opts.music) return false;
     await this.hideNow(proc, "Back to wall tapped");
     return this.proc === proc && this.hidden;
+  }
+
+  /**
+   * A ring at the door (David, 2026-12-07): a music app's sound goes down while the ring is on the wall and back up
+   * after. Anything else is left alone. Turned down, it comes back up by itself after `duckMs` at the latest, so a
+   * wall that reloads mid-ring never leaves the music quiet for good.
+   */
+  async duck(on: boolean): Promise<boolean> {
+    const proc = this.proc;
+    const quiet = this.opts.music?.quiet;
+    if (this.quietTimer) { clearTimeout(this.quietTimer); this.quietTimer = null; }
+    if (!proc || !this.musicApp || proc.pid === undefined || !quiet) return false;
+    const pid = proc.pid;
+    const ok = await quiet.call(this.opts.music, pid, on).catch(() => false);
+    if (on && ok && this.proc === proc) {
+      const t = setTimeout(() => {
+        this.quietTimer = null;
+        if (this.proc === proc) void quiet.call(this.opts.music, pid, false).catch(() => false);
+      }, this.opts.duckMs ?? 3 * 60_000);
+      t.unref?.();
+      this.quietTimer = t;
+    }
+    if (ok) this.log(on ? "viewer: music turned down for the door" : "viewer: music back up");
+    return ok;
   }
 
   /**

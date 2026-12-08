@@ -7,6 +7,8 @@
  * - Dropping the window behind the wall and bringing it back: `wlrctl` (Debian package wlrctl) over the
  *   compositor's foreign-toplevel protocol, matched by the window's exact app id, so the Ring browser (also a
  *   Chromium app window, kept minimised) is never touched. Each move is checked with `wlrctl toplevel find`.
+ * - Turning the music down for a ring at the door and back up: `wpctl` (WirePlumber) on the viewer's own output
+ *   streams, by their PipeWire ids, each put back to the volume it had.
  *
  * Chromium names an app window "chrome-" + host + "_" + path, with "/" as "_", + "-" + the profile folder's name,
  * which is "Default" with --user-data-dir (deploy/pi/labwc-rc.xml): https://open.spotify.com/ is
@@ -54,6 +56,36 @@ export function playingPids(pwDumpJson: string): number[] {
   return out;
 }
 
+/** The ids of every audio output stream (running or not) and the process that opened it, from `pw-dump`'s JSON. */
+export function outputStreams(pwDumpJson: string): { id: number; pid: number }[] {
+  let list: unknown;
+  try {
+    list = JSON.parse(pwDumpJson);
+  } catch {
+    return [];
+  }
+  if (!Array.isArray(list)) return [];
+  const out: { id: number; pid: number }[] = [];
+  for (const o of list as (PwObject & { id?: unknown })[]) {
+    const props = o && o.info && o.info.props;
+    if (!props || props["media.class"] !== "Stream/Output/Audio") continue;
+    const pid = Number(props["application.process.id"]);
+    const id = Number(o.id);
+    if (Number.isInteger(pid) && pid > 1 && Number.isInteger(id) && id > 0) out.push({ id, pid });
+  }
+  return out;
+}
+
+/** The volume in `wpctl get-volume`'s answer ("Volume: 0.85", maybe " [MUTED]"); null when it can't be read. */
+export function readVolume(text: string): number | null {
+  const m = /^Volume:\s*([0-9]+(?:\.[0-9]+)?)/.exec(text.trim());
+  const v = m ? Number(m[1]) : NaN;
+  return Number.isFinite(v) && v >= 0 && v <= 4 ? v : null;
+}
+
+/** How far the music goes down for a ring: a quarter of what it was. */
+export const DUCK = 0.25;
+
 /** The parent of `pid`, read from /proc; null when the process is gone. */
 export function parentOf(pid: number, read: (p: string) => string = (p) => fs.readFileSync(p, "utf8")): number | null {
   try {
@@ -90,6 +122,8 @@ const run: Run = (cmd, args) =>
 /** The desktop's sound and window control for the viewer. `runner` and `parent` are faked in tests. */
 export function desktopMusic(log: (line: string) => void = () => undefined, runner: Run = run, parent?: (pid: number) => number | null): ViewerMusic {
   let warned = false;
+  /** Each turned-down stream's volume before the ring, by PipeWire id. */
+  const before = new Map<number, number>();
   const missing = (what: string) => {
     if (!warned) log(`viewer: ${what} is not available; apps close after the idle time instead of playing on behind the wall`);
     warned = true;
@@ -111,5 +145,33 @@ export function desktopMusic(log: (line: string) => void = () => undefined, runn
     },
     hide: (url) => move(url, "minimize"),
     show: (url) => move(url, "focus"),
+    async quiet(pid, on) {
+      const r = await runner("pw-dump", []);
+      if (r.code !== 0) return false;
+      const mine = outputStreams(r.stdout).filter((s) => descendsFrom(s.pid, pid, parent));
+      if (on) {
+        let any = false;
+        for (const s of mine) {
+          // Already turned down (a second ring): keep the volume it had before the first.
+          if (!before.has(s.id)) {
+            const v = readVolume((await runner("wpctl", ["get-volume", String(s.id)])).stdout);
+            if (v === null) continue;
+            before.set(s.id, v);
+          }
+          const set = await runner("wpctl", ["set-volume", String(s.id), (before.get(s.id)! * DUCK).toFixed(3)]);
+          if (set.code === -1) { log("viewer: wpctl is not available; music is not turned down for the door"); return false; }
+          if (set.code === 0) any = true;
+        }
+        return any;
+      }
+      let all = true;
+      for (const s of mine) {
+        const v = before.get(s.id);
+        if (v === undefined) continue;
+        if ((await runner("wpctl", ["set-volume", String(s.id), v.toFixed(3)])).code !== 0) all = false;
+      }
+      before.clear();
+      return all;
+    },
   };
 }

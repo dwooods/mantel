@@ -2330,8 +2330,10 @@ function showDing(ding) {
     else setTimeout(playChime, 2500);
   }
   if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
-  // The viewer window would sit over it: send it away (an app still playing goes on behind the wall).
+  // The viewer window would sit over it: send it away (an app still playing goes on behind the wall), and turn a
+  // music app down so the ring is heard (David, 2026-12-07); closeDing turns it back up.
   if (viewerUp()) awayViewer();
+  if (state.viewer && state.viewer.status === "open") quietViewer(true);
   state.ding = ding;
   state.lastInput = Date.now();
   if (state.mode !== "panel") {
@@ -2444,8 +2446,14 @@ function showTimerDone() {
   void syncScreen();
 }
 
+/** A music app's sound down for a ring at the door, or back up. The service turns it up by itself after 3 minutes. */
+function quietViewer(on) {
+  fetch(SCREEN + "/viewer/quiet?on=" + (on ? "1" : "0"), { method: "POST", cache: "no-store" }).catch(() => undefined);
+}
+
 function closeDing() {
   state.ding = null;
+  if (state.viewer && state.viewer.status === "open") quietViewer(false);
   drawAdd();
 }
 
