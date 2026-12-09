@@ -1,0 +1,92 @@
+# Demo mode: the wall and the phone site with a made-up family
+
+For screen recordings and screenshots (the product page, a talk, a bug report) without any household data. Both demos
+run the real pages: the wall is the real Pi server (`src/server.ts`) and the real wall page; the phone site is the real
+Worker (`worker/index.ts`) running locally in workerd. Only what sits behind them is made up: four people (Avery,
+Blake, Casey, Drew), a week of generic events, a dinner every day, weather, two thermostats and three lights, a sticky
+note, and eight landscape pictures drawn at start (no photo of anyone, nothing downloaded).
+
+Nothing here is deployed and nothing reaches a real account. The wall demo never reads the wall's config, never calls
+Mantel's Worker, Skylight, Google, Nest, Tuya, Ring or a weather service, opens no app windows and switches no screen.
+The phone demo builds the Worker with `wrangler deploy --dry-run` (a local build, never uploaded) and answers every
+request the Worker makes with the test suite's fake Skylight (`tests/helpers/workerd.ts`); any other host is refused.
+Its sign-in is a page of its own that signs a token with a key made when it starts. Both keep their files in a
+temporary folder that is deleted on Ctrl-C.
+
+## Start them
+
+Each in its own terminal, inside the repo (after `npm ci`):
+
+```sh
+npm run demo:wall
+```
+
+Then open <http://127.0.0.1:8787/> in Chrome with the window at 1920x1080 (or use the device toolbar's "Responsive"
+at 1920 x 1080). Use `127.0.0.1`, not `localhost`: the screen service only answers the page at that address.
+
+```sh
+npm run demo:phone
+```
+
+Then open <http://127.0.0.1:8789/> in Chrome with the device toolbar on a phone size (iPhone 14 Pro, 393 x 852, is
+close to what the family uses). Pick a person to sign in. It takes about half a minute to start (it builds the Worker).
+
+Both need ports 8787, 8788 (the wall's screen service, fixed) and 8789 free. Node 22.12 or later.
+
+## Settings
+
+| Variable | Default | What it does |
+| --- | --- | --- |
+| `DEMO_DATE` | today | The wall's date, `YYYY-MM-DD`. The holiday themes follow it: `2026-12-25` Christmas, `2027-07-04` the Fourth, `2026-10-31` Halloween, `2027-02-14` Valentine's. |
+| `DEMO_TIME` | now | The wall's time of day at start, `HH:MM` (24-hour); the clock then runs on. `17:30` puts dinner still to come. |
+| `DEMO_TEXT_SIZE` | `medium` | `small`, `medium` or `large`. Settings > Display on the wall changes it too. |
+| `DEMO_PORT` | `8787` | The wall's port. |
+| `DEMO_PHONE_PORT` | `8789` | The phone site's port. |
+| `DEMO_WALL_PORT` | `8787` | Where the phone demo sends events added on the phone. |
+
+For example: `DEMO_DATE=2027-07-04 DEMO_TIME=17:30 npm run demo:wall`.
+
+The phone site runs on the real clock (`DEMO_DATE` is the wall's only).
+
+## The clips
+
+1. **The week with dinner.** Calendar, Week. Every day ends with its dinner.
+2. **The slideshow.** Photos, then tap a picture: the slideshow starts from it and swipes either way. Left alone for a
+   minute the wall starts its own slideshow (the demo's idle time is 60 seconds).
+3. **Adding an event on a phone.** On the phone site: Add Event, fill it in, Preview, Add. With the wall demo running,
+   the event goes onto the wall's week too: it shows at the wall's next read (within a minute), or at once on a reload.
+4. **A timer from a meal, and its alarm.** Meals, tap a dinner, Timer, 1 min, Start. The alarm comes up over
+   everything a minute later with its beeps (Chrome may need one click on the page first before it plays sound).
+5. **A text note dropping onto the wall.** With Calendar on this week, open <http://127.0.0.1:8787/demo/text> in another
+   tab (or `curl http://127.0.0.1:8787/demo/text`). The wall reads texts every 15 seconds; the note sticks onto today's
+   card with its drop. Each visit sends the next of four made-up texts.
+6. **Week to Month and tapping a person.** Calendar, Month, then a person's chip: only their events stay.
+7. **A thermostat tap.** House, then + or − on a thermostat: the set point moves and stays. Lights switch on a tap.
+8. **Music playing behind the calendar.** Apps, Spotify (or Pandora), then Back to wall in the bar along the top, then
+   Calendar: Apps in the side rail says Playing. No music plays and no Spotify window opens in the demo (on the wall the
+   app opens in its own window over the page); between the tap and Back to wall the demo shows the wall with only the
+   bar, so start the clip from Back to wall, or cut that second.
+9. **A holiday theme.** Start with `DEMO_DATE` on a holiday (above). December dates show the season's art in the rail
+   anyway; the corner scenes and the border are the holiday's own.
+
+`/demo` on the wall lists these links.
+
+## What is not the real thing
+
+- Changing or deleting an event or a meal on the wall answers that it can't be changed there. Adding an event on the
+  wall works (it goes onto the demo's week).
+- Links in meals do not open, and the apps do not open windows (Plex, Prime Video, YouTube, Spotify, Pandora).
+- The doorbell is not there (Settings has no Doorbell line), nor Wi-Fi settings or USB import.
+- The phone's House page has no thermostats or lights (home control is not set up in the phone demo).
+
+## Checking it
+
+`scripts/demo-wiring.mjs` starts both demos and drives every clip in Chrome at 1920x1080 (and the phone at 390x844),
+with screenshots if given a folder:
+
+```sh
+npm run build && npm i --no-save puppeteer-core && node scripts/demo-wiring.mjs /tmp/demo-shots
+```
+
+`tests/demo-wall.test.ts` and `tests/demo-phone.test.ts` (in `npm test`) check that the demos show only the made-up
+people, keep their taps, and never reach anything but their own fakes.
