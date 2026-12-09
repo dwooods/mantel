@@ -378,7 +378,8 @@ export async function syncPhotos(options: SyncOptions): Promise<SyncResult> {
  * orientation applied once, metadata (including location) stripped.
  */
 export function imageMagickConverter(
-  binary = process.env.PHOTO_CONVERT_BIN ?? "convert",
+  // On Windows `convert` is the system's FAT-to-NTFS disk tool, never ImageMagick: there it is `magick`.
+  binary = process.env.PHOTO_CONVERT_BIN ?? (process.platform === "win32" ? "magick" : "convert"),
 ): Converter {
   return (input, output, { maxEdge, quality }) =>
     new Promise((resolve, reject) => {

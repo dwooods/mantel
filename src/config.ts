@@ -82,21 +82,28 @@ function tokenPart(value: string, name: string): string {
 
 function usbRoot(value: string | undefined): string | null {
   if (!value) return null;
+  // On Windows sticks are drive letters, not folders under one root (src/usb-windows.ts): the only value is "removable".
+  if (currentPlatform() === "windows") {
+    if (value !== USB_REMOVABLE) throw new Error(`MANTEL_USB_ROOT must be "${USB_REMOVABLE}" on Windows`);
+    return value;
+  }
   if (!value.startsWith("/") || value.split("/").includes("..") || value === "/") throw new Error("MANTEL_USB_ROOT must be an absolute folder, not /");
   return value.replace(/\/+$/, "");
 }
 
 function measureDir(value: string | undefined): string | null {
   if (!value) return null;
-  if (!value.startsWith("/") || value.split("/").includes("..")) throw new Error("MANTEL_MEASURE_DIR must be an absolute path");
+  if (!isSafeAbsolute(value)) throw new Error("MANTEL_MEASURE_DIR must be an absolute path");
   return value;
 }
 
 import { appsFile } from "./apps.js";
+import { currentPlatform, isSafeAbsolute } from "./platform.js";
+import { USB_REMOVABLE } from "./usb-windows.js";
 
 function linkSitesFile(value: string | undefined): string | null {
   if (!value) return null;
-  if (!value.startsWith("/") || !value.endsWith(".json") || value.split("/").includes("..")) {
+  if (!isSafeAbsolute(value) || !value.endsWith(".json")) {
     throw new Error("MANTEL_LINK_SITES must be an absolute path ending in .json");
   }
   return value;
@@ -104,7 +111,7 @@ function linkSitesFile(value: string | undefined): string | null {
 
 function settingsFile(value: string | undefined): string | null {
   if (!value) return null;
-  if (!value.startsWith("/") || !value.endsWith(".json")) {
+  if (!(currentPlatform() === "windows" ? isSafeAbsolute(value) : value.startsWith("/")) || !value.endsWith(".json")) {
     throw new Error("MANTEL_SETTINGS_FILE must be an absolute path ending in .json");
   }
   return value;

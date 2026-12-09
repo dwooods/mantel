@@ -11,6 +11,7 @@
  * and the screen service (which reads the same file) finds the id again.
  */
 import fs from "node:fs";
+import { isSafeAbsolute } from "./platform.js";
 
 export type PickKind = "channel" | "playlist" | "video";
 export interface YouTubePick {
@@ -194,7 +195,7 @@ export function loadApps(file: string | null, log: (line: string) => void = () =
 /** Checks the file's path from the environment: absolute, .json, no "..". */
 export function appsFile(value: string | undefined, name = "MANTEL_APPS"): string | null {
   if (!value) return null;
-  if (!value.startsWith("/") || !value.endsWith(".json") || value.split("/").includes("..")) {
+  if (!isSafeAbsolute(value) || !value.endsWith(".json")) {
     throw new Error(`${name} must be an absolute path ending in .json`);
   }
   return value;

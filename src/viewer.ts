@@ -16,6 +16,8 @@
 import { spawn as nodeSpawn, type ChildProcess } from "node:child_process";
 import { pickUrl, type WebApp, type YouTubePick } from "./apps.js";
 import { matchLink, PLAYER_PAGE, viewerUrl, type LinkSite } from "./link-sites.js";
+import { chromeBinary, endTree } from "./chrome-windows.js";
+import { currentPlatform, isSafeAbsolute, type Platform } from "./platform.js";
 
 /** What a spawned viewer must offer. Faked in tests. */
 export interface ViewerProcess {
@@ -100,22 +102,23 @@ export interface ViewerStatus {
  */
 export const CHROMEBOOK_UA = "Mozilla/5.0 (X11; CrOS aarch64 15359.58.0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36";
 
-export function viewerArgs(url: string, profileDir: string, extensions: readonly string[] = [], userAgent?: string): string[] {
+export function viewerArgs(url: string, profileDir: string, extensions: readonly string[] = [], userAgent?: string, platform: Platform = currentPlatform()): string[] {
   // Only these extensions, nothing else that may have found its way into the profile. A comma in a path would split it.
-  const ext = extensions.filter((e) => e.startsWith("/") && !e.includes(","));
+  const ext = extensions.filter((e) => (platform === "windows" ? isSafeAbsolute(e, "windows") : e.startsWith("/")) && !e.includes(","));
   const load = ext.length ? [`--load-extension=${ext.join(",")}`, `--disable-extensions-except=${ext.join(",")}`] : [];
   return [
     `--app=${url}`,
     `--user-data-dir=${profileDir}`,
     // No --class: on Wayland Chromium names an app window "chrome-<host>__-<profile>" whatever --class says. labwc's
     // rule (deploy/pi/labwc-rc.xml) matches that name: above the Close bar, no title bar, always on top.
-    "--ozone-platform=wayland",
+    // Wayland and the Linux keyring are the Pi's; Chrome on Windows has neither flag.
+    ...(platform === "windows" ? [] : ["--ozone-platform=wayland"]),
     "--no-first-run",
     "--no-default-browser-check",
     "--disable-session-crashed-bubble",
     "--noerrdialogs",
     "--overscroll-history-navigation=0",
-    "--password-store=basic",
+    ...(platform === "windows" ? [] : ["--password-store=basic"]),
     "--autoplay-policy=user-gesture-required",
     // No web notifications or push (David, 2026-12-03): a YouTube notification popped up over the Close bar and
     // the keyboard arrow. This removes the Notification and Push APIs in the viewer only, even for a site that
@@ -127,10 +130,18 @@ export function viewerArgs(url: string, profileDir: string, extensions: readonly
 }
 
 const chromium = (url: string, profileDir: string, extensions: readonly string[], userAgent?: string): ViewerProcess => {
-  const child: ChildProcess = nodeSpawn("chromium", viewerArgs(url, profileDir, extensions, userAgent), { detached: true, stdio: "ignore" });
+  // On Windows: Chrome itself (src/chrome-windows.ts), no process group of its own (Windows has none to signal).
+  const windows = currentPlatform() === "windows";
+  const child: ChildProcess = nodeSpawn(windows ? chromeBinary() : "chromium", viewerArgs(url, profileDir, extensions, userAgent), windows ? { stdio: "ignore", windowsHide: false } : { detached: true, stdio: "ignore" });
   child.on("error", () => undefined);
   child.unref();
   return child;
+};
+
+/** Ends the viewer: its process group on the Pi; on Windows its process tree (taskkill /T), forced on SIGKILL. */
+const endViewer = (pid: number, sig: NodeJS.Signals): void => {
+  if (currentPlatform() === "windows") return endTree(pid, sig === "SIGKILL");
+  process.kill(-pid, sig);
 };
 
 export class Viewer {
@@ -160,7 +171,7 @@ export class Viewer {
   constructor(opts: ViewerOptions) {
     this.opts = opts;
     this.spawnFn = opts.spawn ?? chromium;
-    this.killFn = opts.kill ?? ((pid, sig) => process.kill(-pid, sig));
+    this.killFn = opts.kill ?? endViewer;
     this.now = opts.now ?? Date.now;
     this.log = opts.log ?? (() => undefined);
     this.lastTouch = this.now();

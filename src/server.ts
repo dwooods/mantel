@@ -11,6 +11,8 @@ import { MediaLibrary } from "./media.js";
 import { qrSvg } from "./qr.js";
 import { createUploadServer, lanAddresses, PhotoAdder } from "./upload.js";
 import { UsbImport, type ImportResult } from "./usb.js";
+import { removableDrives, USB_REMOVABLE } from "./usb-windows.js";
+import { currentPlatform } from "./platform.js";
 import { wifiNameReader } from "./wifi-name.js";
 import { WifiControl } from "./wifi.js";
 import os from "node:os";
@@ -832,7 +834,9 @@ async function main() {
   // One converter lock for phone uploads and USB imports: one photo at a time, whichever way it came.
   const adder = new PhotoAdder({ dir: config.mediaDir, onAdded: () => void library.refresh().catch(() => undefined), log: (m) => console.log(m) });
   // The picker's small copies go to the service's private /tmp, never on the stick; emptied at each start.
-  const usb = config.usbRoot ? new UsbImport({ root: config.usbRoot, dir: config.mediaDir, thumbDir: path.join(os.tmpdir(), "mantel-usb-thumbs"), adder, log: (m) => console.log(m) }) : undefined;
+  // On Windows sticks are drive letters (src/usb-windows.ts); on the Pi they are folders under MANTEL_USB_ROOT.
+  const points = config.usbRoot === USB_REMOVABLE && currentPlatform() === "windows" ? removableDrives() : undefined;
+  const usb = config.usbRoot ? new UsbImport({ root: config.usbRoot, dir: config.mediaDir, thumbDir: path.join(os.tmpdir(), "mantel-usb-thumbs"), adder, points, log: (m) => console.log(m) }) : undefined;
   await usb?.clearThumbs();
   if (usb) console.log(`usb: photos from sticks under ${config.usbRoot}`);
   const linkSites = loadLinkSites(config.linkSitesFile, (m) => console.log(m));
