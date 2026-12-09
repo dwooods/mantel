@@ -25,6 +25,7 @@ import { SettingsStore, readsPaused } from "./settings.js";
 import { searchTowns, type GeoResult } from "./geocode.js";
 import { LocalPlaces, placesFileFor } from "./local-places.js";
 import { WEEKS_BACK, WEEKS_FORWARD, WeekService, type WeekSource } from "./week.js";
+import { startHealthReports, WallHealth } from "./wall-health.js";
 
 const PUBLIC_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../public");
 
@@ -808,10 +809,15 @@ async function main() {
   weather.start(15 * 60_000);
   const ownPlaces = new LocalPlaces(placesFileFor(config.settingsFile));
   await ownPlaces.load();
-  const week = config.week
+  // Every call to the Worker goes through one recorder, and once a minute the wall reports how they went
+  // (src/wall-health.ts): Manage's Wall and Photos tiles read it, so a Pi whose link is sick no longer looks fine.
+  const health = config.week ? new WallHealth() : undefined;
+  const worker = config.week && health ? { ...config.week, fetchFn: health.fetch } : null;
+  if (worker && health) startHealthReports({ ...worker, health, cacheDir: config.mediaDir });
+  const week = worker
     ? new WeekService({
         onData: (data) => ownPlaces.observe(data),
-        ...config.week,
+        ...worker,
         weekStart: () => settings.current().calendar.weekStart,
         // No Skylight read while the screen is dark (David, 2026-11-23).
         paused: () => readsPaused(settings.current().sleep, new Date()),
@@ -819,9 +825,9 @@ async function main() {
     : undefined;
   week?.start(5 * 60_000);
   // After an event is added, read the calendar again at once so it shows without waiting.
-  const events = config.week ? new WorkerEventWriter({ ...config.week, onAdded: () => week?.refresh() }) : undefined;
-  const editor = config.week ? new WorkerEventEditor({ ...config.week, onChanged: () => week?.refresh() }) : undefined;
-  const meals = config.week ? new WorkerMealEditor({ ...config.week, onChanged: () => week?.refresh() }) : undefined;
+  const events = worker ? new WorkerEventWriter({ ...worker, onAdded: () => week?.refresh() }) : undefined;
+  const editor = worker ? new WorkerEventEditor({ ...worker, onChanged: () => week?.refresh() }) : undefined;
+  const meals = worker ? new WorkerMealEditor({ ...worker, onChanged: () => week?.refresh() }) : undefined;
   const measure = config.measureDir ? new MeasureStore(config.measureDir) : undefined;
   // One converter lock for phone uploads and USB imports: one photo at a time, whichever way it came.
   const adder = new PhotoAdder({ dir: config.mediaDir, onAdded: () => void library.refresh().catch(() => undefined), log: (m) => console.log(m) });
@@ -838,8 +844,8 @@ async function main() {
     // The reconnect watchdog: NetworkManager can stop retrying after a few refusals (see WifiControl.watch).
     setInterval(() => void wifi.watch().catch(() => undefined), 60_000).unref();
   }
-  const homeControl = config.week ? new WorkerHome(config.week) : undefined;
-  const texts = config.week ? new WallTexts({ ...config.week, dismissedFile: dismissedFileFor(config.settingsFile), enabled: () => settings.current().texts }) : undefined;
+  const homeControl = worker ? new WorkerHome(worker) : undefined;
+  const texts = worker ? new WallTexts({ ...worker, dismissedFile: dismissedFileFor(config.settingsFile), enabled: () => settings.current().texts }) : undefined;
   texts?.start(30_000);
   const server = createServer(config, library, weather, week, settings, events, editor, meals, measure, ownPlaces, undefined, undefined, undefined, usb, wifi, homeControl, links, texts);
   setInterval(() => library.refresh().catch(() => undefined), config.rescanSeconds * 1000).unref();

@@ -137,6 +137,57 @@ describe("Set up checks every connection (design review finding 1)", () => {
   });
 });
 
+describe("the wall reports its own health; Manage's Wall and Photos tiles read it (David, 2026-12-09)", () => {
+  const reads = { calls: 12, failed: 0, slowestMs: 700, okAgoMs: 2000, failAgoMs: null, lastFail: null };
+  async function post(body: unknown, display = true): Promise<number> {
+    const res = await mf!.dispatchFetch(`${ORIGIN}/app/wall-health`, {
+      method: "POST",
+      headers: { "Cf-Access-Jwt-Assertion": await accessToken(display), "Content-Type": "application/json" },
+      body: typeof body === "string" ? body : JSON.stringify(body),
+    });
+    await res.text();
+    return res.status;
+  }
+  const tiles = (html: string) => html.slice(html.indexOf('<ul class="tiles">'), html.indexOf("</ul>", html.indexOf('<ul class="tiles">')));
+
+  it("only the display may report, and only in the wall's exact shape", async () => {
+    await boot({ WRITE_BACKEND: "skylight", DISPLAY_CLIENT_ID: DISPLAY_ID });
+    expect(await post({ v: 1, reads, photos: null }, false)).toBe(403);
+    expect(await post("not json")).toBe(400);
+    expect(await post({ v: 1, reads: { ...reads, token: "x" }, photos: null })).toBe(400);
+    expect(await post({ v: 1, reads, photos: null })).toBe(204);
+  });
+
+  it("a slow wall is amber, with why in words; a wall with failing calls is red and named on Calendar", async () => {
+    await boot({ WRITE_BACKEND: "skylight", DISPLAY_CLIENT_ID: DISPLAY_ID });
+    await post({ v: 1, reads, photos: null });
+    expect(tiles((await get("/app/setup")).text)).toContain('<li class="tile ok" title="The wall: Working. Reported just now. Slowest call in the last 5 minutes: 0.7 s.">');
+    await post({ v: 1, reads: { ...reads, slowestMs: 12_400 }, photos: null });
+    const slow = (await get("/app/setup")).text;
+    expect(tiles(slow)).toContain('<li class="tile warn" title="The wall: Having trouble. Slow: a call to Mantel took 12 s in the last 5 minutes.">');
+    expect(tiles(slow)).toContain('<span class="sym" aria-hidden="true">~</span>');
+    expect(slow).toContain('<span class="state">Having trouble.</span> The wall: Slow: a call to Mantel took 12 s');
+    expect(slow).toContain("1 thing is having trouble.");
+    expect((await get("/app/calendar")).text).not.toContain('class="alert"');
+    await post({ v: 1, reads: { ...reads, calls: 6, failed: 5, lastFail: "timeout" }, photos: null });
+    expect(tiles((await get("/app/setup")).text)).toContain('<li class="tile bad" title="The wall: Needs attention. 5 of 6 calls to Mantel failed in the last 5 minutes (last: timed out).">');
+    expect((await get("/app/calendar")).text).toContain("<li>The wall: 5 of 6 calls to Mantel failed");
+  });
+
+  it("Photos shows the NAS when the wall has one, and is unchanged with none", async () => {
+    await boot({ WRITE_BACKEND: "skylight", DISPLAY_CLIENT_ID: DISPLAY_ID });
+    await post({ v: 1, reads, photos: { agoMs: 60_000, nas: "none", nasOkAgoMs: null, failed: 0 } });
+    expect(tiles((await get("/app/setup")).text)).toContain('title="Photo backup: Not set up.');
+    await post({ v: 1, reads, photos: { agoMs: 60_000, nas: "unreachable", nasOkAgoMs: 70 * 60_000, failed: 0 } });
+    let t = tiles((await get("/app/setup")).text);
+    // No cloud backup here, so the NAS alone sets the colour.
+    expect(t).toContain('<li class="tile warn" title="Photos: Having trouble. The NAS wasn&#39;t reached on the last run, 1 min ago. Backup: No backup storage is connected yet.">');
+    await post({ v: 1, reads, photos: { agoMs: 60_000, nas: "empty", nasOkAgoMs: 70 * 60_000, failed: 0 } });
+    t = tiles((await get("/app/setup")).text);
+    expect(t).toContain('<li class="tile bad" title="Photos: Needs attention. The NAS photo folder listed no photos');
+  });
+});
+
 describe("one frame on every page (navigation redesign, David 2026-12-05)", () => {
   const SIDEBAR = ["/app/calendar", "/app/meal-plan", "/app/house", "/app/setup"];
   const TABS = ["/app/calendar", "/app/meal-plan", "/app/house", "/app/more"];

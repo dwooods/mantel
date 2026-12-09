@@ -2,6 +2,7 @@ import { workerAccess } from "./config.js";
 import { cloudBackupUploads } from "./photo-cloud-backup.js";
 import { backupUploads } from "./photo-backup.js";
 import { syncPhotos } from "./photo-sync.js";
+import { readPhotoJobStatus, writePhotoJobStatus } from "./wall-health.js";
 
 /**
  * Run by a systemd timer on the Pi. Three independent parts, each optional except the cache:
@@ -71,4 +72,15 @@ const backup = backupDir ? await backupUploads({ source: dest, dest: backupDir, 
 const cloud = access ? await cloudBackupUploads({ access, cache: dest, log }) : undefined;
 
 const failed = (result?.failed ?? 0) + (backup?.failed ?? 0) + (cloud?.failed ?? 0) + (cloudProblem ? 1 : 0);
+
+// The run's result, for Manage's Photos tile through the wall's health report (src/wall-health.ts). A NAS out of reach
+// stays exit 0 (normal for one run), but the tile can now see it, and how long since the NAS was last read.
+const nas = !result ? "none" : result.unavailable ? "unreachable" : result.refusedEmpty ? "empty" : "ok";
+const endedAt = Date.now();
+try {
+  const before = await readPhotoJobStatus(dest);
+  await writePhotoJobStatus(dest, { at: endedAt, nas, nasOkAt: nas === "ok" ? endedAt : nas === "none" ? null : (before?.nasOkAt ?? null), failed });
+} catch (error) {
+  log(`status not written: ${(error as Error).message}`);
+}
 process.exit(result?.refusedEmpty ? 2 : failed > 0 ? 1 : 0);

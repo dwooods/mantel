@@ -13,6 +13,7 @@
  * Sign-in (beginLogin, completeLogin) uses the library's /setup entry. The pending login
  * and the credential are written to this object's storage by the library and never leave it.
  */
+import type { StoredHealth } from "./wall-health";
 import { traceOn } from "./trace-window";
 import { DurableObject } from "cloudflare:workers";
 import { createSkylight } from "@davidwoods/skylight-mcp";
@@ -49,6 +50,7 @@ const PLACES_COUNT_KEY = "places-searches";
 const PLACES_NEAR_KEY = "places-near";
 /** When the display last called the Worker (epoch ms). A time only: nothing about the request is kept. */
 const WALL_SEEN_KEY = "wall-seen";
+const WALL_HEALTH_KEY = "wall-health";
 const MAX_PEOPLE = 10;
 /** The fields an edit may carry besides people. Notes and labels are not offered. */
 const EDITABLE = new Set(["title", "start", "end", "allDay", "location"]);
@@ -1017,6 +1019,16 @@ export class SkylightSession extends DurableObject<Env> {
   /** When the display last called the Worker, or null if never since this was added. */
   wallSeen(): number | null {
     return this.ctx.storage.kv.get<number>(WALL_SEEN_KEY) ?? null;
+  }
+
+  /** The wall's own health report (wall-health.ts), already checked field by field. Replaces the last one. */
+  noteWallHealth(report: StoredHealth): void {
+    this.ctx.storage.kv.put(WALL_HEALTH_KEY, report);
+  }
+
+  /** The wall's last health report, or null if it has never sent one. */
+  wallHealth(): StoredHealth | null {
+    return this.ctx.storage.kv.get<StoredHealth>(WALL_HEALTH_KEY) ?? null;
   }
 
   /** Whether a sign-in is stored and when it expires. Never any token material. */

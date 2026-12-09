@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { BACKUP_MARKER } from "../src/photo-backup.js";
+import { readPhotoJobStatus, writePhotoJobStatus } from "../src/wall-health.js";
 
 let out: string;
 let root: string;
@@ -44,7 +45,9 @@ describe("photo-sync-cli with no NAS", () => {
     const r = run({ PHOTO_CACHE_DIR: cache });
     expect(r.code, r.out).toBe(0);
     expect(r.out).not.toMatch(/unavailable/);
-    expect((await readdir(cache)).sort()).toEqual(["upload-20261129-135620-50f047.jpg", "usb-20261201-193000-bbbbbb.jpg"]);
+    // The photos are untouched; the one new file is the job's hidden result for Manage (2026-12-09).
+    expect((await readdir(cache)).filter((n) => !n.startsWith(".")).sort()).toEqual(["upload-20261129-135620-50f047.jpg", "usb-20261201-193000-bbbbbb.jpg"]);
+    expect((await readPhotoJobStatus(cache))?.nas).toBe("none");
   });
 
   it("still backs uploads up to a folder (a USB drive, say) when one is set", async () => {
@@ -96,5 +99,28 @@ describe("photo-sync-cli with no NAS", () => {
     expect(on.code, on.out).toBe(0);
     expect(on.out).toMatch(/cloud backup not written: the Worker could not be reached/);
     expect(on.out).not.toMatch(/mantel\.invalid/);
+  });
+});
+
+describe("photo-sync-cli saves what it saw of the NAS, for Manage's Photos tile (2026-12-09)", () => {
+  it("a NAS out of reach is still exit 0, but saved as unreachable, keeping when it was last read", async () => {
+    await writePhotoJobStatus(cache, { at: 1000, nas: "ok", nasOkAt: 1000, failed: 0 });
+    const r = run({ PHOTO_CACHE_DIR: cache, PHOTO_SOURCE_DIR: path.join(root, "no-such-share") });
+    expect(r.code, r.out).toBe(0);
+    const s = await readPhotoJobStatus(cache);
+    expect(s?.nas).toBe("unreachable");
+    expect(s?.nasOkAt).toBe(1000);
+    expect(s!.at).toBeGreaterThan(1000);
+  });
+
+  it("a NAS that was read is saved as read now", async () => {
+    const share = path.join(root, "share");
+    await mkdir(share);
+    const before = Date.now();
+    const r = run({ PHOTO_CACHE_DIR: cache, PHOTO_SOURCE_DIR: share });
+    expect(r.code, r.out).toBe(0);
+    const s = await readPhotoJobStatus(cache);
+    expect(s?.nas).toBe("ok");
+    expect(s!.nasOkAt).toBeGreaterThanOrEqual(before);
   });
 });

@@ -87,7 +87,7 @@ export const PAGE_STYLE =
   // One status language on every page (rubric re-score 2026-12-05): a dot that repeats the word, green Working,
   // red Needs attention, a grey ring for Not set up. The word always comes first in the reading order.
   `.dot{display:inline-block;width:.6rem;height:.6rem;border-radius:50%;margin-right:.4rem;vertical-align:.05rem}` +
-  `.dot.ok{background:#2e7d4f}.dot.bad{background:var(--bad)}.dot.off{background:var(--line);border:1px solid var(--soft)}` +
+  `.dot.ok{background:#2e7d4f}.dot.warn{background:#e0a030;border:1px solid #7a4a00}.dot.bad{background:var(--bad)}.dot.off{background:var(--line);border:1px solid var(--soft)}` +
   `.state{font-weight:700;color:var(--ink)}.state.bad{color:var(--bad)}.status-line{margin:.3rem 0 .6rem}` +
   `.alert{display:block;background:#fbeaea;border:1px solid #efc9c9;border-radius:.8em;padding:.7rem 1rem;margin:.6rem 0;color:var(--ink);text-decoration:none}` +
   `.alert b{color:var(--bad)}.alert ul{margin:.3rem 0 0;padding-left:1.1rem}.alert .go{display:block;margin-top:.3rem;color:var(--accent);font-weight:700}` +
