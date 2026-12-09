@@ -71,6 +71,21 @@ The phone site runs on the real clock (`DEMO_DATE` is the wall's only).
 
 `/demo` on the wall lists these links.
 
+## Recording the clips
+
+`scripts/demo-record.mjs` records the clips above in headless Chrome, with scripted taps and short pauses, as MP4
+(H.264, no sound): the wall at 1920x1080, the phone at 390x844. A soft circle marks each tap (added to the recording
+only). It starts its own wall and phone demos on spare ports, so nothing else needs to run.
+
+```sh
+npm run build && npm i --no-save puppeteer-core
+node scripts/demo-record.mjs demo-clips
+```
+
+It needs Chrome (`CHROME=...`, default `/usr/bin/google-chrome`) and ffmpeg. A whole run takes about 15 minutes
+(the timer clip waits its minute, then cuts it). `ONLY=4,7` records only those clips; `ONLY=stills` only the stills.
+The holiday clips are December 25 and October 31.
+
 ## What is not the real thing
 
 - Changing or deleting an event or a meal on the wall answers that it can't be changed there. Adding an event on the
