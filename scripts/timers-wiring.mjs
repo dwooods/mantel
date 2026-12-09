@@ -10,7 +10,7 @@
 //      Stop clears it and the wall goes dark again; Timer sound Off plays nothing; Stop stops the beeps;
 //   4. a running timer shows in the screensaver's corner;
 //   5. a timer survives a reload, and one that ended while the page was away shows as done;
-//   6. the meal sheet's Timer opens a timer named after the meal;
+//   6. the meal sheet's Timer opens a timer named after the meal; Start, Close and the floating timer come back to the meal;
 //   7. a timer that ends while an app is open over the wall sends it away (an app still playing stays behind the
 //      wall, the rail's Apps reading Playing) and "Timer done" shows (David, 2026-12-08: it pops back up);
 //   8. a recipe open when a timer ends waits behind the wall (Apps does not read Playing) and comes back after Stop,
@@ -262,6 +262,16 @@ const day = { sleep: { enabled: false, from: 1200, to: 420 } };
     await p.tap('[data-timer="start"]');
     const s = p.stored();
     check(s && s.running.length === 1 && s.running[0].name === "Roast chicken", `the saved timer keeps the meal's name (${JSON.stringify(s)})`);
+    // Start, Close and the floating timer all come back to the meal (David, 2026-12-08: "I would have thought it
+    // brought me to the recipe").
+    check(Boolean(p.$('[data-meal-act="timer"]')), `Start comes back to the meal (${p.sheet().slice(0, 40)})`);
+    await p.tap('[data-meal-act="timer"]');
+    await p.tap('[data-timer="close"]');
+    check(Boolean(p.$('[data-meal-act="timer"]')), `the meal's Timer, then Close, comes back to the meal (${p.sheet().slice(0, 40)})`);
+    await p.tap("#timerfloat");
+    check(p.sheet().includes("Timers") && p.sheet().includes("New timer"), `a tap on the floating timer over the meal opens Timers (${p.sheet().slice(0, 40)})`);
+    await p.tap('[data-timer="close"]');
+    check(Boolean(p.$('[data-meal-act="timer"]')), `and Close comes back to the meal (${p.sheet().slice(0, 40)})`);
   }
   check(p.errors.length === 0, `no page errors (${p.errors.join("; ")})`);
   p.close();
