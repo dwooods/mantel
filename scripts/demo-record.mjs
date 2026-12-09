@@ -1,0 +1,322 @@
+#!/usr/bin/env node
+// Records the product page's clips from demo mode: the real wall page at 1920x1080 and the real phone site at
+// 390x844 (drawn at 2x), with scripted taps and short pauses, as MP4 (H.264). A soft circle shows each tap.
+//
+//   npm run build && npm i --no-save puppeteer-core && node scripts/demo-record.mjs <out-folder>
+//
+// Needs Chrome (CHROME=..., default /usr/bin/google-chrome) and ffmpeg on PATH. Everything shown is the demo's
+// made-up family (src/demo/); nothing reaches a real account. One clip only: ONLY=4 node scripts/demo-record.mjs out
+//
+//   1-week-with-dinner          5-text-note-drops          9a-holiday-christmas
+//   2-slideshow                 6-week-to-month-person     9b-holiday-halloween
+//   3a-phone-add-event          7-thermostat-tap           stills: weather, house, photos, settings-*
+//   3b-wall-shows-phone-event   8-music-behind-calendar
+//   4-timer-from-meal (a jump cut over the minute's wait, marked by the countdown)
+import { spawn, execFileSync } from "node:child_process";
+import { mkdirSync, rmSync, existsSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import puppeteer from "puppeteer-core";
+
+const repo = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
+const { startDemoWall, clockOffset } = await import(path.join(repo, "dist/demo/wall.js"));
+const OUT = path.resolve(process.argv[2] || "demo-clips");
+const ONLY = process.env.ONLY ? new Set(process.env.ONLY.split(",")) : null;
+const want = (n) => !ONLY || ONLY.has(String(n));
+const TMP = path.join(OUT, ".raw");
+mkdirSync(TMP, { recursive: true });
+const CHROME = process.env.CHROME || "/usr/bin/google-chrome";
+const PORT = 8770 + Math.floor(Math.random() * 9);
+const PHONE = PORT + 20;
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const made = [];
+
+const browser = await puppeteer.launch({
+  executablePath: CHROME,
+  args: ["--no-sandbox", "--no-proxy-server", "--autoplay-policy=no-user-gesture-required", "--hide-scrollbars"],
+});
+
+/** A soft circle where a finger lands, so a viewer can follow the taps. Recording only; the page is unchanged. */
+function tapMarks() {
+  addEventListener("pointerdown", (e) => {
+    const d = document.createElement("div");
+    const size = innerWidth < 600 ? 44 : 72;
+    d.style.cssText = `position:fixed;left:${e.clientX - size / 2}px;top:${e.clientY - size / 2}px;width:${size}px;height:${size}px;border-radius:50%;background:rgba(255,255,255,.45);border:3px solid rgba(40,40,40,.55);box-shadow:0 2px 10px rgba(0,0,0,.25);pointer-events:none;z-index:2147483647;transition:transform .45s ease-out,opacity .45s ease-out;transform:scale(.6);opacity:1`;
+    document.documentElement.appendChild(d);
+    requestAnimationFrame(() => requestAnimationFrame(() => { d.style.transform = "scale(1.15)"; d.style.opacity = "0"; }));
+    setTimeout(() => d.remove(), 700);
+  }, true);
+}
+
+async function wallPage() {
+  const p = await browser.newPage();
+  await p.setViewport({ width: 1920, height: 1080 });
+  await p.evaluateOnNewDocument(tapMarks);
+  await p.evaluateOnNewDocument(() => {
+    window.__stuck = [];
+    document.addEventListener("animationstart", (e) => { if (e.animationName === "stick-on") window.__stuck.push(e.target.dataset.noteId); }, true);
+  });
+  await p.goto(`http://127.0.0.1:${PORT}/`, { waitUntil: "load" });
+  await wait(2500);
+  await p.keyboard.press("Shift"); // a key wakes the panel without a tap
+  await wait(1200);
+  return p;
+}
+
+/** The panel dozes into the slideshow after 60 s with no touch: a key brings it back (and counts as a touch). */
+async function wake(p) {
+  const railUp = () => p.evaluate(() => !!document.elementFromPoint(78, 60)?.closest("#rail"));
+  for (let i = 0; i < 3 && !(await railUp()); i++) { await p.keyboard.press("Shift"); await wait(1500); }
+  await p.keyboard.press("Shift"); // counts as a touch: a full minute before the next doze
+  await wait(200);
+}
+
+/** A tap where a finger would land: the element's centre, through the mouse, so the tap mark shows. */
+async function tap(p, sel, ms = 1100) {
+  const el = typeof sel === "string"
+    ? await p.waitForSelector(sel, { visible: true, timeout: 8000 }).catch(async (e) => { await p.screenshot({ path: path.join(OUT, `failed-${Date.now()}.png`) }); throw e; })
+    : sel;
+  await el.evaluate((e) => { const r = e.getBoundingClientRect(); if (r.top < 0 || r.bottom > innerHeight) e.scrollIntoView({ block: "center" }); });
+  await wait(150);
+  const box = await el.boundingBox();
+  await p.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await p.mouse.down(); await wait(90); await p.mouse.up();
+  await wait(ms);
+}
+
+/** Starts recording a page; `mark()` gives seconds since the recording began, for trimming. */
+async function record(p, name) {
+  const raw = path.join(TMP, `${name}.webm`);
+  if (existsSync(raw)) rmSync(raw);
+  const rec = await p.screencast({ path: raw, fps: 30 });
+  const t0 = Date.now();
+  await wait(300);
+  return { name, raw, rec, mark: () => (Date.now() - t0) / 1000 };
+}
+
+/**
+ * Stops a recording and queues the MP4, keeping only the given [from, to] spans (seconds), joined. Encoding waits
+ * for the end: it takes long enough that the wall would doze into the slideshow meanwhile.
+ */
+const queue = [];
+// A failed run still writes the clips it finished.
+process.on("uncaughtException", (e) => { console.error(e); for (const job of queue.splice(0)) { try { encode(job); } catch {} } process.exit(1); });
+process.on("unhandledRejection", (e) => { console.error(e); for (const job of queue.splice(0)) { try { encode(job); } catch {} } process.exit(1); });
+async function finish(r, spans) {
+  await r.rec.stop();
+  await wait(500);
+  queue.push({ r, spans });
+}
+
+function encode({ r, spans }) {
+  const out = path.join(OUT, `${r.name}.mp4`);
+  const parts = spans.map(([a, b], i) => `[0:v]trim=start=${a.toFixed(2)}:end=${b.toFixed(2)},setpts=PTS-STARTPTS[v${i}]`);
+  const join = spans.length > 1 ? `;${spans.map((_, i) => `[v${i}]`).join("")}concat=n=${spans.length}:v=1:a=0[v]` : "";
+  const filter = parts.join(";") + join;
+  execFileSync("ffmpeg", ["-y", "-loglevel", "error", "-i", r.raw, "-filter_complex", filter, "-map", spans.length > 1 ? "[v]" : "[v0]",
+    "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "18", "-preset", "slow", "-movflags", "+faststart", "-r", "30", out]);
+  const secs = Number(execFileSync("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", out]).toString());
+  made.push(`${r.name}.mp4 (${secs.toFixed(1)} s)`);
+  console.log(`wrote ${out} (${secs.toFixed(1)} s)`);
+}
+
+const still = async (p, name) => { await p.screenshot({ path: path.join(OUT, `${name}.png`) }); made.push(`${name}.png`); console.log(`wrote ${name}.png`); };
+
+// The phone demo builds the Worker (half a minute): start it now.
+const phone = want("3") ? spawn(process.execPath, ["--experimental-strip-types", "--no-warnings", "scripts/demo-phone.ts"], { cwd: repo, env: { ...process.env, DEMO_PHONE_PORT: String(PHONE), DEMO_WALL_PORT: String(PORT) }, stdio: ["ignore", "pipe", "inherit"] }) : null;
+const phoneUp = phone ? new Promise((resolve) => { let out = ""; phone.stdout.on("data", (c) => { out += c; if (out.includes("demo phone site")) resolve(true); }); phone.on("exit", () => resolve(false)); }) : Promise.resolve(false);
+
+// --- Today at 5:30 PM, dinner still to come ------------------------------------------------------------------
+let demo = await startDemoWall({ port: PORT, offsetMs: clockOffset({ DEMO_TIME: "17:30" }) });
+{
+  const p = await wallPage();
+  await tap(p, '#rail button[data-view="calendar"]', 400);
+  await tap(p, '[data-cal-view="week"]', 1500);
+
+  if (want(1)) { await wake(p); // 1. The week with dinner: the week, then the next week and back.
+    const r = await record(p, "1-week-with-dinner");
+    await wait(3500);
+    const next = await p.$('[data-week="1"]');
+    if (next) { await tap(p, next, 2600); const prev = await p.$('[data-week="-1"]'); if (prev) await tap(p, prev, 2200); }
+    else await wait(3000);
+    await finish(r, [[0.2, r.mark()]]);
+  }
+
+  if (want(5)) { await wake(p); // 5. A text note drops onto today's card (the page reads texts every 15 s; the wait is cut).
+    const r = await record(p, "5-text-note-drops");
+    const t = demo.dropText();
+    let at = null;
+    for (let i = 0; i < 250 && at === null; i++) { await wait(100); if (await p.evaluate((id) => window.__stuck.includes(id), t.id)) at = r.mark(); }
+    await wait(4500);
+    const end = r.mark();
+    await finish(r, [[Math.max(0.2, (at ?? end - 5) - 3), end]]);
+  }
+
+  if (want(6)) { await wake(p); // 6. Week to Month, then a person's chip, then back to everyone.
+    const r = await record(p, "6-week-to-month-person");
+    await wait(1500);
+    await tap(p, '[data-cal-view="month"]', 2500);
+    await tap(p, '[data-person="Casey"]', 3000);
+    await tap(p, "[data-person-all]", 2500);
+    await finish(r, [[0.2, r.mark()]]);
+    await wake(p);
+    await tap(p, '[data-cal-view="week"]', 600);
+  }
+
+  if (want(4)) { await wake(p); // 4. A timer from a meal, then its alarm a minute later (the minute is cut).
+    await tap(p, '#rail button[data-view="meals"]', 1200);
+    const r = await record(p, "4-timer-from-meal");
+    await wait(600);
+    await tap(p, "#pview [data-meal-open]", 1200);
+    await tap(p, '#sheet [data-meal-act="timer"]', 1000);
+    await tap(p, '[data-timer="pick"][data-minutes="1"]', 800);
+    await tap(p, '[data-timer="start"]', 1600);
+    const cut = r.mark();
+    let alarm = false;
+    for (let i = 0; i < 180 && !alarm; i++) { await wait(500); if (i % 30 === 29) await p.keyboard.press("Shift"); alarm = !(await p.$eval("#sheet", (e) => e.hidden)) && /Stop/i.test(await p.$eval("#sheet", (e) => e.textContent)); }
+    const back = r.mark() - 2.5; // the last seconds of the countdown, then the alarm
+    await wait(3000);
+    await tap(p, '#sheet [data-timer="stop"]', 1200);
+    await finish(r, [[0.2, cut], [back, r.mark()]]);
+    for (let i = 0; i < 3 && !(await p.$eval("#sheet", (e) => e.hidden)); i++) {
+      const close = await p.$('#sheet [data-meal-act="close"], #sheet [data-timer="close"]');
+      if (!close) break;
+      await close.click(); await wait(700);
+    }
+  }
+
+  if (want(7)) { await wake(p); // 7. A thermostat tap, and a light.
+    await tap(p, '#rail button[data-view="house"]', 1800);
+    await still(p, "still-house");
+    const r = await record(p, "7-thermostat-tap");
+    await wait(1500);
+    // The card redraws after each tap: find the button again every time.
+    const nth = async (sel, n) => (await p.$$(sel))[n];
+    for (const ms of [1300, 2200]) { const up = await nth('[data-house-set="heat"]', 1); if (up) await tap(p, up, ms); }
+    const light = await nth("[data-house-light]", 1); // Backyard lights, off: the tap turns them on
+    if (light) await tap(p, light, 2000);
+    await finish(r, [[0.2, r.mark()]]);
+  }
+
+  // Stills: Weather, Photos, Settings (each tab).
+  if (want("stills")) { await wake(p);
+    await tap(p, '#rail button[data-view="weather"]', 2000);
+    await still(p, "still-weather");
+    await tap(p, '#rail button[data-view="photos"]', 2000);
+    await still(p, "still-photos");
+    await tap(p, '#rail button[data-view="settings"]', 1500);
+    for (const tab of ["display", "calendar", "meals", "general"]) {
+      const b = await p.$(`[data-settings-tab="${tab}"]`);
+      if (!b) continue;
+      await tap(p, b, 1200);
+      await still(p, `still-settings-${tab}`);
+    }
+  }
+
+  if (want(8)) { await wake(p); // 8. Music behind the calendar: from Back to wall (the Spotify tap is off camera).
+    await tap(p, '#rail button[data-view="apps"]', 1500);
+    const tiles = await p.$$eval("#pview .app-launch", (ts) => ts.map((t) => t.getAttribute("aria-label")));
+    await (await p.$$("#pview .app-launch"))[tiles.indexOf("Spotify")].click();
+    await p.waitForSelector('[data-viewer="back"]', { timeout: 8000 });
+    await wait(800);
+    const r = await record(p, "8-music-behind-calendar");
+    await wait(1500);
+    await tap(p, '[data-viewer="back"]', 1500);
+    await tap(p, '#rail button[data-view="calendar"]', 3500);
+    await finish(r, [[0.2, r.mark()]]);
+  }
+
+  if (want(2)) { await wake(p); // 2. The slideshow, from a photo on Photos; one swipe, then it plays on.
+    await tap(p, '#rail button[data-view="calendar"]', 600);
+    const r = await record(p, "2-slideshow");
+    await wait(1000);
+    await tap(p, '#rail button[data-view="photos"]', 2000);
+    await tap(p, "#pview [data-photo]", 4000);
+    await p.keyboard.press("ArrowRight"); await wait(3500);
+    await finish(r, [[0.2, r.mark()]]);
+    await p.mouse.click(960, 540); await wait(1500);
+  }
+  await p.close();
+
+  if (want(3)) { // 3. Adding an event on a phone, then the wall shows it.
+    if (!(await phoneUp)) throw new Error("the phone demo did not start");
+    const q = await browser.newPage();
+    await q.setViewport({ width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: false });
+    await q.evaluateOnNewDocument(tapMarks);
+    await q.goto(`http://127.0.0.1:${PHONE}/`);
+    await Promise.all([q.waitForNavigation(), q.click('a[href="/demo/signin?as=Avery"]')]);
+    await wait(1000);
+    const r = await record(q, "3a-phone-add-event");
+    await wait(1200);
+    const add = await q.$('a[href="/app/add"]');
+    if (add) await Promise.all([q.waitForNavigation(), tap(q, add, 0)]);
+    else await q.goto(`http://127.0.0.1:${PHONE}/app/add`);
+    await wait(1000);
+    const when = new Date(Date.now() + 864e5);
+    const date = `${when.getFullYear()}-${String(when.getMonth() + 1).padStart(2, "0")}-${String(when.getDate()).padStart(2, "0")}`;
+    await tap(q, 'input[name="title"]', 200);
+    await q.type('input[name="title"]', "Haircut", { delay: 110 });
+    await wait(400);
+    await q.$eval('input[name="date"]', (e, v) => { e.value = v; }, date);
+    await q.$eval('input[name="startTime"]', (e) => { e.value = "16:00"; });
+    await q.$eval('input[name="endTime"]', (e) => { e.value = "16:30"; });
+    const people = await q.$$('input[name="people"]');
+    for (const d of people) if (await d.evaluate((x) => x.value === "Drew")) {
+      const lab = await d.evaluateHandle((x) => x.closest("label") || x.labels?.[0] || x);
+      await tap(q, lab, 800);
+      if (!(await d.evaluate((x) => x.checked))) throw new Error("the tap on Drew did not pick Drew");
+    }
+    const submit = await q.$('button[type="submit"]');
+    await submit.evaluate((b) => b.scrollIntoView({ block: "center" }));
+    await wait(500);
+    await Promise.all([q.waitForNavigation(), tap(q, submit, 0)]);
+    await wait(2200);
+    const buttons = await q.$$("main button");
+    const labels = await Promise.all(buttons.map((b) => b.evaluate((x) => x.textContent.trim())));
+    await buttons[labels.indexOf("Add")].evaluate((b) => b.scrollIntoView({ block: "center" }));
+    await wait(400);
+    await Promise.all([q.waitForNavigation(), tap(q, buttons[labels.indexOf("Add")], 0)]);
+    await wait(2500);
+    await finish(r, [[0.2, r.mark()]]);
+    await q.close();
+
+    // The wall reads again on a reload; record it settling on the week with the new event.
+    const p9 = await wallPage();
+    await tap(p9, '#rail button[data-view="calendar"]', 600);
+    const r2 = await record(p9, "3b-wall-shows-phone-event");
+    await wait(1200);
+    const next = await p9.$$eval("#pview .ev", (es) => es.findIndex((e) => /Haircut/.test(e.textContent)));
+    if (next >= 0) {
+      const ev = (await p9.$$("#pview .ev"))[next];
+      await ev.evaluate((e) => { e.style.transition = "box-shadow .4s"; e.style.boxShadow = "0 0 0 4px rgba(255,255,255,.95), 0 0 18px 6px rgba(255,200,0,.75)"; });
+      await wait(3000);
+      await ev.evaluate((e) => { e.style.boxShadow = ""; });
+    }
+    await wait(1500);
+    await finish(r2, [[0.2, r2.mark()]]);
+    await p9.close();
+  }
+}
+phone?.kill("SIGTERM");
+await demo.close();
+
+// --- 9. Holiday themes on a forced date ---------------------------------------------------------------------
+for (const [name, date] of [["9a-holiday-christmas", "2026-12-25"], ["9b-holiday-halloween", "2026-10-31"]]) {
+  if (!want(9)) break;
+  demo = await startDemoWall({ port: PORT, offsetMs: clockOffset({ DEMO_DATE: date, DEMO_TIME: "17:30" }) });
+  const p = await wallPage();
+  await tap(p, '#rail button[data-view="calendar"]', 400);
+  await tap(p, '[data-cal-view="week"]', 1500);
+  const r = await record(p, name);
+  await wait(3500);
+  await tap(p, '#rail button[data-view="weather"]', 3500);
+  await tap(p, '#rail button[data-view="calendar"]', 1500);
+  await finish(r, [[0.2, r.mark()]]);
+  await p.close();
+  await demo.close();
+}
+
+await browser.close();
+for (const job of queue.splice(0)) encode(job);
+rmSync(TMP, { recursive: true, force: true });
+console.log(`\n${made.length} files in ${OUT}:\n  ${made.join("\n  ")}`);
