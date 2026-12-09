@@ -463,6 +463,42 @@ and leaves the installed copy as it was. To update: pick a release on github.com
 version and the `sha256sum` of its `.chromium.zip` in the script, commit, and run the two lines above again. To turn it
 off, comment the line out again and restart the service.
 
+### The wall is too quiet (volume and the loudness stage)
+First check the Pi's master volume, which every app goes through. WirePlumber starts a new output at 0.40, about
+24 dB below full, and that is what made the wall quiet on 2026-12-08:
+
+```
+ssh pi wpctl get-volume @DEFAULT_AUDIO_SINK@
+ssh pi wpctl set-volume @DEFAULT_AUDIO_SINK@ 1.0
+```
+
+Leave it at 1.0 and set the loudness with the monitor's own buttons. Above 1.0 is software gain and loud scenes clip.
+
+For more than that, the loudness stage (`deploy/pi/mantel-loudness.sh`): a PipeWire filter in front of the HDMI output
+with a compressor (quiet sound such as film dialogue comes up, loud sound is held back), makeup gain, and a limiter
+at -1 dB so nothing crackles. It needs the Debian package `swh-plugins`. On, from the Mac in the repo (sound stops for
+a second while PipeWire restarts):
+
+```
+ssh -t pi 'sudo apt install -y swh-plugins'
+scp deploy/pi/mantel-loudness.sh pi:/tmp/mantel-loudness.sh
+ssh pi 'bash /tmp/mantel-loudness.sh on'
+```
+
+Off (the wall plays straight to HDMI again, master volume unchanged):
+
+```
+scp deploy/pi/mantel-loudness.sh pi:/tmp/mantel-loudness.sh
+ssh pi 'bash /tmp/mantel-loudness.sh off'
+```
+
+`status` in place of `on` says whether it is running. Tune by running `on` again with any of `THRESHOLD_DB` (default
+-20), `RATIO` (4), `MAKEUP_DB` (8) or `LIMIT_DB` (-1), for example `ssh pi 'MAKEUP_DB=12 bash /tmp/mantel-loudness.sh on'`.
+More makeup is louder overall; the defaults lift quiet sound by 8 dB and bring the loudest sound down by about 2 dB.
+The filter lives in `~/.config/pipewire/pipewire.conf.d/mantel-loudness.conf` on the Pi and feeds the output that was
+the default when it was turned on. If that output goes away (HDMI unplugged), the filter waits for it rather than
+playing anywhere else. If the wall is silent with the stage on, run `off`.
+
 ### Apps shows no tiles, or a tile does not open
 1. **Is the file loaded?** `ssh pi 'journalctl -u mantel-screensaver.service -b --no-pager | grep apps:'` should show
    `apps: N YouTube picks, M web apps`, and `ssh pi 'journalctl --user -u mantel-screen.service -b --no-pager | grep apps:'` the
