@@ -151,10 +151,12 @@ let demo = await startDemoWall({ port: PORT, offsetMs: clockOffset({ DEMO_TIME: 
   await shot(p, "7-apps");
   const spotify = tiles.indexOf("Spotify");
   if (spotify >= 0) {
-    await (await p.$$("#pview .app-launch"))[spotify].click(); await wait(1500);
+    await (await p.$$("#pview .app-launch"))[spotify].click();
+    // Back to wall comes with the screen service's status (music: true), a second or two after the bar; wait for it.
+    await p.waitForSelector('[data-viewer="back"]', { timeout: 8000 }).catch(() => {});
     const bar = await text(p, "#viewerbar");
     check(/Back to wall/i.test(bar), `7. the viewer bar offers Back to wall (${bar.replace(/\s+/g, " ").slice(0, 60)})`);
-    await tap(p, '[data-viewer="back"]', 1500);
+    if (await p.$('[data-viewer="back"]')) await tap(p, '[data-viewer="back"]', 1500);
     await tap(p, '#rail button[data-view="calendar"]');
     const rail = await text(p, '#rail button[data-view="apps"]');
     check(/Playing/i.test(rail), `7. the rail says music is playing behind the calendar ("${rail}")`);
