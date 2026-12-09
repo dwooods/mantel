@@ -1997,8 +1997,9 @@ panel.addEventListener("click", (event) => {
   // A timer that has ended sits over everything else (below a ring) and takes every tap: Stop, or +1 min.
   if (state.timers.done.length) { if (t && panel.contains(t)) onTimer(t.dataset); return; }
   // The Apps screen's Timer tile, or the floating timer while one runs, opens the Timers sheet over whatever sheet is not open.
-  if (t && t.dataset.timers === "open" && !state.wifi && !state.home && !state.phone && !state.usb && !state.photosAdd && !state.gridDelete && !state.add && !state.day && !state.meal) { openTimers(); return; }
-  // Over another sheet the floating timer is still on top (David, 2026-12-08), but a tap on it does nothing there: a
+  if (t && t.dataset.timers === "open" && !state.wifi && !state.home && !state.phone && !state.usb && !state.photosAdd && !state.gridDelete && !state.add && !state.day && (!state.meal || mealJustShown())) { openTimers(); return; }
+  // Over a meal being read, a tap on the floating timer opens Timers over it, and Close comes back to the meal
+  // (David, 2026-12-08). Over any other sheet the timer is still on top, but a tap on it does nothing there: a
   // half-filled form under it is never thrown away. It still drags.
   if (t && t.id === "timerfloat") return;
   // The Timers sheet takes every tap while it is open.
@@ -2413,6 +2414,12 @@ function loadTimers() {
 }
 let timerSeq = 0;
 const timerId = () => (Date.now().toString(36) + (timerSeq++).toString(36)).slice(-24);
+
+/** A meal sheet that is only showing a meal (not a form, a preview or a write under way): Timers may open over it. */
+function mealJustShown() {
+  const m = state.meal;
+  return Boolean(m && m.step === "view" && !m.busy);
+}
 
 function openTimers(name) {
   if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
@@ -3260,7 +3267,7 @@ function onMeal(d) {
   if (d.mealAct === "timer") {
     const items = Array.isArray(meal.items) ? meal.items : [];
     const item = typeof meal.index === "number" ? items[meal.index] : items.length === 1 ? items[0] : null;
-    state.meal = null;
+    // The meal stays under the Timers sheet: Close comes back to it (David, 2026-12-08).
     openTimers(item && item.title);
     return;
   }
