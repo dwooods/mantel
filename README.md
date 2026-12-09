@@ -21,6 +21,13 @@ SCREENSAVER_MEDIA_DIR=/path/to/media npm start
 # open http://127.0.0.1:8787
 ```
 
+## Demo mode
+
+For screen recordings with no household data: `npm run demo:wall` serves the real wall page at
+<http://127.0.0.1:8787/> with a made-up family, and `npm run demo:phone` runs the real phone site at
+<http://127.0.0.1:8789/> against a fake Skylight. Nothing is deployed and no real account is touched. Clips, settings
+(`DEMO_DATE` for holiday themes) and what is not real: [docs/demo.md](docs/demo.md).
+
 ## Settings
 
 Two kinds. What a person changes on the screen (Settings in the left rail) is kept in a small file on the Pi. What only the owner sets, such as folders, the weather location and the calendar credential, is environment variables, so nothing personal is ever committed.

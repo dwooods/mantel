@@ -17,6 +17,8 @@
     "family": "node scripts/family.mjs",
     "photos:sync": "node dist/photo-sync-cli.js",
     "deploy:pi": "bash scripts/deploy-pi.sh",
+    "demo:wall": "npm run build && node dist/demo/wall.js",
+    "demo:phone": "node --experimental-strip-types --no-warnings scripts/demo-phone.ts",
     "measure": "bash scripts/measure-pi.sh"
   },
   "devDependencies": {
