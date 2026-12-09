@@ -7,7 +7,11 @@
 //     not swipe the week; a mouse drag (Pi Connect) moves it too;
 //   - it can't be dragged under the rail or off the screen;
 //   - it stays where it was put on another screen and after a reload;
-//   - a tap opens the Timers sheet (the floater hides under it) and Close brings it back in the same place.
+//   - a tap opens the Timers sheet (the floater hides under it) and Close brings it back in the same place;
+//   - over another sheet (Add event) it is on top, not covered (David, 2026-12-08: "timer should be on top of
+//     everything"), and a tap on it there neither opens Timers nor closes the sheet;
+//   - while a page is open in the viewer window (faked: the screen service says one is open) the Close bar shows the
+//     countdown and name, ticking, clear of Close.
 // Exit 0 only if every check holds.
 //
 // Not part of `npm test` (it needs Chrome and a build):  npm run build && node scripts/timer-float-wiring.mjs [shot-folder]
@@ -45,6 +49,7 @@ const failures = [];
 const check = (ok, what) => { if (!ok) failures.push(what); console.log(`${ok ? "ok  " : "FAIL"} ${what}`); };
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const SHOTS = process.argv[2] || null;
+let viewerOpen = false;
 if (SHOTS) fs.mkdirSync(SHOTS, { recursive: true });
 
 let browser = null;
@@ -63,7 +68,7 @@ try {
   await p.route("**/*", (r) => {
     const u = new URL(r.request().url());
     const json = (body, status = 200) => r.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
-    if (u.port === "8788") return u.pathname === "/viewer" ? json({ open: false }) : r.fulfill({ status: 404, body: "" });
+    if (u.port === "8788") return u.pathname === "/viewer" ? json(viewerOpen ? { open: true, host: "recipetineats.com" } : { open: false }) : r.fulfill({ status: 404, body: "" });
     if (u.pathname === "/api/week" || u.pathname === "/api/week/at") return json({ state: "ok", fetchedAt: new Date().toISOString(), data: week });
     return r.continue();
   });
@@ -145,6 +150,49 @@ try {
   await wait(800);
   const back = await look();
   check(back.shown && Math.abs(back.x - put.x) <= 3 && Math.abs(back.y - put.y) <= 3, `Close: it is back where it was (${back.x},${back.y})`);
+
+  // Over another sheet it stays on top: the card itself is what a finger at its middle touches.
+  await p.click('#rail button[data-view="calendar"]');
+  await wait(600);
+  await p.click("#addbtn");
+  await wait(700);
+  const over = await look();
+  const onTop = await p.evaluate(() => {
+    const f = document.getElementById("timerfloat");
+    const r = f.getBoundingClientRect();
+    const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    return Boolean(hit && f.contains(hit));
+  });
+  if (SHOTS) await p.screenshot({ path: path.join(SHOTS, "timer-float-over-sheet.png") });
+  check(over.sheet.includes("Add event") && over.shown && onTop, `over the Add event sheet the timer is on top, not covered (sheet "${over.sheet.slice(0, 12)}", on top ${onTop})`);
+  const oc = centre(over);
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: oc.x, y: oc.y }] });
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await wait(700);
+  const tapped = await look();
+  check(tapped.sheet.includes("Add event") && !tapped.sheet.includes("Timers") && tapped.shown, `a tap on it there keeps the sheet open and opens nothing (sheet "${tapped.sheet.slice(0, 12)}")`);
+  await p.click('[data-add="cancel"]');
+  await wait(600);
+
+  // A recipe open in the viewer window: the Close bar carries the countdown, clear of Close, and it ticks.
+  viewerOpen = true;
+  await p.reload({ waitUntil: "networkidle" });
+  await wake();
+  const bar = () => p.evaluate(() => {
+    const b = document.getElementById("viewerbar");
+    const s = b.querySelector(".viewer-timer");
+    const c = b.querySelector("[data-viewer=close]");
+    const box = (el) => { if (!el) return null; const r = el.getBoundingClientRect(); return { l: r.left, r: r.right, t: r.top, b: r.bottom }; };
+    return { up: !b.hidden, text: s && !s.hidden ? s.textContent : "", slot: box(s), close: box(c), bar: box(b) };
+  });
+  const v1 = await bar();
+  if (SHOTS) await p.screenshot({ path: path.join(SHOTS, "timer-viewer-bar.png") });
+  const clear = v1.slot && v1.close && v1.slot.r <= v1.close.l && v1.slot.t >= v1.bar.t && v1.slot.b <= v1.bar.b && v1.close.r <= 1920;
+  check(v1.up && /\d+:\d\d/.test(v1.text) && v1.text.includes("Roast chicken"), `with a recipe open the Close bar shows the countdown and name (${v1.text})`);
+  check(Boolean(clear), `it sits inside the bar, left of Close, and Close stays on screen (${JSON.stringify(v1.slot)} / ${JSON.stringify(v1.close)})`);
+  await wait(2100);
+  const v2 = await bar();
+  check(v2.text !== v1.text && v2.text.includes("Roast chicken"), `it ticks (${v1.text} then ${v2.text})`);
   await ctx.close();
 } finally {
   if (browser) await browser.close();

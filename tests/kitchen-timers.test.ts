@@ -253,3 +253,27 @@ describe("the floating timer (David, 2026-12-08: \"like a floating movable timer
     expect(R.timerFloatLabel(ts, NOW)).toContain("4:00 left");
   });
 });
+
+describe("the timer in the viewer's Close bar (David, 2026-12-08: \"timer should be on top of everything\")", () => {
+  it("shows each running timer's time left and escaped name, and nothing when none runs", () => {
+    const ts = { running: [t("a", 30, 9 * 60_000 + 26_000, "<b>Chicken fajitas</b>"), t("b", 5, 3 * 60_000, "Rice")], done: [] };
+    const html = R.renderViewerTimer(ts, NOW) as string;
+    expect(html).toContain("9:26");
+    expect(html).toContain("3:00");
+    expect(html).toContain("&lt;b&gt;Chicken fajitas&lt;/b&gt;");
+    expect(html).not.toContain("<b>");
+    expect(html).toContain("Rice");
+    expect(R.renderViewerTimer(none(), NOW)).toBe("");
+    expect(R.renderViewerTimer(null, NOW)).toBe("");
+  });
+
+  it("is display only: no button, so nothing in it opens a sheet behind the viewer window", () => {
+    const ts = { running: [t("a", 30, 60_000, "Soup")], done: [] };
+    expect(R.renderViewerTimer(ts, NOW)).not.toMatch(/<button|data-timers/);
+  });
+
+  it("the bar has a slot for it before Close, hidden until the page fills it", () => {
+    const html = R.renderViewerBar({ status: "open", host: "example.org" }) as string;
+    expect(html).toMatch(/<div class="viewer-timer" hidden><\/div>.*data-viewer="close"/);
+  });
+});

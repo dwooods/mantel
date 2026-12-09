@@ -1943,6 +1943,9 @@ panel.addEventListener("click", (event) => {
   if (state.timers.done.length) { if (t && panel.contains(t)) onTimer(t.dataset); return; }
   // The Apps screen's Timer tile, or the floating timer while one runs, opens the Timers sheet over whatever sheet is not open.
   if (t && t.dataset.timers === "open" && !state.wifi && !state.home && !state.phone && !state.usb && !state.photosAdd && !state.gridDelete && !state.add && !state.day && !state.meal) { openTimers(); return; }
+  // Over another sheet the floating timer is still on top (David, 2026-12-08), but a tap on it does nothing there: a
+  // half-filled form under it is never thrown away. It still drags.
+  if (t && t.id === "timerfloat") return;
   // The Timers sheet takes every tap while it is open.
   if (state.timerSheet) { if (t && panel.contains(t)) onTimer(t.dataset); return; }
   // The Wi-Fi sheet takes every tap while it is open.
@@ -2395,12 +2398,36 @@ function onTimer(d) {
 
 /**
  * A running timer floats over the wall (David, 2026-12-08: "like a floating movable timer"), in place of the rail's
- * countdown: shown while one runs, except while the Timers sheet or "Timer done" is up. The Apps tile's countdown
+ * countdown, above every other sheet ("timer should be on top of everything"): shown while one runs, except while
+ * the Timers sheet or "Timer done" is up. The Apps tile's countdown
  * goes with it.
  */
 function drawTimerRail() {
   drawTimerFloat();
   drawTimerTile();
+  drawViewerTimer();
+}
+
+/**
+ * The running timers in the viewer's Close bar while a recipe or video is open (the floating card would be behind
+ * that window). Only the numbers change each second, so Close is never redrawn from under a finger.
+ */
+function drawViewerTimer() {
+  const slot = document.querySelector("#viewerbar .viewer-timer");
+  if (!slot) return;
+  const now = Date.now();
+  const running = state.timers.running;
+  if (!running.length) { if (!slot.hidden) { slot.hidden = true; slot.innerHTML = ""; slot.dataset.key = ""; } return; }
+  const key = running.map((t) => t.id).join(",");
+  if (slot.dataset.key !== key || slot.hidden) {
+    slot.innerHTML = R.renderViewerTimer(state.timers, now);
+    slot.dataset.key = key;
+    slot.hidden = false;
+  } else {
+    const cells = slot.querySelectorAll(".tf-left");
+    running.forEach((t, i) => { const c = cells[i]; const v = R.clockLeft(R.timerLeftMs(t, now)); if (c && c.textContent !== v) c.textContent = v; });
+  }
+  slot.setAttribute("aria-label", R.timerFloatLabel(state.timers, now).replace(/ Tap to open, drag to move\.$/, ""));
 }
 
 // Where the floating timer was dragged to, kept in the page's storage so a reload keeps it (as the timers are kept).
@@ -2418,7 +2445,7 @@ function timerFloatBox(f) {
 function drawTimerFloat() {
   const f = $("timerfloat");
   if (!f) return;
-  const show = R.railTimerShown(state.timers) && !state.timerSheet && !state.timers.done.length;
+  const show = R.railTimerShown(state.timers) && !state.timerSheet && !state.timers.done.length && !state.ding;
   if (!show) { if (!f.hidden) f.hidden = true; return; }
   const now = Date.now();
   // Only the numbers change each second; the card is redrawn when the timers themselves change, so a finger
@@ -2862,6 +2889,7 @@ function drawViewer() {
   const bar = $("viewerbar");
   bar.innerHTML = viewerUp() ? R.renderViewerBar(state.viewer) : "";
   bar.hidden = !viewerUp();
+  drawViewerTimer();
   const apps = document.querySelector('#rail button[data-view="apps"]');
   const span = apps && apps.querySelector("span");
   const label = R.railAppsLabel(state.viewer);

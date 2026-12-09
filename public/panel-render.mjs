@@ -3430,7 +3430,20 @@ export function renderViewerBar(v) {
   const host = v.host ? esc(v.host) : "the site";
   const text = v.status === "failed" ? `Couldn't open ${host}. Try again in a moment.` : v.status === "opening" ? `Opening ${host}...` : `Showing ${host}`;
   const back = v.status === "open" && v.music === true ? `<button type="button" class="btn viewer-back" data-viewer="back">Back to wall</button>` : "";
-  return `<div class="viewer-bar-text" aria-live="polite">${text}</div>${back}<button type="button" class="btn btn-primary viewer-close" data-viewer="close">Close</button>`;
+  return `<div class="viewer-bar-text" aria-live="polite">${text}</div><div class="viewer-timer" hidden></div>${back}<button type="button" class="btn btn-primary viewer-close" data-viewer="close">Close</button>`;
+}
+
+/**
+ * The running timers in the viewer's Close bar (David, 2026-12-08: "timer should be on top of everything"). The page
+ * in the viewer is a second window over the wall, so the floating timer can't sit on it; the bar is the wall's own
+ * strip above that window, so the countdown shows there while a recipe or video is open. Each timer's time left and
+ * name, soonest first, in one row; display only (the Timers sheet would open behind the window). Names are family
+ * text, escaped.
+ */
+export function renderViewerTimer(timers, now) {
+  if (!timers || !Array.isArray(timers.running) || !timers.running.length) return "";
+  const rows = timers.running.map((t) => `<span class="tf-row"><span class="tf-left">${clockLeft(timerLeftMs(t, now))}</span><span class="tf-name">${timerName(t)}</span></span>`);
+  return `<span class="tf-icon" aria-hidden="true">${TIMER_ICON}</span><span class="tf-rows">${rows.join("")}</span>`;
 }
 
 /**
@@ -4536,7 +4549,8 @@ export function railTimerLabel(timers, now) {
 /**
  * The floating timer (David, 2026-12-08: "make the timer movable like you did notes", "like a floating movable
  * timer"): the running timers, soonest first, each its time left and name, on a card that floats over every screen
- * and can be dragged anywhere. A tap opens the Timers sheet. Names are family text (a meal's title), escaped.
+ * and can be dragged anywhere. A tap opens the Timers sheet. It sits above every sheet (David, 2026-12-08: "timer should
+ * be on top of everything"). Names are family text (a meal's title), escaped.
  */
 export function renderTimerFloat(timers, now) {
   const rows = timers.running.map((t) => `<span class="tf-row"><span class="tf-left">${clockLeft(timerLeftMs(t, now))}</span><span class="tf-name">${timerName(t)}</span></span>`);
