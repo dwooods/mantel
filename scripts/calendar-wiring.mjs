@@ -37,7 +37,7 @@ const html = fs.readFileSync(path.join(root, "index.html"), "utf8").replace(/<sc
 
 const SETTINGS = {
   screensaver: { weather: true, clock: true, events: true, meals: true },
-  schedule: { enabled: true, weekdays: [{ from: 390, to: 510 }], weekends: [] },
+  schedule: { times: [{ from: 390, to: 510, days: [1, 2, 3, 4, 5] }] },
   sleep: { enabled: false, from: 1200, to: 420 },
   idleSeconds: 300,
   slideshow: { order: "shuffle", fit: "fit", blur: true, seconds: 10 },

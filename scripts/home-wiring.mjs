@@ -34,7 +34,7 @@ const TOWNS = [{ name: "Springfield, Illinois, United States", lat: 39.81, lon: 
 
 async function load() {
   const settings = {
-    screensaver: { weather: true, clock: true, events: true, meals: true }, schedule: { enabled: false, weekdays: [], weekends: [] }, sleep: { enabled: false, from: 1200, to: 420 }, idleSeconds: 300,
+    screensaver: { weather: true, clock: true, events: true, meals: true }, schedule: { times: [] }, sleep: { enabled: false, from: 1200, to: 420 }, idleSeconds: 300,
     slideshow: { order: "shuffle", fit: "fit", blur: true, seconds: 10 }, calendar: { weekStart: "sunday", dimPast: true, shadeWeekends: false, view: "week" },
     calendarMeals: { breakfast: false, lunch: false, dinner: true, snack: false }, mealsFilter: { breakfast: true, lunch: true, dinner: true, snack: true },
     mealTimes: { breakfast: 600, lunch: 840, snack: 1020, dinner: 1200 }, textSize: "medium", themes: true, home: null,
@@ -88,8 +88,8 @@ const check = (ok, what) => { console.log(`${ok ? "ok  " : "FAIL"} ${what}`); if
 {
   const p = await load();
   await p.tap('#rail button[data-view="settings"]');
-  await p.tap('[data-settings-tab="display"]');
-  check(/Set by the wall/.test(p.$("[data-home-open]")?.textContent || ""), "Display has the Town line, set by the wall");
+  await p.tap('[data-settings-tab="general"]');
+  check(/Set by the wall/.test(p.$("[data-home-open]")?.textContent || ""), "General has the Town line, set by the wall");
   await p.tap("[data-home-open]");
   check(!p.$("#sheet").hidden && /Home/.test(p.$("#sheet h2").textContent), "it opens the Home sheet");
   check(p.$('[data-home="search"]').disabled, "Search is off before 2 letters");
@@ -121,7 +121,7 @@ const check = (ok, what) => { console.log(`${ok ? "ok  " : "FAIL"} ${what}`); if
 {
   const p = await load();
   await p.tap('#rail button[data-view="settings"]');
-  await p.tap('[data-settings-tab="display"]');
+  await p.tap('[data-settings-tab="general"]');
   await p.tap("[data-home-open]");
   for (const k of "spring") await p.key(k);
   p.box.delay = 300;

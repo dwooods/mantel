@@ -196,7 +196,7 @@ describe("the timer alarm", () => {
     expect(off.ok && off.settings.timerSound).toBe(false);
     expect(R.timerSoundOn({ ...DEFAULTS, timerSound: false })).toBe(false);
     expect(applyPatch(DEFAULTS, { timerSound: "no" }).ok).toBe(false);
-    expect(R.renderSettings(DEFAULTS, { week: {}, photos: 0, persistent: true, readingNow: false, wifi: null, doorbell: null }, "sections")).toContain('data-set="timerSound"');
+    expect(R.renderSettings(DEFAULTS, { week: {}, photos: 0, persistent: true, readingNow: false, wifi: null, doorbell: null }, "general")).toContain('data-set="timerSound"');
   });
 });
 

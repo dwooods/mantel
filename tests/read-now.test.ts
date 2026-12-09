@@ -176,9 +176,9 @@ describe("POST /api/week/read-now", () => {
 });
 
 describe("the Read now button", () => {
-  const html = (readingNow: boolean) => R.renderSettings(DEFAULTS, { week: { state: "ok", fetchedAt: null }, photos: 0, persistent: true, readingNow }, "display");
+  const html = (readingNow: boolean) => R.renderSettings(DEFAULTS, { week: { state: "ok", fetchedAt: null }, photos: 0, persistent: true, readingNow }, "general");
 
-  it("sits next to the calendar's status on the Display tab, in plain words (rubric tracker row 7)", () => {
+  it("sits next to the calendar's status on the General tab, in plain words (rubric tracker row 7)", () => {
     const h = html(false);
     expect(h).toMatch(/Calendar[\s\S]*?Up to date<\/span><button type="button" class="btn set-readnow" data-read-now>Check now<\/button>/);
     expect(R.renderSettings(DEFAULTS, { week: {}, photos: 0, persistent: true }, "calendar")).not.toContain("data-read-now");

@@ -66,7 +66,7 @@ describe("untrusted text", () => {
   });
 
   it("never puts settings values it did not expect into the settings page", () => {
-    const html = R.renderSettings(DEFAULTS, { week: { state: "<b>", fetchedAt: "x" }, photos: "<i>", persistent: true }, "display");
+    const html = R.renderSettings(DEFAULTS, { week: { state: "<b>", fetchedAt: "x" }, photos: "<i>", persistent: true }, "general");
     expect(html).not.toContain("<b>");
     expect(html).not.toContain("<i>");
   });
@@ -391,13 +391,18 @@ describe("calendar or slideshow", () => {
     expect(R.inCalendarWindow(s, new Date(2026, 10, 11, 12, 0))).toBe(false);
     expect(R.inCalendarWindow(s, new Date(2026, 10, 11, 16, 0))).toBe(true);
   });
-  it("uses the weekend list on Saturday and Sunday, and nothing when the schedule is off", () => {
-    const only = { ...s, weekends: [{ from: 600, to: 660 }] };
-    expect(R.inCalendarWindow(only, new Date(2026, 10, 14, 10, 30))).toBe(true);
-    expect(R.inCalendarWindow(only, new Date(2026, 10, 14, 7, 0))).toBe(false);
-    expect(R.inCalendarWindow(only, new Date(2026, 10, 15, 10, 30))).toBe(true);
-    expect(R.inCalendarWindow(only, new Date(2026, 10, 11, 10, 30))).toBe(false);
-    expect(R.inCalendarWindow({ ...s, enabled: false }, new Date(2026, 10, 11, 7, 0))).toBe(false);
+  it("applies a time only on its own days, and nothing with no times (2026-12-09: each time has its days)", () => {
+    const only = { times: [{ from: 600, to: 660, days: [0, 6] }, { from: 420, to: 480, days: [3] }] };
+    expect(R.inCalendarWindow(only, new Date(2026, 10, 14, 10, 30))).toBe(true); // Saturday
+    expect(R.inCalendarWindow(only, new Date(2026, 10, 14, 7, 0))).toBe(false); // Saturday, the Wednesday time
+    expect(R.inCalendarWindow(only, new Date(2026, 10, 15, 10, 30))).toBe(true); // Sunday
+    expect(R.inCalendarWindow(only, new Date(2026, 10, 11, 10, 30))).toBe(false); // Wednesday, the weekend time
+    expect(R.inCalendarWindow(only, new Date(2026, 10, 11, 7, 0))).toBe(true); // Wednesday
+    expect(R.inCalendarWindow(only, new Date(2026, 10, 12, 7, 0))).toBe(false); // Thursday
+    expect(R.inCalendarWindow({ times: [] }, new Date(2026, 10, 11, 7, 0))).toBe(false);
+    expect(R.inCalendarWindow({ times: [{ from: 420, to: 480, days: [] }] }, new Date(2026, 10, 11, 7, 0))).toBe(false);
+    // An old-shaped schedule (the page before a reload) shows the calendar at no time rather than throwing.
+    expect(R.inCalendarWindow({ enabled: true, weekdays: [{ from: 0, to: 1440 }], weekends: [] }, new Date(2026, 10, 11, 7, 0))).toBe(false);
   });
 
   const base = { mode: "panel", manualShow: false, inWindow: false, wasInWindow: false, idleMs: 0, idleLimitMs: 300_000 };
@@ -457,7 +462,7 @@ describe("sleep", () => {
     expect(R.nextMode({ ...base, mode: "sleep", asleep: false }).mode).toBe("show");
   });
   it("shows the sleep times on the settings page", () => {
-    const html = R.renderSettings(DEFAULTS, { week: {}, photos: 0, persistent: true }, "display");
+    const html = R.renderSettings(DEFAULTS, { week: {}, photos: 0, persistent: true }, "screen");
     expect(html).toContain('class="seg-btn on" data-set="sleep.enabled" data-value="true" aria-pressed="true">On');
     expect(html).toContain("8:00 PM");
     expect(html).toContain('data-clock="sleep.to" data-by="30"');
@@ -467,19 +472,18 @@ describe("sleep", () => {
 describe("settings page", () => {
   it("marks the choices in force and offers the others", () => {
     // One page per tab now: the switches and the schedule are on three of the five.
-    const html = ["screensaver", "calendar", "display"].map((tab) => R.renderSettings(DEFAULTS, { week: { state: "ok", fetchedAt: null }, photos: 12, persistent: true }, tab)).join("");
+    const html = ["display", "calendar", "general"].map((tab) => R.renderSettings(DEFAULTS, { week: { state: "ok", fetchedAt: null }, photos: 12, persistent: true }, tab)).join("");
     expect(html).toContain('data-set="calendar.weekStart" data-value="sunday" aria-pressed="true"');
     expect(html).toContain('data-set="calendar.weekStart" data-value="monday" aria-pressed="false"');
-    expect(html).toContain('class="seg-btn on" data-set="screensaver.weather" data-value="true" aria-pressed="true">On');
-    expect(html).toContain("6:30 AM");
-    expect(html).toContain("7:00 PM");
+    expect(html).toContain('class="seg-btn on" data-set="sleep.enabled" data-value="true" aria-pressed="true">On');
+    expect(html).toContain("6:30 to 8:30 AM, weekdays");
+    expect(html).toContain("5:00 to 7:00 PM, weekends");
     expect(html).toContain("Kept when the wall restarts");
-    // The schedule's hint says what it does (2026-11-28: the owner did not recognise his own schedule).
-    expect(html).toContain("the calendar stays up in these times, even untouched");
-    expect(html).not.toContain("the slideshow runs at other times");
+    // The times say what they do (2026-11-28: the owner did not recognise his own schedule; 2026-12-09 heading).
+    expect(html).toContain("<h3>Calendar instead of screensaver</h3>");
   });
   it("warns when settings will not survive a restart", () => {
-    expect(R.renderSettings(DEFAULTS, { week: {}, photos: 0, persistent: false }, "display")).toContain("Lost when the wall restarts");
+    expect(R.renderSettings(DEFAULTS, { week: {}, photos: 0, persistent: false }, "general")).toContain("Lost when the wall restarts");
   });
   it("writes clock times for minutes", () => {
     expect(R.minutesLabel(0)).toBe("12:00 AM");
@@ -894,7 +898,7 @@ describe("Home (Settings, Display; 2026-11-28)", () => {
   it("the Town line names the town, or says the display sets it (fails if a blank line showed)", () => {
     expect(R.homeLabel(null)).toBe("Set by the wall");
     expect(R.homeLabel({ name: "Springfield, Illinois, United States", lat: 39.81, lon: -89.66 })).toBe("Springfield, Illinois, United States");
-    const html = R.renderSettings({ ...DEFAULTS, home: { name: HOST, lat: 1, lon: 2 } }, { week: {} }, "display");
+    const html = R.renderSettings({ ...DEFAULTS, home: { name: HOST, lat: 1, lon: 2 } }, { week: {} }, "general");
     expect(html).toContain("data-home-open");
     expect(html).not.toContain("<img");
   });

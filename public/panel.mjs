@@ -19,7 +19,7 @@ if (show) show.claim();
 
 const DEFAULTS = {
   screensaver: { weather: true, clock: true, events: true },
-  schedule: { enabled: false, weekdays: [], weekends: [] },
+  schedule: { times: [] },
   sleep: { enabled: false, from: 1200, to: 420 },
   idleSeconds: 300,
   slideshow: { order: "shuffle", fit: "fit", blur: true, seconds: 10 },
@@ -62,7 +62,9 @@ const state = {
   failingSince: Date.now(),
   view: "calendar",
   // The Settings tab shown. Settings always opens on the first (David, 2026-11-22), so it is reset on entry.
-  settingsTab: "screensaver",
+  settingsTab: "display",
+  // A calendar time being changed on its sheet (Settings > Display > Sleep), or null.
+  calTime: null,
   // Weeks from this one shown on the calendar (-4 to 52), and the other weeks read on demand.
   weekOffset: 0,
   weeks: new Map(),
@@ -125,9 +127,9 @@ function applySettings() {
   panel.style.setProperty("--ts", String(TEXT[s.textSize] || TEXT.medium));
   panel.dataset.text = TEXT[s.textSize] ? s.textSize : "medium";
   showui.style.setProperty("--ts", String(TEXT[s.textSize] || TEXT.medium));
-  document.body.classList.toggle("no-clock", !s.screensaver.clock);
-  document.body.classList.toggle("no-weather", !s.screensaver.weather);
-  document.body.classList.toggle("no-events", !s.screensaver.events);
+  // What the screensaver shows always shows (David, 2026-12-09: its Off/On buttons are gone); Weather and Meals still
+  // follow Settings > Display > Sections. The saved switches are kept in the file but no longer read.
+  document.body.classList.remove("no-clock", "no-weather", "no-events");
   if (show) show.configure({ ...s.slideshow, textSize: s.textSize });
   drawSections();
   drawUpcoming();
@@ -555,7 +557,7 @@ async function dismissNote(id) {
 function drawUpcoming() {
   const s = state.settings;
   $("upnext").innerHTML = R.renderUpcomingTimers(state.timers, Date.now()) + R.renderUpcoming(state.reading.data, Date.now(), s
-    ? { events: s.screensaver.events, meals: s.screensaver.meals !== false, shown: s.calendarMeals, times: s.mealTimes }
+    ? { events: true, meals: true, shown: s.calendarMeals, times: s.mealTimes }
     : { events: true });
 }
 
@@ -847,6 +849,7 @@ function drawAdd() {
   if (state.timerSheet) { sheet.hidden = false; sheet.innerHTML = R.renderTimersSheet(state.timers, state.timerSheet.pick, Date.now(), state.timerSheet.name); return; }
   if (state.wifi) { sheet.hidden = false; sheet.innerHTML = R.renderWifi(state.wifi); return; }
   if (state.home) { sheet.hidden = false; sheet.innerHTML = R.renderHome(state.home); return; }
+  if (state.calTime) { sheet.hidden = false; sheet.innerHTML = R.renderCalendarTime(state.calTime, state.settings && state.settings.sleep); return; }
   if (state.phone) { sheet.hidden = false; sheet.innerHTML = R.renderPhoneUpload(state.phone); return; }
   if (state.usb) { sheet.hidden = false; sheet.innerHTML = R.renderUsbImport(state.usb); return; }
   if (state.photosAdd) { sheet.hidden = false; sheet.innerHTML = R.renderPhotosAdd({ phone: uploadOn, usb: usbOn }); return; }
@@ -1953,17 +1956,62 @@ function tick() {
 
 const setPath = (path, value) => path.split(".").reduceRight((acc, key) => ({ [key]: acc }), value);
 const getPath = (path) => path.split(".").reduce((o, k) => o[k], state.settings);
-const parse = (v) => (v === "true" ? true : v === "false" ? false : v);
+// Whole numbers come back as numbers (the screensaver's start, 2026-12-09); every other value is a word.
+const parse = (v) => (v === "true" ? true : v === "false" ? false : /^\d+$/.test(v) ? Number(v) : v);
 
-function changeWindow(kind, i, edge, by) {
-  const list = state.settings.schedule[kind].map((w) => ({ ...w }));
-  const w = list[i];
-  if (!w) return;
-  const v = w[edge] + by;
-  if (edge === "from" && (v < 0 || v >= w.to)) return;
-  if (edge === "to" && (v > 1440 || v <= w.from)) return;
-  w[edge] = v;
-  save({ schedule: { [kind]: list } });
+/** The calendar's times, copied, for a change that saves the whole list (2026-12-09). */
+const calendarTimes = () => ((state.settings.schedule || {}).times || []).map((w) => ({ from: w.from, to: w.to, days: [...(w.days || [])] }));
+
+/**
+ * A calendar time's sheet (2026-12-09): a copy of the time is changed there, and Save (or Add) writes the whole list.
+ * Close changes nothing. A new time starts an hour after the last one ends (7 AM if none), on every day.
+ */
+function openCalendarTime(which) {
+  const list = calendarTimes();
+  if (which === "new") {
+    if (list.length >= 8) return;
+    const last = list.reduce((m, w) => Math.max(m, w.to), 0);
+    const from = Math.min(last ? last + 60 : 420, 1380);
+    state.calTime = { i: null, from, to: Math.min(from + 60, 1440), days: [0, 1, 2, 3, 4, 5, 6] };
+  } else {
+    const w = list[Number(which)];
+    if (!w) return;
+    state.calTime = { i: Number(which), ...w };
+  }
+  drawAdd();
+}
+
+function onCalendarTime(d) {
+  const c = state.calTime;
+  if (d.ct === "close") { state.calTime = null; drawAdd(); return; }
+  if (d.ctEdge) {
+    const v = c[d.ctEdge] + Number(d.by);
+    if (d.ctEdge === "from" && (v < 0 || v >= c.to)) return;
+    if (d.ctEdge === "to" && (v > 1440 || v <= c.from)) return;
+    c[d.ctEdge] = v;
+    drawAdd();
+    return;
+  }
+  if (d.ctDay !== undefined) {
+    const day = Number(d.ctDay);
+    c.days = c.days.includes(day) ? c.days.filter((x) => x !== day) : [...c.days, day].sort((a, b) => a - b);
+    drawAdd();
+    return;
+  }
+  if (d.ct === "remove" && c.i !== null) {
+    state.calTime = null;
+    drawAdd();
+    save({ schedule: { times: calendarTimes().filter((_w, i) => i !== c.i) } });
+    return;
+  }
+  if (d.ct === "save" && c.days.length) {
+    const list = calendarTimes();
+    const w = { from: c.from, to: c.to, days: [...c.days] };
+    if (c.i === null) list.push(w); else list[c.i] = w;
+    state.calTime = null;
+    drawAdd();
+    save({ schedule: { times: list.slice(0, 8) } });
+  }
 }
 
 // A USB tile says "Loading…" until its small copy arrives, and "No preview" if it cannot be made (rubric tracker
@@ -1997,7 +2045,7 @@ panel.addEventListener("click", (event) => {
   // A timer that has ended sits over everything else (below a ring) and takes every tap: Stop, or +1 min.
   if (state.timers.done.length) { if (t && panel.contains(t)) onTimer(t.dataset); return; }
   // The Apps screen's Timer tile, or the floating timer while one runs, opens the Timers sheet over whatever sheet is not open.
-  if (t && t.dataset.timers === "open" && !state.wifi && !state.home && !state.phone && !state.usb && !state.photosAdd && !state.gridDelete && !state.add && !state.day && (!state.meal || mealJustShown())) { openTimers(); return; }
+  if (t && t.dataset.timers === "open" && !state.wifi && !state.home && !state.calTime && !state.phone && !state.usb && !state.photosAdd && !state.gridDelete && !state.add && !state.day && (!state.meal || mealJustShown())) { openTimers(); return; }
   // Over a meal being read, a tap on the floating timer opens Timers over it, and Close comes back to the meal
   // (David, 2026-12-08). Over any other sheet the timer is still on top, but a tap on it does nothing there: a
   // half-filled form under it is never thrown away. It still drags.
@@ -2008,6 +2056,8 @@ panel.addEventListener("click", (event) => {
   if (state.wifi) { if (t && panel.contains(t)) onWifi(t.dataset); return; }
   // The Home sheet takes every tap while it is open.
   if (state.home) { if (t && panel.contains(t)) onHome(t.dataset); return; }
+  // So does a calendar time's sheet (Settings > Display > Sleep, 2026-12-09).
+  if (state.calTime) { if (t && panel.contains(t)) onCalendarTime(t.dataset); return; }
   // So does the phone-upload sheet; its one button is Close.
   if (state.phone) {
     if (t && panel.contains(t)) { if (t.dataset.phone === "close") closePhone(); else if (t.dataset.phone === "back" && state.phone.back) backPhone(); }
@@ -2042,14 +2092,14 @@ panel.addEventListener("click", (event) => {
     openDay(d.day, card && title ? { at: Number(card.dataset.ev), title: title.textContent } : undefined);
     return;
   }
-  if (d.settingsTab) { state.settingsTab = R.settingsTab(d.settingsTab); view.scrollTop = 0; draw(); if (state.settingsTab === "display") void refreshWifi(); return; }
+  if (d.settingsTab) { state.settingsTab = R.settingsTab(d.settingsTab); view.scrollTop = 0; draw(); if (state.settingsTab === "general") void refreshWifi(); return; }
   if (d.sleepNow !== undefined) { sleepNow(); return; }
   if (d.readNow !== undefined) { void readNow(); return; }
   if (d.homeOpen !== undefined) { openHome(); return; }
   if (d.wifiOpen !== undefined) { openWifi(); return; }
   if (d.photosAddOpen !== undefined) { openPhotosAdd(); return; }
   if (state.view === "house" && Object.keys(d).some((k) => /^house[A-Z]/.test(k))) { onHouse(d); return; }
-  if (d.view) { if (!R.sectionShown(state.settings, d.view)) return; if (d.view !== state.view) state.settingsTab = "screensaver"; state.view = d.view; state.photoPage = 0; state.weekOffset = 0; state.monthOffset = 0; state.calKeep = null; state.weekPick = null; state.wxDay = null; draw(); if (d.view === "photos") void refreshUploads(); if (d.view === "house") startHouse(); else stopHouse(); if (d.view === "apps") { state.appsPage = 0; state.appsOpen = null; void loadApps(); } return; }
+  if (d.view) { if (!R.sectionShown(state.settings, d.view)) return; if (d.view !== state.view) state.settingsTab = "display"; state.view = d.view; state.photoPage = 0; state.weekOffset = 0; state.monthOffset = 0; state.calKeep = null; state.weekPick = null; state.wxDay = null; draw(); if (d.view === "photos") void refreshUploads(); if (d.view === "house") startHouse(); else stopHouse(); if (d.view === "apps") { state.appsPage = 0; state.appsOpen = null; void loadApps(); } return; }
   if (d.wxDay) { if (state.view === "weather") { state.wxDay = d.wxDay; draw(); } return; }
   // One person's calendar, or everyone's. Tapping the chosen person again keeps them (David, 2026-12-04: a double tap
   // went back to Everyone); Everyone, or leaving the wall alone, goes back.
@@ -2105,17 +2155,7 @@ panel.addEventListener("click", (event) => {
     save(setPath(d.clock, v));
     return;
   }
-  if (d.win) { changeWindow(d.win, Number(d.i), d.edge, Number(d.by)); return; }
-  if (d.winDel) {
-    save({ schedule: { [d.winDel]: state.settings.schedule[d.winDel].filter((_w, i) => i !== Number(d.i)) } });
-    return;
-  }
-  if (d.winAdd) {
-    const list = state.settings.schedule[d.winAdd];
-    const last = list.reduce((m, w) => Math.max(m, w.to), 0);
-    const from = Math.min(last ? last + 60 : 420, 1380);
-    save({ schedule: { [d.winAdd]: [...list, { from, to: Math.min(from + 60, 1440) }] } });
-  }
+  if (d.winOpen !== undefined) { openCalendarTime(d.winOpen); return; }
 });
 
 // Any touch, click or key counts as someone being here. During the slideshow the first one

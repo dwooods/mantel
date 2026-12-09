@@ -20,7 +20,7 @@ import * as R from "../public/panel-render.mjs";
 const CSS = readFileSync(new URL("../public/panel.css", import.meta.url), "utf8");
 const SRC = readFileSync(new URL("../public/panel-render.mjs", import.meta.url), "utf8");
 const STATUS = { week: { state: "ok", fetchedAt: null }, photos: 3, persistent: true };
-const TABS = ["screensaver", "calendar", "meals", "slideshow", "display"];
+const TABS = ["display", "calendar", "meals", "general"];
 const allSettings = (s = DEFAULTS) => TABS.map((t) => R.renderSettings(s, STATUS, t) as string).join("");
 const TZ = "America/Los_Angeles";
 
@@ -54,7 +54,7 @@ describe("no switches anywhere (fails if a switch came back)", () => {
 });
 
 describe("every on/off in Settings is Off then On, exactly one chosen, saving its path", () => {
-  const ONOFF = ["screensaver.weather", "screensaver.clock", "screensaver.events", "screensaver.meals", "calendar.dimPast", "calendar.shadeWeekends", "schedule.enabled",
+  const ONOFF = ["calendar.dimPast", "calendar.shadeWeekends", "sections.meals", "sections.weather", "texts", "timerSound",
     "calendarMeals.breakfast", "calendarMeals.lunch", "calendarMeals.snack", "calendarMeals.dinner", "slideshow.blur", "sleep.enabled", "themes"];
 
   it.each(ONOFF)("%s (fails if one were a switch, had one button, or saved the wrong value)", (path) => {
@@ -81,8 +81,12 @@ describe("one look for pick one", () => {
   it("the Settings tabs are a .seg like Week / Month and Text size (fails if the tabs went back to separate buttons)", () => {
     const html = R.renderSettings(DEFAULTS, STATUS, "display") as string;
     const tabs = segs(html).find((g) => g.html.includes('role="tablist"'));
-    expect(tabs?.words).toEqual(["Screensaver", "Calendar", "Meals", "Slideshow", "Display", "Sections"]);
-    expect(tabs?.pressed).toEqual([false, false, false, false, true, false]);
+    expect(tabs?.words).toEqual(["Display", "Calendar", "Meals", "General"]);
+    expect(tabs?.pressed).toEqual([true, false, false, false]);
+    // The screensaver's start is one joined control of fixed times (David, 2026-12-09: tiles that always show).
+    const idle = segs(html).find((g) => g.html.includes('data-set="idleSeconds"'));
+    expect(idle?.words).toEqual(["1 min", "2 min", "5 min", "10 min", "15 min", "30 min", "1 hr"]);
+    expect(idle?.pressed).toEqual([false, false, true, false, false, false, false]);
     expect(html).not.toMatch(/class="btn set-tab/);
     expect(segs(html).find((g) => g.html.includes('data-set="textSize"'))?.words).toEqual(["Small", "Medium", "Large"]);
     expect(segs(R.viewSwitch("month") as string)[0]?.pressed).toEqual([false, true]);

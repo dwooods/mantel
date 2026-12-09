@@ -212,7 +212,7 @@ describe("the wall while the calendar is starting", () => {
   });
 
   it("names the starting state on the settings page", () => {
-    const html = R.renderSettings(DEFAULTS, { week: { state: "starting", fetchedAt: null, data: null }, photos: 0, persistent: true }, "display");
+    const html = R.renderSettings(DEFAULTS, { week: { state: "starting", fetchedAt: null, data: null }, photos: 0, persistent: true }, "general");
     expect(html).toContain("Starting up");
   });
 });

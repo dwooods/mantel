@@ -63,7 +63,7 @@ async function run(newBuild) {
   await wait(900);
   await p.click('#rail button[data-view="settings"]');
   await wait(600);
-  await p.click('[data-settings-tab="display"]');
+  await p.click('[data-settings-tab="general"]');
   await wait(600);
   if (newBuild) build = "bbbbbbbbbbbb";
   const before = loads;

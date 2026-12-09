@@ -42,7 +42,7 @@ const html = fs.readFileSync(path.join(root, "index.html"), "utf8").replace(/<sc
 const settings = {
   screensaver: { weather: true, clock: true, events: true, meals: true },
   // No schedule and no sleep: a run at night must not turn the page dark between taps.
-  schedule: { enabled: false, weekdays: [], weekends: [] },
+  schedule: { times: [] },
   sleep: { enabled: false, from: 1200, to: 420 },
   idleSeconds: 300,
   slideshow: { order: "shuffle", fit: "fit", blur: true, seconds: 10 },
@@ -127,7 +127,7 @@ const check = (name, ok, detail = "") => {
 };
 
 await tap('#rail [data-view="settings"]');
-await tap('[data-settings-tab="display"]', 60);
+await tap('[data-settings-tab="general"]', 60);
 if (OFF) {
   check("with Wi-Fi settings off there is no Wi-Fi line", !$("[data-wifi-open]") && !/Wi-Fi/.test($("#pview").textContent));
   check("no script error on the way", errors.length === 0, errors.join("; "));

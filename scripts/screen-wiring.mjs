@@ -41,7 +41,7 @@ const minute = now.getHours() * 60 + now.getMinutes();
 const around = { enabled: true, from: (minute + 1440 - 60) % 1440, to: (minute + 60) % 1440 };
 const settings = (sleep) => ({
   screensaver: { weather: true, clock: true, events: true, meals: true },
-  schedule: { enabled: false, weekdays: [], weekends: [] },
+  schedule: { times: [] },
   sleep,
   idleSeconds: 300,
   slideshow: { order: "shuffle", fit: "fit", blur: true, seconds: 10 },

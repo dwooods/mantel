@@ -1368,11 +1368,10 @@ export function renderUpcoming(data, now, opts = { events: true }) {
 
 /** True when the calendar should show by itself at `when` (the display's own clock). */
 export function inCalendarWindow(schedule, when) {
-  if (!schedule || !schedule.enabled) return false;
+  if (!schedule || !Array.isArray(schedule.times)) return false;
   const day = when.getDay();
-  const list = day === 0 || day === 6 ? schedule.weekends : schedule.weekdays;
   const m = when.getHours() * 60 + when.getMinutes();
-  return (list || []).some((w) => m >= w.from && m < w.to);
+  return schedule.times.some((w) => Array.isArray(w.days) && w.days.includes(day) && m >= w.from && m < w.to);
 }
 
 /** True when a mode change is a wake from sleep: the server reads nothing in sleep hours, so the page asks it for one read. */
@@ -1393,6 +1392,52 @@ export function minutesLabel(m) {
   const min = m % 60;
   return `${h % 12 === 0 ? 12 : h % 12}:${String(min).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`;
 }
+
+/** The parts of [from, to) that fall in sleep hours, as minute spans; sleep may cross midnight. */
+export function inSleep(sleep, w) {
+  const spans = sleep.from < sleep.to ? [[sleep.from, sleep.to]] : [[sleep.from, 1440], [0, sleep.to]];
+  return spans.map(([a, b]) => [Math.max(a, w.from), Math.min(b, w.to)]).filter(([a, b]) => a < b);
+}
+
+/**
+ * Which one wins, in words, under Sleep's calendar times (David, 2026-12-09: "not knowing which one wins"). A fixed
+ * sentence from the settings, matching nextMode: sleep beats the calendar times. A time that falls in sleep hours
+ * is named, because there the screen stays dark. Nothing when Sleep is off or there are no times.
+ */
+export function screenRule(s) {
+  const sleep = s.sleep || {};
+  const sleepOn = sleep.enabled === true && sleep.from !== sleep.to;
+  const times = ((s.schedule || {}).times || []).filter((w) => Array.isArray(w.days) && w.days.length > 0);
+  if (!sleepOn || times.length === 0) return [];
+  const clash = [];
+  for (const w of times) for (const [a, b] of inSleep(sleep, w)) clash.push(`${minutesLabel(a)} to ${minutesLabel(b % 1440)} (${daysLabel(w.days)})`);
+  return [clash.length
+    ? `Sleep wins: ${clash.join(", ")} ${clash.length === 1 ? "stays" : "stay"} dark.`
+    : "Sleep wins if a time above falls in sleep hours."];
+}
+
+/** Monday first, as David wrote them (2026-12-09: "M T W TH FR SA SU"). Values are getDay's: 0 is Sunday. */
+export const TIME_DAYS = [[1, "Mon"], [2, "Tue"], [3, "Wed"], [4, "Thu"], [5, "Fri"], [6, "Sat"], [0, "Sun"]];
+
+/** A time's days in words: "every day", "weekdays", "weekends", "no days", or the days ("Mon, Wed, Fri"). */
+export function daysLabel(days) {
+  const set = [...new Set(days || [])].sort();
+  const key = set.join(",");
+  if (key === "0,1,2,3,4,5,6") return "every day";
+  if (key === "1,2,3,4,5") return "weekdays";
+  if (key === "0,6") return "weekends";
+  if (set.length === 0) return "no days";
+  return TIME_DAYS.filter(([d]) => set.includes(d)).map(([, w]) => w).join(", ");
+}
+
+/** 300 seconds becomes "5 min"; 3600 becomes "1 hr". */
+export function idleLabel(seconds) {
+  const m = Math.round(seconds / 60);
+  return m >= 60 && m % 60 === 0 ? `${m / 60} hr` : `${m} min`;
+}
+
+/** The screensaver's start, picked from a few fixed times (David, 2026-12-09: tiles that always show). */
+export const IDLE_CHOICES = [60, 120, 300, 600, 900, 1800, 3600];
 
 /** What the screen should show, given where it is and what just happened. */
 export function nextMode(state) {
@@ -1424,6 +1469,9 @@ const seg = (path, value, choices, label = "") =>
 const toggle = (path, value, label) => seg(path, value === true, [[false, "Off"], [true, "On"]], label);
 const row = (label, control, hint = "") =>
   `<div class="set-row"><div class="set-label">${label}${hint ? `<span class="set-hint">${hint}</span>` : ""}</div>${control}</div>`;
+/** The idle time as the segment's value, and the choices: the fixed ones, plus one saved before that is not among them. */
+const idleValue = (v) => String(v);
+const idleChoices = (v) => (IDLE_CHOICES.includes(v) ? IDLE_CHOICES : [...IDLE_CHOICES, v].sort((a, b) => a - b)).map(String);
 const stepper = (path, value, min, max, step, label, cls = "") =>
   `<div class="stepper"><button type="button" data-step="${path}" data-by="${-step}" data-min="${min}" data-max="${max}" aria-label="Less">&minus;</button>` +
   `<span class="step-value${cls}">${label}</span>` +
@@ -1435,19 +1483,40 @@ const clockStepper = (path, value) =>
   `<span class="step-value step-clock">${minutesLabel(value)}</span>` +
   `<button type="button" data-clock="${path}" data-by="30" aria-label="Later">+</button></div>`;
 
-function windowList(kind, list) {
-  const rows = list
-    .map(
-      (w, i) =>
-        `<li class="win"><div class="win-part"><button type="button" data-win="${kind}" data-i="${i}" data-edge="from" data-by="-30">&minus;</button><span>${minutesLabel(w.from)}</span>` +
-        `<button type="button" data-win="${kind}" data-i="${i}" data-edge="from" data-by="30">+</button></div><span class="win-to">to</span>` +
-        `<div class="win-part"><button type="button" data-win="${kind}" data-i="${i}" data-edge="to" data-by="-30">&minus;</button><span>${minutesLabel(w.to)}</span>` +
-        `<button type="button" data-win="${kind}" data-i="${i}" data-edge="to" data-by="30">+</button></div>` +
-        `<button type="button" class="win-del" data-win-del="${kind}" data-i="${i}" aria-label="Remove this time">&times;</button></li>`,
-    )
-    .join("");
-  const add = list.length < 6 ? `<button type="button" class="win-add" data-win-add="${kind}">Add a time</button>` : "";
-  return `<ul class="wins">${rows || `<li class="win-none">Never</li>`}</ul>${add}`;
+/** A calendar time in words: "6:00 to 8:30 AM, weekdays". */
+export function calendarTimeLabel(w) {
+  const from = minutesLabel(w.from), to = minutesLabel(w.to % 1440);
+  const same = from.slice(-2) === to.slice(-2);
+  return `${same ? from.slice(0, -3) : from} to ${to}, ${daysLabel(w.days)}`;
+}
+
+/**
+ * The calendar's times under Sleep (David, 2026-12-09): none until "+ Add a time". Each is one line; a tap opens
+ * the time's sheet (its times, its days, Remove), so the whole of Display fits the screen at Large.
+ */
+function calendarTimesList(times) {
+  const rows = (times || []).map((w, i) => `<button type="button" class="btn win-row" data-win-open="${i}">${calendarTimeLabel(w)} \u203a</button>`).join("");
+  const add = (times || []).length < 8 ? `<button type="button" class="btn win-add" data-win-open="new">+ Add a time</button>` : "";
+  return `${rows ? `<div class="wins">${rows}</div>` : ""}${add}`;
+}
+
+/** The sheet for one calendar time: `c` is {i (null when new), from, to, days}; `sleep` names any part in sleep hours. */
+export function renderCalendarTime(c, sleep) {
+  if (!c) return "";
+  const edge = (e, label) =>
+    `<div class="win-part"><button type="button" data-ct-edge="${e}" data-by="-30" aria-label="${label} earlier">&minus;</button><span>${minutesLabel(c[e] % 1440)}</span>` +
+    `<button type="button" data-ct-edge="${e}" data-by="30" aria-label="${label} later">+</button></div>`;
+  const chips = TIME_DAYS.map(([d, word]) => `<button type="button" class="chip" data-ct-day="${d}" aria-pressed="${c.days.includes(d)}">${word}</button>`).join("");
+  const dark = sleep && sleep.enabled && sleep.from !== sleep.to ? inSleep(sleep, c) : [];
+  const note = c.days.length === 0 ? "Pick at least one day."
+    : dark.length ? `Sleep wins: ${dark.map(([a, b]) => `${minutesLabel(a)} to ${minutesLabel(b % 1440)}`).join(" and ")} is in sleep hours, so the screen stays dark then.`
+    : "The calendar stays up at this time, even untouched.";
+  return `<div class="sheet sheet-small ct-sheet"><header class="sheet-head"><h2>${c.i === null ? "Add a time" : "Calendar time"}</h2><button type="button" class="btn" data-ct="close">Close</button></header>` +
+    `<div class="win">${edge("from", "Start")}<span class="win-to">to</span>${edge("to", "End")}</div>` +
+    `<div class="people win-days" role="group" aria-label="Days">${chips}</div>` +
+    `<p class="sheet-note">${note}</p>` +
+    `<div class="sheet-actions">${c.i === null ? "" : `<button type="button" class="btn btn-danger" data-ct="remove">Remove</button>`}` +
+    `<button type="button" class="btn btn-primary" data-ct="save"${c.days.length ? "" : " disabled"}>${c.i === null ? "Add" : "Save"}</button></div></div>`;
 }
 
 /**
@@ -1472,12 +1541,16 @@ export function calendarStatus(week) {
  * the first. Sleep sits under Display with Text size and Status.
  */
 export const SETTINGS_TABS = [
-  { key: "screensaver", label: "Screensaver" },
+  // Display first, with Sleep first on it (David, 2026-12-09: "group screen display under display ... make sleep
+  // primary"; "Move Display page to the 1st page"). The Screensaver tab is gone: its timing is on Display and what
+  // it shows always shows.
+  { key: "display", label: "Display" },
   { key: "calendar", label: "Calendar" },
   { key: "meals", label: "Meals" },
-  { key: "slideshow", label: "Slideshow" },
-  { key: "display", label: "Display" },
-  { key: "sections", label: "Sections" },
+  // Slideshow and Sections moved onto Display (David, 2026-12-09: "it doesnt need its own"; "they change display").
+  // General (David, 2026-12-09; "Wall" clashed with Manage's Wall tile) holds the rest: Home, Wi-Fi, Alerts and sounds (David, 2026-12-09: "put alert and sounds under wall"),
+  // Status. Home, Wi-Fi and Status left Display to make room (it ran 518 px past the screen at Large with them).
+  { key: "general", label: "General" },
 ];
 
 /**
@@ -2162,23 +2235,8 @@ export function renderSettings(settings, status, tab) {
   const tabs = SETTINGS_TABS.filter((t) => t.key !== "meals" || sectionShown(s, "meals"));
   const picked = settingsTab(tab);
   const shown = tabs.some((t) => t.key === picked) ? picked : tabs[0].key;
-  const sectionHint = { photos: "the slideshow keeps running", house: "once a thermostat or light is set up" };
   const photoCount = (n) => { const k = Number(n) || 0; return k === 0 ? "None on the wall yet" : k === 1 ? "1 on the wall" : `${k} on the wall`; };
   const groups = {
-    screensaver:
-      `<section><h2>Screensaver</h2>` +
-      (sectionShown(s, "weather") ? row("Weather", toggle("screensaver.weather", s.screensaver.weather, "Weather")) : "") +
-      row("Time and date", toggle("screensaver.clock", s.screensaver.clock, "Time and date")) +
-      row("Upcoming events", toggle("screensaver.events", s.screensaver.events, "Upcoming events")) +
-      (sectionShown(s, "meals") ? row("Meals", toggle("screensaver.meals", s.screensaver.meals !== false, "Meals"), "today's, until their time") : "") +
-      row("Start after", stepper("idleSeconds", s.idleSeconds, 60, 3600, 60, `${Math.round(s.idleSeconds / 60)} min`), "with no touch") +
-      `</section>` +
-      // The exception to the screensaver, so it sits with it (David, 2026-12-06); was "Show the calendar" on the Calendar tab.
-      `<section><h2>Keep the calendar up</h2>` +
-      row("Use a schedule", toggle("schedule.enabled", s.schedule.enabled, "Use a schedule"), "the calendar stays up in these times, even untouched") +
-      // Under the Screensaver card, full width, so Weekdays and Weekends sit side by side and the tab fits (David, 2026-12-07).
-      `<div class="set-sub set-days${s.schedule.enabled ? "" : " off"}"><div><h3>Weekdays</h3>${windowList("weekdays", s.schedule.weekdays)}</div><div><h3>Weekends</h3>${windowList("weekends", s.schedule.weekends)}</div></div>` +
-      `</section>`,
     calendar:
       `<section><h2>Calendar</h2>` +
       row("Start week on", seg("calendar.weekStart", s.calendar.weekStart, [["sunday", "Sunday"], ["monday", "Monday"], ["today", "Today"]])) +
@@ -2193,29 +2251,52 @@ export function renderSettings(settings, status, tab) {
       // The clock's fixed width, so "10:00 AM" does not push Breakfast's stepper out of line with the rest.
       MEAL_TIME_KINDS.map((k) => { const v = (s.mealTimes || {})[k.key]; return row(k.label, stepper(`mealTimes.${k.key}`, v, 15, 1440, 15, minutesLabel(v), " step-clock")); }).join("") +
       `<p class="set-hint">When a meal leaves the screensaver.</p></section>`,
-    slideshow:
-      `<section><h2>Slideshow</h2>` +
-      row("Order", seg("slideshow.order", s.slideshow.order, [["chronological", "Oldest first"], ["shuffle", "Shuffle"]])) +
-      row("Position", seg("slideshow.fit", s.slideshow.fit, [["fit", "Fit to screen"], ["fill", "Fill screen"]])) +
-      row("Blur background", toggle("slideshow.blur", s.slideshow.blur, "Blur background")) +
-      row("Seconds until next", stepper("slideshow.seconds", s.slideshow.seconds, 5, 120, 5, String(s.slideshow.seconds))) +
-      `</section>`,
     display:
-      `<section><h2>Sleep</h2>` +
-      row("Turn the screen dark at night", toggle("sleep.enabled", s.sleep.enabled, "Turn the screen dark at night"), "a touch wakes it") +
+      // Sleep first, and the calendar's times inside it, with the rule in words (David, 2026-12-09); beside it, the
+      // screensaver's start, the sections and the text: everything that changes what the wall shows.
+      `<div class="set-col">` +
+      `<section class="set-sleep"><h2>Sleep</h2>` +
+      row("Dark at night", toggle("sleep.enabled", s.sleep.enabled, "Dark at night"), `a touch wakes it for ${idleLabel(Number(s.idleSeconds) || 300)}`) +
       `<div class="set-sub${s.sleep.enabled ? "" : " off"}">` +
       row("From", clockStepper("sleep.from", s.sleep.from)) +
       row("Until", clockStepper("sleep.to", s.sleep.to)) +
-      `</div></section>` +
+      `</div>` +
+      `<h3>Calendar instead of screensaver</h3>` +
+      calendarTimesList((s.schedule || {}).times) +
+      screenRule(s).map((t) => `<p class="set-rule">${t}</p>`).join("") +
+      `</section></div>` +
+      `<div class="set-col">` +
+      `<section><h2>Screensaver</h2>` +
+      `<div class="set-label set-above">Start after, with no touch</div>` +
+      seg("idleSeconds", idleValue(s.idleSeconds), idleChoices(s.idleSeconds).map((v) => [v, idleLabel(v)]), "Start the screensaver after") +
+      `</section>` +
+      `<section><h2>Slideshow</h2>` +
+      row("Order", seg("slideshow.order", s.slideshow.order, [["chronological", "Oldest first"], ["shuffle", "Shuffle"]])) +
+      row("Position", seg("slideshow.fit", s.slideshow.fit, [["fit", "Fit"], ["fill", "Fill"]])) +
+      row("Blur background", toggle("slideshow.blur", s.slideshow.blur, "Blur background")) +
+      row("Seconds per photo", stepper("slideshow.seconds", s.slideshow.seconds, 5, 120, 5, String(s.slideshow.seconds))) +
+      `</section></div>` +
+      `<div class="set-col">` +
+      `<section class="set-sections"><h2>Sections</h2>` +
+      SECTIONS.map((x) => row(x.label, toggle(`sections.${x.key}`, sectionShown(s, x.key), x.label))).join("") +
+      `<p class="set-hint">Off hides it all over the wall.</p></section>` +
+      `<section><h2>Text</h2>` +
+      row("Text size", seg("textSize", s.textSize, [["small", "Small"], ["medium", "Medium"], ["large", "Large"]])) +
+      row("Holiday themes", toggle("themes", s.themes !== false, "Holiday themes")) +
+      `</section></div>`,
+    general:
       `<section><h2>Home</h2>` +
       row("Town", `<button type="button" class="btn set-home" data-home-open>${esc(homeLabel(s.home))} \u203a</button>`, "the weather and address search use it") +
       `</section>` +
       (status.wifi ? `<section><h2>Wi-Fi</h2>` +
         row("Network", `<button type="button" class="btn set-home" data-wifi-open${status.wifi.available === false ? " disabled" : ""}>${esc(wifiLabel(status.wifi))} \u203a</button>`, "the wall's connection to the internet") +
         `</section>` : "") +
-      `<section><h2>Text</h2>` +
-      row("Text size", seg("textSize", s.textSize, [["small", "Small"], ["medium", "Medium"], ["large", "Large"]])) +
-      row("Holiday themes", toggle("themes", s.themes !== false, "Holiday themes"), "holidays and seasons, by date") +
+      `<section><h2>Alerts and sounds</h2>` +
+      row("Texts", toggle("texts", s.texts !== false, "Texts"), "texts sent to the wall's number") +
+      (status.doorbell ? row("Doorbell", toggle("doorbell", s.doorbell !== false, "Doorbell"), "a picture when someone rings") : "") +
+      // Its own switch (David, 2026-12-07): the picture can stay on while the chime is off.
+      (status.doorbell ? row("Doorbell sound", toggle("doorbellSound", s.doorbellSound !== false, "Doorbell sound"), "a chime when someone rings") : "") +
+      row("Timer sound", toggle("timerSound", s.timerSound !== false, "Timer sound"), "an alarm when a kitchen timer ends") +
       `</section>` +
       `<section><h2>Status</h2>` +
       row("Calendar", `<div class="set-read"><span class="set-fixed">${esc(calendarStatus(week))}</span><button type="button" class="btn set-readnow" data-read-now${status.readingNow ? " disabled" : ""}>${status.readingNow ? "Checking\u2026" : "Check now"}</button></div>`) +
@@ -2224,27 +2305,13 @@ export function renderSettings(settings, status, tab) {
       // Only where the doorbell service is installed (it answered); a wall without one shows no line for it.
       (status.doorbell ? row("Doorbell", `<span class="set-fixed">${esc(doorbellStatus(status.doorbell))}</span>`) : "") +
       `</section>`,
-    // Its own tab (David, 2026-12-03): on Display it pushed Status off the screen at Large.
-    sections:
-      `<section><h2>Sections</h2>` +
-      SECTIONS.map((x) => row(x.label, toggle(`sections.${x.key}`, sectionShown(s, x.key), x.label), sectionHint[x.key] || "")).join("") +
-      `<p class="set-hint">Off takes a section off the rail and off the rest of the wall. Calendar always shows.</p></section>` +
-      // Messages and sounds in their own card beside Sections (2026-12-07: with Timer sound the one list ran 21 px
-      // past the screen at Large).
-      `<section><h2>Alerts and sounds</h2>` +
-      row("Texts", toggle("texts", s.texts !== false, "Texts"), "texts sent to the wall's number") +
-      (status.doorbell ? row("Doorbell", toggle("doorbell", s.doorbell !== false, "Doorbell"), "a picture when someone rings") : "") +
-      // Its own switch (David, 2026-12-07): the picture can stay on while the chime is off.
-      (status.doorbell ? row("Doorbell sound", toggle("doorbellSound", s.doorbellSound !== false, "Doorbell sound"), "a chime when someone rings") : "") +
-      row("Timer sound", toggle("timerSound", s.timerSound !== false, "Timer sound"), "an alarm when a kitchen timer ends") +
-      `</section>`,
   };
   const bar =
     `<div class="seg set-tabs" role="tablist">` +
     tabs.map((t) => `<button type="button" class="seg-btn set-tab${t.key === shown ? " on" : ""}" role="tab" data-settings-tab="${t.key}" aria-selected="${t.key === shown}">${t.label}</button>`).join("") +
     `</div>`;
-  // Screensaver is one column: its schedule card sits under it, not beside it (David, 2026-12-07).
-  return `<div class="settings">${bar}<div class="set-body${shown === "screensaver" ? " set-stack" : ""}">${groups[shown]}</div></div>`;
+  // Display is three set columns (Sleep; Screensaver and Slideshow; Sections and Text), not flowing ones (2026-12-09).
+  return `<div class="settings">${bar}<div class="set-body${shown === "display" ? " set-three" : ""}">${groups[shown]}</div></div>`;
 }
 
 // ----- Adding an event from the screen -----
