@@ -457,7 +457,7 @@ describe("sleep", () => {
     expect(R.nextMode({ ...base, mode: "sleep", asleep: false }).mode).toBe("show");
   });
   it("shows the sleep times on the settings page", () => {
-    const html = R.renderSettings(DEFAULTS, { week: {}, photos: 0, persistent: true }, "display");
+    const html = R.renderSettings(DEFAULTS, { week: {}, photos: 0, persistent: true }, "schedule");
     expect(html).toContain('class="seg-btn on" data-set="sleep.enabled" data-value="true" aria-pressed="true">On');
     expect(html).toContain("8:00 PM");
     expect(html).toContain('data-clock="sleep.to" data-by="30"');
@@ -466,8 +466,8 @@ describe("sleep", () => {
 
 describe("settings page", () => {
   it("marks the choices in force and offers the others", () => {
-    // One page per tab now: the switches and the schedule are on three of the five.
-    const html = ["screensaver", "calendar", "display"].map((tab) => R.renderSettings(DEFAULTS, { week: { state: "ok", fetchedAt: null }, photos: 12, persistent: true }, tab)).join("");
+    // One page per tab now: the switches and the schedule are on four of the six.
+    const html = ["schedule", "calendar", "slideshow", "display"].map((tab) => R.renderSettings(DEFAULTS, { week: { state: "ok", fetchedAt: null }, photos: 12, persistent: true }, tab)).join("");
     expect(html).toContain('data-set="calendar.weekStart" data-value="sunday" aria-pressed="true"');
     expect(html).toContain('data-set="calendar.weekStart" data-value="monday" aria-pressed="false"');
     expect(html).toContain('class="seg-btn on" data-set="screensaver.weather" data-value="true" aria-pressed="true">On');
@@ -475,7 +475,7 @@ describe("settings page", () => {
     expect(html).toContain("7:00 PM");
     expect(html).toContain("Kept when the wall restarts");
     // The schedule's hint says what it does (2026-11-28: the owner did not recognise his own schedule).
-    expect(html).toContain("the calendar stays up in these times, even untouched");
+    expect(html).toContain("Keep the calendar up<span class=\"set-hint\">in these times, even untouched");
     expect(html).not.toContain("the slideshow runs at other times");
   });
   it("warns when settings will not survive a restart", () => {

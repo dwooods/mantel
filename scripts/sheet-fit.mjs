@@ -472,9 +472,10 @@ for (const [size, ts] of [["small", 1.75], ["medium", 2], ["large", 2.3]]) {
   console.log(`${same ? "fits" : "FAIL"}  ${size.padEnd(6)} doorbell keeps its size when the picture comes (${[...new Set(sizes)].join(", ")})`);
 }
 
-// Settings > Screensaver (David, 2026-12-07): the schedule card stacks under the Screensaver card, full width, and the
-// tab fits without scrolling at every size with two times a day-group (the family's real schedule). Rendered with the real
-// rail and header around it. More times than that may still scroll at Medium and Large, as they did beside it.
+// Settings > Schedule (David, 2026-12-09; was Screensaver, 2026-12-07): now and next beside Sleep, the screensaver and
+// the calendar's times full width under them, and the tab fits without scrolling at every size
+// with two times a day-group (the family's real schedule), the first one reaching into sleep hours so the amber note
+// shows. Rendered with the real rail and header around it. More times than that may still scroll at Medium and Large.
 for (const [size, ts] of [["small", 1.75], ["medium", 2], ["large", 2.3]]) for (const times of [1, 2]) {
   const r = await tab.evaluate(async ({ ts, size, times }) => {
     const R = await import("/panel-render.mjs");
@@ -488,19 +489,22 @@ for (const [size, ts] of [["small", 1.75], ["medium", 2], ["large", 2.3]]) for (
       calendar: { weekStart: "sunday", dimPast: true, shadeWeekends: false, view: "week" }, calendarMeals: { breakfast: false, lunch: false, dinner: true, snack: false },
       mealTimes: {}, textSize: size, themes: true, sections: { meals: true, weather: true, photos: true, house: true, apps: true } };
     main.innerHTML = `<header id="phead"><div id="pdate">Wed, Dec 30</div><div id="ptime">10:33 AM</div></header><div id="pview">` +
-      R.renderSettings(s, { week: {}, photos: 3, persistent: true, readingNow: false, wifi: { current: "Home" }, doorbell: null }, "screensaver") + `</div>`;
+      R.renderSettings(s, { now: new Date(2026, 11, 9, 6, 0), week: {}, photos: 3, persistent: true, readingNow: false, wifi: { current: "Home" }, doorbell: null }, "schedule") + `</div>`;
     await document.fonts.ready;
     const v = document.getElementById("pview");
     const secs = [...v.querySelectorAll("section")].map((e) => e.getBoundingClientRect());
-    const out = { over: v.scrollHeight - v.clientHeight, bottom: Math.round(secs[secs.length - 1].bottom), vh: innerHeight,
-      stacked: secs.length === 2 && secs[1].top >= secs[0].bottom && Math.round(secs[1].left) === Math.round(secs[0].left) };
+    const [plan, sleep, keep] = secs;
+    const bottom = Math.round(Math.max(...secs.map((e) => e.bottom)));
+    const out = { over: v.scrollHeight - v.clientHeight, bottom, vh: innerHeight, warn: !!v.querySelector(".set-warn"),
+      stacked: secs.length === 3 && Math.round(sleep.top) === Math.round(plan.top) && sleep.left >= plan.right &&
+        keep.top >= Math.max(plan.bottom, sleep.bottom) && Math.round(keep.left) === Math.round(plan.left) && Math.round(keep.right) === Math.round(sleep.right) };
     main.innerHTML = ""; rail.remove();
     return out;
   }, { ts, size, times });
-  const fits = r.over <= 0 && r.bottom <= r.vh && r.stacked;
+  const fits = r.over <= 0 && r.bottom <= r.vh && r.stacked && r.warn;
   if (!fits) bad++;
-  if (shots) await tab.screenshot({ path: path.join(shots, `settings-screensaver-${size}-${times}.png`) });
-  console.log(`${fits ? "fits" : "FAIL"}  ${size.padEnd(6)} settings screensaver, ${times} time(s) each  bottom ${r.bottom} of ${r.vh}, over ${r.over}, stacked ${r.stacked}`);
+  if (shots) await tab.screenshot({ path: path.join(shots, `settings-schedule-${size}-${times}.png`) });
+  console.log(`${fits ? "fits" : "FAIL"}  ${size.padEnd(6)} settings schedule, ${times} time(s) each  bottom ${r.bottom} of ${r.vh}, over ${r.over}, laid out ${r.stacked}, sleep note ${r.warn}`);
 }
 
 // Settings > Sections with the doorbell service installed (David, 2026-12-07: Doorbell sound got its own switch): every

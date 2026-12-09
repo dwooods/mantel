@@ -1387,6 +1387,94 @@ export function asleep(sleep, when) {
   return sleep.from < sleep.to ? m >= sleep.from && m < sleep.to : m >= sleep.from || m < sleep.to;
 }
 
+/** True when minute `m` of a day (0 to 1439) is in sleep hours: asleep()'s rule, for a time of day with no date. */
+function sleepsAtMinute(sleep, m) {
+  if (!sleep || !sleep.enabled || sleep.from === sleep.to) return false;
+  return sleep.from < sleep.to ? m >= sleep.from && m < sleep.to : m >= sleep.from || m < sleep.to;
+}
+
+/**
+ * What the schedule has the screen do at `when`, in the order nextMode() applies it: sleep hours first, then the
+ * calendar's times, otherwise the screensaver once nobody has touched it for the idle time (David, 2026-12-09:
+ * the two were on different tabs and he could not tell which one wins). A touch or the Sleep button are not in it.
+ */
+export function screenAt(settings, when) {
+  if (asleep(settings && settings.sleep, when)) return "dark";
+  if (inCalendarWindow(settings && settings.schedule, when)) return "calendar";
+  return "screensaver";
+}
+
+/** "6:30 AM", "6:30 AM tomorrow" or "6:30 AM Sat": `t` as seen from `now`, both on the wall's own clock. */
+function untilLabel(t, now) {
+  const day = (d) => Math.round(new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime() / 864e5);
+  const gap = day(t) - day(now);
+  const time = minutesLabel(t.getHours() * 60 + t.getMinutes());
+  if (gap === 0) return time;
+  if (gap === 1) return `${time} tomorrow`;
+  return `${time} ${["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][t.getDay()]}`;
+}
+
+/**
+ * The schedule's now and next, in words, for Settings > Schedule: {now, next}, `next` null when nothing changes
+ * within a week. Walks the wall's clock a minute at a time, so it agrees with screenAt() at every minute.
+ */
+export function screenPlan(settings, now) {
+  const start = new Date(now.getTime());
+  start.setSeconds(0, 0);
+  const STEP = 60_000;
+  const LIMIT = 8 * 1440;
+  const changeAfter = (from, kind) => {
+    for (let i = 1; i <= LIMIT; i++) {
+      const t = new Date(from.getTime() + i * STEP);
+      if (screenAt(settings, t) !== kind) return t;
+    }
+    return null;
+  };
+  const idle = Math.round(((settings && settings.idleSeconds) || 300) / 60);
+  const words = (kind, end) => {
+    const until = end ? `until ${untilLabel(end, now)}` : "all the time";
+    if (kind === "dark") return `Dark ${until}`;
+    if (kind === "calendar") return `Calendar up ${until}`;
+    return `Screensaver after ${idle} min with no touch, ${until}`;
+  };
+  const kind = screenAt(settings, start);
+  const end = changeAfter(start, kind);
+  if (!end) return { now: words(kind, null), next: null };
+  const after = screenAt(settings, end);
+  return { now: words(kind, end), next: words(after, changeAfter(end, after)) };
+}
+
+/**
+ * The parts of the calendar's times that fall in sleep hours, where sleep wins and the screen stays dark:
+ * "weekdays 6:00 AM to 6:30 AM". Empty when nothing overlaps, or sleep or the schedule is off.
+ */
+export function sleepOverlaps(settings) {
+  const out = [];
+  const sleep = settings && settings.sleep;
+  const schedule = settings && settings.schedule;
+  if (!sleep || !sleep.enabled || sleep.from === sleep.to || !schedule || !schedule.enabled) return out;
+  const spans = (kind) => {
+    const found = [];
+    for (const w of schedule[kind] || []) {
+      let from = null;
+      for (let m = w.from; m <= w.to; m++) {
+        const dark = m < w.to && sleepsAtMinute(sleep, m);
+        if (dark && from === null) from = m;
+        if (!dark && from !== null) {
+          found.push(`${minutesLabel(from)} to ${minutesLabel(m)}`);
+          from = null;
+        }
+      }
+    }
+    return found;
+  };
+  const weekdays = spans("weekdays");
+  const weekends = spans("weekends");
+  // The same times on both say so once.
+  if (weekdays.length && weekdays.join() === weekends.join()) return weekdays.map((x) => `every day ${x}`);
+  return [...weekdays.map((x) => `weekdays ${x}`), ...weekends.map((x) => `weekends ${x}`)];
+}
+
 /** 390 becomes "6:30 AM"; 1440 becomes "12:00 AM". */
 export function minutesLabel(m) {
   const h = Math.floor(m / 60) % 24;
@@ -1469,10 +1557,11 @@ export function calendarStatus(week) {
 
 /**
  * The settings tabs (David, 2026-11-22): one group shows at a time, and Settings always opens on
- * the first. Sleep sits under Display with Text size and Status.
+ * the first. Schedule (David, 2026-12-09) holds everything that decides what the screen does when: Sleep, the
+ * calendar's times and the screensaver's start, with today's now and next; it was split over Screensaver and Display.
  */
 export const SETTINGS_TABS = [
-  { key: "screensaver", label: "Screensaver" },
+  { key: "schedule", label: "Schedule" },
   { key: "calendar", label: "Calendar" },
   { key: "meals", label: "Meals" },
   { key: "slideshow", label: "Slideshow" },
@@ -2163,20 +2252,37 @@ export function renderSettings(settings, status, tab) {
   const picked = settingsTab(tab);
   const shown = tabs.some((t) => t.key === picked) ? picked : tabs[0].key;
   const sectionHint = { photos: "the slideshow keeps running", house: "once a thermostat or light is set up" };
+  const plan = screenPlan(s, status.now instanceof Date ? status.now : new Date());
+  const overlaps = sleepOverlaps(s);
   const photoCount = (n) => { const k = Number(n) || 0; return k === 0 ? "None on the wall yet" : k === 1 ? "1 on the wall" : `${k} on the wall`; };
   const groups = {
-    screensaver:
-      `<section><h2>Screensaver</h2>` +
-      (sectionShown(s, "weather") ? row("Weather", toggle("screensaver.weather", s.screensaver.weather, "Weather")) : "") +
-      row("Time and date", toggle("screensaver.clock", s.screensaver.clock, "Time and date")) +
-      row("Upcoming events", toggle("screensaver.events", s.screensaver.events, "Upcoming events")) +
-      (sectionShown(s, "meals") ? row("Meals", toggle("screensaver.meals", s.screensaver.meals !== false, "Meals"), "today's, until their time") : "") +
-      row("Start after", stepper("idleSeconds", s.idleSeconds, 60, 3600, 60, `${Math.round(s.idleSeconds / 60)} min`), "with no touch") +
+    // Everything that decides what the screen does, in one place and in the order the wall applies it (David,
+    // 2026-12-09: "they are on different pages and not knowing which one wins"). Sleep was on Display, the calendar's
+    // times and the screensaver's start on Screensaver.
+    schedule:
+      `<section class="set-plan"><h2>What the screen does</h2>` +
+      row("Now", `<span class="set-fixed set-plan-now">${esc(plan.now)}</span>`) +
+      (plan.next ? row("Next", `<span class="set-fixed">${esc(plan.next)}</span>`) : "") +
+      // Where a calendar time reaches into sleep hours, say which part stays dark (David, 2026-12-09: he thought the wall
+      // failed to wake when sleep had not ended yet), in place of the plain rule. Here, beside Sleep, so the calendar's
+      // card keeps its room at Large.
+      (overlaps.length
+        ? `<p class="set-warn">Dark anyway, because sleep comes first: ${esc(overlaps.join("; "))}.</p>`
+        : `<p class="set-hint">Sleep comes first, then the calendar's times.</p>`) +
       `</section>` +
-      // The exception to the screensaver, so it sits with it (David, 2026-12-06); was "Show the calendar" on the Calendar tab.
-      `<section><h2>Keep the calendar up</h2>` +
-      row("Use a schedule", toggle("schedule.enabled", s.schedule.enabled, "Use a schedule"), "the calendar stays up in these times, even untouched") +
-      // Under the Screensaver card, full width, so Weekdays and Weekends sit side by side and the tab fits (David, 2026-12-07).
+      `<section><h2>Sleep</h2>` +
+      row("Turn the screen dark at night", toggle("sleep.enabled", s.sleep.enabled, "Turn the screen dark at night"), "a touch wakes it, even in sleep hours") +
+      `<div class="set-sub${s.sleep.enabled ? "" : " off"}">` +
+      row("From", clockStepper("sleep.from", s.sleep.from)) +
+      row("Until", clockStepper("sleep.to", s.sleep.to)) +
+      `</div></section>` +
+      // The screensaver and its exception, the calendar's times (David, 2026-12-06: "Keep the calendar up"), full width
+      // so the two rows and Weekdays and Weekends sit side by side.
+      `<section class="set-keep"><h2>Screensaver</h2>` +
+      `<div class="set-pair">` +
+      row("Start after", stepper("idleSeconds", s.idleSeconds, 60, 3600, 60, `${Math.round(s.idleSeconds / 60)} min`), "with no touch") +
+      row("Keep the calendar up", toggle("schedule.enabled", s.schedule.enabled, "Keep the calendar up"), "in these times, even untouched") +
+      `</div>` +
       `<div class="set-sub set-days${s.schedule.enabled ? "" : " off"}"><div><h3>Weekdays</h3>${windowList("weekdays", s.schedule.weekdays)}</div><div><h3>Weekends</h3>${windowList("weekends", s.schedule.weekends)}</div></div>` +
       `</section>`,
     calendar:
@@ -2199,14 +2305,16 @@ export function renderSettings(settings, status, tab) {
       row("Position", seg("slideshow.fit", s.slideshow.fit, [["fit", "Fit to screen"], ["fill", "Fill screen"]])) +
       row("Blur background", toggle("slideshow.blur", s.slideshow.blur, "Blur background")) +
       row("Seconds until next", stepper("slideshow.seconds", s.slideshow.seconds, 5, 120, 5, String(s.slideshow.seconds))) +
+      `</section>` +
+      // What shows in the corner over the photos (David, 2026-12-09: moved here from the Screensaver tab, which became
+      // Schedule; these are how the screensaver looks, not when it shows).
+      `<section><h2>Over the photos</h2>` +
+      (sectionShown(s, "weather") ? row("Weather", toggle("screensaver.weather", s.screensaver.weather, "Weather")) : "") +
+      row("Time and date", toggle("screensaver.clock", s.screensaver.clock, "Time and date")) +
+      row("Upcoming events", toggle("screensaver.events", s.screensaver.events, "Upcoming events")) +
+      (sectionShown(s, "meals") ? row("Meals", toggle("screensaver.meals", s.screensaver.meals !== false, "Meals"), "today's, until their time") : "") +
       `</section>`,
     display:
-      `<section><h2>Sleep</h2>` +
-      row("Turn the screen dark at night", toggle("sleep.enabled", s.sleep.enabled, "Turn the screen dark at night"), "a touch wakes it") +
-      `<div class="set-sub${s.sleep.enabled ? "" : " off"}">` +
-      row("From", clockStepper("sleep.from", s.sleep.from)) +
-      row("Until", clockStepper("sleep.to", s.sleep.to)) +
-      `</div></section>` +
       `<section><h2>Home</h2>` +
       row("Town", `<button type="button" class="btn set-home" data-home-open>${esc(homeLabel(s.home))} \u203a</button>`, "the weather and address search use it") +
       `</section>` +
@@ -2243,8 +2351,8 @@ export function renderSettings(settings, status, tab) {
     `<div class="seg set-tabs" role="tablist">` +
     tabs.map((t) => `<button type="button" class="seg-btn set-tab${t.key === shown ? " on" : ""}" role="tab" data-settings-tab="${t.key}" aria-selected="${t.key === shown}">${t.label}</button>`).join("") +
     `</div>`;
-  // Screensaver is one column: its schedule card sits under it, not beside it (David, 2026-12-07).
-  return `<div class="settings">${bar}<div class="set-body${shown === "screensaver" ? " set-stack" : ""}">${groups[shown]}</div></div>`;
+  // Schedule is a grid: now and next beside Sleep, the screensaver and the calendar's times full width under them.
+  return `<div class="settings">${bar}<div class="set-body${shown === "schedule" ? " set-grid" : ""}">${groups[shown]}</div></div>`;
 }
 
 // ----- Adding an event from the screen -----

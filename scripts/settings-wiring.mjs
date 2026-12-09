@@ -2,10 +2,11 @@
 // Is the Settings tabs wiring right on the real page? Bundles public/panel.mjs (with the real
 // panel-render.mjs and measure.mjs) and runs it in jsdom against the real public/index.html, with
 // /api/* answered by a small fake. Then it taps through Settings the way a person does:
-//   - Settings opens on Screensaver; a tab tap shows that tab and no other;
+//   - Settings opens on Schedule; a tab tap shows that tab and no other;
 //   - an Off/On, a stepper and a segment still save (the PUT carries the right path), and the tab
 //     stays where it was after the save;
-//   - leaving Settings and coming back opens Screensaver again, even from another tab;
+//   - leaving Settings and coming back opens Schedule again, even from another tab;
+//   - Schedule's Now line follows a sleep change at once (David, 2026-12-09);
 //   - tapping Settings while in Settings keeps the tab; an unknown tab name changes nothing.
 // Exit 0 only if every check holds.
 //
@@ -93,12 +94,13 @@ const check = (name, ok, detail = "") => {
 };
 
 await tap('#rail [data-view="settings"]');
-check("Settings opens on Screensaver", shown() === "screensaver", String(shown()));
-check("the six tabs are on the page, in order", tabsOnPage().join() === "screensaver,calendar,meals,slideshow,display,sections", tabsOnPage().join());
-check("the Screensaver tab shows its switches and no other tab's", !!$('[data-set="screensaver.weather"]') && !$('[data-set="calendar.weekStart"]') && !$('[data-step^="mealTimes."]'));
+check("Settings opens on Schedule", shown() === "schedule", String(shown()));
+check("the six tabs are on the page, in order", tabsOnPage().join() === "schedule,calendar,meals,slideshow,display,sections", tabsOnPage().join());
+check("the Schedule tab shows Sleep, the screensaver's start and the calendar's times, and no other tab's", !!$('[data-set="sleep.enabled"]') && !!$('[data-step="idleSeconds"]') && !!$('[data-set="schedule.enabled"]') && !$('[data-set="screensaver.weather"]') && !$('[data-set="calendar.weekStart"]') && !$('[data-step^="mealTimes."]'));
+check("and says what the screen does now", !!$(".set-plan-now") && $(".set-plan-now").textContent.length > 0, String($(".set-plan-now") && $(".set-plan-now").textContent));
 
 await tap('[data-settings-tab="meals"]');
-check("a tap on Meals shows Meals", shown() === "meals" && !!$('[data-step="mealTimes.breakfast"]') && !$('[data-set="screensaver.weather"]'), String(shown()));
+check("a tap on Meals shows Meals", shown() === "meals" && !!$('[data-step="mealTimes.breakfast"]') && !$('[data-set="sleep.enabled"]'), String(shown()));
 
 await tap('[data-step="mealTimes.breakfast"][data-by="15"]');
 check("a meal-time stepper saves its path and value", puts.length === 1 && puts[0].mealTimes && puts[0].mealTimes.breakfast === 615, JSON.stringify(puts));
@@ -109,45 +111,49 @@ await tap('[data-set="calendarMeals.lunch"][data-value="true"]');
 check("a meal's On saves", puts.length === 2 && puts[1].calendarMeals && puts[1].calendarMeals.lunch === true, JSON.stringify(puts[1]));
 check("and On is the one shown chosen", $('[data-set="calendarMeals.lunch"][data-value="true"]').getAttribute("aria-pressed") === "true" && $('[data-set="calendarMeals.lunch"][data-value="false"]').getAttribute("aria-pressed") === "false");
 
-await tap('[data-settings-tab="display"]');
-check("Display shows Sleep, Text and Status", shown() === "display" && !!$('[data-set="sleep.enabled"]') && !!$('[data-set="textSize"]') && /Kept when the wall restarts/.test($("#pview").textContent));
+await tap('[data-settings-tab="schedule"]');
+const planBefore = $(".set-plan-now").textContent;
 await tap('[data-set="sleep.enabled"][data-value="false"]');
-check("the sleep Off saves and the tab stays on Display", puts.length === 3 && puts[2].sleep && puts[2].sleep.enabled === false && shown() === "display", `${JSON.stringify(puts[2])} ${shown()}`);
+check("the sleep Off saves and the tab stays on Schedule", puts.length === 3 && puts[2].sleep && puts[2].sleep.enabled === false && shown() === "schedule", `${JSON.stringify(puts[2])} ${shown()}`);
+check("Now follows it at once (no sleep: never Dark)", !/^Dark/.test($(".set-plan-now").textContent), `${planBefore} -> ${$(".set-plan-now").textContent}`);
 await tap('[data-clock="sleep.from"][data-by="30"]');
 check("a clock stepper saves (sleep is off, so its rows still work)", puts.length === 4 && puts[3].sleep && puts[3].sleep.from === 1230, JSON.stringify(puts[3]));
+await tap('[data-settings-tab="display"]');
+check("Display shows Text and Status, and no Sleep", shown() === "display" && !$('[data-set="sleep.enabled"]') && !!$('[data-set="textSize"]') && /Kept when the wall restarts/.test($("#pview").textContent));
 await tap('[data-set="textSize"][data-value="large"]');
 check("Text size saves and applies", puts.length === 5 && puts[4].textSize === "large" && window.document.getElementById("panel").style.getPropertyValue("--ts") === "2.3", JSON.stringify(puts[4]));
 
 await tap('[data-settings-tab="slideshow"]');
 await tap('[data-set="slideshow.order"][data-value="chronological"]');
 check("a segment on Slideshow saves", puts.length === 6 && puts[5].slideshow && puts[5].slideshow.order === "chronological" && shown() === "slideshow", JSON.stringify(puts[5]));
+check("Slideshow shows what goes over the photos", !!$('[data-set="screensaver.weather"]') && !!$('[data-set="screensaver.meals"]'));
 
-await tap('[data-settings-tab="screensaver"]');
+await tap('[data-settings-tab="schedule"]');
 await tap('[data-win-add="weekends"]');
-check("the schedule's Add a time saves on Screensaver", puts.length === 7 && puts[6].schedule && Array.isArray(puts[6].schedule.weekends) && puts[6].schedule.weekends.length === 1 && shown() === "screensaver", JSON.stringify(puts[6]));
+check("the schedule's Add a time saves on Schedule", puts.length === 7 && puts[6].schedule && Array.isArray(puts[6].schedule.weekends) && puts[6].schedule.weekends.length === 1 && shown() === "schedule", JSON.stringify(puts[6]));
 await tap('[data-settings-tab="calendar"]');
 
 await tap('#rail [data-view="settings"]');
 check("tapping Settings while in Settings keeps the tab", shown() === "calendar", String(shown()));
 
-// An unknown tab name (a stale or hand-made button) changes nothing that matters: it shows Screensaver.
+// An unknown tab name (a stale or hand-made button) changes nothing that matters: it shows Schedule.
 const stray = window.document.createElement("button");
 stray.type = "button";
 stray.dataset.settingsTab = "nonsense";
 $("#pview").appendChild(stray);
 stray.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
 await tick();
-check("an unknown tab name shows Screensaver, never a blank page", shown() === "screensaver" && $("#pview .set-body").children.length > 0, String(shown()));
+check("an unknown tab name shows Schedule, never a blank page", shown() === "schedule" && $("#pview .set-body").children.length > 0, String(shown()));
 
 await tap('[data-settings-tab="display"]');
 await tap('#rail [data-view="calendar"]');
 await tap('#rail [data-view="settings"]');
-check("coming back to Settings from another tab opens Screensaver", shown() === "screensaver", String(shown()));
+check("coming back to Settings from another tab opens Schedule", shown() === "schedule", String(shown()));
 
 await tap('[data-settings-tab="slideshow"]');
 await tap('#rail [data-view="meals"]');
 await tap('#rail [data-view="settings"]');
-check("again, from Meals and from Slideshow", shown() === "screensaver", String(shown()));
+check("again, from Meals and from Slideshow", shown() === "schedule", String(shown()));
 
 check("no script error on the way", errors.length === 0, errors.join("; "));
 console.log(failed === 0 ? "settings-wiring: every check holds" : `settings-wiring: ${failed} check(s) failed`);

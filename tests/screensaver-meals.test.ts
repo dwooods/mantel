@@ -84,7 +84,7 @@ describe("the screensaver box", () => {
 describe("the Settings screen", () => {
   const settings = { ...DEFAULTS, mealTimes: { ...DEFAULTS.mealTimes } };
   const status = { week: {}, photos: 0, persistent: true };
-  const html = R.renderSettings(settings, status, "screensaver");
+  const html = R.renderSettings(settings, status, "slideshow");
   const mealsTab = R.renderSettings(settings, status, "meals");
   it("has a Meals switch right after Upcoming events", () => {
     const ev = html.indexOf('data-set="screensaver.events"');

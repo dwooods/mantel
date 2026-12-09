@@ -62,7 +62,7 @@ const state = {
   failingSince: Date.now(),
   view: "calendar",
   // The Settings tab shown. Settings always opens on the first (David, 2026-11-22), so it is reset on entry.
-  settingsTab: "screensaver",
+  settingsTab: R.SETTINGS_TABS[0].key,
   // Weeks from this one shown on the calendar (-4 to 52), and the other weeks read on demand.
   weekOffset: 0,
   weeks: new Map(),
@@ -1870,7 +1870,7 @@ function draw() {
     const on = state.settings.themes !== false;
     view.innerHTML = R.renderWeather(show && show.weather(), { selected: state.wxDay, nowHour: nowHour(), tz: zone(), theme: on ? R.themeFor(today) : null, scene: on ? R.holidayDay(today) : null });
   }
-  else view.innerHTML = R.renderSettings(state.settings, { week: shownThisWeek(), photos: show ? show.items().length : 0, persistent: state.persistent, readingNow: readNow.busy === true, wifi: wifiInfo, doorbell: doorbellAnswer }, state.settingsTab);
+  else view.innerHTML = R.renderSettings(state.settings, { now: new Date(), week: shownThisWeek(), photos: show ? show.items().length : 0, persistent: state.persistent, readingNow: readNow.busy === true, wifi: wifiInfo, doorbell: doorbellAnswer }, state.settingsTab);
   view.scrollTop = state.view === "settings" ? keep : 0;
 }
 
@@ -1920,6 +1920,19 @@ function tick() {
     asleep: R.asleep(state.settings.sleep, now),
   });
   state.wasInWindow = inWindow;
+  // Settings > Schedule's Now and Next move on with the clock: redrawn once a minute when their words change.
+  if (state.view === "settings" && state.settingsTab === "schedule") {
+    const minute = Math.floor(now.getTime() / 60_000);
+    if (state.planMinute !== minute) {
+      const words = JSON.stringify(R.screenPlan(state.settings, now));
+      if (state.planWords !== undefined && state.planWords !== words) draw();
+      state.planMinute = minute;
+      state.planWords = words;
+    }
+  } else {
+    state.planMinute = undefined;
+    state.planWords = undefined;
+  }
   // Left alone, the panel goes back to this week's calendar.
   // Week or Month stays as chosen (David, 2026-11-27); the month goes back to this one.
   if (state.mode === "panel" && idleMs >= idleLimitMs && (state.view !== "calendar" || state.weekOffset !== 0 || state.monthOffset !== 0 || state.weekPick || state.add || state.day || state.meal || state.usb || state.phone || state.photosAdd || state.person || state.timerSheet || state.gridDelete)) {
@@ -2049,7 +2062,7 @@ panel.addEventListener("click", (event) => {
   if (d.wifiOpen !== undefined) { openWifi(); return; }
   if (d.photosAddOpen !== undefined) { openPhotosAdd(); return; }
   if (state.view === "house" && Object.keys(d).some((k) => /^house[A-Z]/.test(k))) { onHouse(d); return; }
-  if (d.view) { if (!R.sectionShown(state.settings, d.view)) return; if (d.view !== state.view) state.settingsTab = "screensaver"; state.view = d.view; state.photoPage = 0; state.weekOffset = 0; state.monthOffset = 0; state.calKeep = null; state.weekPick = null; state.wxDay = null; draw(); if (d.view === "photos") void refreshUploads(); if (d.view === "house") startHouse(); else stopHouse(); if (d.view === "apps") { state.appsPage = 0; state.appsOpen = null; void loadApps(); } return; }
+  if (d.view) { if (!R.sectionShown(state.settings, d.view)) return; if (d.view !== state.view) state.settingsTab = R.SETTINGS_TABS[0].key; state.view = d.view; state.photoPage = 0; state.weekOffset = 0; state.monthOffset = 0; state.calKeep = null; state.weekPick = null; state.wxDay = null; draw(); if (d.view === "photos") void refreshUploads(); if (d.view === "house") startHouse(); else stopHouse(); if (d.view === "apps") { state.appsPage = 0; state.appsOpen = null; void loadApps(); } return; }
   if (d.wxDay) { if (state.view === "weather") { state.wxDay = d.wxDay; draw(); } return; }
   // One person's calendar, or everyone's. Tapping the chosen person again keeps them (David, 2026-12-04: a double tap
   // went back to Everyone); Everyone, or leaving the wall alone, goes back.

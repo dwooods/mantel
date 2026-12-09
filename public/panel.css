@@ -253,12 +253,16 @@ body.idle #panel button { cursor: none; }
    the one "pick one" control (.seg), like Week / Month and Text size (ux-standards section 6). */
 .set-tabs { align-self: flex-start; width: max-content; margin-bottom: 0.9em; }
 .set-body { columns: 2; column-gap: 1em; }
-.set-body.set-stack { columns: 1; }
 .set-days { display: grid; grid-template-columns: 1fr 1fr; column-gap: 2em; }
-/* Full width, the Screensaver card's rows go two to a line, so the schedule under it still fits at Large without scrolling. */
-.set-stack > section:first-child { display: grid; grid-template-columns: 1fr 1fr; column-gap: 3em; align-content: start; }
-.set-stack > section:first-child h2 { grid-column: 1 / -1; }
-.set-stack > section:first-child .set-row:nth-of-type(-n+2) { border-top: 0; }
+/* Schedule (David, 2026-12-09): now and next beside Sleep, then the screensaver and the calendar's times full width,
+   its two rows side by side and Weekdays beside Weekends, so the tab fits at Large without scrolling. */
+.set-body.set-grid { columns: auto; display: grid; grid-template-columns: 1fr 1fr; column-gap: 1em; align-items: stretch; }
+.set-grid > .set-keep { grid-column: 1 / -1; }
+.set-pair { display: grid; grid-template-columns: 1fr 1fr; column-gap: 3em; }
+.set-pair .set-row { border-top: 0; }
+.set-plan-now { color: var(--ink); font-weight: 700; }
+/* Where a calendar time falls in sleep hours: the warning's amber, as on the Weather screen's alerts. */
+.set-warn { margin: 0.6em 0 0; padding: 0.4em 0.7em; background: #fff3d6; border: 0.1em solid #c98a00; border-radius: 0.6em; color: #5c3d00; font-size: 0.9em; }
 .settings section { break-inside: avoid; margin-bottom: 1em; background: var(--card); border: 1px solid var(--line); border-radius: 0.8em; padding: 0.8em 1em; }
 .settings h3 { margin: 0.8em 0 0.3em; font-size: 0.85em; text-transform: uppercase; letter-spacing: 0.04em; color: var(--soft); }
 .set-row { display: flex; align-items: center; justify-content: space-between; gap: 1em; min-height: 3.2em; border-top: 1px solid var(--line); }
