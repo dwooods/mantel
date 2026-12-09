@@ -474,10 +474,12 @@ ssh pi wpctl set-volume @DEFAULT_AUDIO_SINK@ 1.0
 
 Leave it at 1.0 and set the loudness with the monitor's own buttons. Above 1.0 is software gain and loud scenes clip.
 
-For more than that, the loudness stage (`deploy/pi/mantel-loudness.sh`): a PipeWire filter in front of the HDMI output
-with a compressor (quiet sound such as film dialogue comes up, loud sound is held back), makeup gain, and a limiter
-at -1 dB so nothing crackles. It needs the Debian package `swh-plugins`. On, from the Mac in the repo (sound stops for
-a second while PipeWire restarts):
+For more than that, the loudness stage (`deploy/pi/mantel-loudness.sh`): a compressor (quiet sound such as film
+dialogue comes up, loud sound is held back), makeup gain, and a limiter at -1 dB so nothing crackles. It is a
+WirePlumber 0.5 smart filter: its own small PipeWire process (`mantel-loudness.service`, a user unit), which
+WirePlumber puts between every app and the default output by itself. HDMI stays the default output and PipeWire is
+never restarted, so turning it on or off doesn't cut a browser's sound; a playing app moves through it, or back, at
+once. It needs the Debian package `swh-plugins`. On, from the Mac in the repo:
 
 ```
 ssh -t pi 'sudo apt install -y swh-plugins'
@@ -485,19 +487,21 @@ scp deploy/pi/mantel-loudness.sh pi:/tmp/mantel-loudness.sh
 ssh pi 'bash /tmp/mantel-loudness.sh on'
 ```
 
-Off (the wall plays straight to HDMI again, master volume unchanged):
+Off (apps play straight to HDMI again, master volume unchanged):
 
 ```
 scp deploy/pi/mantel-loudness.sh pi:/tmp/mantel-loudness.sh
 ssh pi 'bash /tmp/mantel-loudness.sh off'
 ```
 
-`status` in place of `on` says whether it is running. Tune by running `on` again with any of `THRESHOLD_DB` (default
--20), `RATIO` (4), `MAKEUP_DB` (8) or `LIMIT_DB` (-1), for example `ssh pi 'MAKEUP_DB=12 bash /tmp/mantel-loudness.sh on'`.
-More makeup is louder overall; the defaults lift quiet sound by 8 dB and bring the loudest sound down by about 2 dB.
-The filter lives in `~/.config/pipewire/pipewire.conf.d/mantel-loudness.conf` on the Pi and feeds the output that was
-the default when it was turned on. If that output goes away (HDMI unplugged), the filter waits for it rather than
-playing anywhere else. If the wall is silent with the stage on, run `off`.
+`status` in place of `on` says whether it runs and which apps play through it. Tune by running `on` again with any of
+`THRESHOLD_DB` (default -20), `RATIO` (4), `MAKEUP_DB` (8) or `LIMIT_DB` (-1), for example
+`ssh pi 'MAKEUP_DB=12 bash /tmp/mantel-loudness.sh on'`. More makeup is louder overall; the defaults lift quiet sound
+by 8 dB and bring the loudest sound down by about 2 dB. Files on the Pi: `~/.config/pipewire/mantel-loudness.conf`
+and `~/.config/systemd/user/mantel-loudness.service`; it starts with PipeWire at boot. The first version (PR 16)
+loaded into PipeWire itself from `~/.config/pipewire/pipewire.conf.d/mantel-loudness.conf`; `on` and `off` remove that
+file if it is there (that once restarts PipeWire). With the first version on, Plex video stuttered on the wall
+(2026-12-08), so test the stage with a video playing.
 
 ### Apps shows no tiles, or a tile does not open
 1. **Is the file loaded?** `ssh pi 'journalctl -u mantel-screensaver.service -b --no-pager | grep apps:'` should show

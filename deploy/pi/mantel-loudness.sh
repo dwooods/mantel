@@ -1,21 +1,25 @@
 #!/usr/bin/env bash
-# The wall's loudness stage (David, 2026-12-08: "is there a way to amplify the sound for all apps"). It puts a
-# PipeWire filter between every app and the monitor's HDMI output: a compressor (quiet sound such as film dialogue
-# comes up, loud sound is held back), then makeup gain, then a limiter that never lets the result past full scale,
-# so the wall gets louder without crackling. Every app goes through it: Plex, YouTube TV, Spotify, the chimes.
+# The wall's loudness stage (David, 2026-12-08: "is there a way to amplify the sound for all apps"). A compressor
+# (quiet sound such as film dialogue comes up, loud sound is held back), then makeup gain, then a limiter that never
+# lets the result past full scale, in front of the wall's sound output, so the wall gets louder without crackling.
+#
+# How it attaches (second version, 2026-12-08): a WirePlumber 0.5 "smart filter". The filter runs as its own small
+# PipeWire process (user service mantel-loudness.service, `pipewire -c mantel-loudness.conf`, as PipeWire's own
+# filter-chain.service does), and WirePlumber links every app that plays to the default output through it. The
+# default output stays the HDMI output and PipeWire itself is never restarted, so turning it on or off never pulls
+# the sound out from under a browser that is playing. The first version restarted PipeWire and made the filter the
+# default output; on the Pi WirePlumber dropped the filter after startup and Plex's video stuttered.
 #
 # Run it on the Pi as the desktop user (the one that runs mantel-screen.service). Needs the Debian package
 # swh-plugins (the SC4 compressor and the Fast Lookahead limiter, LADSPA): sudo apt install swh-plugins
 #
-# Usage: bash mantel-loudness.sh on       write the filter, restart sound, make it the default output, both at 100%
-#        bash mantel-loudness.sh off      remove the filter, restart sound; the wall plays straight to HDMI again
-#        bash mantel-loudness.sh status   say whether it is on, and the volumes
+# Usage: bash mantel-loudness.sh on       install and start the filter (again, with new settings, when it runs)
+#        bash mantel-loudness.sh off      stop and remove it; apps play straight to the output again
+#        bash mantel-loudness.sh status   say whether it runs, what plays through it, and the volume
 #
-# Tuning: set any of these on the command line, e.g. MAKEUP_DB=10 bash mantel-loudness.sh on (running on again
-# replaces the filter). THRESHOLD_DB: where the compressor starts (-30 to 0). RATIO: how hard it holds back loud sound
-# above that (1 to 20). MAKEUP_DB: how much everything comes up afterwards (0 to 24). LIMIT_DB: the ceiling (-20 to 0).
-#
-# Sound stops for a second or two while PipeWire restarts. Nothing here needs sudo.
+# Tuning: set any of these on the command line, e.g. MAKEUP_DB=10 bash mantel-loudness.sh on. THRESHOLD_DB: where the
+# compressor starts (-30 to 0). RATIO: how hard it holds back loud sound above that (1 to 20). MAKEUP_DB: how much
+# everything comes up afterwards (0 to 24). LIMIT_DB: the ceiling (-20 to 0). Nothing here needs sudo.
 set -euo pipefail
 
 THRESHOLD_DB="${THRESHOLD_DB:--20}"
@@ -24,8 +28,11 @@ MAKEUP_DB="${MAKEUP_DB:-8}"
 LIMIT_DB="${LIMIT_DB:--1}"
 
 NAME="mantel_loudness"
-DIR="$HOME/.config/pipewire/pipewire.conf.d"
-CONF="$DIR/mantel-loudness.conf"
+CONF="$HOME/.config/pipewire/mantel-loudness.conf"
+UNIT_DIR="$HOME/.config/systemd/user"
+UNIT="$UNIT_DIR/mantel-loudness.service"
+# The first version's file: loaded into PipeWire itself, so removing it needs a PipeWire restart.
+OLD_CONF="$HOME/.config/pipewire/pipewire.conf.d/mantel-loudness.conf"
 LADSPA="/usr/lib/ladspa"
 COMP="$LADSPA/sc4_1882.so"
 LIMITER="$LADSPA/fast_lookahead_limiter_1913.so"
@@ -40,36 +47,50 @@ if not (float(sys.argv[3]) <= v <= float(sys.argv[4])): raise SystemExit(1)' "$@
     || die "$1 must be a number from $3 to $4 (got '$2')"
 }
 
-# PipeWire's own list of audio sinks, one "id<TAB>node.name" per line.
-sinks() {
+# From PipeWire's own list (pw-dump), one "kind<TAB>id<TAB>name" per line: "sink" for the filter's sink half,
+# "from" for each app linked into it, "to" for each output its other half is linked to.
+graph() {
   pw-dump 2>/dev/null | python3 -I -c 'import json, sys
-for o in json.load(sys.stdin):
+name = sys.argv[1]
+objs = json.load(sys.stdin)
+nodes = {}
+for o in objs:
     p = ((o.get("info") or {}).get("props") or {})
-    if p.get("media.class") == "Audio/Sink" and isinstance(p.get("node.name"), str):
-        print(o["id"], p["node.name"], sep="\t")'
+    if o.get("type") == "PipeWire:Interface:Node" and isinstance(p.get("node.name"), str):
+        nodes[o["id"]] = p
+links = set()
+for o in objs:
+    if o.get("type") == "PipeWire:Interface:Link":
+        i = o.get("info") or {}
+        links.add((i.get("output-node-id"), i.get("input-node-id")))
+for i, p in nodes.items():
+    if p["node.name"] == name:
+        print("sink", i, name, sep="\t")
+        for a, b in sorted(links, key=str):
+            if b == i and a in nodes:
+                print("from", a, nodes[a].get("application.name") or nodes[a]["node.name"], sep="\t")
+    if p["node.name"] == name + ".output":
+        for a, b in sorted(links, key=str):
+            if a == i and b in nodes:
+                print("to", b, nodes[b]["node.name"], sep="\t")' "$NAME"
 }
 
-id_of() { sinks | awk -F'\t' -v n="$1" '$2 == n { print $1; exit }'; }
+sink_id() { graph | awk -F'\t' '$1 == "sink" { print $2; exit }'; }
 
-default_sink() { wpctl inspect @DEFAULT_AUDIO_SINK@ 2>/dev/null | sed -n 's/^[ *]*node\.name = "\(.*\)"$/\1/p' | head -n1; }
-
-# The real output the filter feeds: the one it already feeds when it is on, else today's default (the HDMI output).
-hardware_sink() {
-  if [ -f "$CONF" ]; then
-    sed -n 's/^ *target\.object = "\(.*\)"$/\1/p' "$CONF" | head -n1
-  else
-    local d; d="$(default_sink)"
-    if [ "$d" != "$NAME" ]; then echo "$d"; fi
-  fi
-  return 0
-}
-
-restart_sound() { systemctl --user restart pipewire pipewire-pulse wireplumber; }
-
-wait_for() { # node.name: its id once PipeWire lists it (up to 15 s), or stop
+wait_for_sink() { # its id once PipeWire lists it (up to 15 s), or stop
   local id=""
-  for _ in $(seq 1 30); do id="$(id_of "$1")"; [ -n "$id" ] && { echo "$id"; return 0; }; sleep 0.5; done
-  die "$1 did not appear after restarting sound; run: bash $0 off"
+  for _ in $(seq 1 30); do id="$(sink_id)"; [ -n "$id" ] && { echo "$id"; return 0; }; sleep 0.5; done
+  die "the filter did not start (journalctl --user -u mantel-loudness.service); run: bash $0 off"
+}
+
+# The first version, if it is still there: take it out (this one time PipeWire restarts).
+drop_old() {
+  if [ -f "$OLD_CONF" ]; then
+    rm -f "$OLD_CONF"
+    systemctl --user restart pipewire pipewire-pulse wireplumber
+    say "removed the first version's filter (sound restarted once)"
+    sleep 2
+  fi
 }
 
 cmd="${1:-status}"
@@ -80,14 +101,25 @@ case "$cmd" in
     num MAKEUP_DB "$MAKEUP_DB" 0 24
     num LIMIT_DB "$LIMIT_DB" -20 0
     [ -f "$COMP" ] && [ -f "$LIMITER" ] || die "the plugins are missing; first run: sudo apt install swh-plugins"
-    target="$(hardware_sink)"
-    [ -n "$target" ] || die "can't find the output to feed (wpctl status lists the sinks)"
-    case "$target" in *'"'*|*'\'*) die "unexpected output name: $target" ;; esac
-    mkdir -p "$DIR"
-    tmp="$(mktemp "$DIR/.mantel-loudness.XXXXXX")"
+    wpctl status 2>/dev/null | grep -q "Filters:" \
+      || die "this WirePlumber has no smart filters (needs 0.5 or newer: wireplumber --version)"
+    drop_old
+    mkdir -p "$(dirname "$CONF")" "$UNIT_DIR"
+    tmp="$(mktemp "$(dirname "$CONF")/.mantel-loudness.XXXXXX")"
     cat > "$tmp" <<EOF
-# Written by Mantel's deploy/pi/mantel-loudness.sh; remove with: bash mantel-loudness.sh off
+# Written by Mantel's deploy/pi/mantel-loudness.sh; run by mantel-loudness.service. Remove with: mantel-loudness.sh off
+context.properties = {
+  log.level = 0
+}
+context.spa-libs = {
+  audio.convert.* = audioconvert/libspa-audioconvert
+  support.*       = support/libspa-support
+}
 context.modules = [
+  { name = libpipewire-module-rt args = { } flags = [ ifexists nofail ] }
+  { name = libpipewire-module-protocol-native }
+  { name = libpipewire-module-client-node }
+  { name = libpipewire-module-adapter }
   { name = libpipewire-module-filter-chain
     args = {
       node.description = "Mantel loudness"
@@ -113,48 +145,66 @@ context.modules = [
         media.class = Audio/Sink
         audio.channels = 2
         audio.position = [ FL FR ]
+        # WirePlumber 0.5 puts it between every app and the default output by itself.
+        filter.smart = true
+        filter.smart.name = "$NAME"
       }
       playback.props = {
         node.name = "$NAME.output"
         node.passive = true
         audio.channels = 2
         audio.position = [ FL FR ]
-        target.object = "$target"
-        node.dont-fallback = true
       }
     }
   }
 ]
 EOF
     mv -f "$tmp" "$CONF"
-    say "feeding $target; threshold $THRESHOLD_DB dB, ratio $RATIO, makeup $MAKEUP_DB dB, limit $LIMIT_DB dB"
-    restart_sound
-    id="$(wait_for "$NAME")"
-    hw="$(wait_for "$target")"
-    wpctl set-default "$id"
-    # A new output starts at WirePlumber's default volume (0.40, about -24 dB): both go to 100%.
+    cat > "$UNIT" <<'EOF'
+# Written by Mantel's deploy/pi/mantel-loudness.sh. Remove with: mantel-loudness.sh off
+[Unit]
+Description=Mantel loudness (compressor and limiter in front of the wall's sound)
+After=pipewire.service wireplumber.service
+BindsTo=pipewire.service
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/pipewire -c mantel-loudness.conf
+Restart=on-failure
+Slice=session.slice
+
+[Install]
+WantedBy=pipewire.service
+EOF
+    systemctl --user daemon-reload
+    systemctl --user enable mantel-loudness.service >/dev/null 2>&1
+    systemctl --user restart mantel-loudness.service
+    say "threshold $THRESHOLD_DB dB, ratio $RATIO, makeup $MAKEUP_DB dB, limit $LIMIT_DB dB"
+    id="$(wait_for_sink)"
     wpctl set-volume "$id" 1.0
-    wpctl set-volume "$hw" 1.0
-    say "on (default output is now Mantel loudness)"
+    sleep 1
+    to="$(graph | awk -F'\t' '$1 == "to" { print $3 }' | sort -u | paste -sd, -)"
+    say "on; plays into ${to:-nothing yet (it links once something plays)}"
     ;;
   off)
-    target="$(hardware_sink)"
-    if [ ! -f "$CONF" ]; then say "already off"; exit 0; fi
-    rm -f "$CONF"
-    restart_sound
-    if [ -n "$target" ]; then
-      hw="$(wait_for "$target")"
-      wpctl set-default "$hw"
-      say "off (default output is $target again)"
-    else
+    drop_old
+    if [ -f "$UNIT" ] || [ -f "$CONF" ]; then
+      systemctl --user disable --now mantel-loudness.service >/dev/null 2>&1 || true
+      rm -f "$UNIT" "$CONF"
+      systemctl --user daemon-reload
       say "off"
+    else
+      say "already off"
     fi
     ;;
   status)
-    if [ -f "$CONF" ] && [ -n "$(id_of "$NAME")" ]; then say "on, feeding $(hardware_sink)"
-    elif [ -f "$CONF" ]; then say "file present but not running; restart sound or run: bash $0 off"
+    if [ -n "$(sink_id)" ]; then
+      say "on"
+      graph | awk -F'\t' '$1 == "from" { print "loudness:   from " $3 } $1 == "to" { print "loudness:   to " $3 }'
+    elif [ -f "$UNIT" ]; then say "installed but not running (journalctl --user -u mantel-loudness.service)"
     else say "off"; fi
-    say "default output $(default_sink): $(wpctl get-volume @DEFAULT_AUDIO_SINK@ 2>/dev/null || echo unknown)"
+    if [ -f "$OLD_CONF" ]; then say "the first version's file is still there; run: bash $0 off"; fi
+    say "output volume: $(wpctl get-volume @DEFAULT_AUDIO_SINK@ 2>/dev/null || echo unknown)"
     ;;
   *) die "usage: bash $0 on|off|status" ;;
 esac
