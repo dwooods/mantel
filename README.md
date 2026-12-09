@@ -352,6 +352,13 @@ new router or password, not first-time setup: the wall must already be on a netw
 
 Turning it on and the first test at the wall: [docs/runbook.md](docs/runbook.md), "Change the Wi-Fi from the wall".
 
+## Kiosk (Windows 10)
+
+The wall also runs on a Windows 10 touchscreen PC (David, 2026-12-09). The server and the wall page are the same; the
+Pi-only parts (screen switching, touches, the browser, USB sticks, services) have Windows versions beside them,
+picked at run time (`src/platform.ts`, `src/*-windows.ts`, `deploy/windows/`). Setup, what is not on Windows yet, and
+what to check at the wall: `docs/windows.md`. Checked only against fakes so far; nothing has run on Windows yet.
+
 ## Kiosk (Raspberry Pi OS)
 
 Checked on a Raspberry Pi 5 (Debian 13, labwc desktop) on 2026-11-14: a reboot with nobody touching the Pi came up
@@ -442,6 +449,8 @@ kill check did not run.
 
 - Video playback in a real browser (the test browser used here had no video codecs). Photos are verified.
 - A touchscreen. Anything on a Raspberry Pi other than the photo path and the kiosk start-up above (screen blanking, a very long run, a power cut).
+- Anything on Windows (`docs/windows.md`, "Check at the wall"): the display helper, the logon tasks and every
+  `deploy/windows` script have only run against fakes, not on a Windows PC.
 - Idle handling (showing the screensaver only when the calendar is idle) is not built yet; it arrives with the display app.
 
 ## Worker

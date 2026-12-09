@@ -4,6 +4,7 @@ import path from "node:path";
 import { imageMagickConverter, type Converter } from "./photo-sync.js";
 import { fingerprint, PhotoLedger, type LedgerEntry } from "./photo-ledger.js";
 import { detectImage, readHead, type PhotoAdder } from "./upload.js";
+import type { StickPoint } from "./usb-windows.js";
 
 export { fingerprint, LEDGER_NAME } from "./photo-ledger.js";
 
@@ -74,7 +75,8 @@ export function sticksIn(mounts: string, root: string): string[] {
 const key = (s: string) => createHash("sha1").update(s).digest("hex").slice(0, 16);
 
 function isInside(root: string, candidate: string): boolean {
-  return candidate === root || candidate.startsWith(root + path.sep);
+  // A drive's root (`E:\`, Windows) already ends in the separator.
+  return candidate === root || candidate.startsWith(root.endsWith(path.sep) ? root : root + path.sep);
 }
 
 /** Walks a stick for photos: no hidden or system folders, no symlinks, bounded depth and count. */
@@ -122,6 +124,11 @@ export interface UsbOptions {
   convert?: Converter;
   /** Test hook: the mount table. */
   mounts?: () => Promise<string>;
+  /**
+   * The sticks in now, with their labels, in place of the mount table under `root` (Windows: removable drive
+   * letters, src/usb-windows.ts). Absent: the Pi's way.
+   */
+  points?: () => Promise<StickPoint[]>;
   log?: (message: string) => void;
 }
 
@@ -148,14 +155,19 @@ export class UsbImport {
     }
   }
 
-  private async mountPoints(): Promise<string[]> {
+  private async labelled(): Promise<StickPoint[]> {
+    if (this.o.points) return this.o.points().catch(() => []);
     const text = await (this.o.mounts ?? (() => readFile("/proc/self/mounts", "utf8")))().catch(() => "");
-    return sticksIn(text, this.o.root);
+    return sticksIn(text, this.o.root).map((point) => ({ point, label: path.basename(point) }));
+  }
+
+  private async mountPoints(): Promise<string[]> {
+    return (await this.labelled()).map((p) => p.point);
   }
 
   /** The sticks in the wall now. */
   async sticks(): Promise<UsbStick[]> {
-    return (await this.mountPoints()).map((p) => ({ key: key(p), label: path.basename(p) }));
+    return (await this.labelled()).map((p) => ({ key: key(p.point), label: p.label }));
   }
 
   /** The stick's photos, newest first; null when the stick is gone. Replaces the stick's last listing. */
