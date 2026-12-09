@@ -104,7 +104,7 @@ export const DEFAULTS: Settings = Object.freeze({
       { from: 1020, to: 1140, days: [0, 6] },
     ],
   },
-  sleep: { enabled: true, from: 1200, to: 420 },
+  sleep: { enabled: true, from: 1200, to: 390 },
   idleSeconds: 300,
   slideshow: { order: "shuffle", fit: "fit", blur: true, seconds: 10 },
   calendar: { weekStart: "sunday", dimPast: true, shadeWeekends: false, view: "week" },
