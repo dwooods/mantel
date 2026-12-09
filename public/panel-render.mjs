@@ -1628,15 +1628,27 @@ export function photoPages(groups, m) {
   // heading. Entries in one row carry the same `band` number; a band costs one heading and one row.
   let band = null;
   let bands = 0;
+  // The holiday scene in the bottom-right corner (David, 2026-12-08: the tree always shows there): `m.corner` is
+  // {h, n}, the scene's height over the grid's foot and how many tiles from the right it reaches. A row whose
+  // tiles end in that strip leaves its last `n` places empty, so the scene never sits on a photo or its X; the
+  // photos that would have gone there move on. No corner, no change.
+  const c = m.corner && Number.isFinite(m.corner.h) && m.corner.h > 0 && Number.isInteger(m.corner.n) && m.corner.n > 0 && m.corner.n < m.cols ? m.corner : null;
+  // Whether `rows` rows under a new heading, from where the page is now, end in the scene's strip.
+  const underScene = (rows) => !!c && used + m.headH + rows * rowH - m.gap > m.capacity - c.h;
   for (const g of groups) {
     const n = g.items.length;
     if (n <= m.cols) {
       if (band && band.free >= n) { page.push({ label: g.label, cont: false, items: g.items, band: band.id }); band.free -= n; continue; }
       if (page.length && used + m.headH + rowH > m.capacity) { pages.push(page); page = []; used = 0; }
-      band = { id: ++bands, free: m.cols - n };
-      page.push({ label: g.label, cont: false, items: g.items, band: band.id });
-      used += m.headH + rowH;
-      continue;
+      // A new row of short runs that would end under the scene has `c.n` fewer places.
+      const lose = underScene(1) ? c.n : 0;
+      if (n <= m.cols - lose) {
+        band = { id: ++bands, free: m.cols - n - lose };
+        page.push({ label: g.label, cont: false, items: g.items, band: band.id });
+        used += m.headH + rowH;
+        continue;
+      }
+      // A full row would end under the scene: it is laid out as a longer run below, which leaves the corner empty.
     }
     band = null;
     let at = 0;
@@ -1644,7 +1656,12 @@ export function photoPages(groups, m) {
     while (at < g.items.length) {
       if (page.length && used + m.headH + rowH > m.capacity) { pages.push(page); page = []; used = 0; }
       const rows = Math.max(1, Math.floor((m.capacity - used - m.headH) / rowH));
-      const take = Math.min(g.items.length - at, rows * m.cols);
+      let take = Math.min(g.items.length - at, rows * m.cols);
+      if (c) {
+        const rowsUsed = Math.ceil(take / m.cols);
+        const lastRow = take - (rowsUsed - 1) * m.cols;
+        if (underScene(rowsUsed) && lastRow > m.cols - c.n) take = Math.max(1, take - (lastRow - (m.cols - c.n)));
+      }
       page.push({ label: g.label, cont, items: g.items.slice(at, at + take) });
       used += m.headH + Math.ceil(take / m.cols) * rowH;
       at += take;

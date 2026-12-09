@@ -310,6 +310,55 @@ describe("paging the grid (David, 2026-11-30: paged, never an endless scroll)", 
     expect(R.renderPhotos(items, { now: NOW, tz: TZ })).not.toContain("photos-band");
   });
 
+  it("leaves the bottom-right place empty for the holiday scene, and only there (David, 2026-12-08)", () => {
+    // 260 fits the heading and two rows; the scene reaches 60 up and one tile in from the right.
+    const corner = { h: 60, n: 1 };
+    const pages = R.photoPages(groups(10), { ...m(260), corner });
+    expect(pages.map((p: { items: unknown[] }[]) => p[0].items.length)).toEqual([7, 3]);
+    // A page whose grid ends above the scene's strip loses nothing: 400 leaves 140 under two rows.
+    expect(R.photoPages(groups(8), { ...m(400), corner }).map((p: { items: unknown[] }[]) => p[0].items.length)).toEqual([8]);
+    // A full row of short runs at the foot makes room too: days of 2 and 2 share the last row of 4 only without the scene.
+    const short = R.photoPages(groups(4, 2, 2), { ...m(260), corner });
+    expect(short[0].map((g: { items: unknown[] }) => g.items.length)).toEqual([4, 2]);
+    expect(R.photoPages(groups(4, 2, 2), m(260))).toHaveLength(1);
+    // No scene, or a scene as wide as the grid, changes nothing.
+    expect(R.photoPages(groups(10), { ...m(260), corner: null })).toEqual(R.photoPages(groups(10), m(260)));
+    expect(R.photoPages(groups(10), { ...m(260), corner: { h: 60, n: 4 } })).toEqual(R.photoPages(groups(10), m(260)));
+  });
+
+  it("never puts a photo under the scene, and shows every photo once in order (many shapes)", () => {
+    let seed = 11;
+    const rnd = (n: number) => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed % n; };
+    for (let t = 0; t < 400; t++) {
+      const sizes = Array.from({ length: 1 + rnd(6) }, () => 1 + rnd(30));
+      const cols = 2 + rnd(7);
+      const cap = 150 + rnd(900);
+      const corner = { h: 20 + rnd(90), n: 1 + rnd(cols - 1) };
+      const pages = R.photoPages(groups(...sizes), { cols, capacity: cap, tileH: 100, headH: 20, gap: 10, corner });
+      const seen = pages.flatMap((p: { items: { id: string }[] }[]) => p.flatMap((g) => g.items.map((i) => i.id)));
+      expect(seen).toEqual(groups(...sizes).flatMap((g) => g.items.map((i) => i.id)));
+      for (const p of pages) {
+        // Walk the page as the grid lays it out: each run (or shared row) under its heading.
+        let y = 0;
+        const done = new Set<number>();
+        for (const g of p as { items: unknown[]; band?: number }[]) {
+          if (g.band) {
+            if (done.has(g.band)) continue;
+            done.add(g.band);
+            const inRow = (p as { items: unknown[]; band?: number }[]).filter((x) => x.band === g.band).reduce((k, x) => k + x.items.length, 0);
+            y += 20 + 110;
+            if (y - 10 > cap - corner.h) expect(inRow).toBeLessThanOrEqual(cols - corner.n);
+            continue;
+          }
+          const rows = Math.ceil(g.items.length / cols);
+          y += 20 + rows * 110;
+          const last = g.items.length - (rows - 1) * cols;
+          if (y - 10 > cap - corner.h) expect(last).toBeLessThanOrEqual(cols - corner.n);
+        }
+      }
+    }
+  });
+
   it("shows the page asked for, and keeps a page that is out of range inside the pages there are", () => {
     const items = Array.from({ length: 10 }, (_, j) => at(j + 1, NOW));
     const ids = (html: string) => [...html.matchAll(/data-photo="([0-9a-f]{16})"/g)].map((x) => parseInt(x[1], 16));

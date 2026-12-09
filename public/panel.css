@@ -45,6 +45,9 @@ body.idle #panel button { cursor: none; }
    star on Add a meal's Preview; rubric tracker C11). */
 #panel[data-theme] #ptheme-edge { display: block; left: 0; right: 0; bottom: 0; height: 1.5em; background-image: var(--theme-edge); background-repeat: repeat-x; background-position: left bottom; background-size: auto 1.5em; z-index: 1; }
 #panel[data-theme] #ptheme-right, #panel[data-theme] #ptheme-left { display: block; bottom: 0; width: 8.5em; aspect-ratio: 300 / 170; background-size: contain; z-index: 2; }
+/* In Month the scenes are a little smaller (7em), so the last day keeps room for its dinner and a "+N more" line
+   with the tree beside them (David, 2026-12-08: the tree always shows at the bottom right). */
+#panel[data-theme][data-theme-month] #ptheme-right, #panel[data-theme][data-theme-month] #ptheme-left { width: 7em; }
 #panel[data-theme] #ptheme-right { right: 0; background-image: var(--theme-right); background-position: right bottom; }
 #panel[data-theme] #ptheme-left { left: 0; background-image: var(--theme-left); background-position: left bottom; }
 /* Hidden for a draw where it would cover a card (clearTheme in panel.mjs). */
@@ -715,6 +718,9 @@ body.clean-show #clock, body.clean-show #date, body.clean-show #weather, body.cl
 /* Home: thermostats and lights (David, 2026-12-02). A rail button that is not set up stays hidden. */
 #rail button[hidden] { display: none; }
 .house { display: flex; flex-direction: column; gap: 1.2em; padding: 0.4em 0.2em 1em; height: 100%; box-sizing: border-box; }
+/* House with a holiday theme (David, 2026-12-08): the light tiles stop above the corner scenes (4.8em tall, 1.6em of
+   it in the screen's own bottom padding), so the tree at the bottom right never sits on a tile. */
+#panel[data-theme] .house { padding-bottom: 3.4em; }
 /* The lights take whatever height the thermostats leave: tall tiles when More is closed, shorter (never under
    5.5em) when a card is open, so the screen never scrolls at any text size. */
 .house-section-lights { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; }
