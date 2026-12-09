@@ -29,7 +29,7 @@ describe("settings defaults", () => {
     expect(DEFAULTS.calendarMeals).toEqual({ breakfast: false, lunch: false, dinner: true, snack: false });
     expect(DEFAULTS.mealsFilter).toEqual({ breakfast: true, lunch: true, dinner: true, snack: true });
     // Sleep 8:00 PM to 7:00 AM, ten seconds a photo, blur on: as on the Skylight, except blur (David's choice).
-    expect(DEFAULTS.sleep).toEqual({ enabled: true, from: 1200, to: 420 });
+    expect(DEFAULTS.sleep).toEqual({ enabled: true, from: 1200, to: 390 });
     expect(DEFAULTS.slideshow).toEqual({ order: "shuffle", fit: "fit", blur: true, seconds: 10 });
   });
 });
@@ -58,7 +58,7 @@ describe("settings changes", () => {
     ["a meal kind that does not exist", { mealsFilter: { brunch: true } }],
     ["a meal switch that is not yes or no", { calendarMeals: { lunch: "on" } }],
     ["a sleep time past midnight's last minute", { sleep: { to: 1440 } }],
-    ["a sleep time that starts and ends together", { sleep: { from: 420 } }],
+    ["a sleep time that starts and ends together", { sleep: { from: 390 } }],
     ["a sleep switch that is not yes or no", { sleep: { enabled: 1 } }],
     ["not an object", ["x"]],
     ["null", null],

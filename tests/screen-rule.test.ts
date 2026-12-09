@@ -37,8 +37,8 @@ describe("screenRule: which one wins, in words", () => {
 
   it("with no clash still says sleep wins (fails if the precedence line went)", () => {
     expect(R.screenRule(with_({ sleep: { enabled: true, from: 1260, to: 390 } }))).toEqual(["Sleep wins if a time above falls in sleep hours."]);
-    // The defaults themselves clash: dark until 7:00 AM, calendar from 6:30 AM on weekdays.
-    expect(R.screenRule(DEFAULTS)).toEqual(["Sleep wins: 6:30 AM to 7:00 AM (weekdays) stays dark."]);
+    // The defaults do not clash (2026-12-09: sleep ends at 6:30 AM as the first weekday time starts; it ran to 7:00 before).
+    expect(R.screenRule(DEFAULTS)).toEqual(["Sleep wins if a time above falls in sleep hours."]);
   });
 
   it("names several clashes, one running to midnight (fails if 1440 printed as a bad time)", () => {
@@ -54,7 +54,7 @@ describe("screenRule: which one wins, in words", () => {
 
   it("is drawn under Sleep's times on Display (fails if the rule were not on the page)", () => {
     const html = R.renderSettings(DEFAULTS, { week: {}, photos: 0, persistent: true }, "display") as string;
-    expect(html).toMatch(/\+ Add a time<\/button><p class="set-rule">Sleep wins: 6:30 AM to 7:00 AM \(weekdays\) stays dark\.<\/p><\/section>/);
+    expect(html).toMatch(/\+ Add a time<\/button><p class="set-rule">Sleep wins if a time above falls in sleep hours\.<\/p><\/section>/);
   });
 });
 
