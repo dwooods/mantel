@@ -127,11 +127,19 @@ export async function startDemoPhone(opts: { port: number; wallPort?: number | n
   }
 
   // The wall checks in as it would from the Pi (a read and its health report, every minute), so Manage shows it well.
+  // /demo/wall?state=warn or bad makes the reports say what a struggling wall would say (for the Wall tile's colours);
+  // ok goes back. Only what the report says is made up: the Worker judges it as it judges the Pi's.
+  let wallState: "ok" | "warn" | "bad" = "ok";
+  const READS = {
+    ok: { calls: 60, failed: 0, slowestMs: 420, okAgoMs: 15_000, failAgoMs: null, lastFail: null },
+    warn: { calls: 60, failed: 2, slowestMs: 10_000, okAgoMs: 15_000, failAgoMs: 120_000, lastFail: "timeout" },
+    bad: { calls: 60, failed: 41, slowestMs: 10_000, okAgoMs: 240_000, failAgoMs: 20_000, lastFail: "connect" },
+  } as const;
   const heartbeat = async () => {
     const display = { "Cf-Access-Jwt-Assertion": await token({ sub: "", common_name: DISPLAY_ID }) };
     const today = ymd(new Date());
     await mf.dispatchFetch(`${ORIGIN}/app/week?from=${today}&to=${addDays(today, 13)}`, { headers: display }).then((r) => r.arrayBuffer());
-    const report = { v: 1, reads: { calls: 60, failed: 0, slowestMs: 420, okAgoMs: 15_000, failAgoMs: null, lastFail: null }, photos: null };
+    const report = { v: 1, reads: READS[wallState], photos: null };
     await mf.dispatchFetch(`${ORIGIN}/app/wall-health`, { method: "POST", headers: { ...display, "Content-Type": "application/json" }, body: JSON.stringify(report) }).then((r) => r.arrayBuffer());
   };
   await heartbeat();
@@ -154,6 +162,12 @@ ${PEOPLE.map((p) => `<a class="who" href="/demo/signin?as=${p.label}"><b style="
         const as = url.searchParams.get("as") ?? "";
         if (!PEOPLE.some((p) => p.label === as)) { res.writeHead(302, { Location: "/" }); return res.end(); }
         res.writeHead(302, { Location: "/app/", "Set-Cookie": `${COOKIE}=${as}; Path=/; HttpOnly; SameSite=Lax` });
+        return res.end();
+      }
+      if (url.pathname === "/demo/wall") {
+        const st = url.searchParams.get("state");
+        if (st === "ok" || st === "warn" || st === "bad") { wallState = st; await heartbeat(); }
+        res.writeHead(302, { Location: signedIn ? "/app/setup" : "/" });
         return res.end();
       }
       if (url.pathname === "/demo/signout") {

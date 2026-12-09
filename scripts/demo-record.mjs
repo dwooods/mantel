@@ -12,6 +12,7 @@
 //   3a-phone-add-event          7-thermostat-tap           stills: weather, house, photos, settings-*
 //   3b-wall-shows-phone-event   8-music-behind-calendar
 //   4-timer-from-meal (a jump cut over the minute's wait, marked by the countdown)
+//   phone stills (ONLY=phone): phone-calendar, phone-meals, phone-manage-wall-green / -amber / -red
 import { spawn, execFileSync } from "node:child_process";
 import { mkdirSync, rmSync, existsSync } from "node:fs";
 import path from "node:path";
@@ -123,7 +124,7 @@ function encode({ r, spans }) {
 const still = async (p, name) => { await p.screenshot({ path: path.join(OUT, `${name}.png`) }); made.push(`${name}.png`); console.log(`wrote ${name}.png`); };
 
 // The phone demo builds the Worker (half a minute): start it now.
-const phone = want("3") ? spawn(process.execPath, ["--experimental-strip-types", "--no-warnings", "scripts/demo-phone.ts"], { cwd: repo, env: { ...process.env, DEMO_PHONE_PORT: String(PHONE), DEMO_WALL_PORT: String(PORT) }, stdio: ["ignore", "pipe", "inherit"] }) : null;
+const phone = want("3") || want("phone") ? spawn(process.execPath, ["--experimental-strip-types", "--no-warnings", "scripts/demo-phone.ts"], { cwd: repo, env: { ...process.env, DEMO_PHONE_PORT: String(PHONE), DEMO_WALL_PORT: String(PORT) }, stdio: ["ignore", "pipe", "inherit"] }) : null;
 const phoneUp = phone ? new Promise((resolve) => { let out = ""; phone.stdout.on("data", (c) => { out += c; if (out.includes("demo phone site")) resolve(true); }); phone.on("exit", () => resolve(false)); }) : Promise.resolve(false);
 
 // --- Today at 5:30 PM, dinner still to come ------------------------------------------------------------------
@@ -296,6 +297,23 @@ let demo = await startDemoWall({ port: PORT, offsetMs: clockOffset({ DEMO_TIME: 
     await finish(r2, [[0.2, r2.mark()]]);
     await p9.close();
   }
+}
+if (want("phone")) { // Phone stills: Calendar, Meals, and Manage with the Wall tile ok, amber and red.
+  if (!(await phoneUp)) throw new Error("the phone demo did not start");
+  const q = await browser.newPage();
+  await q.setViewport({ width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: false });
+  const go = async (u) => { await q.goto(`http://127.0.0.1:${PHONE}${u}`, { waitUntil: "load" }); await wait(1200); };
+  await go("/demo/signin?as=Avery");
+  await go("/app/");
+  await still(q, "phone-calendar");
+  await go("/app/meal-plan");
+  await still(q, "phone-meals");
+  for (const [state, name] of [["ok", "phone-manage-wall-green"], ["warn", "phone-manage-wall-amber"], ["bad", "phone-manage-wall-red"]]) {
+    await go(`/demo/wall?state=${state}`);
+    await still(q, name);
+  }
+  await go("/demo/wall?state=ok");
+  await q.close();
 }
 phone?.kill("SIGTERM");
 await demo.close();
