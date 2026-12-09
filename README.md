@@ -125,7 +125,10 @@ JPEG, PNG, WebP, MP4/M4V, WebM. Not supported: HEIC (iPhone originals) and MOV/H
 
 Keep the photos on a NAS and let the Pi keep a resized local copy, so the screensaver keeps working when the NAS or network is down. `npm run photos:sync` (run hourly by a systemd timer) mirrors a mounted, read-only NAS folder into the folder the screensaver serves: images only, HEIC converted to JPEG, longest side 1920 px, rotation applied, metadata removed, photos deleted on the NAS removed, and nothing deleted when the NAS is off or the listing looks wrong. The job deletes only what it made: files at the top of the folder named `upload-…` or `usb-…` (phone uploads and USB imports, added later) are never touched. Setup, the timer and the first real checks are in [docs/photo-job.md](docs/photo-job.md).
 
-The NAS is optional (2026-12-06): with no `PHOTO_SOURCE_DIR` the mirror is off and the photos come from phones and USB sticks alone. The same job backs those up each hour, add only, to a folder (`PHOTO_BACKUP_DIR`: a NAS share or a USB drive holding `.mantel-backup`) and off-site to the Worker's R2 bucket (`PHOTO_CLOUD_BACKUP=on`; the Worker routes `/app/photo-backup`, the wall's service token only, no delete). The phone's Manage page has a Photos tab that shows the cloud copy (photos stored, newest, when the wall last checked in) and turns new copies off or on. `photo-restore-cli.js` puts them back after a rebuilt Pi, from the folder or with `--cloud`. Steps in [docs/photo-job.md](docs/photo-job.md), "A home with no NAS" and "Cloud backup".
+The NAS is optional (2026-12-06): with no `PHOTO_SOURCE_DIR` the mirror is off and the photos come from phones and USB sticks alone. The same job backs those up each hour, add only, to a folder (`PHOTO_BACKUP_DIR`: a NAS share or a USB drive holding `.mantel-backup`) and off-site to the Worker's R2 bucket (`PHOTO_CLOUD_BACKUP=on`; the Worker routes `/app/photo-backup`, the wall's service token only, no delete). After each run the job saves what it saw of the NAS in the cache's hidden `.mantel-photo-job.json`; the wall's
+health report carries it, and Manage's Photos tile shows it with the cloud backup (one run that missed the NAS is
+Having trouble; not read for 3 hours, or a share that lists no photos, is Needs attention; with no NAS it says nothing).
+The phone's Manage page has a Photos tab that shows the cloud copy (photos stored, newest, when the wall last checked in) and turns new copies off or on. `photo-restore-cli.js` puts them back after a rebuilt Pi, from the folder or with `--cloud`. Steps in [docs/photo-job.md](docs/photo-job.md), "A home with no NAS" and "Cloud backup".
 
 | Variable | Default | Meaning |
 |---|---|---|
@@ -471,8 +474,11 @@ red button style (`btn main danger`). The pages run no script, with one exceptio
 their own origin only, and they work the same without it.
 
 **Manage, status and settings** (`/app/setup`, from the 2026-12-04 design review; called Set up until 2026-12-07, the address kept) checks each connection when the page opens
-and says Working, Needs attention or Not set up for: the wall (when the display's service token last called the
-Worker; quiet for 15 minutes is Needs attention), Skylight (signed in *and* a real read of today's calendar, timed,
+and says Working, Having trouble (amber, 2026-12-09), Needs attention or Not set up for: the wall (from its own health
+report: once a minute the Pi sends `POST /app/wall-health` with how its calls to the Worker went in the last five
+minutes, timed on the Pi to the last byte; a call over 5 s or some failures is Having trouble, most calls failing or no
+report for 3 minutes is Needs attention; a wall on older software falls back to when it last called, quiet for 15
+minutes), Skylight (signed in *and* a real read of today's calendar, timed,
 8 s limit), where changes go (the write backend), Nest and Smart Life (with Tuya's free-plan end date), and, when the
 optional `version_metadata` binding is in the config, which Worker build is live (small grey text at the bottom).
 The status is a display only: no row opens anything; **Check again** reloads. Every setting sits in a tab under it

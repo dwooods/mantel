@@ -13,7 +13,8 @@ import type { Env } from "./env";
 import { backendOf, todayIn } from "./events";
 import { daysUntil, homeFor } from "./home";
 import { shortDate } from "./home-words";
-import { escape, renderPage, statusMeta, type Level } from "./page-shell";
+import { escape, LEVEL_WORDS, renderPage, statusMeta, type Level } from "./page-shell";
+import { nasFromReport, wallFromReport, worst, type StoredHealth } from "./wall-health";
 import { sessionFor } from "./session";
 import { LIST_STYLE as CAL_STYLE, subscribedPanel } from "./calendar-links";
 import { HOME_STYLE, homePanel } from "./home-setup";
@@ -42,7 +43,7 @@ const STYLE =
   `.tiles{display:flex;gap:.5rem;list-style:none;margin:.7rem 0 .5rem;padding:0}` +
   `.tile{flex:1 1 0;min-width:0;min-height:4.6rem;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.15rem;border-radius:.6em;border:2px solid transparent;text-align:center;padding:.2rem}` +
   `.tile .sym{font-size:1.3rem;font-weight:700;line-height:1}.tile .nm{font-size:.68rem;font-weight:700;line-height:1.1;overflow-wrap:anywhere}` +
-  `.tile.ok{background:#2e7d4f;color:#fff}.tile.bad{background:var(--bad);color:#fff}.tile.off{background:var(--card);color:var(--soft);border-color:var(--soft)}` +
+  `.tile.ok{background:#2e7d4f;color:#fff}.tile.warn{background:#f0b13c;color:#2b1d00;border-color:#7a4a00}.tile.bad{background:var(--bad);color:#fff}.tile.off{background:var(--card);color:var(--soft);border-color:var(--soft)}` +
   `.st-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}` +
   `.checked{margin:0;color:var(--soft);font-size:.8rem}.issues{list-style:none;margin:.4rem 0 0;padding:0;font-size:.9rem}.issues li{margin:.2rem 0}`;
 
@@ -56,7 +57,9 @@ const SHORT: Record<string, string> = {
   "Thermostats and lights": "Home",
   "Photo backup": "Photos",
 };
-const SYMBOL: Record<Level, string> = { ok: "✓", bad: "!", off: "–" };
+/** Worst first under the tiles. */
+const ORDER: Record<Level, number> = { bad: 0, warn: 1, off: 2, ok: 3 };
+const SYMBOL: Record<Level, string> = { ok: "✓", warn: "~", bad: "!", off: "–" };
 
 /**
  * One status tile (David, 2026-12-05: "square boxes that are green, all in a row"). Colour, symbol and name together, as
@@ -67,7 +70,7 @@ function tile(r: Row): string {
   const said = `${r.name}: ${LEVEL_WORDS_FOR[r.level]}. ${r.words}`;
   return `<li class="tile ${r.level}" title="${escape(said)}"><span class="sym" aria-hidden="true">${SYMBOL[r.level]}</span><span class="nm" aria-hidden="true">${escape(SHORT[r.name] ?? r.name)}</span><span class="st-sr">${escape(said)}</span></li>`;
 }
-const LEVEL_WORDS_FOR: Record<Level, string> = { ok: "Working", bad: "Needs attention", off: "Not set up" };
+const LEVEL_WORDS_FOR = LEVEL_WORDS;
 
 function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
   return Promise.race([p, new Promise<T>((_, reject) => setTimeout(() => reject(new Error("timeout")), ms))]);
@@ -79,6 +82,30 @@ export function ago(ms: number): string {
   if (ms < 3_600_000) return `${Math.floor(ms / 60_000)} min ago`;
   if (ms < 2 * 86_400_000) return `${Math.floor(ms / 3_600_000)} h ago`;
   return `${Math.floor(ms / 86_400_000)} days ago`;
+}
+
+/**
+ * The wall's tile. From its own health report when it sends one (wall-health.ts: calls timed on the Pi to the last
+ * byte, so a sick link shows); otherwise, for a wall on older software, from when it last called.
+ */
+export function wallRow(env: Env, seen: number | null, health: StoredHealth | null, now: number): Row {
+  const name = "The wall";
+  // The wall can only be seen once its own sign-in is set; until then it is not set up, not broken.
+  if (!env.DISPLAY_CLIENT_ID) return { name, href: null, level: "off", words: "The wall's sign-in isn't set in the Worker." };
+  if (health) return { name, href: null, ...wallFromReport(health, now) };
+  if (seen === null) return { name, href: null, level: "bad", words: "Not seen yet. Check that it is on and online." };
+  return { name, href: null, level: now - seen <= WALL_QUIET_MS ? "ok" : "bad", words: `Last called ${ago(now - seen)}.${now - seen > WALL_QUIET_MS ? " Check that it is on and online." : ""}` };
+}
+
+/**
+ * Photos: the off-site backup's row, joined with the NAS part of the wall's report when the wall has a NAS (David,
+ * 2026-12-09: "is that checking against the NAS"). With no NAS it is the backup's row unchanged.
+ */
+export function photosRow(backup: Row, health: StoredHealth | null, now: number): Row {
+  const nas = nasFromReport(health, now);
+  if (!nas) return backup;
+  const level = backup.level === "off" ? nas.level : worst(nas.level, backup.level);
+  return { name: "Photos", href: backup.href, level, words: `${nas.words} Backup: ${backup.words}` };
 }
 
 export async function skylightRows(env: Env, now: number, readToday = true): Promise<Row[]> {
@@ -116,15 +143,8 @@ export async function skylightRows(env: Env, now: number, readToday = true): Pro
     words: backend === "skylight" ? "Skylight. Events, meals and calendars can be changed." : backend === "google" ? "Google Calendar. Meals can't be changed." : "Refused: the write setting isn't one Mantel knows.",
   });
   try {
-    const seen = await withTimeout(session.wallSeen(), READ_TIMEOUT_MS);
-    rows.unshift(
-      // The wall can only be seen once its own sign-in is set; until then it is not set up, not broken.
-      !env.DISPLAY_CLIENT_ID
-        ? { name: "The wall", href: null, level: "off", words: "The wall's sign-in isn't set in the Worker." }
-        : seen === null
-          ? { name: "The wall", href: null, level: "bad", words: "Not seen yet. Check that it is on and online." }
-        : { name: "The wall", href: null, level: now - seen <= WALL_QUIET_MS ? "ok" : "bad", words: `Last called ${ago(now - seen)}.${now - seen > WALL_QUIET_MS ? " Check that it is on and online." : ""}` },
-    );
+    const [seen, health] = await withTimeout(Promise.all([session.wallSeen(), session.wallHealth()]), READ_TIMEOUT_MS);
+    rows.unshift(wallRow(env, seen, health as StoredHealth | null, now));
   } catch {
     rows.unshift({ name: "The wall", href: null, level: "bad", words: "Couldn't be checked." });
   }
@@ -267,13 +287,17 @@ export async function handleSetupStatus(request: Request, env: Env, user: string
     safe(homePanel(request, env, home)),
     safe(skylightPanel(env)),
   ]);
-  const rows = [...sky, ...home, photoBackupRow(backup, now)];
+  const health = await (sessionFor(env)?.wallHealth() as Promise<StoredHealth | null> | undefined)?.catch(() => null) ?? null;
+  const rows = [...sky, ...home, photosRow(photoBackupRow(backup, now), health, now)];
   const problems = rows.filter((r) => r.level === "bad").length;
+  const struggling = rows.filter((r) => r.level === "warn").length;
   const unset = rows.filter((r) => r.level === "off").length;
   // The headline never says everything works while something is broken or not there (rubric re-score 2026-12-05).
   const summary =
     problems > 0
       ? `${problems} thing${problems === 1 ? " needs" : "s need"} attention.`
+      : struggling > 0
+        ? `${struggling} thing${struggling === 1 ? " is" : "s are"} having trouble.`
       : unset === 0
         ? "All working."
         : `Everything set up is working. ${unset} ${unset === 1 ? "thing is" : "things are"} not set up.`;
@@ -293,7 +317,7 @@ export async function handleSetupStatus(request: Request, env: Env, user: string
     `<p class="checked">${escape(summary)} Checked ${escape(clockIn(now, env.SKYLIGHT_TIMEZONE ?? ""))}.</p>` +
     // What needs action is always in words, worst first (status-design guidance: show problems, don't hide them).
     (notOk.length
-      ? `<ul class="issues">${[...notOk].sort((a, b) => (a.level === b.level ? 0 : a.level === "bad" ? -1 : 1)).map((r) => `<li>${statusMeta(r.level, `${r.name}: ${r.words}`)}</li>`).join("")}</ul>`
+      ? `<ul class="issues">${[...notOk].sort((a, b) => ORDER[a.level] - ORDER[b.level]).map((r) => `<li>${statusMeta(r.level, `${r.name}: ${r.words}`)}</li>`).join("")}</ul>`
       : "") +
     `</section>` +
     `<div class="st-tabs">` +

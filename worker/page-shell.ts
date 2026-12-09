@@ -127,8 +127,9 @@ export function renderPage(status: number, options: PageOptions): Response {
 }
 
 /** How a connection stands, in the same words and colours on every page (ux-standards section 12). */
-export type Level = "ok" | "bad" | "off";
-export const LEVEL_WORDS: Record<Level, string> = { ok: "Working", bad: "Needs attention", off: "Not set up" };
+// "warn" (2026-12-09): working, but struggling (the wall's calls slow or some failing, the NAS missed a run). Amber.
+export type Level = "ok" | "warn" | "bad" | "off";
+export const LEVEL_WORDS: Record<Level, string> = { ok: "Working", warn: "Having trouble", bad: "Needs attention", off: "Not set up" };
 
 /** The words for a level, its dot, then what it means here. `words` is fixed text; it is escaped anyway. */
 export function statusMeta(level: Level, words: string): string {

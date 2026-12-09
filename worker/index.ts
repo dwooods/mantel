@@ -21,6 +21,7 @@ import { WHERE_JS } from "./where-script";
 import { handleMealsPage } from "./meals-page";
 import { handleMorePage } from "./more-page";
 import { handleSetupStatus } from "./setup-status";
+import { handleWallHealth } from "./wall-health-route";
 import { sessionFor } from "./session";
 import { handleAdd, handleAddEdit, handleCalendars, handleEvents, handlePlaces, DISPLAY, isDisplay } from "./events";
 import { handleHome } from "./home-routes";
@@ -76,6 +77,8 @@ export default {
       }
     }
     // The off-site copy of the Pi's own photos: the wall's service token only (photo-backup.ts).
+    // The wall's own health, once a minute, for Manage's Wall and Photos tiles (wall-health.ts). The display only.
+    if (pathname === "/app/wall-health") return handleWallHealth(request, env, isDisplay(env, access.service));
     if (pathname === "/app/photo-backup" || pathname.startsWith("/app/photo-backup/")) {
       return handlePhotoBackup(request, env, pathname, isDisplay(env, access.service));
     }
