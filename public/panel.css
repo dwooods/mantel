@@ -690,6 +690,14 @@ body.clean-show #clock, body.clean-show #date, body.clean-show #weather, body.cl
 #panel #viewerbar { position: fixed; left: 0; right: 0; top: 0; height: var(--viewer-bar, 120px); z-index: 50; display: flex; align-items: center; gap: 1em; padding: 0 2em; background: var(--card, #fff); border-bottom: 1px solid var(--line, #ddd); box-shadow: 0 4px 16px rgba(0,0,0,0.15); font-size: 1.6em; }
 #panel #viewerbar[hidden] { display: none; }
 #panel #viewerbar .viewer-bar-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; flex: 1; min-width: 0; }
+/* The running timers in the Close bar while a page is open over the wall: one row, never pushing Close off. */
+#panel #viewerbar .viewer-timer { flex: 0 1 auto; min-width: 0; max-width: 55%; display: flex; align-items: center; gap: 0.5em; padding: 0.15em 0.7em 0.15em 0.5em; border: 0.12em solid var(--accent); border-radius: 0.7em; overflow: hidden; }
+#panel #viewerbar .viewer-timer[hidden] { display: none; }
+#panel #viewerbar .viewer-timer .tf-icon svg { width: 1.4em; height: 1.4em; fill: none; stroke: var(--accent); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; display: block; }
+#panel #viewerbar .viewer-timer .tf-rows { display: flex; align-items: baseline; gap: 0.9em; min-width: 0; overflow: hidden; }
+#panel #viewerbar .viewer-timer .tf-row { display: flex; align-items: baseline; gap: 0.35em; min-width: 0; }
+#panel #viewerbar .viewer-timer .tf-left { font-size: 1.25em; font-weight: 700; color: var(--accent); font-variant-numeric: tabular-nums; white-space: nowrap; }
+#panel #viewerbar .viewer-timer .tf-name { font-size: 0.8em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; max-width: 9em; }
 #panel #viewerbar .viewer-back { height: 88px; min-height: 0; padding-top: 0; padding-bottom: 0; min-width: 240px; font-size: 1.1em; white-space: nowrap; }
 #panel #viewerbar .viewer-close { height: 88px; min-height: 0; padding-top: 0; padding-bottom: 0; min-width: 240px; font-size: 1.1em; }
 
@@ -843,7 +851,7 @@ body.clean-show #clock, body.clean-show #date, body.clean-show #weather, body.cl
 #rail button.apps-playing { color: var(--accent); font-weight: 600; }
 /* The floating timer (David, 2026-12-08): a card over every screen while a timer runs, dragged like a note. Below
    the sheets (z 3), above the screen. */
-#panel #timerfloat { position: absolute; z-index: 2; display: flex; align-items: center; gap: 0.7em; padding: 0.55em 1em 0.55em 0.8em; min-height: 48px; max-width: 26em; border: 0.15em solid var(--accent); border-radius: 0.9em; background: var(--card); color: var(--ink); font: inherit; text-align: left; box-shadow: 0 0.35em 1em rgba(0, 0, 0, 0.22); touch-action: none; cursor: grab; }
+#panel #timerfloat { position: absolute; z-index: 4; display: flex; align-items: center; gap: 0.7em; padding: 0.55em 1em 0.55em 0.8em; min-height: 48px; max-width: 26em; border: 0.15em solid var(--accent); border-radius: 0.9em; background: var(--card); color: var(--ink); font: inherit; text-align: left; box-shadow: 0 0.35em 1em rgba(0, 0, 0, 0.22); touch-action: none; cursor: grab; }
 #panel #timerfloat[hidden] { display: none; }
 #panel #timerfloat.dragging { box-shadow: 0 0.7em 1.6em rgba(0, 0, 0, 0.38); cursor: grabbing; }
 #panel #timerfloat .tf-icon svg { width: 2.2em; height: 2.2em; fill: none; stroke: var(--accent); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; display: block; }
