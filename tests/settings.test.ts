@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { loadConfig } from "../src/config.js";
 import { MediaLibrary } from "../src/media.js";
 import { createServer } from "../src/server.js";
-import { DEFAULTS, SettingsStore, applyPatch } from "../src/settings.js";
+import { DEFAULTS, SettingsStore, applyPatch, migrateSchedule } from "../src/settings.js";
 
 let dir: string;
 beforeEach(async () => { dir = await mkdtemp(path.join(tmpdir(), "mantel-set-")); });
@@ -15,10 +15,13 @@ afterEach(async () => { await rm(dir, { recursive: true, force: true }); });
 
 describe("settings defaults", () => {
   it("start from the family's Skylight: weekday and weekend calendar times, Sunday start", () => {
-    expect(DEFAULTS.schedule.enabled).toBe(true);
-    expect(DEFAULTS.schedule.weekdays).toEqual([{ from: 390, to: 510 }, { from: 960, to: 1140 }]);
-    // Weekends: 7:30 to 10:00 AM and 5:00 to 7:00 PM.
-    expect(DEFAULTS.schedule.weekends).toEqual([{ from: 450, to: 600 }, { from: 1020, to: 1140 }]);
+    // Weekdays 6:30 to 8:30 AM and 4:00 to 7:00 PM; weekends 7:30 to 10:00 AM and 5:00 to 7:00 PM.
+    expect(DEFAULTS.schedule.times).toEqual([
+      { from: 390, to: 510, days: [1, 2, 3, 4, 5] },
+      { from: 960, to: 1140, days: [1, 2, 3, 4, 5] },
+      { from: 450, to: 600, days: [0, 6] },
+      { from: 1020, to: 1140, days: [0, 6] },
+    ]);
     expect(DEFAULTS.calendar.weekStart).toBe("sunday");
     expect(DEFAULTS.screensaver).toEqual({ weather: true, clock: true, events: true, meals: true });
     expect(DEFAULTS.textSize).toBe("medium");
@@ -59,10 +62,15 @@ describe("settings changes", () => {
     ["a sleep switch that is not yes or no", { sleep: { enabled: 1 } }],
     ["not an object", ["x"]],
     ["null", null],
-    ["a window that ends before it starts", { schedule: { weekdays: [{ from: 600, to: 500 }] } }],
-    ["a window past midnight", { schedule: { weekdays: [{ from: 0, to: 1500 }] } }],
-    ["a window with an extra key", { schedule: { weekdays: [{ from: 0, to: 60, x: 1 }] } }],
-    ["too many windows", { schedule: { weekends: Array.from({ length: 7 }, (_v, i) => ({ from: i * 60, to: i * 60 + 30 })) } }],
+    ["a time that ends before it starts", { schedule: { times: [{ from: 600, to: 500, days: [1] }] } }],
+    ["a time past midnight", { schedule: { times: [{ from: 0, to: 1500, days: [1] }] } }],
+    ["a time with an extra key", { schedule: { times: [{ from: 0, to: 60, days: [1], x: 1 }] } }],
+    ["a time with no days list", { schedule: { times: [{ from: 0, to: 60 }] } }],
+    ["a day past Saturday", { schedule: { times: [{ from: 0, to: 60, days: [7] }] } }],
+    ["a day twice", { schedule: { times: [{ from: 0, to: 60, days: [1, 1] }] } }],
+    ["days out of order", { schedule: { times: [{ from: 0, to: 60, days: [3, 1] }] } }],
+    ["too many times", { schedule: { times: Array.from({ length: 9 }, (_v, i) => ({ from: i * 60, to: i * 60 + 30, days: [1] })) } }],
+    ["the old shape in a change", { schedule: { weekdays: [{ from: 0, to: 60 }] } }],
   ])("refuses %s and changes nothing", (_name, patch) => {
     const r = applyPatch(DEFAULTS, patch);
     expect(r.ok).toBe(false);
@@ -73,10 +81,13 @@ describe("settings changes", () => {
     expect(applyPatch(DEFAULTS, { sleep: { from: 60, to: 300 } }).ok).toBe(true);
   });
 
-  it("replaces a list of windows whole", () => {
-    const r = applyPatch(DEFAULTS, { schedule: { weekends: [{ from: 480, to: 600 }] } });
-    expect(r.ok && r.settings.schedule.weekends).toEqual([{ from: 480, to: 600 }]);
-    expect(r.ok && r.settings.schedule.weekdays).toEqual(DEFAULTS.schedule.weekdays);
+  it("replaces the list of calendar times whole, and takes none (2026-12-09)", () => {
+    const r = applyPatch(DEFAULTS, { schedule: { times: [{ from: 480, to: 600, days: [0, 6] }] } });
+    expect(r.ok && r.settings.schedule.times).toEqual([{ from: 480, to: 600, days: [0, 6] }]);
+    const none = applyPatch(DEFAULTS, { schedule: { times: [] } });
+    expect(none.ok && none.settings.schedule.times).toEqual([]);
+    const noDays = applyPatch(DEFAULTS, { schedule: { times: [{ from: 480, to: 600, days: [] }] } });
+    expect(noDays.ok).toBe(true);
   });
 });
 
@@ -237,5 +248,50 @@ describe("meals on the screensaver (2026-11-22)", () => {
     const s = store.current();
     expect(s.screensaver).toEqual({ weather: false, clock: true, events: true, meals: true });
     expect(s.mealTimes).toEqual({ breakfast: 600, lunch: 840, snack: 1020, dinner: 1200 });
+  });
+});
+
+describe("a settings file from before 2026-12-09 (schedule as weekdays and weekends)", () => {
+  const old = (schedule: unknown, extra: Record<string, unknown> = {}) => JSON.stringify({ textSize: "large", schedule, ...extra });
+  const load = async (text: string) => {
+    const file = path.join(dir, "settings.json");
+    await writeFile(file, text);
+    const store = new SettingsStore(file);
+    await store.load();
+    return store.current();
+  };
+
+  it("keeps the times that were in force, weekday ones on Monday to Friday, weekend ones on Saturday and Sunday, and the rest of the file (fails if the old shape reset the wall to defaults)", async () => {
+    const s = await load(old({ enabled: true, weekdays: [{ from: 360, to: 510 }], weekends: [{ from: 450, to: 600 }, { from: 1020, to: 1140 }] }));
+    expect(s.textSize).toBe("large");
+    expect(s.schedule.times).toEqual([
+      { from: 360, to: 510, days: [1, 2, 3, 4, 5] },
+      { from: 450, to: 600, days: [0, 6] },
+      { from: 1020, to: 1140, days: [0, 6] },
+    ]);
+  });
+
+  it("turns a schedule that was off into no times (fails if an off schedule came back on)", async () => {
+    const s = await load(old({ enabled: false, weekdays: [{ from: 360, to: 510 }], weekends: [] }));
+    expect(s.schedule.times).toEqual([]);
+    expect(s.textSize).toBe("large");
+  });
+
+  it("keeps the default times for a day-group the file never changed (fails if an unsaved group were dropped)", async () => {
+    const s = await load(old({ weekends: [] }));
+    expect(s.schedule.times).toEqual(DEFAULTS.schedule.times.slice(0, 2));
+  });
+
+  it("leaves a new-shaped file and a file with no schedule alone", () => {
+    const fresh = { schedule: { times: [{ from: 1, to: 2, days: [3] }] } };
+    expect(migrateSchedule(fresh)).toBe(fresh);
+    const none = { textSize: "small" };
+    expect(migrateSchedule(none)).toBe(none);
+    expect(migrateSchedule(null)).toBe(null);
+  });
+
+  it("still refuses a broken old schedule as a whole (fails if a bad window got through the move)", async () => {
+    const s = await load(old({ enabled: true, weekdays: [{ from: 600, to: 500 }], weekends: [] }));
+    expect(s).toEqual(DEFAULTS);
   });
 });

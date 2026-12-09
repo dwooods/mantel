@@ -19,6 +19,11 @@ export interface Window {
   to: number;
 }
 
+/** A time the calendar shows instead of the slideshow, on the days picked (0 Sunday to 6 Saturday). */
+export interface CalendarTime extends Window {
+  days: number[];
+}
+
 export interface MealKinds {
   breakfast: boolean;
   lunch: boolean;
@@ -29,8 +34,12 @@ export interface MealKinds {
 export interface Settings {
   /** What shows in the corner over the slideshow. */
   screensaver: { weather: boolean; clock: boolean; events: boolean; meals: boolean };
-  /** When the calendar shows by itself; outside these times the slideshow runs. */
-  schedule: { enabled: boolean; weekdays: Window[]; weekends: Window[] };
+  /**
+   * When the calendar shows by itself instead of the slideshow (under Sleep on Display since 2026-12-09, David:
+   * "add + button, if you dont add, then nothing shows"). Each time has its own days. Until 2026-12-09 it was
+   * {enabled, weekdays, weekends}; `migrateSchedule` turns a file of that shape into this one.
+   */
+  schedule: { times: CalendarTime[] };
   /** When the screen goes dark. `from` and `to` are minutes after midnight; the time may cross midnight. */
   sleep: { enabled: boolean; from: number; to: number };
   /** After a touch, how long the panel stays before the slideshow returns. */
@@ -88,9 +97,12 @@ export interface Home {
 export const DEFAULTS: Settings = Object.freeze({
   screensaver: { weather: true, clock: true, events: true, meals: true },
   schedule: {
-    enabled: true,
-    weekdays: [{ from: 390, to: 510 }, { from: 960, to: 1140 }],
-    weekends: [{ from: 450, to: 600 }, { from: 1020, to: 1140 }],
+    times: [
+      { from: 390, to: 510, days: [1, 2, 3, 4, 5] },
+      { from: 960, to: 1140, days: [1, 2, 3, 4, 5] },
+      { from: 450, to: 600, days: [0, 6] },
+      { from: 1020, to: 1140, days: [0, 6] },
+    ],
   },
   sleep: { enabled: true, from: 1200, to: 420 },
   idleSeconds: 300,
@@ -130,6 +142,45 @@ const windows: Check = (v) =>
       (w.from as number) < (w.to as number),
   );
 
+/** At most 8 times, each a span inside one day with its days: unique, 0 to 6, in order. No days is allowed (it does nothing). */
+const calendarTimes: Check = (v) =>
+  Array.isArray(v) &&
+  v.length <= 8 &&
+  v.every(
+    (w) =>
+      plain(w) &&
+      Object.keys(w).length === 3 &&
+      whole(0, 1439)(w.from) &&
+      whole(1, 1440)(w.to) &&
+      (w.from as number) < (w.to as number) &&
+      Array.isArray(w.days) &&
+      w.days.length <= 7 &&
+      w.days.every((d, i, a) => whole(0, 6)(d) && (i === 0 || (a[i - 1] as number) < (d as number))),
+  );
+
+/**
+ * A settings file from before 2026-12-09 holds `schedule: {enabled, weekdays, weekends}`. Left alone it would
+ * refuse the whole file (an unknown key), and the wall would fall back to defaults. This turns it into the times
+ * that were in force: weekday times on Monday to Friday, weekend times on Saturday and Sunday, none if it was off.
+ * Anything else is returned as it was, for applyPatch to judge.
+ */
+export function migrateSchedule(file: unknown): unknown {
+  if (!plain(file) || !plain(file.schedule)) return file;
+  const old = file.schedule;
+  if (own(old, "times")) return file;
+  if (!own(old, "enabled") && !own(old, "weekdays") && !own(old, "weekends")) return file;
+  if (!windows(old.weekdays ?? []) || !windows(old.weekends ?? [])) return file;
+  const on = old.enabled !== false;
+  const span = (w: Window) => ({ from: w.from, to: w.to });
+  const times = on
+    ? [
+        ...((old.weekdays ?? DEFAULTS.schedule.times.slice(0, 2)) as Window[]).map((w) => ({ ...span(w), days: [1, 2, 3, 4, 5] })),
+        ...((old.weekends ?? DEFAULTS.schedule.times.slice(2)) as Window[]).map((w) => ({ ...span(w), days: [0, 6] })),
+      ].slice(0, 8)
+    : [];
+  return { ...file, schedule: { times } };
+}
+
 const CONTROL = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/;
 const twoPlaces = (v: unknown, max: number): boolean =>
   typeof v === "number" && Number.isFinite(v) && Math.abs(v) <= max && Math.round(v * 100) / 100 === v;
@@ -148,7 +199,7 @@ export const homeOk: Check = (v) =>
 /** Every setting that exists, and what it may hold. Nothing outside this is accepted. */
 const SCHEMA: Record<string, Check | Record<string, Check>> = {
   screensaver: { weather: bool, clock: bool, events: bool, meals: bool },
-  schedule: { enabled: bool, weekdays: windows, weekends: windows },
+  schedule: { times: calendarTimes },
   sleep: { enabled: bool, from: whole(0, 1439), to: whole(0, 1439) },
   idleSeconds: whole(30, 3600),
   slideshow: { order: oneOf("shuffle", "chronological"), fit: oneOf("fit", "fill"), blur: bool, seconds: whole(3, 600) },
@@ -237,7 +288,7 @@ export class SettingsStore {
     this.settings = DEFAULTS;
     if (!this.file) return;
     try {
-      const r = applyPatch(DEFAULTS, JSON.parse(await readFile(this.file, "utf8")));
+      const r = applyPatch(DEFAULTS, migrateSchedule(JSON.parse(await readFile(this.file, "utf8"))));
       if (r.ok) this.settings = r.settings;
     } catch {
       // Missing or unreadable: defaults.

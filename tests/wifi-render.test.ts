@@ -126,10 +126,10 @@ describe("the Settings line", () => {
   const status = { week: {}, photos: 0, persistent: true, readingNow: false };
 
   it("is there only when the wall has Wi-Fi settings, with the network's name escaped", () => {
-    expect(R.renderSettings(settings, status, "display")).not.toContain("data-wifi-open");
-    const on = R.renderSettings(settings, { ...status, wifi: { available: true, current: "A&B", busy: false } }, "display");
+    expect(R.renderSettings(settings, status, "general")).not.toContain("data-wifi-open");
+    const on = R.renderSettings(settings, { ...status, wifi: { available: true, current: "A&B", busy: false } }, "general");
     expect(on).toMatch(/data-wifi-open>A&amp;B ›/);
-    expect(R.renderSettings(settings, { ...status, wifi: { available: false, current: null, busy: false } }, "display")).toMatch(/data-wifi-open disabled>No Wi-Fi on the wall/);
+    expect(R.renderSettings(settings, { ...status, wifi: { available: false, current: null, busy: false } }, "general")).toMatch(/data-wifi-open disabled>No Wi-Fi on the wall/);
     expect(R.wifiLabel({ available: true, current: null, busy: true })).toBe("Joining...");
   });
 });

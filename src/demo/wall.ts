@@ -108,7 +108,7 @@ export async function startDemoWall(opts: DemoWallOptions): Promise<DemoWall> {
     textSize: opts.textSize ?? "medium",
     idleSeconds: 60,
     sleep: { enabled: false, from: 1260, to: 390 },
-    schedule: { enabled: false, weekdays: [], weekends: [] },
+    schedule: { times: [] },
     calendar: { weekStart: "sunday", dimPast: true, shadeWeekends: false, view: "week" },
     calendarMeals: { breakfast: false, lunch: false, dinner: true, snack: false },
     home: { name: "Springfield, Illinois", lat: 39.8, lon: -89.65 },

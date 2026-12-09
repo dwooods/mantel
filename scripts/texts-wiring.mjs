@@ -62,7 +62,7 @@ const settingsFile = path.join(tmp, "settings.json");
 let server = null;
 async function startServer(textSize) {
   if (server) { server.kill(); await new Promise((r) => server.once("exit", r)); }
-  fs.writeFileSync(settingsFile, JSON.stringify({ textSize, idleSeconds: 30, sleep: { enabled: false, from: 1260, to: 390 }, schedule: { enabled: false, weekdays: [], weekends: [] } }));
+  fs.writeFileSync(settingsFile, JSON.stringify({ textSize, idleSeconds: 30, sleep: { enabled: false, from: 1260, to: 390 }, schedule: { times: [] } }));
   const env = { ...process.env, SCREENSAVER_PORT: String(PORT), SCREENSAVER_MEDIA_DIR: path.join(tmp, "media"), MANTEL_SETTINGS_FILE: settingsFile };
   server = spawn(process.execPath, ["dist/server.js"], { cwd: repo, env, stdio: "ignore" });
   for (let i = 0; i < 50; i++) {

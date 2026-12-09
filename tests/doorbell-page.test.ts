@@ -63,12 +63,12 @@ describe("the sheet", () => {
 describe("Settings", () => {
   const base = { week: {}, photos: 0, persistent: true, readingNow: false, wifi: null };
   it("has a Doorbell line and switch only where the service answered", () => {
-    const without = R.renderSettings(DEFAULTS, { ...base, doorbell: null }, "sections") as string;
+    const without = R.renderSettings(DEFAULTS, { ...base, doorbell: null }, "general") as string;
     expect(without).not.toContain("Doorbell");
-    expect(R.renderSettings(DEFAULTS, { ...base, doorbell: null }, "display")).not.toContain("Doorbell");
-    const withIt = R.renderSettings(DEFAULTS, { ...base, doorbell: answer(null) }, "sections") as string;
+    expect(R.renderSettings(DEFAULTS, { ...base, doorbell: null }, "general")).not.toContain("Doorbell");
+    const withIt = R.renderSettings(DEFAULTS, { ...base, doorbell: answer(null) }, "general") as string;
     expect(withIt).toContain('data-set="doorbell"');
-    expect(R.renderSettings(DEFAULTS, { ...base, doorbell: answer(null, "signed_out") }, "display")).toContain("Signed out: sign in again on the Pi");
+    expect(R.renderSettings(DEFAULTS, { ...base, doorbell: answer(null, "signed_out") }, "general")).toContain("Signed out: sign in again on the Pi");
   });
   it("says each state in words", () => {
     expect(R.doorbellStatus(answer(null, "ok"))).toBe("Working");
@@ -99,8 +99,8 @@ describe("the doorbell chime (David, 2026-12-07)", () => {
     expect(off.ok && off.settings.doorbellSound).toBe(false);
     expect(off.ok && off.settings.doorbell).toBe(true);
     expect(applyPatch(DEFAULTS, { doorbellSound: 1 }).ok).toBe(false);
-    expect(R.renderSettings(DEFAULTS, { ...base, doorbell: answer(null) }, "sections")).toContain('data-set="doorbellSound"');
-    expect(R.renderSettings(DEFAULTS, { ...base, doorbell: null }, "sections")).not.toContain("doorbellSound");
+    expect(R.renderSettings(DEFAULTS, { ...base, doorbell: answer(null) }, "general")).toContain('data-set="doorbellSound"');
+    expect(R.renderSettings(DEFAULTS, { ...base, doorbell: null }, "general")).not.toContain("doorbellSound");
   });
   it("chimes only when both the popup and the sound are on", () => {
     expect(R.chimeOn(DEFAULTS)).toBe(true);

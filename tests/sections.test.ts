@@ -79,20 +79,17 @@ describe("Settings > Sections", () => {
     expect(html).not.toContain('data-set="sections.calendar"');
   });
 
-  it("drops the Meals tab with Meals off and opens Screensaver instead (fails if the tab stayed)", () => {
+  it("drops the Meals tab with Meals off and opens Display instead (fails if the tab stayed)", () => {
     const html = R.renderSettings(off("meals"), STATUS, "meals") as string;
     expect(html).not.toContain('data-settings-tab="meals"');
-    expect(html).toContain('data-set="screensaver.clock"');
+    expect(html).toContain('data-set="sleep.enabled"');
+    expect(html).toContain('data-settings-tab="display" aria-selected="true"');
     expect(R.renderSettings(DEFAULTS, STATUS, "meals")).toContain('data-settings-tab="meals"');
   });
 
-  it("drops the screensaver's Weather or Meals row when that section is off (fails if they stayed)", () => {
-    const ss = (s: Settings) => R.renderSettings(s, STATUS, "screensaver") as string;
-    expect(ss(DEFAULTS)).toContain('data-set="screensaver.weather"');
-    expect(ss(DEFAULTS)).toContain('data-set="screensaver.meals"');
-    expect(ss(off("weather"))).not.toContain('data-set="screensaver.weather"');
-    expect(ss(off("weather"))).toContain('data-set="screensaver.meals"');
-    expect(ss(off("meals"))).not.toContain('data-set="screensaver.meals"');
+  it("puts Sections on Display, since they change what the wall shows (David, 2026-12-09)", () => {
+    const d = R.renderSettings(DEFAULTS, STATUS, "display") as string;
+    for (const k of ["meals", "weather", "photos", "house", "apps"]) expect(d).toContain(`data-set="sections.${k}"`);
   });
 });
 

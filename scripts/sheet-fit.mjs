@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Do the add-meal and add-event forms (and the Home, Wi-Fi, phone-upload, USB and doorbell sheets, and Settings > Screensaver) fit the wall's screen? Renders the real form (public/panel-render.mjs with the
+// Do the add-meal and add-event forms (and the Home, Wi-Fi, phone-upload, USB and doorbell sheets, and Settings > Display) fit the wall's screen? Renders the real form (public/panel-render.mjs with the
 // real CSS) in Chrome at 1920x1080 for every text size, with and without a repeat, with the keyboard up
 // and put away, and with 4 and 12 people. A case fails if the sheet is taller than the screen, if its
 // content needs scrolling, if Preview is below the screen, or if the Repeats box cuts its rule off.
@@ -472,40 +472,41 @@ for (const [size, ts] of [["small", 1.75], ["medium", 2], ["large", 2.3]]) {
   console.log(`${same ? "fits" : "FAIL"}  ${size.padEnd(6)} doorbell keeps its size when the picture comes (${[...new Set(sizes)].join(", ")})`);
 }
 
-// Settings > Screensaver (David, 2026-12-07): the schedule card stacks under the Screensaver card, full width, and the
-// tab fits without scrolling at every size with two times a day-group (the family's real schedule). Rendered with the real
-// rail and header around it. More times than that may still scroll at Medium and Large, as they did beside it.
-for (const [size, ts] of [["small", 1.75], ["medium", 2], ["large", 2.3]]) for (const times of [1, 2]) {
+// Settings > Display (David, 2026-12-09): three columns: Sleep with the calendar's times inside it; Screensaver and
+// Slideshow; Sections and Text. It must fit without scrolling at every size with none, two and four times (four is the
+// family's schedule carried over: two on weekdays, two on weekends), with a clash line, rendered with the real rail and
+// header around it. Eight (the most) may scroll at Medium and Large.
+for (const [size, ts] of [["small", 1.75], ["medium", 2], ["large", 2.3]]) for (const times of [0, 2, 4]) {
   const r = await tab.evaluate(async ({ ts, size, times }) => {
     const R = await import("/panel-render.mjs");
     const panel = document.getElementById("panel");
     panel.style.setProperty("--ts", String(ts)); panel.dataset.text = size;
     const main = document.getElementById("pmain");
     const rail = document.createElement("nav"); rail.id = "rail"; rail.style.height = "100%"; panel.insertBefore(rail, main);
-    const win = Array.from({ length: times }, (_, i) => ({ from: 360 + i * 540, to: 510 + i * 540 }));
-    const s = { screensaver: { weather: true, clock: true, events: true, meals: true }, schedule: { enabled: true, weekdays: win, weekends: win },
-      sleep: { enabled: true, from: 1200, to: 420 }, idleSeconds: 180, slideshow: { order: "shuffle", fit: "fit", blur: true, seconds: 10 },
+    const all = [{ from: 360, to: 510, days: [1, 2, 3, 4, 5] }, { from: 960, to: 1140, days: [1, 2, 3, 4, 5] }, { from: 450, to: 600, days: [0, 6] }, { from: 1020, to: 1140, days: [0, 6] }];
+    const s = { screensaver: { weather: true, clock: true, events: true, meals: true }, schedule: { times: all.slice(0, times) },
+      sleep: { enabled: true, from: 1260, to: 390 }, idleSeconds: 300, slideshow: { order: "shuffle", fit: "fit", blur: true, seconds: 10 },
       calendar: { weekStart: "sunday", dimPast: true, shadeWeekends: false, view: "week" }, calendarMeals: { breakfast: false, lunch: false, dinner: true, snack: false },
-      mealTimes: {}, textSize: size, themes: true, sections: { meals: true, weather: true, photos: true, house: true, apps: true } };
+      mealTimes: {}, textSize: size, themes: true, home: { name: "Springfield, Illinois", lat: 39.78, lon: -89.65 }, sections: { meals: true, weather: true, photos: true, house: true, apps: true } };
+    document.getElementById("sheet").innerHTML = "";
     main.innerHTML = `<header id="phead"><div id="pdate">Wed, Dec 30</div><div id="ptime">10:33 AM</div></header><div id="pview">` +
-      R.renderSettings(s, { week: {}, photos: 3, persistent: true, readingNow: false, wifi: { current: "Home" }, doorbell: null }, "screensaver") + `</div>`;
+      R.renderSettings(s, { week: { state: "ok", fetchedAt: null }, photos: 3, persistent: true, readingNow: false, wifi: { current: "Home network 5G" }, doorbell: { state: "ok", alerts: "on", ding: null } }, "display") + `</div>`;
     await document.fonts.ready;
     const v = document.getElementById("pview");
     const secs = [...v.querySelectorAll("section")].map((e) => e.getBoundingClientRect());
-    const out = { over: v.scrollHeight - v.clientHeight, bottom: Math.round(secs[secs.length - 1].bottom), vh: innerHeight,
-      stacked: secs.length === 2 && secs[1].top >= secs[0].bottom && Math.round(secs[1].left) === Math.round(secs[0].left) };
-    main.innerHTML = ""; rail.remove();
+    const out = { over: v.scrollHeight - v.clientHeight, bottom: Math.round(Math.max(...secs.map((r) => r.bottom))), right: Math.round(Math.max(...secs.map((r) => r.right))), vw: innerWidth, vh: innerHeight,
+      sleepFirst: v.querySelector("section h2").textContent === "Sleep" };
     return out;
   }, { ts, size, times });
-  const fits = r.over <= 0 && r.bottom <= r.vh && r.stacked;
+  const fits = r.over <= 0 && r.bottom <= r.vh && r.right <= r.vw && r.sleepFirst;
   if (!fits) bad++;
-  if (shots) await tab.screenshot({ path: path.join(shots, `settings-screensaver-${size}-${times}.png`) });
-  console.log(`${fits ? "fits" : "FAIL"}  ${size.padEnd(6)} settings screensaver, ${times} time(s) each  bottom ${r.bottom} of ${r.vh}, over ${r.over}, stacked ${r.stacked}`);
+  if (shots) await tab.screenshot({ path: path.join(shots, `settings-display-${size}-${times}.png`) });
+  await tab.evaluate(() => { document.getElementById("pmain").innerHTML = ""; document.getElementById("rail").remove(); });
+  console.log(`${fits ? "fits" : "FAIL"}  ${size.padEnd(6)} settings display, ${times} calendar time(s)  bottom ${r.bottom} of ${r.vh}, right ${r.right} of ${r.vw}, over ${r.over}`);
 }
 
-// Settings > Sections with the doorbell service installed (David, 2026-12-07: Doorbell sound got its own switch): every
-// row, Doorbell and Doorbell sound included (and Timer sound, 2026-12-07, in an Alerts and sounds card beside Sections),
-// fits without scrolling at every size.
+// Settings > General with the doorbell service installed and Wi-Fi (David, 2026-12-09: Alerts and sounds moved here, with
+// Home, Wi-Fi and Status): every row, Doorbell and Doorbell sound included, fits without scrolling at every size.
 for (const [size, ts] of [["small", 1.75], ["medium", 2], ["large", 2.3]]) {
   const r = await tab.evaluate(async ({ ts, size }) => {
     const R = await import("/panel-render.mjs");
@@ -513,25 +514,24 @@ for (const [size, ts] of [["small", 1.75], ["medium", 2], ["large", 2.3]]) {
     panel.style.setProperty("--ts", String(ts)); panel.dataset.text = size;
     const main = document.getElementById("pmain");
     const rail = document.createElement("nav"); rail.id = "rail"; rail.style.height = "100%"; panel.insertBefore(rail, main);
-    const win = [{ from: 360, to: 510 }];
-    const s = { screensaver: { weather: true, clock: true, events: true, meals: true }, schedule: { enabled: true, weekdays: win, weekends: win },
+    const s = { screensaver: { weather: true, clock: true, events: true, meals: true }, schedule: { times: [] },
       sleep: { enabled: true, from: 1200, to: 420 }, idleSeconds: 180, slideshow: { order: "shuffle", fit: "fit", blur: true, seconds: 10 },
       calendar: { weekStart: "sunday", dimPast: true, shadeWeekends: false, view: "week" }, calendarMeals: { breakfast: false, lunch: false, dinner: true, snack: false },
       mealTimes: {}, textSize: size, themes: true, texts: true, doorbell: true, doorbellSound: true, sections: { meals: true, weather: true, photos: true, house: true, apps: true } };
     main.innerHTML = `<header id="phead"><div id="pdate">Wed, Dec 30</div><div id="ptime">10:33 AM</div></header><div id="pview">` +
-      R.renderSettings(s, { week: {}, photos: 3, persistent: true, readingNow: false, wifi: null, doorbell: { state: "ok", alerts: "on", ding: null } }, "sections") + `</div>`;
+      R.renderSettings(s, { week: {}, photos: 3, persistent: true, readingNow: false, wifi: { current: "Home network 5G" }, doorbell: { state: "ok", alerts: "on", ding: null } }, "general") + `</div>`;
     await document.fonts.ready;
     const v = document.getElementById("pview");
     const rows = v.querySelectorAll("[data-set]").length;
-    const last = [...v.querySelectorAll("section")].pop().getBoundingClientRect();
+    const last = { bottom: Math.max(...[...v.querySelectorAll("section")].map((e) => e.getBoundingClientRect().bottom)) };
     const out = { over: v.scrollHeight - v.clientHeight, bottom: Math.round(last.bottom), vh: innerHeight, rows, sound: Boolean(v.querySelector('[data-set="doorbellSound"]')) };
     return out;
   }, { ts, size });
   const fits = r.over <= 0 && r.bottom <= r.vh && r.sound;
   if (!fits) bad++;
-  if (shots) await tab.screenshot({ path: path.join(shots, `settings-sections-${size}.png`) });
+  if (shots) await tab.screenshot({ path: path.join(shots, `settings-general-${size}.png`) });
   await tab.evaluate(() => { document.getElementById("pmain").innerHTML = ""; document.getElementById("rail").remove(); });
-  console.log(`${fits ? "fits" : "FAIL"}  ${size.padEnd(6)} settings sections with the doorbell  bottom ${r.bottom} of ${r.vh}, over ${r.over}, ${r.rows} switches`);
+  console.log(`${fits ? "fits" : "FAIL"}  ${size.padEnd(6)} settings general with the doorbell  bottom ${r.bottom} of ${r.vh}, over ${r.over}, ${r.rows} switches`);
 }
 
 // Kitchen timers (2026-12-07): the Timers sheet with three running (all named after the longest meal name kept, 60

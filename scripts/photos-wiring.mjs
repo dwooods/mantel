@@ -38,7 +38,7 @@ const QR = qrSvg(URL_);
 
 async function load(firstInfo, idleSeconds = 300, itemsIn = null) {
   const settings = {
-    screensaver: { weather: true, clock: true, events: true, meals: true }, schedule: { enabled: false, weekdays: [], weekends: [] }, sleep: { enabled: false, from: 1200, to: 420 }, idleSeconds,
+    screensaver: { weather: true, clock: true, events: true, meals: true }, schedule: { times: [] }, sleep: { enabled: false, from: 1200, to: 420 }, idleSeconds,
     slideshow: { order: "shuffle", fit: "fit", blur: true, seconds: 10 }, calendar: { weekStart: "sunday", dimPast: true, shadeWeekends: false, view: "week" },
     calendarMeals: { breakfast: false, lunch: false, dinner: true, snack: false }, mealsFilter: { breakfast: true, lunch: true, dinner: true, snack: true },
     mealTimes: { breakfast: 600, lunch: 840, snack: 1020, dinner: 1200 }, textSize: "medium", themes: true, home: null,

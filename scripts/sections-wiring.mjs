@@ -39,7 +39,7 @@ const html = fs.readFileSync(path.join(root, "index.html"), "utf8").replace(/<sc
 
 let settings = {
   screensaver: { weather: true, clock: true, events: true, meals: true },
-  schedule: { enabled: true, weekdays: [{ from: 390, to: 510 }], weekends: [] },
+  schedule: { times: [{ from: 390, to: 510, days: [1, 2, 3, 4, 5] }] },
   sleep: { enabled: true, from: 1200, to: 420 },
   idleSeconds: 300,
   slideshow: { order: "shuffle", fit: "fit", blur: true, seconds: 10 },
@@ -107,12 +107,12 @@ check("Meals, Weather and Photos saved On: their buttons show", !hidden("meals")
 check("Calendar and Settings show", !hidden("calendar") && !hidden("settings"));
 
 await tap('#rail [data-view="settings"]');
-await tap('[data-settings-tab="sections"]');
+await tap('[data-settings-tab="display"]');
 check("Sections has its five rows", ["meals", "weather", "photos", "house", "apps"].every((k) => $(`[data-set="sections.${k}"]`)));
 await tap('[data-set="sections.photos"][data-value="false"]');
 check("Photos Off saves sections.photos false", puts.length === 1 && puts[0].sections && puts[0].sections.photos === false, JSON.stringify(puts));
 check("and the Photos button goes at once", hidden("photos") === true);
-check("Settings stays on Sections", ($("#pview .set-tab.on") || { dataset: {} }).dataset.settingsTab === "sections");
+check("Settings stays on Display", ($("#pview .set-tab.on") || { dataset: {} }).dataset.settingsTab === "display");
 await tap('[data-set="sections.photos"][data-value="true"]');
 check("Photos On brings the button back", hidden("photos") === false);
 
@@ -128,7 +128,7 @@ await tap('#rail [data-view="weather"]');
 check("Weather opens", current() === "weather", String(current()));
 settings = merge({ ...settings }, { sections: { weather: false } });
 await tap('#rail [data-view="settings"]');
-await tap('[data-settings-tab="sections"]');
+await tap('[data-settings-tab="display"]');
 await tap('[data-set="sections.apps"][data-value="true"]');
 check("after any settings read with Weather off, its button is gone", hidden("weather") === true);
 check("a stray tap on a hidden section's button does nothing", await (async () => { $('#rail [data-view="weather"]').dispatchEvent(new window.MouseEvent("click", { bubbles: true })); await tick(); return current() === "settings"; })(), String(current()));

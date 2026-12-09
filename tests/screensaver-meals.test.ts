@@ -84,14 +84,10 @@ describe("the screensaver box", () => {
 describe("the Settings screen", () => {
   const settings = { ...DEFAULTS, mealTimes: { ...DEFAULTS.mealTimes } };
   const status = { week: {}, photos: 0, persistent: true };
-  const html = R.renderSettings(settings, status, "screensaver");
+  const html = R.renderSettings(settings, status, "display");
   const mealsTab = R.renderSettings(settings, status, "meals");
-  it("has a Meals switch right after Upcoming events", () => {
-    const ev = html.indexOf('data-set="screensaver.events"');
-    const ml = html.indexOf('data-set="screensaver.meals"');
-    expect(ml).toBeGreaterThan(ev);
-    expect(html.slice(ev, ml)).not.toContain("set-row\"><div class=\"set-label\">Start after");
-    expect(html.slice(ev, ml)).toContain(">Meals<");
+  it("has no Meals switch for the screensaver: today's meals always show there (David, 2026-12-09)", () => {
+    expect(html).not.toContain('data-set="screensaver.meals"');
   });
   it("has Meal times: four quarter-hour steppers, Breakfast, Lunch, Snack, Dinner", () => {
     const sec = mealsTab.slice(mealsTab.indexOf("<h2>Meal times</h2>"));

@@ -539,7 +539,7 @@ not the home network, and with Pi Connect open in case the wall drops off.
    journalctl -u mantel-screensaver.service -n 5 --no-pager
    ```
    The journal should say `wifi: settings on the wall`.
-5. **First test at the wall**, with a phone hotspot on: Settings > Display > Wi-Fi. Pick the hotspot, type a wrong
+5. **First test at the wall**, with a phone hotspot on: Settings > General > Wi-Fi. Pick the hotspot, type a wrong
    password, Join. Expect "The wall couldn't join" and "The wall is back on" the home network within about two and a
    half minutes ("still getting back on" means NetworkManager had not finished; the Settings line shows when it has). Then join the hotspot with the right password; then join the home network again from the wall.
 6. **The new profile keeps its password:** while the wall is on the hotspot (joined from the sheet), reboot the Pi
@@ -660,7 +660,7 @@ sudo -u mantel-ring node /opt/mantel/dist/ring-signin.js
 ```
 
 The last step asks for the Ring email, the password (not shown as typed) and the code Ring sends, and prints
-"Signed in." The service picks the token up within a minute. Check: Settings > Display > Status shows
+"Signed in." The service picks the token up within a minute. Check: Settings > General > Status shows
 Doorbell: Working, and `journalctl -u mantel-ring -n 20` shows `ring: listening to 1 doorbell`. The Ring app lists
 "Mantel wall" under Control Center > Authorized Client Devices; removing it there signs the wall out.
 
@@ -674,11 +674,11 @@ deploy/pi/mantel-ring.service (it lacks `AF_NETLINK`). Copy the new file over it
 `sudo systemctl daemon-reload`, then `sudo systemctl restart mantel-ring.service`.
 **No picture** on a ring: `journalctl -u mantel-ring` says `no ffmpeg` (install it) or `no picture`. Live view can
 fail on a battery doorbell with a weak Wi-Fi signal or a low battery; the ring still shows.
-**No chime** on a ring (the popup shows): Settings > Sections > Doorbell sound is On; the monitor's volume is up; the
+**No chime** on a ring (the popup shows): Settings > General > Doorbell sound is On; the monitor's volume is up; the
 kiosk was started with `--autoplay-policy=no-user-gesture-required` (deploy/pi/mantel-kiosk.sh, copied to
 ~/bin/mantel-kiosk.sh, then the wall's browser restarted). Without that flag the chime plays only after someone has
 touched the wall since the page last loaded.
-**Turn it off:** Settings > Sections > Doorbell Off (the wall stops asking), or
+**Turn it off:** Settings > General > Doorbell Off (the wall stops asking), or
 `sudo systemctl disable --now mantel-ring.service` (the Doorbell lines leave Settings).
 
 ### Doorbell: ring alerts (the Ring browser)
@@ -701,7 +701,7 @@ systemctl --user daemon-reload && systemctl --user enable --now mantel-ring-aler
 ```
 
 Check: the Ring window does not show over the wall; `journalctl --user -u mantel-ring-alerts -n 20` says
-`ring alerts: watching for rings`; within a minute Settings > Display > Status no longer says "Not getting rings". Press the
+`ring alerts: watching for rings`; within a minute Settings > General > Status no longer says "Not getting rings". Press the
 doorbell: the journal says `ring alerts: a ring from ring.com` and the popup opens.
 
 **Sign in to ring.com** (first time without the test profile, or when rings stop and the Ring window shows Ring's sign-in

@@ -253,12 +253,15 @@ body.idle #panel button { cursor: none; }
    the one "pick one" control (.seg), like Week / Month and Text size (ux-standards section 6). */
 .set-tabs { align-self: flex-start; width: max-content; margin-bottom: 0.9em; }
 .set-body { columns: 2; column-gap: 1em; }
-.set-body.set-stack { columns: 1; }
-.set-days { display: grid; grid-template-columns: 1fr 1fr; column-gap: 2em; }
-/* Full width, the Screensaver card's rows go two to a line, so the schedule under it still fits at Large without scrolling. */
-.set-stack > section:first-child { display: grid; grid-template-columns: 1fr 1fr; column-gap: 3em; align-content: start; }
-.set-stack > section:first-child h2 { grid-column: 1 / -1; }
-.set-stack > section:first-child .set-row:nth-of-type(-n+2) { border-top: 0; }
+/* Display (2026-12-09): three set columns: Sleep; Screensaver and Slideshow; Sections and Text. */
+.set-body.set-three { columns: auto; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: 1em; align-items: start; }
+.set-three .seg { flex-wrap: wrap; }
+.set-col > section:last-child { margin-bottom: 0; }
+.set-above { margin-bottom: 0.4em; }
+.set-sleep h3 { margin-top: 0.6em; }
+#panel .seg-btn { white-space: nowrap; }
+/* Sleep's rule in words (2026-12-09): plain display text at the card's foot, never a control. */
+.set-rule { margin: 0.6em 0 0; color: var(--soft); font-size: 0.9em; }
 .settings section { break-inside: avoid; margin-bottom: 1em; background: var(--card); border: 1px solid var(--line); border-radius: 0.8em; padding: 0.8em 1em; }
 .settings h3 { margin: 0.8em 0 0.3em; font-size: 0.85em; text-transform: uppercase; letter-spacing: 0.04em; color: var(--soft); }
 .set-row { display: flex; align-items: center; justify-content: space-between; gap: 1em; min-height: 3.2em; border-top: 1px solid var(--line); }
@@ -276,13 +279,21 @@ body.idle #panel button { cursor: none; }
 #panel .seg-btn + .seg-btn { border-left: 1px solid var(--line); }
 #panel .seg-btn.on { background: var(--accent); color: #fff; }
 .stepper, .win-part { display: flex; align-items: center; gap: 0.5em; flex: none; }
-#panel .stepper button, #panel .win-part button, #panel .win-del { width: 2.4em; height: 2.4em; border-radius: 50%; background: #e6edf5; color: var(--accent); font-size: 1.1em; line-height: 1; }
+#panel .stepper button, #panel .win-part button { width: 2.4em; height: 2.4em; border-radius: 50%; background: #e6edf5; color: var(--accent); font-size: 1.1em; line-height: 1; }
 .step-value { min-width: 3.2em; text-align: center; font-variant-numeric: tabular-nums; }
 .wins { list-style: none; margin: 0; padding: 0; }
-.win { display: flex; align-items: center; gap: 0.5em; padding: 0.35em 0; }
+.win { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5em; padding: 0.45em 0; border-top: 1px solid var(--line); }
+.win:first-child { border-top: 0; }
+/* Each calendar time's days, under its times (2026-12-09): the chips the repeat form uses for weekdays. */
+.win-days { flex-basis: 100%; }
+/* A calendar time on Display is one line that opens its sheet. */
+.wins { display: flex; flex-direction: column; gap: 0.35em; margin-bottom: 0.35em; }
+#panel .win-row { justify-content: space-between; text-align: left; width: 100%; padding: 0.45em 0.9em; min-height: 2.4em; border-radius: 0.6em; background: #e6edf5; color: var(--ink); }
+.ct-sheet .win { border-top: 0; margin-bottom: 0.6em; }
+.sheet.sheet-small.ct-sheet { width: min(36em, 94%); }
 .win-part span { min-width: 4.6em; text-align: center; font-variant-numeric: tabular-nums; }
 .win-to, .win-none { color: var(--soft); }
-#panel .win-del { margin-left: auto; background: #f3e4e3; color: #7a1c17; }
+#panel .win-del { margin-left: auto; padding: 0.5em 0.9em; min-height: 2.6em; border-radius: 0.6em; background: #f3e4e3; color: #7a1c17; }
 #panel .win-add { margin-top: 0.4em; padding: 0.5em 0.9em; border-radius: 0.6em; background: #e6edf5; color: var(--accent); min-height: 2.6em; }
 
 /* Sleep: the page goes black. This darkens the picture; it does not switch the backlight off. */
@@ -383,7 +394,6 @@ body.mode-sleep { background: #000; cursor: none; }
 #toast[hidden] { display: none; }
 
 /* Slideshow corner: what the settings switch off, and today's next events. */
-body.no-clock #clock, body.no-clock #date, body.no-weather #weather { display: none; }
 /* Today's next events: bottom-right of the slideshow, short, on their own dark corner. */
 #upnext { position: fixed; right: 0; bottom: 0; z-index: 1; box-sizing: border-box; width: 30vw; padding: calc(6 * var(--u)) calc(4 * var(--u)) calc(4.5 * var(--u)) calc(8 * var(--u));
   display: flex; flex-direction: column; gap: calc(0.9 * var(--u)); color: #f4f5ff; text-shadow: 0 1px 4px rgba(0, 0, 0, 0.6); transition: filter 2s ease;
