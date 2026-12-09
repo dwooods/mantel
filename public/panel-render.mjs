@@ -3430,15 +3430,15 @@ export function renderViewerBar(v) {
   const host = v.host ? esc(v.host) : "the site";
   const text = v.status === "failed" ? `Couldn't open ${host}. Try again in a moment.` : v.status === "opening" ? `Opening ${host}...` : `Showing ${host}`;
   const back = v.status === "open" && v.music === true ? `<button type="button" class="btn viewer-back" data-viewer="back">Back to wall</button>` : "";
-  return `<div class="viewer-bar-text" aria-live="polite">${text}</div><div class="viewer-timer" hidden></div>${back}<button type="button" class="btn btn-primary viewer-close" data-viewer="close">Close</button>`;
+  return `<div class="viewer-bar-text" aria-live="polite">${text}</div><button type="button" class="viewer-timer" data-viewer="timers" hidden></button>${back}<button type="button" class="btn btn-primary viewer-close" data-viewer="close">Close</button>`;
 }
 
 /**
  * The running timers in the viewer's Close bar (David, 2026-12-08: "timer should be on top of everything"). The page
  * in the viewer is a second window over the wall, so the floating timer can't sit on it; the bar is the wall's own
  * strip above that window, so the countdown shows there while a recipe or video is open. Each timer's time left and
- * name, soonest first, in one row; display only (the Timers sheet would open behind the window). Names are family
- * text, escaped.
+ * name, soonest first, in one row. A tap opens the Timers sheet: the page steps behind the wall first and comes back
+ * when the sheet closes (David, 2026-12-08). Names are family text, escaped.
  */
 export function renderViewerTimer(timers, now) {
   if (!timers || !Array.isArray(timers.running) || !timers.running.length) return "";

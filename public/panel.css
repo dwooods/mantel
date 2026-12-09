@@ -690,8 +690,8 @@ body.clean-show #clock, body.clean-show #date, body.clean-show #weather, body.cl
 #panel #viewerbar { position: fixed; left: 0; right: 0; top: 0; height: var(--viewer-bar, 120px); z-index: 50; display: flex; align-items: center; gap: 1em; padding: 0 2em; background: var(--card, #fff); border-bottom: 1px solid var(--line, #ddd); box-shadow: 0 4px 16px rgba(0,0,0,0.15); font-size: 1.6em; }
 #panel #viewerbar[hidden] { display: none; }
 #panel #viewerbar .viewer-bar-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; flex: 1; min-width: 0; }
-/* The running timers in the Close bar while a page is open over the wall: one row, never pushing Close off. */
-#panel #viewerbar .viewer-timer { flex: 0 1 auto; min-width: 0; max-width: 55%; display: flex; align-items: center; gap: 0.5em; padding: 0.15em 0.7em 0.15em 0.5em; border: 0.12em solid var(--accent); border-radius: 0.7em; overflow: hidden; }
+/* The running timers in the Close bar while a page is open over the wall: one row, never pushing Close off; a tap opens Timers. */
+#panel #viewerbar .viewer-timer { font: inherit; color: var(--ink); background: var(--card); cursor: pointer; min-height: 88px; flex: 0 1 auto; min-width: 0; max-width: 55%; display: flex; align-items: center; gap: 0.5em; padding: 0.15em 0.7em 0.15em 0.5em; border: 0.12em solid var(--accent); border-radius: 0.7em; overflow: hidden; }
 #panel #viewerbar .viewer-timer[hidden] { display: none; }
 #panel #viewerbar .viewer-timer .tf-icon svg { width: 1.4em; height: 1.4em; fill: none; stroke: var(--accent); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; display: block; }
 #panel #viewerbar .viewer-timer .tf-rows { display: flex; align-items: baseline; gap: 0.9em; min-width: 0; overflow: hidden; }
