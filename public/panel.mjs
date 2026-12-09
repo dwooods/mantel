@@ -572,8 +572,19 @@ function photosMeasure(items, now) {
   const gap = 0.5 * em;
   const cols = Math.max(1, Math.floor((w + gap) / (9 * em + gap)));
   const tileH = (w - (cols - 1) * gap) / cols;
+  // The holiday scene in the bottom-right corner (David, 2026-12-08): how far it reaches up into the grid and how many
+  // tiles in from the right, so the pages leave that place empty (R.photoPages). Read from where it really is.
+  let corner = null;
+  const sc = panel.dataset.theme ? $("ptheme-right") : null;
+  const a = sc ? sc.getBoundingClientRect() : null;
+  if (a && a.width) {
+    const v = view.getBoundingClientRect();
+    const up = v.top + h - a.top;
+    const across = v.left + w - a.left;
+    if (up > 0 && across > 0) corner = { h: up, n: Math.ceil(across / (tileH + gap)) };
+  }
   // 2 px of room so a rounding error never makes the last row scroll.
-  return { cols, capacity: h - 2, tileH, headH: 2 * em, gap };
+  return { cols, capacity: h - 2, tileH, headH: 2 * em, gap, corner };
 }
 // The Photos screen's state: the items in grid order, the measure, the page (kept inside the pages there are)
 // and the page count. One place, so the header's bar and the grid always agree.
@@ -1503,7 +1514,43 @@ function onAdd(d) {
  * "+N more", so no card is ever cut in half. Dinner and all-day cards come first and are
  * kept first, as drawn.
  */
+/**
+ * The bottom-right scene always shows on Calendar (David, 2026-12-08: "I always want the tree theme to show up on
+ * the right bottom"). Before a list under it is fitted, the list gives up the strip the scene sits on, so its rows
+ * (and Month's dinner) end above the scene and what no longer fits goes into "+N more", never under the art. Only
+ * the list the scene actually reaches is touched: Week's Next week tile, Month's last day.
+ */
+function keepCornerClear(lists) {
+  const s = $("ptheme-right");
+  if (!panel.dataset.theme || !s) return;
+  const a = s.getBoundingClientRect();
+  if (!a.width) return;
+  for (const list of lists) {
+    const b = list.getBoundingClientRect();
+    if (Math.min(a.right, b.right) - Math.max(a.left, b.left) <= 2) continue;
+    const reserve = Math.ceil(b.bottom - a.top);
+    if (reserve <= 0) continue;
+    // Month's dinner is never hidden (David, 2026-12-02), so the day keeps room for it and a "+N more" line. Where
+    // that leaves less than the scene needs (a six-week month at Large), the strip is cut to fit and the scene
+    // gives way for that draw instead (clearTheme), as before.
+    const gap = parseFloat(getComputedStyle(list).rowGap) || 0;
+    const pinned = [...list.children].filter((c) => c.dataset.pin === "1");
+    let keep = 0;
+    if (pinned.length) {
+      const probe = document.createElement("li");
+      probe.className = "ev-more";
+      probe.textContent = "+0 more";
+      list.appendChild(probe);
+      keep = pinned.reduce((t, c) => t + c.offsetHeight + gap, probe.offsetHeight + gap);
+      probe.remove();
+    }
+    const give = Math.min(reserve, Math.max(0, Math.floor(b.height - keep)));
+    if (give > 0) list.style.marginBottom = `${give}px`;
+  }
+}
+
 function fitDays() {
+  keepCornerClear(view.querySelectorAll("button.day-other .evs"));
   // The next-week tile too (rubric tracker row 24, seen on the Pi 2026-12-01): its eight rows did not fit at
   // Large and the last one and its "+1 more" were cut off. It keeps one-line rows and is cut from the end.
   for (const list of view.querySelectorAll("button.day .evs")) {
@@ -1636,6 +1683,7 @@ function drawMonth() {
 
 /** A month day whose list does not fit shows "+N more" instead of the items cut in half. */
 function fitMonth() {
+  keepCornerClear(view.querySelectorAll(".mlist"));
   for (const list of view.querySelectorAll(".mlist")) {
     const room = list.clientHeight;
     if (!room || list.scrollHeight <= room) continue;
@@ -1691,18 +1739,20 @@ function fitMonthToday(list, items, heights, room, gap, already) {
 }
 
 /**
- * The holiday theme (David, 2026-11-28): on Calendar, Meals and Apps (2026-12-03) only, when the setting is on. Emoji in the
+ * The holiday theme (David, 2026-11-28): on Calendar, Meals, Apps (2026-12-03), House and Photos (2026-12-08), when the setting is on. Emoji in the
  * side rail (on every screen since 2026-12-04, with the season's art between holidays), a pale tint behind the cards, a drawn border along the bottom and a scene in the bottom corners
  * (both in Month, the right one only otherwise); nothing over an event or a control.
  */
 /**
  * A theme's corner scene never sits on a card (ux-standards section 2; rubric tracker row 10): after the
  * page is laid out, a scene that would cover an event, a meal, a bar or a day's number is hidden for this
- * draw. On a full Next week box in Week view the tree goes; in Month it never covers anything at 8.5em.
+ * draw. The right one on Calendar, House and Photos has its place kept clear first (keepCornerClear, the House CSS,
+ * R.photoPages), so it hides only where even that cannot make room (a six-week Month at Large with a busy last day).
  */
-const THEME_CLEAR = ".evs li, .mlist li, .mbar, .mnum-n, .meals-line, .meal-list li, .day-head, .app-launch, .app-tile";
-// Screens that show the theme: Calendar and Meals (2026-11-28), Apps (David, 2026-12-03: "like on calendar").
-const THEME_VIEWS = ["calendar", "meals", "apps"];
+const THEME_CLEAR = ".evs li, .mlist li, .mbar, .mnum-n, .meals-line, .meal-list li, .day-head, .app-launch, .app-tile, .photo-tile, .house-card";
+// Screens that show the theme: Calendar and Meals (2026-11-28), Apps (David, 2026-12-03: "like on calendar"),
+// House and Photos (David, 2026-12-08: "House, Photos, should have themes as well"). Weather has its own touches.
+const THEME_VIEWS = ["calendar", "meals", "apps", "house", "photos"];
 function clearTheme() {
   const scenes = ["ptheme-left", "ptheme-right"].map((id) => $(id)).filter(Boolean);
   for (const s of scenes) s.classList.remove("ptheme-off");
@@ -1750,6 +1800,8 @@ function draw() {
   $("pweather").hidden = state.view === "weather";
   // The week bar sits in the header on the calendar, so it takes no height from the grid.
   const b = weekBasis();
+  // The theme first: Photos' measure reads where the corner scene is (David, 2026-12-08).
+  drawTheme(b.today);
   // Photos is measured first: its page bar is in the header and its grid is cut into pages to fit.
   const ph = state.view === "photos" && state.mode === "panel" ? photosState() : null;
   const picks = state.view === "apps" && state.appsOpen === "youtube" ? (state.apps ? state.apps.youtube : null) : null;
@@ -1777,7 +1829,6 @@ function draw() {
   // The same "+ Add" on both, so the button and the week bar keep exactly the same places; the
   // screen says what it adds, and so does the button's spoken label.
   for (const b of document.querySelectorAll("#rail button[data-view]")) b.classList.toggle("on", b.dataset.view === state.view);
-  drawTheme(b.today);
   const data = state.reading.data;
   // The people row under the header, on Calendar only (Week and Month alike).
   if (state.person && !R.personShown(data, state.person)) state.person = null;
@@ -1804,12 +1855,13 @@ function draw() {
       : R.emptyCalendar(shownReading.state);
     clearTheme();
   }
-  else if (state.view === "photos") view.innerHTML = photosHtml(ph || photosState());
+  else if (state.view === "photos") { view.innerHTML = photosHtml(ph || photosState()); clearTheme(); }
   else if (state.view === "apps" && picks) { view.innerHTML = R.renderApps(picks, { page: state.appsPage, perPage: state.appsPer }); fitApps(); clearTheme(); }
   else if (state.view === "apps") { view.innerHTML = R.renderAppsHome(state.apps, state.viewer && state.viewer.hidden ? state.viewer.app : null, R.railTimerShown(state.timers) ? R.railTimerLabel(state.timers, Date.now()) : null); clearTheme(); }
   else if (state.view === "house") {
     $("pbanner").innerHTML = R.houseBanner(house.read);
     view.innerHTML = R.renderHouse(house.read, house.pending, { tz: zone(), now: Date.now(), open: house.open });
+    clearTheme();
   }
   else if (state.view === "weather") {
     const d = state.reading.data;

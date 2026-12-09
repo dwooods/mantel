@@ -101,11 +101,11 @@ describe("the switch", () => {
     expect(html).toContain('class="seg-btn on" data-set="themes" data-value="true" aria-pressed="true">On');
     expect(R.renderSettings({ ...DEFAULTS, themes: false }, { week: {}, photos: 0, persistent: true }, "display")).toContain('class="seg-btn on" data-set="themes" data-value="false" aria-pressed="true">Off');
   });
-  it("the page draws the tint, border and scenes only on Calendar, Meals and Apps (David, 2026-12-03), only when the setting is on", () => {
+  it("the page draws the tint, border and scenes on Calendar, Meals, Apps (David, 2026-12-03), House and Photos (2026-12-08), only when the setting is on", () => {
     const src = readFileSync("public/panel.mjs", "utf8");
     const fn = src.slice(src.indexOf("function drawTheme("), src.indexOf("function draw() {"));
     expect(fn).toMatch(/state\.settings\.themes !== false && THEME_VIEWS\.includes\(state\.view\) \? R\.themeFor\(today\) : null/);
-    expect(src).toContain('const THEME_VIEWS = ["calendar", "meals", "apps"];');
+    expect(src).toContain('const THEME_VIEWS = ["calendar", "meals", "apps", "house", "photos"];');
     expect(src).toMatch(/drawTheme\(b\.today\);/);
     const html = readFileSync("public/index.html", "utf8");
     expect(html).toContain('<div id="rail-theme" aria-hidden="true"></div>');
@@ -118,7 +118,8 @@ describe("the switch", () => {
     const css = readFileSync("public/panel.css", "utf8");
     expect(css).toMatch(/\.ptheme \{ display: none;/);
     expect(css).toContain("#panel[data-theme] #ptheme-left { left: 0;");
-    expect(css).not.toMatch(/\[data-theme-month\] #ptheme-left/);
+    // Month only sizes the scenes (7em, David 2026-12-08); it never decides whether one shows.
+    for (const m of css.matchAll(/\[data-theme-month\][^{]*\{([^}]*)\}/g)) expect(m[1]!.trim()).toBe("width: 7em;");
     expect(css).toMatch(/#panel\[data-theme\] #ptheme-edge \{ display: block;/);
   });
 
@@ -132,6 +133,14 @@ describe("the switch", () => {
     // Same stacking context as the sheet, or the z-indexes would not compare.
     const html = readFileSync("public/index.html", "utf8");
     expect(html.indexOf('id="sheet"')).toBeGreaterThan(-1);
+  });
+
+  it("Calendar's lists give up the strip under the bottom-right scene before they are fitted (David, 2026-12-08)", () => {
+    // Proven in Chrome by scripts/holiday-theme-wiring.mjs; this keeps the calls in place.
+    const src = readFileSync("public/panel.mjs", "utf8");
+    expect(src).toMatch(/function fitDays\(\) \{\s*keepCornerClear\(view\.querySelectorAll\("button\.day-other \.evs"\)\);/);
+    expect(src).toMatch(/function fitMonth\(\) \{\s*keepCornerClear\(view\.querySelectorAll\("\.mlist"\)\);/);
+    expect(readFileSync("public/panel.css", "utf8")).toContain("#panel[data-theme] .house { padding-bottom: 3.4em; }");
   });
 
   it("after each draw the page hides a scene that would cover a card (rubric tracker row 10)", () => {
