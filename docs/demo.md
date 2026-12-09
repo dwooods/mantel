@@ -83,8 +83,12 @@ node scripts/demo-record.mjs demo-clips
 ```
 
 It needs Chrome (`CHROME=...`, default `/usr/bin/google-chrome`) and ffmpeg. A whole run takes about 15 minutes
-(the timer clip waits its minute, then cuts it). `ONLY=4,7` records only those clips; `ONLY=stills` only the stills.
+(the timer clip waits its minute, then cuts it). `ONLY=4,7` records only those clips; `ONLY=stills` only the wall stills; `ONLY=phone` the phone stills (Calendar, Meals, and Manage with the Wall tile green, amber and red, the last two faked through `/demo/wall`).
 The holiday clips are December 25 and October 31.
+
+On the phone demo, <http://127.0.0.1:8789/demo/wall?state=warn> (or `bad`, or `ok` to go back) makes the wall's
+health reports say what a struggling wall would say: two calls in sixty timed out, or most failed. Manage's Wall tile then
+shows amber "Having trouble" or red, judged by the Worker as it judges the Pi's reports.
 
 ## What is not the real thing
 
