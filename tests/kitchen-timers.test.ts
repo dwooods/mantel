@@ -267,13 +267,9 @@ describe("the timer in the viewer's Close bar (David, 2026-12-08: \"timer should
     expect(R.renderViewerTimer(null, NOW)).toBe("");
   });
 
-  it("is display only: no button, so nothing in it opens a sheet behind the viewer window", () => {
-    const ts = { running: [t("a", 30, 60_000, "Soup")], done: [] };
-    expect(R.renderViewerTimer(ts, NOW)).not.toMatch(/<button|data-timers/);
-  });
-
-  it("the bar has a slot for it before Close, hidden until the page fills it", () => {
+  it("the bar has a slot for it before Close, hidden until the page fills it; a tap on it is the bar's own (data-viewer), not the wall's Timers tile", () => {
     const html = R.renderViewerBar({ status: "open", host: "example.org" }) as string;
-    expect(html).toMatch(/<div class="viewer-timer" hidden><\/div>.*data-viewer="close"/);
+    expect(html).toMatch(/<button type="button" class="viewer-timer" data-viewer="timers" hidden><\/button>.*data-viewer="close"/);
+    expect(R.renderViewerTimer({ running: [t("a", 30, 60_000, "Soup")], done: [] }, NOW)).not.toMatch(/<button|data-timers/);
   });
 });

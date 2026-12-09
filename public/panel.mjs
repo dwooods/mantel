@@ -34,6 +34,8 @@ const TEXT = { small: 1.75, medium: 2, large: 2.3 };
 
 const state = {
   settings: DEFAULTS,
+  // The Timers sheet was opened from the viewer's Close bar; closing it brings the page back (bringBackFromTimers).
+  timersFromViewer: false,
   // The sites a link in a meal's text may open (/api/links; David, 2026-12-02). Empty: none.
   links: [],
   // The link viewer window over the wall (src/viewer.ts): {status: "opening"|"open"|"failed", host} or null.
@@ -1930,6 +1932,7 @@ panel.addEventListener("click", (event) => {
   // The viewer's Close bar sits over everything and takes its taps first.
   if (event.target.closest("[data-viewer=close]")) { closeViewer(); return; }
   if (event.target.closest("[data-viewer=back]")) { void awayViewer("/viewer/back"); return; }
+  if (event.target.closest("[data-viewer=timers]")) { void timersOverViewer(); return; }
   // A text's Dismiss, in the row under the header, works whatever screen is open.
   const dismiss = event.target.closest("[data-note-dismiss]");
   if (dismiss && !state.weekPick) { void dismissNote(dismiss.dataset.noteDismiss); return; }
@@ -2379,7 +2382,7 @@ function setTimers(next) {
 function onTimer(d) {
   const now = Date.now();
   const sheet = state.timerSheet;
-  if (d.timer === "close") { state.timerSheet = null; drawAdd(); return; }
+  if (d.timer === "close") { state.timerSheet = null; drawAdd(); bringBackFromTimers(); return; }
   if (d.timer === "stop") { setTimers({ ...state.timers, done: [] }); drawAdd(); return; }
   if (d.timer === "again") { setTimers(R.timerMore(state.timers, d.id, now, Number(d.extra) || 1)); drawAdd(); return; }
   if (d.timer === "restart" && !sheet) { setTimers(R.restartTimer(state.timers, d.id, now)); drawAdd(); return; }
@@ -2394,6 +2397,7 @@ function onTimer(d) {
     if (next !== state.timers) { setTimers(next); state.timerSheet = null; toast(`${R.timerLength(sheet.pick)} timer started.`); }
   }
   drawAdd();
+  if (!state.timerSheet) bringBackFromTimers();
 }
 
 /**
@@ -2945,7 +2949,30 @@ async function awayViewer(path = "/viewer/away") {
  */
 function bringBackHeld() {
   const v = state.viewer;
-  if (!v || !v.hidden || !v.held || state.timers.done.length || state.mode !== "panel") return;
+  // Not while the Timers sheet is up: one opened from the Close bar brings the page back itself when it closes.
+  if (!v || !v.hidden || !v.held || state.timers.done.length || state.timerSheet || state.mode !== "panel") return;
+  void showViewer();
+}
+
+/**
+ * The countdown in the Close bar was tapped (David, 2026-12-08: change a timer with a recipe open): the page steps
+ * behind the wall (a recipe is held, as for the alarm; a playing video plays on behind; anything else closes, as the
+ * screen service decides), the Timers sheet opens, and closing it brings the page back.
+ */
+async function timersOverViewer() {
+  if (!viewerUp()) return;
+  state.timersFromViewer = true;
+  // The sheet first: a held page that comes back with the service's answer would otherwise cover it (bringBackHeld).
+  openTimers();
+  await awayViewer("/viewer/away?for=timer");
+}
+
+/** The Timers sheet opened from the Close bar has closed: the page it stepped away from comes back, if it is still there. */
+function bringBackFromTimers() {
+  if (!state.timersFromViewer) return;
+  state.timersFromViewer = false;
+  const v = state.viewer;
+  if (!v || !v.hidden || state.timers.done.length || state.mode !== "panel") return;
   void showViewer();
 }
 

@@ -11,7 +11,8 @@
 //   - over another sheet (Add event) it is on top, not covered (David, 2026-12-08: "timer should be on top of
 //     everything"), and a tap on it there neither opens Timers nor closes the sheet;
 //   - while a page is open in the viewer window (faked: the screen service says one is open) the Close bar shows the
-//     countdown and name, ticking, clear of Close.
+//     countdown and name, ticking, clear of Close; a tap on it asks the service to hold the page behind the wall
+//     (for=timer), opens the Timers sheet and keeps it open; closing the sheet asks for the page back.
 // Exit 0 only if every check holds.
 //
 // Not part of `npm test` (it needs Chrome and a build):  npm run build && node scripts/timer-float-wiring.mjs [shot-folder]
@@ -50,6 +51,8 @@ const check = (ok, what) => { if (!ok) failures.push(what); console.log(`${ok ? 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const SHOTS = process.argv[2] || null;
 let viewerOpen = false;
+let viewerHidden = false;
+const viewerCalls = [];
 if (SHOTS) fs.mkdirSync(SHOTS, { recursive: true });
 
 let browser = null;
@@ -68,7 +71,16 @@ try {
   await p.route("**/*", (r) => {
     const u = new URL(r.request().url());
     const json = (body, status = 200) => r.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
-    if (u.port === "8788") return u.pathname === "/viewer" ? json(viewerOpen ? { open: true, host: "recipetineats.com" } : { open: false }) : r.fulfill({ status: 404, body: "" });
+    if (u.port === "8788") {
+      const vs = () => (viewerOpen ? { open: true, host: "recipetineats.com", hidden: viewerHidden, held: viewerHidden, music: false, app: null } : { open: false });
+      if (u.pathname === "/viewer") return json(vs());
+      if (u.pathname === "/viewer/away" || u.pathname === "/viewer/show") {
+        viewerCalls.push(u.pathname + u.search);
+        viewerHidden = u.pathname === "/viewer/away";
+        return json(vs());
+      }
+      return r.fulfill({ status: 404, body: "" });
+    }
     if (u.pathname === "/api/week" || u.pathname === "/api/week/at") return json({ state: "ok", fetchedAt: new Date().toISOString(), data: week });
     return r.continue();
   });
@@ -193,6 +205,19 @@ try {
   await wait(2100);
   const v2 = await bar();
   check(v2.text !== v1.text && v2.text.includes("Roast chicken"), `it ticks (${v1.text} then ${v2.text})`);
+
+  // A tap on it: the page is held behind the wall, the Timers sheet opens and stays; Close asks for the page back.
+  await p.click("#viewerbar .viewer-timer");
+  await wait(1500);
+  const opened = await look();
+  const barUp = await p.evaluate(() => !document.getElementById("viewerbar").hidden);
+  if (SHOTS) await p.screenshot({ path: path.join(SHOTS, "timer-viewer-tapped.png") });
+  check(viewerCalls.join(" ") === "/viewer/away?for=timer", `a tap on the bar's countdown asks the service to hold the page (${viewerCalls.join(" ")})`);
+  check(opened.sheet.includes("Timers") && !barUp, `the Timers sheet opens on the wall and stays open; the bar is gone (sheet "${opened.sheet.slice(0, 12)}", bar ${barUp})`);
+  await p.click('[data-timer="close"]');
+  await wait(1000);
+  const v3 = await bar();
+  check(viewerCalls.join(" ") === "/viewer/away?for=timer /viewer/show" && v3.up && v3.text.includes("Roast chicken"), `Close brings the page back, bar and countdown with it (${viewerCalls.join(" ")})`);
   await ctx.close();
 } finally {
   if (browser) await browser.close();
