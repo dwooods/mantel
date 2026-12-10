@@ -141,6 +141,7 @@ try {
         rows: view.querySelectorAll("[data-house-mode], [data-house-eco], [data-house-fan]").length,
         more: view.querySelectorAll("[data-house-more]").length,
         lastLights: [...view.querySelectorAll(".house-grid-lights > *")].slice(-2).map((e) => e.classList.contains("house-offline")),
+        whiteButtons: [...view.querySelectorAll(".house-step, .house-more")].filter((b) => getComputedStyle(b).backgroundColor === "rgb(255, 255, 255)").length,
         tileH: Math.min(...[...view.querySelectorAll(".house-light")].map((e) => e.getBoundingClientRect().height)),
         tileBottom: Math.max(...[...view.querySelectorAll(".house-light")].map((e) => e.getBoundingClientRect().bottom)),
         viewBottom: view.getBoundingClientRect().bottom,
@@ -158,6 +159,7 @@ try {
     check(m.offline === 2, `${size}: offline devices show as offline`);
     check(m.rows === 0 && m.more === 2, `${size}: Mode, Eco and the fan stay behind More (${m.rows} shown, ${m.more} More)`);
     check(m.lastLights.every(Boolean), `${size}: offline devices go last`);
+    check(m.whiteButtons === 0, `${size}: − / + and More are filled blue, not white (${m.whiteButtons} white)`);
     check(m.icons === "bulb,bulb,plug,plug", `${size}: plugs show a plug icon, lights a bulb (${m.icons})`);
     // With More closed the light tiles take the lower half: tall, and ending near the screen's foot.
     check(m.tileH >= 250 && m.viewBottom - m.tileBottom <= 260, `${size}: the light tiles fill the lower half (tiles ${Math.round(m.tileH)} px, ${Math.round(m.viewBottom - m.tileBottom)} px left below)`);

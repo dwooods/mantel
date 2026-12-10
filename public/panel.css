@@ -754,14 +754,15 @@ body.clean-show #clock, body.clean-show #date, body.clean-show #weather, body.cl
 /* Closed: one line for Mode, Eco and the fan, and More. */
 .house-summary { display: flex; align-items: center; justify-content: space-between; gap: 0.8em; border-top: 1px solid var(--line); padding-top: 0.6em; }
 .house-summary-text { color: var(--soft); font-weight: 600; }
-#panel .house-more { border: 1px solid var(--line); border-radius: 0.7em; min-width: 5em; }
+/* Filled blue like every phone button (David 2026-12-06, wall 2026-12-10): the wall's House actions are never white. */
+#panel .house-more, #panel .house-stop { border: 1px solid var(--accent); border-radius: 0.7em; background: var(--accent); color: #fff; }
+#panel .house-more { min-width: 5em; }
 .house-row-end { display: flex; align-items: center; gap: 0.6em; }
-#panel .house-stop { border: 1px solid var(--line); border-radius: 0.7em; }
 .house-off { color: var(--soft); font-style: italic; }
 .house-hero { display: flex; flex-direction: column; align-items: center; gap: 0.35em; padding: 0.2em 0 0.3em; }
 .house-dial { display: flex; align-items: center; gap: 0.6em; }
 .house-target { min-width: 2.6em; text-align: center; font-size: 3.4em; font-weight: 700; line-height: 1; }
-#panel .house-step { width: 3em; height: 3em; border-radius: 50%; border: 1px solid var(--line); background: var(--card); color: var(--ink); font-size: 1.4em; font-weight: 700; line-height: 1; }
+#panel .house-step { width: 3em; height: 3em; border-radius: 50%; border: 1px solid var(--accent); background: var(--accent); color: #fff; font-size: 1.4em; font-weight: 700; line-height: 1; }
 #panel .house-step:disabled { opacity: 0.35; }
 .house-pair { display: flex; justify-content: center; gap: 1.2em; }
 .house-set { display: flex; flex-direction: column; align-items: center; gap: 0.2em; }
