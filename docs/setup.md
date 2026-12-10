@@ -31,7 +31,8 @@ Read this first:
 8. [The phone site](#8-the-phone-site)
 9. [Optional features](#9-optional-features)
 10. [Check it works](#10-check-it-works)
-11. [What you will have to change](#what-you-will-have-to-change)
+11. [Keeping it up to date](#keeping-it-up-to-date)
+12. [What you will have to change](#what-you-will-have-to-change)
 
 ## 1. Parts
 
@@ -138,7 +139,7 @@ all event details".
 
 ## 6. Who can sign in
 
-Access lets in only the people on your Zero Trust email list. You can edit that list in the Zero Trust dashboard, or
+Access lets in only the people on your Zero Trust email list (ours is named Family). Mantel keeps no list of its own. People sign in with a one-time code by email, then can save a passkey. You can edit that list in the Zero Trust dashboard, or
 from your Mac with `npm run family -- add someone@example.com` once the one-time setup in
 [family-access.md](family-access.md#one-time-setup) is done (it needs a Cloudflare
 [API token](https://developers.cloudflare.com/fundamentals/api/get-started/create-token/) kept in the Keychain).
@@ -278,11 +279,34 @@ Settings, Display, Sections.
 | Texts to the wall | A domain on Cloudflare, Google Voice, Gmail, [Email Routing](https://developers.cloudflare.com/email-routing/get-started/) | [texts.md](texts.md) |
 | Nest thermostats | Google Cloud project with the [Smart Device Management API](https://console.cloud.google.com/apis/library/smartdevicemanagement.googleapis.com), an [OAuth client](https://console.cloud.google.com/apis/credentials), [Device Access](https://developers.google.com/nest/device-access/get-started) project | [Home control: set up](runbook.md#home-control-set-up-thermostats-and-lights) |
 | Smart Life (Tuya) lights and plugs | A Tuya cloud project with your [Smart Life account linked](https://developer.tuya.com/en/docs/iot/link-devices?id=Ka471nu1sfmkl) | [Home control: set up](runbook.md#home-control-set-up-thermostats-and-lights). Americas data centre only today (see below) |
-| Address search when adding an event | A [Places API key](https://developers.google.com/maps/documentation/places/web-service/get-api-key), restricted to Places API (New) | [README, Address search](../README.md#address-search-for-where-optional) |
+| Address search when adding an event | A Google Places API key | [Address search (Places)](#address-search-places) below. The only part of Mantel that can cost money |
 | Apps: Plex, YouTube, Spotify, Pandora | `/etc/mantel/apps.json` on the Pi | [README, Apps](../README.md#apps-youtube-plex-and-music-optional) |
 | Links in meals (recipes) | `/etc/mantel/link-sites.json` on the Pi | [README, Links in meals](../README.md#links-in-meals-optional) |
 | Ring doorbell popup | A Ring account, `ffmpeg` on the Pi | [Doorbell: set up](runbook.md#doorbell-set-up-the-ring-popup), then [ring alerts](runbook.md#doorbell-ring-alerts-the-ring-browser) |
 | Change Wi-Fi from the wall | `MANTEL_WIFI=on` and the polkit rule | [README, Wi-Fi from the wall](../README.md#wi-fi-from-the-wall) |
+| Backup Wi-Fi | A second saved Wi-Fi network on the Pi | No Mantel setting: the OS picks between saved networks by their priority. It does not switch back to the main network by itself. See [The Pi's Wi-Fi profiles](runbook.md#the-pis-wi-fi-profiles-and-dns) |
+
+### Address search (Places)
+
+"Find address" on the add-event forms, and the wall's type-ahead in Where, ask Google Places Autocomplete. It is
+optional, and it is the only part of Mantel that can cost money: Google bills past a free monthly allowance, and
+offers no simple hard cap. Set it up so a runaway can't happen:
+
+1. **Use a separate Google Cloud project** just for Places, not the one that holds Nest Device Access, so its billing
+   and quotas stand alone. Billing must be turned on for Places to work.
+2. **Turn on Places API (New)** and make a key, then **restrict the key to Places API (New)** only:
+   [Set up the Places API (New)](https://developers.google.com/maps/documentation/places/web-service/get-api-key).
+3. **Cap the quota** in the Cloud console (Google Maps Platform, Quotas): Autocomplete requests per day to about 300
+   and per minute to about 30; set every other Places method to 0, since Mantel calls only Autocomplete.
+   [Manage costs and quotas](https://developers.google.com/maps/billing-and-pricing/manage-costs#quotas).
+4. **Add a budget alert** on the project. An alert only emails you; it does not stop charges, which is why step 3
+   matters. [Budgets and budget alerts](https://docs.cloud.google.com/billing/docs/how-to/budgets).
+5. **Give the key to the Worker** as a secret, pasted at the prompt, never in a file:
+   `npx wrangler secret put PLACES_API_KEY -c wrangler.local.jsonc`.
+   Mantel adds its own cap on top (`PLACES_DAILY_LIMIT`, 250 a day by default). Details:
+   [README, Address search](../README.md#address-search-for-where-optional).
+
+Without the key, Find address does not show and nothing is ever sent to Google.
 
 ## 10. Check it works
 
@@ -293,7 +317,16 @@ Settings, Display, Sections.
 - Leave the wall alone for 5 minutes: the slideshow starts.
 - On a phone, Manage shows the wall as green.
 
-Day-to-day care, from deploying a change to a Skylight sign-out: [runbook.md](runbook.md).
+## Keeping it up to date
+
+Neither half updates itself. After you pull a change:
+
+- **The wall:** `npm run deploy:pi` from your computer. It builds, copies, restarts and runs the smoke check, and the
+  page reloads itself within about a minute.
+- **The Worker:** `npx wrangler deploy -c wrangler.local.jsonc`, after the tests pass.
+  [Deploy a change](runbook.md#deploy-a-change).
+
+Day-to-day care, from adding a person to a Skylight sign-out: [runbook.md](runbook.md).
 
 ## What you will have to change
 
