@@ -175,9 +175,17 @@ in your clone of the repo.
 
 ### 7.2 Packages, users and folders
 
-1. **Node.js 22.12 or newer.** **Pi:** Debian's own `nodejs` package is older than Mantel needs. Install Node 22 or
-   newer from [NodeSource](https://github.com/nodesource/distributions) (or another source you trust) so that
-   `/usr/bin/node --version` prints `v22.12` or later. The services run `/usr/bin/node`.
+1. **Node.js on the Pi.** Our Pi runs Node 20 (20.20.2) from [NodeSource](https://github.com/nodesource/distributions),
+   installed system-wide so the services find it at `/usr/bin/node`. **Pi:**
+   ```sh
+   curl -fsSL https://deb.nodesource.com/setup_20.x -o nodesource_setup.sh
+   sudo bash nodesource_setup.sh
+   sudo apt install -y nodejs
+   /usr/bin/node --version
+   ```
+   Node 20 is past its end of life, so a newer line (`setup_22.x`) is the better choice for a new build, but nobody has
+   run the wall on it yet. Don't use nvm for the services: it installs under your home folder, and the services run
+   `/usr/bin/node`. (Your computer still needs Node 22.12 or newer, for Wrangler.)
 2. **Other packages. Pi:**
    ```sh
    sudo apt install -y imagemagick fonts-noto-color-emoji wlopm wlrctl
