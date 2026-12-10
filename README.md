@@ -10,6 +10,10 @@ Mantel is a family calendar and photo display. This package is the display itsel
 
 Part of a larger plan (calendar, meals and recipes, events) tracked in the build log.
 
+## Build your own
+
+Parts, accounts, the Worker, the Pi and every optional feature, in order, with a link for each step: [docs/setup.md](docs/setup.md).
+
 ## Run it
 
 Needs Node 22.12 or newer (the Worker build tool, wrangler, requires it).

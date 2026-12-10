@@ -1,0 +1,321 @@
+# Build your own Mantel
+
+This is the whole path from a box of parts to a working wall, in the order you will need it. Every step that happens
+on someone else's site links to the page you need. Steps that are already written up in this repo link to that
+section instead of repeating it.
+
+Read this first:
+
+- **Mantel has been built once, for one family.** Every step below has run on our wall, but nobody else has followed
+  this guide end to end yet. Expect a rough edge or two, and please
+  [open an issue](https://github.com/dwooods/mantel/issues) when you hit one.
+- **Skylight is unofficial here.** Mantel talks to Skylight through
+  [`@davidwoods/skylight-mcp`](https://github.com/dwooods/skylight-mcp), a reverse-engineered client for Skylight's
+  private API. It can break whenever Skylight changes that API, and using it may break Skylight's terms. The
+  [README](../README.md) has the full warning. Read it before you start.
+- **Some things are still fixed to our house.** They are listed in
+  [What you will have to change](#what-you-will-have-to-change) at the bottom. Read that list before you buy parts.
+- **Values in this guide are placeholders.** `your-worker-host`, `your_frame_id` and the like stand for your own
+  values. Your real values go only in `wrangler.local.jsonc` (gitignored), in files on the Pi, and in the setup pages.
+  Never commit them.
+
+## Contents
+
+1. [Parts](#1-parts)
+2. [Accounts](#2-accounts)
+3. [Your computer](#3-your-computer)
+4. [The Worker (Cloudflare)](#4-the-worker-cloudflare)
+5. [Skylight](#5-skylight)
+6. [Who can sign in](#6-who-can-sign-in)
+7. [The Pi](#7-the-pi)
+8. [The phone site](#8-the-phone-site)
+9. [Optional features](#9-optional-features)
+10. [Check it works](#10-check-it-works)
+11. [What you will have to change](#what-you-will-have-to-change)
+
+## 1. Parts
+
+All plug-in. No soldering.
+
+| Part | What it does | Notes |
+|---|---|---|
+| Raspberry Pi 5, 8 GB | Runs the wall | The only board Mantel has run on. Calendar, meals and slideshow alone peaked near 1 GB; 4 GB is likely enough for the full wall but untested. On a smaller board, turn off Apps and the doorbell |
+| [Raspberry Pi Active Cooler](https://www.raspberrypi.com/products/active-cooler/) | Keeps the Pi cool under a browser that never closes | |
+| 15.6 in 1920x1080 HDMI touchscreen, 12 V, VESA 75x75 | The wall | Mantel's layout is built and measured for 1920x1080 |
+| 12 V 5 A (60 W) desktop power supply, 5.5 x 2.1 mm plug | One supply for everything | |
+| 5.5 x 2.1 mm DC splitter, 1 female to 2 male | Splits 12 V to the screen and the converter | |
+| 12 V (9-36 V) to 5 V 5 A USB-C buck converter | Powers the Pi from the same supply | The Pi 5 wants 5 V 5 A |
+| Storage: a microSD card, or an M.2 HAT plus a 2230 NVMe SSD | Holds the OS, photos and the photo cache | Ours boots from NVMe. microSD should work but is untried |
+| 3D-printed cradle | Holds the screen, with the Pi, converter and wires on its back | Print files are coming to this repo; until then, any VESA 75 mount works |
+
+The wiring diagram is on the [Mantel Hardware and setup page](https://thewoodshed.dev/mantel/setup/).
+
+## 2. Accounts
+
+Make the required ones before step 4. The optional ones only matter for the feature beside them.
+
+| Account | Needed for | Required? | Where |
+|---|---|---|---|
+| Skylight | The calendar and meals (Mantel's system of record) | Yes | [ourskylight.com](https://ourskylight.com/) |
+| Cloudflare (free plan) | The Worker, Access sign-in, the phone site | Yes | [Sign up](https://dash.cloudflare.com/sign-up) |
+| Cloudflare Zero Trust (free plan) | Access: who can open the phone site, and the Pi's service token | Yes | [Get started](https://developers.cloudflare.com/cloudflare-one/setup/) |
+| GitHub | Cloning the repo (any Git host works if you copy it) | Yes | [github.com](https://github.com/signup) |
+| Raspberry Pi ID | Reaching the Pi's screen from your computer with Raspberry Pi Connect | Optional, handy | [Connect docs](https://www.raspberrypi.com/documentation/services/connect.html) |
+| A domain on Cloudflare | Texts to the wall (Email Routing needs a domain) | Only for texts | [Register a domain](https://developers.cloudflare.com/registrar/get-started/register-domain/) |
+| Google Voice + Gmail | Texts to the wall | Only for texts (US only) | [voice.google.com](https://voice.google.com/) |
+| Google Cloud project | Address search (Places API), Nest thermostats, and the optional Google Calendar write path | Only for those | [console.cloud.google.com](https://console.cloud.google.com/) |
+| Google Device Access | Nest thermostats. One-time registration fee | Only for Nest | [Register](https://developers.google.com/nest/device-access/registration) |
+| Tuya Developer (Tuya IoT Platform) | Smart Life lights and plugs. Free trial plan, renewable | Only for Smart Life | [Tuya Developer Platform](https://developer.tuya.com/en/) |
+| Ring | Doorbell popup on the wall | Only for a Ring doorbell | [ring.com](https://ring.com/) |
+| Cloudflare R2 | Off-site copy of photos added on the wall | Optional | [R2 get started](https://developers.cloudflare.com/r2/get-started/) |
+
+## 3. Your computer
+
+The Worker is deployed from your computer, and so is the Pi's code. Our setup is a Mac; Linux should work the same.
+The `npm run family` script (step 6) uses the macOS Keychain, so it is Mac-only today.
+
+1. Install Node.js 22.12 or newer ([nodejs.org](https://nodejs.org/en/download), or `brew install node` with
+   [Homebrew](https://brew.sh/)) and Git.
+2. Clone and check the build:
+   ```sh
+   git clone https://github.com/dwooods/mantel.git
+   cd mantel
+   npm ci
+   npm run typecheck && npm test && npm run build
+   ```
+3. Optional, to see what you are building before touching any account: `npm run demo:wall` opens the real wall with a
+   made-up family at <http://127.0.0.1:8787/>. See [demo.md](demo.md).
+
+## 4. The Worker (Cloudflare)
+
+The Worker is the only thing that holds your Skylight sign-in and other keys. The Pi and the phones reach it through
+Cloudflare Access. The detailed steps, with the checks after each one, are in [deploy.md](deploy.md). In order:
+
+1. **Sign Wrangler in to Cloudflare:** `npx wrangler login`
+   ([Wrangler docs](https://developers.cloudflare.com/workers/wrangler/commands/general/#login)).
+2. **Make your config:** `cp wrangler.example.jsonc wrangler.local.jsonc`, then set `SKYLIGHT_TIMEZONE` to your
+   [IANA time zone](https://en.wikipedia.org/wiki/List_of_tz_database_time_zones) (for example
+   `America/Chicago`). Leave the other placeholders for now. Set `"WRITE_BACKEND": "skylight"` so events you add go
+   straight to Skylight (see [Writing to Skylight](deploy.md#writing-to-skylight-instead-of-google-optional)).
+   `git status` must never list `wrangler.local.jsonc`.
+3. **First deploy:** `npx wrangler deploy -c wrangler.local.jsonc`. It prints the Worker's address
+   (`https://mantel-worker.<your-subdomain>.workers.dev`). With Access not yet set, the Worker refuses everything,
+   which is what you want. Check it: [deploy.md step 3](deploy.md#3-first-deploy).
+4. **Turn Access on** for the Worker's `workers.dev` address, allow only your family's email addresses, then copy
+   the Application Audience (AUD) tag and your team domain into `wrangler.local.jsonc` and deploy again.
+   Steps: [deploy.md step 5](deploy.md#5-turn-access-on). Cloudflare's pages:
+   [Access on workers.dev](https://developers.cloudflare.com/workers/configuration/routing/workers-dev/#manage-access-to-workersdev),
+   [Get your AUD tag](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/authorization-cookie/validating-json/#get-your-aud-tag).
+5. **Make the Pi's service token** in Zero Trust and add a Service Auth policy for it to the same Access application.
+   Copy the Client Secret when it is shown; Cloudflare never shows it again. Steps:
+   [deploy.md step 6](deploy.md#6-the-pis-service-token-later-not-needed-for-the-first-test).
+   Cloudflare's page:
+   [Service tokens](https://developers.cloudflare.com/cloudflare-one/access-controls/service-credentials/service-tokens/).
+6. **Let the wall add events:** put the token's Client ID (it ends in `.access`) in `DISPLAY_CLIENT_ID` and deploy.
+   Without it the wall can read but its + button says it is not allowed.
+   See [the runbook](runbook.md#let-the-display-add-events-the--button).
+
+Google Calendar is optional. With `WRITE_BACKEND` set to `skylight` you can leave `GOOGLE_CALENDAR_ID` as the
+placeholder and skip the Google key. If you would rather Mantel write to a Google calendar that Skylight syncs, follow
+[deploy.md step 4](deploy.md#4-set-the-google-key), which needs a Google Cloud
+[service account](https://cloud.google.com/iam/docs/service-accounts-create) with a
+[JSON key](https://cloud.google.com/iam/docs/keys-create-delete), the
+[Calendar API turned on](https://console.cloud.google.com/apis/library/calendar-json.googleapis.com), and the
+calendar [shared with the service account](https://support.google.com/calendar/answer/37082) at "Make changes and see
+all event details".
+
+## 5. Skylight
+
+1. **Find your frame ID:** sign in to the Skylight web app; it lands on
+   `https://ourskylight.com/my-skylight/<number>`. That number is the frame ID
+   ([skylight-mcp: Finding your Frame ID](https://github.com/dwooods/skylight-mcp#finding-your-frame-id)). Treat it
+   as a secret.
+2. Put it in `SKYLIGHT_FRAME_ID` in `wrangler.local.jsonc` and deploy.
+3. **Sign the Worker in to Skylight:** open `https://your-worker-host/app/setup/skylight` in a desktop browser and
+   follow [Skylight sign-in](deploy.md#skylight-sign-in). Mantel keeps its own sign-in. Never copy a Skylight token
+   from another app: the first one to refresh signs the other out.
+4. Open `https://your-worker-host/app/week`. `sources.skylight` should read `ok`.
+
+## 6. Who can sign in
+
+Access lets in only the people on your Zero Trust email list. You can edit that list in the Zero Trust dashboard, or
+from your Mac with `npm run family -- add someone@example.com` once the one-time setup in
+[family-access.md](family-access.md#one-time-setup) is done (it needs a Cloudflare
+[API token](https://developers.cloudflare.com/fundamentals/api/get-started/create-token/) kept in the Keychain).
+
+Before you add anyone else to your Cloudflare *account* (not the family list), read the first rule in
+[the runbook](runbook.md#rules-that-are-easy-to-forget).
+
+## 7. The Pi
+
+Commands marked **Pi** run on the Pi (over SSH is fine unless it says the desktop). Commands marked **computer** run
+in your clone of the repo.
+
+### 7.1 Flash and first boot
+
+1. Put the Pi together: Active Cooler, and the M.2 HAT and SSD if you use one
+   ([M.2 HAT+ guide](https://www.raspberrypi.com/documentation/accessories/m2-hat-plus.html)).
+2. Flash **Raspberry Pi OS (64-bit) with desktop** with
+   [Raspberry Pi Imager](https://www.raspberrypi.com/software/). Mantel runs on the Debian 13 release with the labwc
+   desktop. In Imager's settings, set a user name and password, your Wi-Fi, your time zone, and turn on SSH. Steps:
+   [Install an OS](https://www.raspberrypi.com/documentation/computers/getting-started.html#install).
+   - **Booting from NVMe:** flash the SSD instead (in a USB enclosure, or flash a microSD first and copy across), then
+     see [NVMe SSD boot](https://www.raspberrypi.com/documentation/computers/raspberry-pi.html#nvme-ssd-boot).
+3. Boot it on the touchscreen and let it finish its first-boot setup and updates.
+4. **Log in by itself at boot.** **Pi:** `sudo raspi-config`, System Options, Boot / Auto Login, Desktop Autologin.
+   Check: `sudo raspi-config nonint get_autologin` prints `0`. Without this the kiosk never starts.
+5. **SSH name.** **computer:** add the Pi to `~/.ssh/config` as the host `pi` (or set `MANTEL_PI_HOST` to the name
+   you use). The deploy script uses that name. [Remote access docs](https://www.raspberrypi.com/documentation/computers/remote-access.html).
+6. Optional: [Raspberry Pi Connect](https://www.raspberrypi.com/documentation/services/connect.html) to see and use
+   the Pi's screen from your computer.
+
+### 7.2 Packages, users and folders
+
+1. **Node.js 22.12 or newer.** **Pi:** Debian's own `nodejs` package is older than Mantel needs. Install Node 22 or
+   newer from [NodeSource](https://github.com/nodesource/distributions) (or another source you trust) so that
+   `/usr/bin/node --version` prints `v22.12` or later. The services run `/usr/bin/node`.
+2. **Other packages. Pi:**
+   ```sh
+   sudo apt install -y imagemagick fonts-noto-color-emoji wlopm
+   magick -list format | grep -i heic
+   ```
+   `HEIC` must be listed for iPhone photos. Add `cifs-utils` if you have a NAS, `ffmpeg` if you have a Ring doorbell.
+3. **The `mantel` user and the photo folder. Pi:**
+   ```sh
+   sudo useradd --system --create-home --home-dir /var/lib/mantel mantel
+   sudo install -d -o mantel -g mantel /var/lib/mantel/photos
+   sudo chmod 755 /var/lib/mantel
+   ```
+   Why 755: [photo-job.md, Set up on the Pi](photo-job.md#set-up-on-the-pi), step 2.
+4. **The program folder. Pi:**
+   ```sh
+   sudo mkdir -p /opt/mantel
+   printf '{"type":"module"}\n' | sudo tee /opt/mantel/package.json
+   ```
+5. **The touchscreen.** **Pi**, as the desktop user: `sudo usermod -aG input $USER`, then log out and in.
+   `groups` must list `input` (the screen service reads touches to wake the wall).
+
+### 7.3 Put Mantel on the Pi
+
+1. **The server service.** **computer:**
+   `scp deploy/pi/mantel-screensaver.service pi:/tmp/`, then **Pi:**
+   ```sh
+   sudo install -m 644 /tmp/mantel-screensaver.service /etc/systemd/system/
+   sudo systemctl daemon-reload
+   sudo systemctl enable mantel-screensaver.service
+   ```
+   `enable` without `--now`: there is nothing to run until the first deploy.
+2. **The Worker address and service token. Pi:** type the values into the editor, never on a command line.
+   ```sh
+   sudo install -m 600 -o root -g root /dev/null /etc/mantel-access.env
+   sudoedit /etc/mantel-access.env
+   #   MANTEL_WORKER_URL=https://your-worker-host
+   #   MANTEL_ACCESS_CLIENT_ID=your_client_id.access
+   #   MANTEL_ACCESS_CLIENT_SECRET=your_client_secret
+   ```
+3. **First deploy. computer:** `npm run deploy:pi`. It builds, copies `dist` and `public` to `/opt/mantel`, asks for
+   the Pi's sudo password once, starts the server and ends with a read-only smoke check. Expect
+   `service: active` and `smoke: passed`. "screen service: not installed" is fine until 7.4.
+   [What the deploy does](runbook.md#deploy-to-the-pi).
+   Then **Pi:** `curl -s http://127.0.0.1:8787/api/week | head -c 200` should start `{"state":"ok"`. Other answers:
+   [Give the Pi its calendar](runbook.md#give-the-pi-its-calendar-the-access-service-token).
+4. **Weather, until you pick a town on the wall. Pi:** put `WEATHER_LAT=` and `WEATHER_LON=` (two decimals, a town
+   centre is fine) in `/etc/mantel-screensaver.env`. Steps:
+   [Turn the weather on](runbook.md#turn-the-weather-on-or-change-where-it-reads-for). Weather comes from
+   [Open-Meteo](https://open-meteo.com/), no account needed.
+
+### 7.4 The kiosk
+
+1. **The browser at login.** **computer:**
+   `scp deploy/pi/mantel-kiosk.sh deploy/pi/mantel-kiosk.desktop pi:/tmp/`, then **Pi**, as the desktop user:
+   ```sh
+   mkdir -p ~/bin ~/.config/autostart
+   install -m 755 /tmp/mantel-kiosk.sh ~/bin/mantel-kiosk.sh
+   sed "s#/home/PI_USER#$HOME#" /tmp/mantel-kiosk.desktop > ~/.config/autostart/mantel-kiosk.desktop
+   ```
+   Do not create `~/.config/labwc/autostart`. Details: [README, Kiosk](../README.md#kiosk-raspberry-pi-os).
+2. **Screen off at night, and wake on touch:**
+   [Screen off at night](runbook.md#screen-off-at-night-the-screen-service).
+3. **Restart the browser if the page dies:**
+   [The browser watchdog](runbook.md#the-wall-is-white-or-its-page-is-gone-the-browser-watchdog).
+4. **Keep the log across reboots** (recommended):
+   [Keep the Pi's log](runbook.md#keep-the-pis-log-across-reboots).
+5. **Reboot. Pi:** `sudo reboot`. The wall should come up on its own, on the calendar or the slideshow.
+
+### 7.5 Photos
+
+The slideshow shows whatever is in `/var/lib/mantel/photos`. The hourly photo job keeps it tidy and makes the small
+copies the Photos grid uses. Pick one:
+
+- **No NAS** (simplest): photos come from phones and USB sticks (section 9). Install the job with the NAS lines
+  removed: [A home with no NAS](photo-job.md#a-home-with-no-nas-2026-12-06).
+- **A Synology NAS:** [Set up the NAS side](photo-job.md#set-up-the-nas-side-synology-dsm-7), then
+  [Set up on the Pi](photo-job.md#set-up-on-the-pi).
+
+Either way, install `deploy/pi/mantel-photos.service` and `mantel-photos.timer` and run the job once by hand before
+enabling the timer: [Check it on the Pi](photo-job.md#check-it-on-the-pi).
+
+## 8. The phone site
+
+Every phone uses the Worker's own site: `https://your-worker-host/app/`. There is nothing to install.
+
+1. Open it on the phone. Access asks for an email on your family list and sends a one-time code.
+2. Add it to the home screen:
+   [iPhone](https://support.apple.com/guide/iphone/bookmark-favorite-webpages-iph42ab2f3a7/ios) (Share,
+   Add to Home Screen), [Android](https://support.google.com/chrome/answer/15085120?co=GENIE.Platform%3DAndroid) (menu, Add to home screen).
+3. Check Calendar and Meals match Skylight, and that Manage shows the wall as green once the Pi has checked in.
+
+## 9. Optional features
+
+Each one is off until you set it up, and the wall hides what is not set up. Turn whole sections off on the wall in
+Settings, Display, Sections.
+
+| Feature | What it needs | Steps |
+|---|---|---|
+| Photos from a phone (home Wi-Fi only) | `MANTEL_UPLOAD_PORT` on the Pi | [README, Photos from a phone](../README.md#photos-from-a-phone-optional-home-network-only) |
+| Photos from a USB stick | `MANTEL_USB_ROOT` and the udev rule | [README, Photos from a USB stick](../README.md#photos-from-a-usb-stick-optional) |
+| Off-site photo copy | Cloudflare R2 bucket | [photo-job.md, Cloud backup](photo-job.md#cloud-backup-off-site-2026-12-06) |
+| Texts to the wall | A domain on Cloudflare, Google Voice, Gmail, [Email Routing](https://developers.cloudflare.com/email-routing/get-started/) | [texts.md](texts.md) |
+| Nest thermostats | Google Cloud project with the [Smart Device Management API](https://console.cloud.google.com/apis/library/smartdevicemanagement.googleapis.com), an [OAuth client](https://console.cloud.google.com/apis/credentials), [Device Access](https://developers.google.com/nest/device-access/get-started) project | [Home control: set up](runbook.md#home-control-set-up-thermostats-and-lights) |
+| Smart Life (Tuya) lights and plugs | A Tuya cloud project with your [Smart Life account linked](https://developer.tuya.com/en/docs/iot/link-devices?id=Ka471nu1sfmkl) | [Home control: set up](runbook.md#home-control-set-up-thermostats-and-lights). Americas data centre only today (see below) |
+| Address search when adding an event | A [Places API key](https://developers.google.com/maps/documentation/places/web-service/get-api-key), restricted to Places API (New) | [README, Address search](../README.md#address-search-for-where-optional) |
+| Apps: Plex, YouTube, Spotify, Pandora | `/etc/mantel/apps.json` on the Pi | [README, Apps](../README.md#apps-youtube-plex-and-music-optional) |
+| Links in meals (recipes) | `/etc/mantel/link-sites.json` on the Pi | [README, Links in meals](../README.md#links-in-meals-optional) |
+| Ring doorbell popup | A Ring account, `ffmpeg` on the Pi | [Doorbell: set up](runbook.md#doorbell-set-up-the-ring-popup), then [ring alerts](runbook.md#doorbell-ring-alerts-the-ring-browser) |
+| Change Wi-Fi from the wall | `MANTEL_WIFI=on` and the polkit rule | [README, Wi-Fi from the wall](../README.md#wi-fi-from-the-wall) |
+
+## 10. Check it works
+
+- **computer:** `npm run deploy:pi` ends with `smoke: passed`.
+- **Pi:** `systemctl is-active mantel-screensaver.service mantel-photos.timer` prints two `active` lines.
+- The wall shows this week from Skylight, with dinner on each day.
+- Add a test event from the wall's + button, see it in the Skylight app, then delete it from the wall.
+- Leave the wall alone for 5 minutes: the slideshow starts.
+- On a phone, Manage shows the wall as green.
+
+Day-to-day care, from deploying a change to a Skylight sign-out: [runbook.md](runbook.md).
+
+## What you will have to change
+
+Mantel was built for one house. These are fixed in the code today. Changing them is code work, not configuration.
+
+| What | Where | Effect |
+|---|---|---|
+| Fahrenheit and mph | `src/weather.ts` (the Open-Meteo request) | Celsius households see Fahrenheit |
+| 12-hour times and English words | `public/panel-render.mjs` and the pages (`en-US` formats) | No 24-hour clock, no other language |
+| Which meal shows as "next" today | `public/panel-render.mjs`, `MEAL_UNTIL`: breakfast until 10:00, lunch until 2:00, snack until 4:30 | Separate from the Meal times setting on the wall |
+| Meal kinds | `public/panel-render.mjs` (`MEAL_KINDS`) and `worker/meals-page.ts`: Skylight's Breakfast, Lunch, Dinner and Snack, in English | A renamed or extra Skylight meal category shows as a grey "Meal" and cannot be picked when adding |
+| Holiday themes | `public/panel-render.mjs`: Thanksgiving, Christmas, New Year, Valentine's, St. Patrick's, Easter, July 4th, Halloween, on US dates | Turn them off in Settings if they do not fit |
+| Tuya data centre | `worker/home-tuya.ts`, `TUYA_HOST`: Western America | A Tuya project in another region needs that host changed |
+| Google Voice for texts | `worker/texts-mail.ts` reads Google Voice's email format | Google Voice is US-only |
+| The family-list script | `scripts/family.mjs` reads its token from the macOS Keychain | Use the Zero Trust dashboard on other systems |
+| Screen size | The layout is measured on a 1920x1080 screen | Other sizes are untested |
+
+These are defaults or conventions you can keep or change without code:
+
+- **On-screen settings** start with our family's rhythm (sleep 8:00 PM to 6:30 AM, meal times, calendar times during
+  sleep). Change them in Settings on the wall.
+- **Names and paths on the Pi:** the `mantel` and `mantel-ring` users, `/opt/mantel`, `/var/lib/mantel/photos`, the
+  SSH host `pi` and ports 8787 to 8789. The service files and scripts expect them.
+- **Docs are written from our setup:** some steps in [runbook.md](runbook.md) and [photo-job.md](photo-job.md) say
+  "the Mac" or name a Synology NAS. They are examples, not requirements.
