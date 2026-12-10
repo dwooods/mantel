@@ -47,7 +47,7 @@ All plug-in. No soldering.
 | 5.5 x 2.1 mm DC splitter, 1 female to 2 male | Splits 12 V to the screen and the converter | |
 | 12 V (9-36 V) to 5 V 5 A USB-C buck converter | Powers the Pi from the same supply | The Pi 5 wants 5 V 5 A |
 | Storage: a microSD card, or an M.2 HAT plus a 2230 NVMe SSD | Holds the OS, photos and the photo cache | Ours boots from NVMe. microSD should work but is untried |
-| 3D-printed cradle | Holds the screen, with the Pi, converter and wires on its back | Print files are coming to this repo; until then, any VESA 75 mount works |
+| 3D-printed cradle | Holds the screen, with the Pi, converter and wires on its back | Print files aren't published yet (the designs are still being test-printed). Any VESA 75 mount works in the meantime |
 
 The wiring diagram is on the [Mantel Hardware and setup page](https://thewoodshed.dev/mantel/setup/).
 
@@ -112,12 +112,15 @@ Cloudflare Access. The detailed steps, with the checks after each one, are in [d
    [deploy.md step 6](deploy.md#6-the-pis-service-token-later-not-needed-for-the-first-test).
    Cloudflare's page:
    [Service tokens](https://developers.cloudflare.com/cloudflare-one/access-controls/service-credentials/service-tokens/).
-6. **Let the wall add events:** put the token's Client ID (it ends in `.access`) in `DISPLAY_CLIENT_ID` and deploy.
-   Without it the wall can read but its + button says it is not allowed.
+6. **Tell the Worker which token is the wall:** put the token's Client ID (it ends in `.access`) in
+   `DISPLAY_CLIENT_ID` and deploy. Two things need it: the wall's + button (without it the wall can read but not add),
+   and the wall's health reports, so without it the Manage page's Wall tile stays grey and the Worker refuses the
+   Pi's reports.
    See [the runbook](runbook.md#let-the-display-add-events-the--button).
 
 Google Calendar is optional. With `WRITE_BACKEND` set to `skylight` you can leave `GOOGLE_CALENDAR_ID` as the
-placeholder and skip the Google key. If you would rather Mantel write to a Google calendar that Skylight syncs, follow
+placeholder and skip the Google key. The code supports this and a test covers it, but no real install has run
+without Google yet. If you would rather Mantel write to a Google calendar that Skylight syncs, follow
 [deploy.md step 4](deploy.md#4-set-the-google-key), which needs a Google Cloud
 [service account](https://cloud.google.com/iam/docs/service-accounts-create) with a
 [JSON key](https://cloud.google.com/iam/docs/keys-create-delete), the
@@ -177,10 +180,10 @@ in your clone of the repo.
    `/usr/bin/node --version` prints `v22.12` or later. The services run `/usr/bin/node`.
 2. **Other packages. Pi:**
    ```sh
-   sudo apt install -y imagemagick fonts-noto-color-emoji wlopm
+   sudo apt install -y imagemagick fonts-noto-color-emoji wlopm wlrctl
    magick -list format | grep -i heic
    ```
-   `HEIC` must be listed for iPhone photos. Add `cifs-utils` if you have a NAS, `ffmpeg` if you have a Ring doorbell.
+   `HEIC` must be listed for iPhone photos. `wlrctl` lets a music app keep playing behind the wall. Add `cifs-utils` if you have a NAS, `ffmpeg` if you have a Ring doorbell.
 3. **The `mantel` user and the photo folder. Pi:**
    ```sh
    sudo useradd --system --create-home --home-dir /var/lib/mantel mantel
@@ -239,9 +242,20 @@ in your clone of the repo.
    [Screen off at night](runbook.md#screen-off-at-night-the-screen-service).
 3. **Restart the browser if the page dies:**
    [The browser watchdog](runbook.md#the-wall-is-white-or-its-page-is-gone-the-browser-watchdog).
-4. **Keep the log across reboots** (recommended):
+4. **The window rule** (needed for Apps, links in meals and Ring alerts): **computer:**
+   `scp deploy/pi/labwc-rc.xml pi:/tmp/`, then **Pi**, as the desktop user:
+   `mkdir -p ~/.config/labwc && cp /tmp/labwc-rc.xml ~/.config/labwc/rc.xml && labwc --reconfigure`. Without it the viewer covers its own Close
+   bar and the Ring browser is not minimised. Keep the file's root element as it is, or swipes turn into mouse drags:
+   [The viewer's window rule](runbook.md#the-viewers-window-rule).
+5. **Keep the log across reboots** (recommended):
    [Keep the Pi's log](runbook.md#keep-the-pis-log-across-reboots).
-5. **Reboot. Pi:** `sudo reboot`. The wall should come up on its own, on the calendar or the slideshow.
+6. **Reboot. Pi:** `sudo reboot`. The wall should come up on its own, on the calendar or the slideshow.
+
+Things we did *not* change, so you don't need to either: screen blanking (Mantel turns the HDMI output off and on
+itself), display rotation and touch calibration (the screen is native landscape and touch worked as it came), and the
+audio output (raise the Pi's master volume to 100% and set the level on the monitor; see
+[README, Apps](../README.md#apps-youtube-plex-and-music-optional), Volume). **Don't overclock:** we removed an
+overclock after the screen stopped waking from sleep.
 
 ### 7.5 Photos
 
@@ -274,17 +288,18 @@ Settings, Display, Sections.
 | Feature | What it needs | Steps |
 |---|---|---|
 | Photos from a phone (home Wi-Fi only) | `MANTEL_UPLOAD_PORT` on the Pi | [README, Photos from a phone](../README.md#photos-from-a-phone-optional-home-network-only) |
-| Photos from a USB stick | `MANTEL_USB_ROOT` and the udev rule | [README, Photos from a USB stick](../README.md#photos-from-a-usb-stick-optional) |
+| Photos from a USB stick | `MANTEL_USB_ROOT`, the udev rule and the udisks2 mount options (both in `deploy/pi/`) | [README, Photos from a USB stick](../README.md#photos-from-a-usb-stick-optional) |
 | Off-site photo copy | Cloudflare R2 bucket | [photo-job.md, Cloud backup](photo-job.md#cloud-backup-off-site-2026-12-06) |
 | Texts to the wall | A domain on Cloudflare, Google Voice, Gmail, [Email Routing](https://developers.cloudflare.com/email-routing/get-started/) | [texts.md](texts.md) |
 | Nest thermostats | Google Cloud project with the [Smart Device Management API](https://console.cloud.google.com/apis/library/smartdevicemanagement.googleapis.com), an [OAuth client](https://console.cloud.google.com/apis/credentials), [Device Access](https://developers.google.com/nest/device-access/get-started) project | [Home control: set up](runbook.md#home-control-set-up-thermostats-and-lights) |
 | Smart Life (Tuya) lights and plugs | A Tuya cloud project with your [Smart Life account linked](https://developer.tuya.com/en/docs/iot/link-devices?id=Ka471nu1sfmkl) | [Home control: set up](runbook.md#home-control-set-up-thermostats-and-lights). Americas data centre only today (see below) |
 | Address search when adding an event | A Google Places API key | [Address search (Places)](#address-search-places) below. The only part of Mantel that can cost money |
-| Apps: Plex, YouTube, Spotify, Pandora | `/etc/mantel/apps.json` on the Pi | [README, Apps](../README.md#apps-youtube-plex-and-music-optional) |
-| Links in meals (recipes) | `/etc/mantel/link-sites.json` on the Pi | [README, Links in meals](../README.md#links-in-meals-optional) |
-| Ring doorbell popup | A Ring account, `ffmpeg` on the Pi | [Doorbell: set up](runbook.md#doorbell-set-up-the-ring-popup), then [ring alerts](runbook.md#doorbell-ring-alerts-the-ring-browser) |
+| Apps: Plex, YouTube, Spotify, Pandora | `/etc/mantel/apps.json` on the Pi, the window rule (7.4), and `wlrctl` for music behind the wall | [README, Apps](../README.md#apps-youtube-plex-and-music-optional) |
+| Links in meals (recipes and cooking videos) | `/etc/mantel/link-sites.json` on the Pi and the window rule (7.4) | [README, Links in meals](../README.md#links-in-meals-optional) |
+| Ring doorbell popup | A Ring account, `ffmpeg` on the Pi, the window rule (7.4) | [Doorbell: set up](runbook.md#doorbell-set-up-the-ring-popup), then [ring alerts](runbook.md#doorbell-ring-alerts-the-ring-browser) |
 | Change Wi-Fi from the wall | `MANTEL_WIFI=on` and the polkit rule | [README, Wi-Fi from the wall](../README.md#wi-fi-from-the-wall) |
 | Backup Wi-Fi | A second saved Wi-Fi network on the Pi | No Mantel setting: the OS picks between saved networks by their priority. It does not switch back to the main network by itself. See [The Pi's Wi-Fi profiles](runbook.md#the-pis-wi-fi-profiles-and-dns) |
+| Slow Wi-Fi watchdog | `MANTEL_WIFI=on` and its timer | [Slow Wi-Fi: the throughput watchdog](runbook.md#slow-wi-fi-the-throughput-watchdog) |
 
 ### Address search (Places)
 
@@ -315,7 +330,8 @@ Without the key, Find address does not show and nothing is ever sent to Google.
 - The wall shows this week from Skylight, with dinner on each day.
 - Add a test event from the wall's + button, see it in the Skylight app, then delete it from the wall.
 - Leave the wall alone for 5 minutes: the slideshow starts.
-- On a phone, Manage shows the wall as green.
+- On a phone, Manage shows the wall as green. That needs `DISPLAY_CLIENT_ID` set (step 4.6), Skylight signed in
+  (step 5), and a report from the wall in the last 3 minutes with every call under 5 seconds.
 
 ## Keeping it up to date
 
@@ -341,13 +357,19 @@ Mantel was built for one house. These are fixed in the code today. Changing them
 | Holiday themes | `public/panel-render.mjs`: Thanksgiving, Christmas, New Year, Valentine's, St. Patrick's, Easter, July 4th, Halloween, on US dates | Turn them off in Settings if they do not fit |
 | Tuya data centre | `worker/home-tuya.ts`, `TUYA_HOST`: Western America | A Tuya project in another region needs that host changed |
 | Google Voice for texts | `worker/texts-mail.ts` reads Google Voice's email format | Google Voice is US-only |
+| US phone numbers for texts | `worker/texts-mail.ts`, `worker/texts-people.ts`: any 10-digit number is read as `+1` | Numbers outside the US and Canada need a code change |
+| Address search language | `worker/places.ts` asks Google for results in English (`languageCode: "en"`) | |
+| Ring alerts in English | `src/ring-alerts.ts` matches Ring's English alert text ("Ding Alert", "at your") | A Ring account in another language won't pop up on the wall |
 | The family-list script | `scripts/family.mjs` reads its token from the macOS Keychain | Use the Zero Trust dashboard on other systems |
-| Screen size | The layout is measured on a 1920x1080 screen | Other sizes are untested |
+| Screen size | The layout is measured on a 1920x1080 screen; the viewer window is fixed at 1920x960 from y=120 in `deploy/pi/labwc-rc.xml`; phone and USB uploads are resized to a 1920 px long edge (`src/upload.ts`, `src/usb.ts`) | Other sizes are untested |
+| Raspberry Pi OS | `chromium`, the labwc desktop, `wlopm`, `wlrctl` and the on-screen keyboard | Another OS or desktop needs the kiosk, screen and window parts redone |
 
 These are defaults or conventions you can keep or change without code:
 
 - **On-screen settings** start with our family's rhythm (sleep 8:00 PM to 6:30 AM, meal times, calendar times during
   sleep). Change them in Settings on the wall.
+- **The photo job's service file** names the NAS mount paths and turns the cloud copy on. Edit it for your setup
+  ([A home with no NAS](photo-job.md#a-home-with-no-nas-2026-12-06)).
 - **Names and paths on the Pi:** the `mantel` and `mantel-ring` users, `/opt/mantel`, `/var/lib/mantel/photos`, the
   SSH host `pi` and ports 8787 to 8789. The service files and scripts expect them.
 - **Docs are written from our setup:** some steps in [runbook.md](runbook.md) and [photo-job.md](photo-job.md) say
