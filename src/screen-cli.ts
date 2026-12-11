@@ -11,12 +11,15 @@
  *   MANTEL_LINK_SITES       the link allowlist (src/link-sites.ts), the same file the server reads. Unset: no link opens.
  *   MANTEL_APPS             Apps: YouTube's picks and the web apps (src/apps.ts), the same file the server reads. Unset: none.
  *   MANTEL_VIEWER_IDLE_MINUTES      default 30: the link viewer closes after this long with no touch
+ *   MANTEL_RING_PROFILE     default ~/.config/mantel-ring-browser: the ring.com window's profile, so a Chromium update can
+ *                           restart that window too (src/browser-update.ts). The ring-alerts service reads the same variable.
  *   MANTEL_VIEWER_ADBLOCK   an unpacked ad blocker folder for the viewer only (deploy/pi/viewer-adblock.sh installs a
  *                           pinned, checksummed release). Unset or missing: the viewer runs without one.
  */
 import { execFile } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { BrowserUpdate, findWallBrowsers } from "./browser-update.js";
 import { KioskWatchdog } from "./kiosk-watchdog.js";
 import os from "node:os";
 import { appsFile, loadApps } from "./apps.js";
@@ -74,6 +77,22 @@ async function main() {
     log,
   });
   setInterval(() => void watchdog.tick(service.lastAskedAt()), 5_000);
+  // After a Chromium update, restart the wall's browsers in the quiet hours so they stop running the old program.
+  const profiles = {
+    kiosk: path.join(os.homedir(), ".config", "mantel-kiosk"),
+    ring: process.env.MANTEL_RING_PROFILE || path.join(os.homedir(), ".config", "mantel-ring-browser"),
+  };
+  const update = new BrowserUpdate({
+    browsers: () => findWallBrowsers("/proc", profiles),
+    dark: () => service.status().power === "off",
+    viewerOpen: () => viewer.status().open,
+    restartKiosk: restartCmd
+      ? () => new Promise<void>((resolve, reject) => execFile(restartCmd, [], { timeout: 60_000 }, (err) => (err ? reject(err) : resolve())))
+      : null,
+    stop: (pid) => process.kill(pid, "SIGTERM"),
+    log,
+  });
+  setInterval(() => void update.tick().catch(() => undefined), 60_000);
   createScreenServer(service, { origin, port, viewer, keyboard: squeekboard() }).listen(port, "127.0.0.1", () => {
     console.log(`screen: listening on 127.0.0.1:${port}; the screen reads ${service.status().power}`);
   });

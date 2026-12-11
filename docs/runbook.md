@@ -388,6 +388,21 @@ After a restart the log shows `kiosk: ... restarting the browser (try 1)` and, o
 60 minutes, never in a tight loop. The script turns the screen on before it starts the browser (started with the screen off, Chromium comes up as a window with tabs, not full screen), so at night the wall lights for a few seconds; the page then turns it off again. To turn it off, put the `#` back and reload. The restarted browser runs in its own
 unit (`systemctl --user list-units 'mantel-kiosk-*'`), so a deploy's restart of the screen service does not close it.
 
+### After a Chromium update (the browser restart)
+An apt upgrade replaces Chromium's files, but a browser that is already running keeps the old program until it
+restarts, and the wall's browsers otherwise restart only at a reboot. Since 2026-12-11 the screen service checks once
+a minute whether the kiosk or the ring.com window runs a replaced program (`/proc/<pid>/exe` ends in ` (deleted)`).
+If one does, it restarts it between 3:00 and 5:00 AM by the Pi's clock, only while the screen reads off and the link
+viewer is closed, and at most once a night per browser (`src/browser-update.ts`). The kiosk restarts through the
+watchdog's command above, so the screen lights for a few seconds; with no command set it only logs. The ring.com window
+is asked to quit, and the ring-alerts service starts it again. The log shows `browser update: Chromium was updated;
+...`. Check after an update, on the Pi:
+```sh
+for p in $(pgrep -f -- '--user-data-dir=.*mantel-(kiosk|ring-browser)'); do readlink /proc/$p/exe; done | sort | uniq -c
+```
+Any line ending in `(deleted)` is still the old program. Ring a test ring the next morning after a Chromium update:
+the ring alerts depend on how Chromium hands notifications to the desktop.
+
 ### Emoji show as empty boxes
 Chromium on the Pi needs a colour emoji font, or an event title like "Birthday 🎂" ends in a box. Once, on the Pi:
 ```sh
