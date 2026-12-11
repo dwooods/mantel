@@ -228,6 +228,8 @@ describe("adding a calendar", () => {
     const r = await subscribe([["link", LINK]]);
     expect(r.status).toBe(422);
     expect(r.text).toContain("Skylight could not read that link as a calendar.");
+    // A dead host and a page that is not a calendar get the same answer from Skylight, so one message covers both.
+    expect(r.text).toContain("and that the link still works.");
     // Skylight's own error text echoes the link; fails if any of it reaches the page.
     expect(r.text).not.toContain("not a Calendar URL");
     noSecretIn(withoutCarriedLink(r.text), "the error page outside the carried field");
@@ -247,9 +249,36 @@ describe("adding a calendar", () => {
     await boot();
     const r = await post("/app/calendar-links/add/preview", [["link", "file:///etc/passwd"]]);
     expect(r.status).toBe(400);
-    expect(r.text).toContain("does not look like a calendar link");
+    expect(r.text).toContain("A calendar link starts with https:// or webcal://.");
     expect(fake.feedWrites).toEqual([]);
   });
+
+  // skylight-mcp 1.33.0 names why a link is refused (addressReason) before anything is sent; each reason gets its
+  // own plain words, and the page never repeats the link outside the field.
+  const REFUSED: [string, string, string][] = [
+    ["spaces", "https://feeds.example.com/published/2/SECRETTOKEN123/basic .ics", "That link has spaces in it."],
+    ["pasted twice", `${LINK}${LINK}`, "That looks like the link pasted twice."],
+    ["user name and password", "https://someone:SECRETTOKEN123@feeds.example.com/published/2/basic.ics", "That link has a user name or password in it"],
+    ["private address", "https://192.168.1.50/published/2/SECRETTOKEN123/basic.ics", "only works on a home or office network"],
+    ["home network name", "webcal://nas.local/published/2/SECRETTOKEN123/basic.ics", "only works on a home or office network"],
+    ["one-word host", "https://intranet/published/2/SECRETTOKEN123/basic.ics", "only works on a home or office network"],
+  ];
+  for (const [what, link, words] of REFUSED) {
+    it(`says why a link is refused (${what}), sending nothing to Skylight`, async () => {
+      await boot();
+      for (const path of ["/app/calendar-links/add/preview", "/app/calendar-links/add/commit"]) {
+        const fields: [string, string][] = path.endsWith("commit") ? [["once", await addTicket()], ["link", link]] : [["link", link]];
+        const r = await post(path, fields);
+        expect(r.status, `${path} ${r.text.slice(0, 300)}`).toBe(400);
+        expect(r.text).toContain(words);
+        expect(r.text).not.toContain("does not look like a calendar link");
+        noSecretIn(withoutCarriedLink(r.text), `the refused ${what} page outside the carried field`);
+      }
+      expect(fake.feedWrites).toEqual([]);
+      expect(fake.seen.filter((s) => s.path.includes("webcal"))).toEqual([]);
+      noSecretIn(logs.join("\n"), "the Worker's logs");
+    });
+  }
 
   it("when the calendar lands but the people do not, offers Pick who it is for, not a second add", async () => {
     await boot();

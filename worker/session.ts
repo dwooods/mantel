@@ -28,6 +28,8 @@ import { credentialStore, pendingStore, type StoredCredential } from "./stores";
 export interface SessionError {
   name: string;
   code: string;
+  /** For invalid_feed_address only (skylight-mcp 1.33.0 addressReason): why, as a plain name. Never any part of the link. */
+  reason?: string;
 }
 export type Result<T> = { ok: true; data: T } | { ok: false; error: SessionError };
 
@@ -434,6 +436,10 @@ function safeError(error: unknown): SessionError {
   const e = error as { name?: unknown; code?: unknown };
   const name = typeof e?.name === "string" && SAFE_CODE.test(e.name) ? e.name : "Error";
   const code = typeof e?.code === "string" && SAFE_CODE.test(e.code) ? e.code : "ERROR";
+  // The library names why a link was refused before anything was sent (1.33.0). Kept only for that code and only
+  // as a plain name; the library's message is still dropped, as for every error.
+  const reason = (e as { addressReason?: unknown }).addressReason;
+  if (code === "invalid_feed_address" && typeof reason === "string" && SAFE_CODE.test(reason)) return { name, code, reason };
   return { name, code };
 }
 
