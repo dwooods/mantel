@@ -72,7 +72,9 @@ const MESSAGES: Record<string, string> = {
   "invalid_feed_address:not_a_url": "That is not a web link. Copy the calendar's subscribe link and paste it here.",
   "invalid_feed_address:credentials": "That link has a user name or password in it, which Skylight cannot use. Look for the calendar's public subscribe link instead.",
   "invalid_feed_address:local_address": "That link only works on a home or office network, and Skylight reads calendars from its own servers. Use the calendar's public link.",
-  feed_rejected: "Skylight could not read that link as a calendar. Make sure it is the calendar's subscribe link (often ending in .ics).",
+  // One message for every refused add: Skylight answers a dead host and a page that is not a calendar the same way
+  // (422 "not a Calendar URL"), so Mantel cannot tell them apart (skylight-mcp captures, 2026-12-11).
+  feed_rejected: "Skylight could not read that link as a calendar. Check that it is the calendar's subscribe link (often ending in .ics) and that the link still works.",
   unknown_profile: "Skylight has no one by that name. Pick people from the list.",
   not_a_feed: "That calendar is not a subscription, so it can only be changed in the Skylight app.",
   not_found: "That calendar is no longer in Skylight.",

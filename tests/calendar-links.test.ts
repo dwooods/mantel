@@ -228,6 +228,8 @@ describe("adding a calendar", () => {
     const r = await subscribe([["link", LINK]]);
     expect(r.status).toBe(422);
     expect(r.text).toContain("Skylight could not read that link as a calendar.");
+    // A dead host and a page that is not a calendar get the same answer from Skylight, so one message covers both.
+    expect(r.text).toContain("and that the link still works.");
     // Skylight's own error text echoes the link; fails if any of it reaches the page.
     expect(r.text).not.toContain("not a Calendar URL");
     noSecretIn(withoutCarriedLink(r.text), "the error page outside the carried field");
