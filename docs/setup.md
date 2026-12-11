@@ -183,8 +183,8 @@ in your clone of the repo.
    sudo apt install -y nodejs
    /usr/bin/node --version
    ```
-   Node 20 is past its end of life, so a newer line (`setup_22.x`) is the better choice for a new build, but nobody has
-   run the wall on it yet. Don't use nvm for the services: it installs under your home folder, and the services run
+   Node 20 is past its end of life (April 2026). CI runs the tests on Node 22 and 24 (since 2026-12-11), and the wall
+   is moving to Node 24 LTS (`setup_24.x`); until that is done on the Pi, 24 is tested in CI only. Don't use nvm for the services: it installs under your home folder, and the services run
    `/usr/bin/node`. (Your computer still needs Node 22.12 or newer, for Wrangler.)
 2. **Other packages. Pi:**
    ```sh
