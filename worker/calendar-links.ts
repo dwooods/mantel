@@ -33,7 +33,7 @@ import type { Env } from "./env";
 import { isSignedOut } from "./errors";
 import { backendOf, readBody, sameOrigin } from "./events";
 import { escape, renderPage } from "./page-shell";
-import { sessionFor, type AddFeedOutcome, type AddFeedShown, type FeedShown, type ListedCalendar, type OnceKind, type Result } from "./session";
+import { sessionFor, type AddFeedOutcome, type AddFeedShown, type FeedShown, type ListedCalendar, type OnceKind, type Result, type SessionError } from "./session";
 
 const BASE = "/app/calendar-links";
 /** The list lives on Set up's Calendars tab (David's card, 2026-12-05: "Tabs"). */
@@ -63,6 +63,15 @@ function page(status: number, body: string, heading = "Subscribed calendars"): R
 
 const MESSAGES: Record<string, string> = {
   invalid_feed_address: "That does not look like a calendar link. Paste the whole link once; it starts with https:// or webcal://.",
+  // Why the library refused a link before sending it (skylight-mcp 1.33.0 addressReason). A reason not listed
+  // here shows the general line above, never the library's own message.
+  "invalid_feed_address:empty": "Paste the calendar link first.",
+  "invalid_feed_address:spaces": "That link has spaces in it. Copy the whole link again and paste it with no spaces or line breaks.",
+  "invalid_feed_address:scheme": "A calendar link starts with https:// or webcal://. Copy the calendar's subscribe link and paste it here.",
+  "invalid_feed_address:pasted_twice": "That looks like the link pasted twice. Clear the box and paste it once.",
+  "invalid_feed_address:not_a_url": "That is not a web link. Copy the calendar's subscribe link and paste it here.",
+  "invalid_feed_address:credentials": "That link has a user name or password in it, which Skylight cannot use. Look for the calendar's public subscribe link instead.",
+  "invalid_feed_address:local_address": "That link only works on a home or office network, and Skylight reads calendars from its own servers. Use the calendar's public link.",
   feed_rejected: "Skylight could not read that link as a calendar. Make sure it is the calendar's subscribe link (often ending in .ics).",
   unknown_profile: "Skylight has no one by that name. Pick people from the list.",
   not_a_feed: "That calendar is not a subscription, so it can only be changed in the Skylight app.",
@@ -95,7 +104,9 @@ const STATUS: Record<string, number> = {
   not_configured: 503,
   stale_page: 409,
 };
-const statusOf = (code: string): number => STATUS[code] ?? 503;
+const statusOf = (code: string): number => STATUS[code.split(":")[0]!] ?? 503;
+/** The message to show for an error: the refused link's reason when there is a line for it, else the code. */
+const errorKey = (e: SessionError): string => (e.code === "invalid_feed_address" && e.reason && MESSAGES[`${e.code}:${e.reason}`] ? `${e.code}:${e.reason}` : e.code);
 const errorBox = (code: string): string => `<p class="error">${escape(message(code))}</p>`;
 
 /** "https://calendar.example.com" reads as "calendar.example.com". */
@@ -238,7 +249,7 @@ async function addPreview(env: Env, user: string | null, form: URLSearchParams):
   const link = form.get("link") ?? "";
   const picked = pickedOf(form);
   const p = await run<AddFeedShown>(() => r.session.previewAddFeed(link, picked), false);
-  if (!p.ok) return page(statusOf(p.error.code), addForm((await peopleOf(r.session)) ?? [], link, picked, p.error.code));
+  if (!p.ok) return page(statusOf(p.error.code), addForm((await peopleOf(r.session)) ?? [], link, picked, errorKey(p.error)));
   const facts = `<div class="card"><dl><dt>From</dt><dd>${escape(site(p.data.host))}</dd><dt>For</dt><dd>${whose(p.data.people)}</dd></dl></div>`;
   const back = `<form method="post" action="${BASE}/add/edit"><input type="hidden" name="link" value="${escape(link)}">${hiddenPeople(picked)}<button type="submit" class="btn">Back</button></form>`;
   if (p.data.alreadySynced) {
@@ -270,7 +281,7 @@ async function addCommit(env: Env, user: string | null, form: URLSearchParams): 
     if (c.error.code === "stale_page") return page(409, `${errorBox("stale_page")}<div class="bar"><a class="btn main" href="${LIST}">View List</a></div>`);
     // After an unclear answer, never offer the same add again: the list is the place to look.
     if (c.error.code === "outcome_unknown" || c.error.code === "not_confirmed") return page(502, `${errorBox(c.error.code)}<div class="bar"><a class="btn main" href="${LIST}">View List</a></div>`);
-    return page(statusOf(c.error.code), addForm((await peopleOf(r.session)) ?? [], link, picked, c.error.code));
+    return page(statusOf(c.error.code), addForm((await peopleOf(r.session)) ?? [], link, picked, errorKey(c.error)));
   }
   const d = c.data;
   if (d.status === "people_not_linked") {

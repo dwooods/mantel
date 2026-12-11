@@ -584,7 +584,7 @@ two requests could both send the old refresh token and one would sign Mantel out
 - The object has no `fetch` handler and no method that returns a credential. Errors leave it as a name and a code only.
 - One object per household, keyed by frame id. With no valid `SKYLIGHT_FRAME_ID` the Worker cannot reach it at all.
 - Mantel needs its own Skylight sign-in. Never copy a credential from another app: the first one to refresh breaks the other.
-- Sign-in is `/app/setup/skylight`, behind Access: start a sign-in, sign in at Skylight, paste the address Skylight ends on into a password field (POST body only). It uses the library's `/setup` entry (skylight-mcp, pinned at exactly 1.32.0). Every POST needs a same-origin `Origin` header. Messages are fixed text; nothing pasted or received is echoed, and no response contains a token.
+- Sign-in is `/app/setup/skylight`, behind Access: start a sign-in, sign in at Skylight, paste the address Skylight ends on into a password field (POST body only). It uses the library's `/setup` entry (skylight-mcp, pinned at exactly 1.33.0). Every POST needs a same-origin `Origin` header. Messages are fixed text; nothing pasted or received is echoed, and no response contains a token.
 - Tests fake Skylight (Miniflare `outboundService`); no real token, frame id or network is used. `tests/fixtures/` is a
   test-only Worker and is never deployed.
 
@@ -620,7 +620,7 @@ that calendar is linked in Skylight.
 ### Writing to Skylight (`WRITE_BACKEND=skylight`)
 
 With `WRITE_BACKEND` set to `skylight`, a create goes to Skylight through the library's published write API
-(`@davidwoods/skylight-mcp`, pinned at exactly 1.32.0) instead of Google. Skylight has no official API and its terms
+(`@davidwoods/skylight-mcp`, pinned at exactly 1.33.0) instead of Google. Skylight has no official API and its terms
 restrict automated access, so this is an accepted risk, not a supported feature. The Google path stays in the code as the
 fallback: set the variable back to `google` (or remove it) and redeploy.
 
@@ -763,7 +763,10 @@ Worker converts them in the household timezone. Every POST needs an `Origin` equ
 - `/app/calendar-links`: subscribed calendars ("subscribe" wording, David 2026-12-05), added from a link (a school, team or holiday calendar), on Skylight through
   skylight-mcp's feed calls (1.30.0 and later), so they show on the wall and in Skylight. No script, so the Subscribe
   and Unsubscribe pages each carry a one-use ticket from the Durable Object: a double tap writes once, and both taps
-  get the first answer (a ticket holds no link and lapses after 30 minutes; an out-of-date page sends nothing). One list of every calendar,
+  get the first answer (a ticket holds no link and lapses after 30 minutes; an out-of-date page sends nothing).
+  A link the library refuses before sending (1.33.0 `addressReason`: spaces, pasted twice, a user name or password in
+  it, a home-network address such as localhost, `.local`, a one-word name or a private IP) gets its own plain words;
+  a reason Mantel has no words for gets the general line, never the library's message. One list of every calendar,
   one line each: link calendars first (name, site (host only), whose it is), each opening its own page with Who is
   it for and Unsubscribe; Google calendars after, read-only ("change it in the Skylight app"), since the library does not
   yet change people on an account calendar. Below it, Subscribe to a calendar: paste the link into a hidden (password-type,
