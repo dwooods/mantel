@@ -761,7 +761,9 @@ Worker converts them in the household timezone. Every POST needs an `Origin` equ
   `node scripts/make-worker-font.mjs`; a test fails if the two differ.
 - `/app/add/find` and `POST /app/places`: address search for Where (below).
 - `/app/calendar-links`: subscribed calendars ("subscribe" wording, David 2026-12-05), added from a link (a school, team or holiday calendar), on Skylight through
-  skylight-mcp 1.31.0's feed calls, so they show on the wall and in Skylight. No script. One list of every calendar,
+  skylight-mcp's feed calls (1.30.0 and later), so they show on the wall and in Skylight. No script, so the Subscribe
+  and Unsubscribe pages each carry a one-use ticket from the Durable Object: a double tap writes once, and both taps
+  get the first answer (a ticket holds no link and lapses after 30 minutes; an out-of-date page sends nothing). One list of every calendar,
   one line each: link calendars first (name, site (host only), whose it is), each opening its own page with Who is
   it for and Unsubscribe; Google calendars after, read-only ("change it in the Skylight app"), since the library does not
   yet change people on an account calendar. Below it, Subscribe to a calendar: paste the link into a hidden (password-type,
