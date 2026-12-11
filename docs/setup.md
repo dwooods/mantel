@@ -175,16 +175,16 @@ in your clone of the repo.
 
 ### 7.2 Packages, users and folders
 
-1. **Node.js on the Pi.** Our Pi runs Node 20 (20.20.2) from [NodeSource](https://github.com/nodesource/distributions),
+1. **Node.js on the Pi.** Our Pi runs Node 24 LTS (24.24.0, since 2026-12-11) from [NodeSource](https://github.com/nodesource/distributions),
    installed system-wide so the services find it at `/usr/bin/node`. **Pi:**
    ```sh
-   curl -fsSL https://deb.nodesource.com/setup_20.x -o nodesource_setup.sh
+   curl -fsSL https://deb.nodesource.com/setup_24.x -o nodesource_setup.sh
    sudo bash nodesource_setup.sh
    sudo apt install -y nodejs
    /usr/bin/node --version
    ```
-   Node 20 is past its end of life (April 2026). CI runs the tests on Node 22 and 24 (since 2026-12-11), and the wall
-   is moving to Node 24 LTS (`setup_24.x`); until that is done on the Pi, 24 is tested in CI only. Don't use nvm for the services: it installs under your home folder, and the services run
+   CI runs the tests on Node 22 and 24. Node 20 is past its end of life (April 2026); don't use it. NodeSource is not
+   on unattended-upgrades' list, so Node updates come only when you run `sudo apt upgrade`. Don't use nvm for the services: it installs under your home folder, and the services run
    `/usr/bin/node`. (Your computer still needs Node 22.12 or newer, for Wrangler.)
 2. **Other packages. Pi:**
    ```sh
