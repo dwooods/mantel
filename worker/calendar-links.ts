@@ -24,13 +24,16 @@
  *   written into an error. A calendar is shown by its name and host.
  * - Every POST must carry this Worker's own Origin. Bodies are capped.
  * - A calendar is named by the id the list returned, held only while its page is open.
+ * - Subscribe and Unsubscribe each carry a one-use ticket from the session (2026-12-11). The pages run no script,
+ *   so a double tap sends the commit twice; the second waits for the first and shows the same answer, and writes
+ *   nothing (the live run on 2026-12-04 showed "already on the wall" after a double tap that had in fact added it).
  * - Names of calendars and people are family text: escaped on output.
  */
 import type { Env } from "./env";
 import { isSignedOut } from "./errors";
 import { backendOf, readBody, sameOrigin } from "./events";
 import { escape, renderPage } from "./page-shell";
-import { sessionFor, type AddFeedOutcome, type AddFeedShown, type FeedShown, type ListedCalendar, type Result } from "./session";
+import { sessionFor, type AddFeedOutcome, type AddFeedShown, type FeedShown, type ListedCalendar, type OnceKind, type Result } from "./session";
 
 const BASE = "/app/calendar-links";
 /** The list lives on Set up's Calendars tab (David's card, 2026-12-05: "Tabs"). */
@@ -76,6 +79,7 @@ const MESSAGES: Record<string, string> = {
   read_failed: "Mantel could not read the calendars from Skylight. Try again in a minute.",
   bad_origin: "Request refused. Open this page again and retry.",
   too_large: "That is too much text.",
+  stale_page: "This page is out of date, so nothing was sent. Check the list, then try again from there.",
 };
 const message = (code: string): string => MESSAGES[code] ?? "Mantel could not reach the family calendar. Try again in a minute.";
 const STATUS: Record<string, number> = {
@@ -89,6 +93,7 @@ const STATUS: Record<string, number> = {
   rate_limited: 429,
   person_required: 403,
   not_configured: 503,
+  stale_page: 409,
 };
 const statusOf = (code: string): number => STATUS[code] ?? 503;
 const errorBox = (code: string): string => `<p class="error">${escape(message(code))}</p>`;
@@ -118,9 +123,20 @@ async function run<T>(call: () => Promise<Result<T>>, commit: boolean): Promise<
   }
 }
 
-function audit(action: string, outcome: string, user: string | null): void {
-  console.log(JSON.stringify({ mantel: "calendar-link-write", action, outcome, user }));
+function audit(action: string, outcome: string, user: string | null, repeat = false): void {
+  console.log(JSON.stringify({ mantel: "calendar-link-write", action, outcome, user, ...(repeat ? { repeat: true } : {}) }));
 }
+
+/** A one-use ticket for a commit page, as a hidden field, or null when the session could not give one. */
+async function ticketField(session: Session, kind: OnceKind): Promise<string | null> {
+  try {
+    const ticket = await session.issueOnce(kind);
+    return `<input type="hidden" name="once" value="${escape(ticket)}">`;
+  } catch {
+    return null;
+  }
+}
+const isRepeat = (r: unknown): boolean => (r as { repeat?: unknown }).repeat === true;
 
 async function peopleOf(session: Session): Promise<string[] | null> {
   const r = await run(() => session.profiles(), false);
@@ -233,10 +249,12 @@ async function addPreview(env: Env, user: string | null, form: URLSearchParams):
     const main = ex && FEED_ID.test(ex.id) ? `<a class="btn main" href="${BASE}/people?id=${encodeURIComponent(ex.id)}">Change People</a>` : `<a class="btn main" href="${LIST}">View List</a>`;
     return page(200, `<p class="done">You are already subscribed to that calendar.</p>${there}<p class="note">Nothing will change.</p><div class="bar">${main}</div>${back}`, "Already subscribed");
   }
+  const once = await ticketField(r.session, "feed-add");
+  if (once === null) return page(503, `${errorBox("SKYLIGHT_UNAVAILABLE")}${back}`);
   return page(
     200,
     `${facts}<p class="note">Skylight will read the calendar and name it. Its events show on the wall and in Skylight.</p>` +
-      `<form method="post" action="${BASE}/add/commit"><input type="hidden" name="link" value="${escape(link)}">${hiddenPeople(picked)}<div class="bar"><button type="submit" class="btn main">Subscribe</button></div></form>${back}`,
+      `<form method="post" action="${BASE}/add/commit">${once}<input type="hidden" name="link" value="${escape(link)}">${hiddenPeople(picked)}<div class="bar"><button type="submit" class="btn main">Subscribe</button></div></form>${back}`,
     "Subscribe to this calendar?",
   );
 }
@@ -246,9 +264,10 @@ async function addCommit(env: Env, user: string | null, form: URLSearchParams): 
   if ("code" in r) return page(statusOf(r.code), errorBox(r.code));
   const link = form.get("link") ?? "";
   const picked = pickedOf(form);
-  const c = await run<AddFeedOutcome>(() => r.session.addFeed(link, picked), true);
-  audit("add", c.ok ? c.data.status : c.error.code, user);
+  const c = await run<AddFeedOutcome>(() => r.session.addFeedOnce(form.get("once"), link, picked), true);
+  audit("add", c.ok ? c.data.status : c.error.code, user, isRepeat(c));
   if (!c.ok) {
+    if (c.error.code === "stale_page") return page(409, `${errorBox("stale_page")}<div class="bar"><a class="btn main" href="${LIST}">View List</a></div>`);
     // After an unclear answer, never offer the same add again: the list is the place to look.
     if (c.error.code === "outcome_unknown" || c.error.code === "not_confirmed") return page(502, `${errorBox(c.error.code)}<div class="bar"><a class="btn main" href="${LIST}">View List</a></div>`);
     return page(statusOf(c.error.code), addForm((await peopleOf(r.session)) ?? [], link, picked, c.error.code));
@@ -343,11 +362,13 @@ async function removeStart(env: Env, user: string | null, id: string | null): Pr
   if (id === null) return page(404, errorBox("not_found"));
   const p = await run(() => r.session.previewRemoveFeed(id), false);
   if (!p.ok) return page(statusOf(p.error.code), `${errorBox(p.error.code)}<a class="btn" href="${LIST}">Back</a>`);
+  const once = await ticketField(r.session, "feed-remove");
+  if (once === null) return page(503, `${errorBox("SKYLIGHT_UNAVAILABLE")}<a class="btn" href="${LIST}">Back</a>`);
   return page(
     200,
     `<div class="card"><h2>${escape(p.data.name)}</h2><dl><dt>From</dt><dd>${escape(site(p.data.host))}</dd><dt>For</dt><dd>${whose(p.data.people)}</dd></dl></div>` +
       `<p>Its events leave the wall and Skylight. To get them back, subscribe again.</p>` +
-      `<form method="post" action="${BASE}/remove/commit"><input type="hidden" name="id" value="${escape(id)}"><div class="bar"><button type="submit" class="btn main danger">Unsubscribe</button></div></form><a class="btn" href="${LIST}">Back</a>`,
+      `<form method="post" action="${BASE}/remove/commit">${once}<input type="hidden" name="id" value="${escape(id)}"><div class="bar"><button type="submit" class="btn main danger">Unsubscribe</button></div></form><a class="btn" href="${LIST}">Back</a>`,
     "Unsubscribe from this calendar?",
   );
 }
@@ -357,8 +378,8 @@ async function removeCommit(env: Env, user: string | null, form: URLSearchParams
   if ("code" in r) return page(statusOf(r.code), errorBox(r.code));
   const id = idOf(form.get("id"));
   if (id === null) return page(404, errorBox("not_found"));
-  const c = await run(() => r.session.removeFeed(id), true);
-  audit("remove", c.ok ? "ok" : c.error.code, user);
+  const c = await run(() => r.session.removeFeedOnce(form.get("once"), id), true);
+  audit("remove", c.ok ? "ok" : c.error.code, user, isRepeat(c));
   if (!c.ok) return page(statusOf(c.error.code), `${errorBox(c.error.code)}<div class="bar"><a class="btn main" href="${LIST}">View List</a></div>`);
   return page(200, `<p>Its events are gone from the wall.</p><div class="bar"><a class="btn main" href="${LIST}">Done</a></div>`, "Unsubscribed");
 }

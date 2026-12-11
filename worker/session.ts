@@ -51,6 +51,24 @@ const PLACES_NEAR_KEY = "places-near";
 /** When the display last called the Worker (epoch ms). A time only: nothing about the request is kept. */
 const WALL_SEEN_KEY = "wall-seen";
 const WALL_HEALTH_KEY = "wall-health";
+/**
+ * One-use tickets for commit pages that run no script (calendar links, 2026-12-11). The preview page carries a
+ * ticket; the first commit with it runs, a second one (a double tap, a slow page tapped again) waits for the first
+ * and gets the same answer instead of writing again. Kept for ONCE_TTL_MS. A ticket holds the kind, the time and
+ * the outcome only: never the link.
+ */
+const ONCE_PREFIX = "once:";
+const ONCE_TTL_MS = 30 * 60_000;
+const ONCE_TICKET = /^[0-9a-f]{32}$/;
+const ONCE_KINDS = new Set(["feed-add", "feed-remove"]);
+export type OnceKind = "feed-add" | "feed-remove";
+/** A commit's result; repeat is true when this was a second commit with the same ticket and nothing was written for it. */
+export type Once<T> = Result<T> & { repeat?: true };
+interface OnceTicket {
+  kind: OnceKind;
+  at: number;
+  result?: Result<unknown>;
+}
 const MAX_PEOPLE = 10;
 /** The fields an edit may carry besides people. Notes and labels are not offered. */
 const EDITABLE = new Set(["title", "start", "end", "allDay", "location"]);
@@ -455,6 +473,8 @@ export class SkylightSession extends DurableObject<Env> {
   #client: Skylight | null = null;
   /** Commits wait for the one before, so each one's duplicate check sees the last one's event. */
   #writes: Promise<unknown> = Promise.resolve();
+  /** Commits running under a one-use ticket, so a second commit with the same ticket waits for the first. */
+  #running = new Map<string, Promise<Result<unknown>>>();
 
   /** Runs one library write call, and logs it when the write trace is on (see traceLine). */
   async #trace<T>(op: string, args: unknown, run: () => Promise<T>): Promise<T> {
@@ -972,6 +992,53 @@ export class SkylightSession extends DurableObject<Env> {
         throw error;
       }
     });
+  }
+
+  /** addFeed under a one-use ticket from issueOnce("feed-add"): a second commit of the same page adds nothing. */
+  addFeedOnce(ticket: unknown, address: unknown, people: unknown): Promise<Once<AddFeedOutcome>> {
+    return this.#once("feed-add", ticket, () => this.addFeed(address, people));
+  }
+
+  /** removeFeed under a one-use ticket from issueOnce("feed-remove"). */
+  removeFeedOnce(ticket: unknown, id: unknown): Promise<Once<{ removed: true }>> {
+    return this.#once("feed-remove", ticket, () => this.removeFeed(id));
+  }
+
+  /** A new one-use ticket for a commit page of this kind. Clears tickets past their time. */
+  issueOnce(kind: unknown, now = Date.now()): string {
+    if (typeof kind !== "string" || !ONCE_KINDS.has(kind)) throw refused("bad_input");
+    for (const [key, t] of this.ctx.storage.kv.list<OnceTicket>({ prefix: ONCE_PREFIX })) {
+      if (typeof t?.at !== "number" || now - t.at > ONCE_TTL_MS) this.ctx.storage.kv.delete(key);
+    }
+    const ticket = [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join("");
+    this.ctx.storage.kv.put(ONCE_PREFIX + ticket, { kind: kind as OnceKind, at: now } satisfies OnceTicket);
+    return ticket;
+  }
+
+  /**
+   * Runs a commit once per ticket. A ticket that is unknown, of another kind or past its time is refused
+   * (stale_page) and nothing runs. The first commit runs; one arriving while it runs waits for it; one arriving after
+   * gets the stored outcome. Both later ones are marked repeat. Lookup and claim happen with no await between them,
+   * so two commits can never both run.
+   */
+  async #once<T>(kind: OnceKind, ticket: unknown, run: () => Promise<Result<T>>): Promise<Once<T>> {
+    const stale: Once<T> = { ok: false, error: { name: "MantelWriteError", code: "stale_page" } };
+    if (typeof ticket !== "string" || !ONCE_TICKET.test(ticket)) return stale;
+    const running = this.#running.get(ticket);
+    if (running) return { ...((await running) as Result<T>), repeat: true };
+    const key = ONCE_PREFIX + ticket;
+    const held = this.ctx.storage.kv.get<OnceTicket>(key);
+    if (!held || held.kind !== kind || typeof held.at !== "number" || Date.now() - held.at > ONCE_TTL_MS) return stale;
+    if (held.result) return { ...(held.result as Result<T>), repeat: true };
+    const p = run();
+    this.#running.set(ticket, p);
+    try {
+      const result = await p;
+      this.ctx.storage.kv.put(key, { ...held, result } satisfies OnceTicket);
+      return result;
+    } finally {
+      this.#running.delete(ticket);
+    }
   }
 
   /** Changes nothing. Which calendar would stop showing. Account calendars are refused (not_a_feed). */

@@ -217,6 +217,8 @@ export class FakeSkylight {
   feedReject = false;
   /** When true, a change of people answers 200 but does not stick, so the library's read-back fails. */
   feedLinksIgnored = false;
+  /** How long an add or a remove takes to answer, so two commits can overlap (Skylight reads the feed during an add). */
+  feedDelayMs = 0;
   #nextFeedId = 60;
 
   #sources(): Record<string, any>[] {
@@ -231,6 +233,7 @@ export class FakeSkylight {
   async #feedAdd(request: Request): Promise<MfResponse> {
     const body = await request.text();
     this.feedWrites.push({ method: "POST", path: "webcal_accounts", body });
+    if (this.feedDelayMs > 0) await new Promise((r) => setTimeout(r, this.feedDelayMs));
     const url = String((JSON.parse(body) as { sync_url?: unknown }).sync_url ?? "");
     if (this.feedReject) return MfResponse.json({ errors: [`That URL is not a Calendar URL: ${url}`] }, { status: 422 });
     if (this.#sources().some((c) => c.attributes.source_id === url)) return MfResponse.json({ errors: ["That URL is already synced to your Calendar"] }, { status: 422 });
@@ -251,8 +254,9 @@ export class FakeSkylight {
     return MfResponse.json({ data: cal });
   }
 
-  #feedRemove(id: string): MfResponse {
+  async #feedRemove(id: string): Promise<MfResponse> {
     this.feedWrites.push({ method: "DELETE", path: `source_calendars/${id}`, body: "" });
+    if (this.feedDelayMs > 0) await new Promise((r) => setTimeout(r, this.feedDelayMs));
     const list = this.#sources();
     const at = list.findIndex((c) => String(c.id) === id);
     if (at === -1) return MfResponse.json({ errors: ["not found"] }, { status: 404 });

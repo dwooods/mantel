@@ -81,6 +81,25 @@ async function post(path: string, fields: [string, string][], opts: { display?: 
   return { status: res.status, text: await res.text(), headers: res.headers };
 }
 
+/** The one-use ticket a preview or remove page carries for its commit (2026-12-11). */
+function ticketOf(html: string): string {
+  const m = /<input type="hidden" name="once" value="([0-9a-f]{32})">/.exec(html);
+  if (!m) throw new Error(`no ticket on the page: ${html.slice(0, 400)}`);
+  return m[1]!;
+}
+/** A ticket from a preview of a link that is not there yet (tickets are not tied to one link). */
+async function addTicket(fields: [string, string][] = [["link", "https://other.example.org/cal.ics"]]): Promise<string> {
+  return ticketOf((await post("/app/calendar-links/add/preview", fields)).text);
+}
+/** Preview, then commit with the preview's ticket, as the page does. */
+async function subscribe(fields: [string, string][]) {
+  const once = await addTicket(fields);
+  return post("/app/calendar-links/add/commit", [["once", once], ...fields]);
+}
+async function removeTicket(id: string): Promise<string> {
+  return ticketOf((await get(`/app/calendar-links/remove?id=${id}`)).text);
+}
+
 /** The page's text with the form's carried link values taken out: what remains must not hold the link. */
 function withoutCarriedLink(html: string): string {
   return html.replace(/<input type="(?:hidden|password)" name="link" value="[^"]*"/g, "<carried>");
@@ -162,7 +181,7 @@ describe("adding a calendar", () => {
     expect(fake.feedWrites).toEqual([]);
     noSecretIn(withoutCarriedLink(preview.text), "the preview page outside the carried field");
 
-    const done = await post("/app/calendar-links/add/commit", [["link", LINK], ["people", "Parent One"]]);
+    const done = await post("/app/calendar-links/add/commit", [["once", ticketOf(preview.text)], ["link", LINK], ["people", "Parent One"]]);
     expect(done.status, done.text).toBe(200);
     expect(done.text).toContain("Subscribed to Spring league.");
     expect(done.text).toContain("Parent One");
@@ -180,7 +199,7 @@ describe("adding a calendar", () => {
 
   it("treats the webcal form of a calendar already there as the same one: says so and adds nothing", async () => {
     await boot();
-    await post("/app/calendar-links/add/commit", [["link", LINK]]);
+    await subscribe([["link", LINK]]);
     fake.feedWrites = [];
     const webcal = LINK.replace("https://", "webcal://");
     const preview = await post("/app/calendar-links/add/preview", [["link", webcal]]);
@@ -191,7 +210,7 @@ describe("adding a calendar", () => {
     noSecretIn(withoutCarriedLink(preview.text), "the already-there preview outside the carried field");
     // Fails if the already-there preview still offers Add it.
     expect(preview.text).not.toContain("Add it");
-    const commit = await post("/app/calendar-links/add/commit", [["link", webcal]]);
+    const commit = await post("/app/calendar-links/add/commit", [["once", await addTicket()], ["link", webcal]]);
     expect(commit.text).toContain("was already subscribed");
     expect(fake.feedWrites.filter((w) => w.path === "webcal_accounts")).toEqual([]);
     // Back returns to the list with the form as it was (David, 2026-12-04: Back showed the form alone).
@@ -206,7 +225,7 @@ describe("adding a calendar", () => {
   it("refuses a link Skylight cannot read, says so plainly, and never repeats the link outside the field", async () => {
     await boot();
     fake.feedReject = true;
-    const r = await post("/app/calendar-links/add/commit", [["link", LINK]]);
+    const r = await subscribe([["link", LINK]]);
     expect(r.status).toBe(422);
     expect(r.text).toContain("Skylight could not read that link as a calendar.");
     // Skylight's own error text echoes the link; fails if any of it reaches the page.
@@ -235,7 +254,7 @@ describe("adding a calendar", () => {
   it("when the calendar lands but the people do not, offers Pick who it is for, not a second add", async () => {
     await boot();
     fake.feedLinksIgnored = true;
-    const r = await post("/app/calendar-links/add/commit", [["link", LINK], ["people", "Parent One"]]);
+    const r = await subscribe([["link", LINK], ["people", "Parent One"]]);
     expect(r.text, r.text).toContain("Subscribed, but who it is for did not save.");
     expect(r.text).toMatch(/href="\/app\/calendar-links\/people\?id=\d+"/);
     expect(r.text).not.toContain("/add/commit");
@@ -244,10 +263,62 @@ describe("adding a calendar", () => {
   });
 });
 
+describe("a double tap (2026-12-11)", () => {
+  // The pages run no script, so nothing stops a second tap; on 2026-12-04 the live add said "already on the wall"
+  // after a double tap that had in fact added the calendar. Skylight reads the feed during an add, so it is slow.
+  it("sends one add when Subscribe is tapped twice while the first is still running, and both pages say Subscribed", async () => {
+    await boot();
+    fake.feedDelayMs = 300;
+    const once = await addTicket([["link", LINK]]);
+    const fields: [string, string][] = [["once", once], ["link", LINK]];
+    const [a, b] = await Promise.all([post("/app/calendar-links/add/commit", fields), post("/app/calendar-links/add/commit", fields)]);
+    expect(fake.feedWrites.filter((w) => w.path === "webcal_accounts")).toHaveLength(1);
+    for (const r of [a, b]) {
+      expect(r.status, r.text).toBe(200);
+      expect(r.text).toContain("Subscribed to Spring league.");
+      expect(r.text).not.toContain("already subscribed");
+    }
+    const lines = logs.filter((l) => l.includes("calendar-link-write"));
+    expect(lines).toHaveLength(2);
+    expect(lines.filter((l) => l.includes('"repeat":true'))).toHaveLength(1);
+    onlyInAddBody();
+  });
+
+  it("answers a later resend of the same page with the first answer, writing nothing", async () => {
+    await boot();
+    const once = await addTicket([["link", LINK]]);
+    await post("/app/calendar-links/add/commit", [["once", once], ["link", LINK]]);
+    fake.feedWrites = [];
+    const again = await post("/app/calendar-links/add/commit", [["once", once], ["link", LINK]]);
+    expect(again.text).toContain("Subscribed to Spring league.");
+    expect(fake.feedWrites).toEqual([]);
+  });
+
+  it("refuses a commit with no ticket, a made-up one, or one for another kind of page, sending nothing", async () => {
+    await boot();
+    for (const once of [null, "0".repeat(32), "not-a-ticket", await removeTicket("22")]) {
+      const r = await post("/app/calendar-links/add/commit", [...(once ? ([["once", once]] as [string, string][]) : []), ["link", LINK]]);
+      expect(r.status, String(once)).toBe(409);
+      expect(r.text).toContain("This page is out of date, so nothing was sent.");
+      noSecretIn(r.text, "the out-of-date page");
+    }
+    expect(fake.feedWrites).toEqual([]);
+  });
+
+  it("sends one remove when Unsubscribe is tapped twice, and both pages say Unsubscribed", async () => {
+    await boot();
+    fake.feedDelayMs = 300;
+    const fields: [string, string][] = [["once", await removeTicket("22")], ["id", "22"]];
+    const [a, b] = await Promise.all([post("/app/calendar-links/remove/commit", fields), post("/app/calendar-links/remove/commit", fields)]);
+    expect(fake.feedWrites).toEqual([{ method: "DELETE", path: "source_calendars/22", body: "" }]);
+    for (const r of [a, b]) expect(r.text, r.text).toContain("<h1>Unsubscribed</h1>");
+  });
+});
+
 describe("changing whose a calendar is", () => {
   it("previews, then saves, and a no-change preview offers nothing to save", async () => {
     await boot();
-    await post("/app/calendar-links/add/commit", [["link", LINK]]);
+    await subscribe([["link", LINK]]);
     fake.feedWrites = [];
     const same = await post("/app/calendar-links/people/preview", [["id", "60"]]);
     expect(same.status).toBe(400);
@@ -275,7 +346,7 @@ describe("removing a calendar", () => {
     expect(ask.text.indexOf(">Unsubscribe</button>")).toBeLessThan(ask.text.lastIndexOf(">Back</a>"));
     expect(ask.text).toContain("Team schedule");
     expect(fake.feedWrites).toEqual([]);
-    const done = await post("/app/calendar-links/remove/commit", [["id", "22"]]);
+    const done = await post("/app/calendar-links/remove/commit", [["once", ticketOf(ask.text)], ["id", "22"]]);
     expect(done.text).toContain("<h1>Unsubscribed</h1>");
     // Said once, in the heading (David, 2026-12-04: "Removed" then "Removed.").
     expect(done.text).not.toContain("Unsubscribed.");
@@ -285,7 +356,8 @@ describe("removing a calendar", () => {
 
   it("refuses an account calendar and writes nothing", async () => {
     await boot();
-    const r = await post("/app/calendar-links/remove/commit", [["id", "21"]]);
+    // A ticket from another calendar's page: the session still refuses the account calendar itself.
+    const r = await post("/app/calendar-links/remove/commit", [["once", await removeTicket("22")], ["id", "21"]]);
     expect(r.status).toBe(409);
     expect(r.text).toContain("can only be changed in the Skylight app");
     expect(fake.feedWrites).toEqual([]);
