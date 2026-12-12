@@ -1,0 +1,13 @@
+Today in history: on-this-day.json
+
+The lines in on-this-day.json come from English Wikipedia's "Selected anniversaries" pages
+(Wikipedia:Selected_anniversaries/January_1 to /December_31, the "On this day" section of the Main Page),
+fetched 2026-12-12. Text by Wikipedia contributors, licensed under the Creative Commons
+Attribution-ShareAlike 4.0 International licence: https://creativecommons.org/licenses/by-sa/4.0/
+Page histories list the authors: https://en.wikipedia.org/wiki/Wikipedia:Selected_anniversaries
+
+Changes: filtered to family-friendly lines (no wars, violence, disasters, deaths, crime, religion or party
+politics), at most three per day; picture notes such as "(pictured)" removed. The text is otherwise unchanged.
+
+This file and on-this-day.json are shared under CC BY-SA 4.0. The licence covers only these two files, not
+the rest of Mantel, which is under the MIT licence (see LICENSE).

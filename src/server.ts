@@ -46,6 +46,10 @@ const STATIC: Record<string, { file: string; mime: string }> = {
   // The texts' sticky notes (David, 2026-12-04): Caveat, SIL Open Font Licence.
   "/fonts/caveat-latin-600-normal.woff2": { file: "fonts/caveat-latin-600-normal.woff2", mime: "font/woff2" },
   "/fonts/OFL-caveat.txt": { file: "fonts/OFL-caveat.txt", mime: "text/plain; charset=utf-8" },
+  // Today in history on the screensaver (David, 2026-12-12): Wikipedia's "On this day", CC BY-SA 4.0, filtered
+  // to family-friendly lines. Bundled, so nothing is read from the internet for it.
+  "/history/on-this-day.json": { file: "history/on-this-day.json", mime: "application/json; charset=utf-8" },
+  "/history/NOTICE.txt": { file: "history/NOTICE.txt", mime: "text/plain; charset=utf-8" },
 };
 
 /**

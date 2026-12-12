@@ -78,6 +78,8 @@ export interface Settings {
   doorbellSound: boolean;
   /** An alarm from the wall's speakers when a kitchen timer ends (David, 2026-12-07: "sound alarm"). */
   timerSound: boolean;
+  /** Today in history: a line from this day in history on the screensaver (David, 2026-12-12). */
+  history: boolean;
 }
 
 export interface Sections {
@@ -119,6 +121,7 @@ export const DEFAULTS: Settings = Object.freeze({
   doorbell: true,
   doorbellSound: true,
   timerSound: true,
+  history: true,
 }) as Settings;
 
 type Check = (value: unknown) => boolean;
@@ -215,6 +218,7 @@ const SCHEMA: Record<string, Check | Record<string, Check>> = {
   doorbell: bool,
   doorbellSound: bool,
   timerSound: bool,
+  history: bool,
 };
 
 const own = (o: object, k: string): boolean => Object.prototype.hasOwnProperty.call(o, k);
