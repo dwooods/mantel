@@ -52,7 +52,7 @@ if not (float(sys.argv[3]) <= v <= float(sys.argv[4])): raise SystemExit(1)' "$@
 graph() {
   pw-dump 2>/dev/null | python3 -I -c 'import json, sys
 name = sys.argv[1]
-objs = json.load(sys.stdin)
+objs = json.loads(sys.stdin.read() or "[]")
 nodes = {}
 for o in objs:
     p = ((o.get("info") or {}).get("props") or {})
@@ -94,6 +94,10 @@ drop_old() {
 }
 
 cmd="${1:-status}"
+# It only works where PipeWire runs: on the Pi, not on the Mac it is copied from (2026-12-12, run on the Mac by
+# mistake, it printed a Python traceback and "output volume: unknown").
+command -v pw-dump >/dev/null 2>&1 && command -v wpctl >/dev/null 2>&1 \
+  || die "no PipeWire here; run it on the Pi: scp deploy/pi/mantel-loudness.sh pi:/tmp/ && ssh pi 'bash /tmp/mantel-loudness.sh ${1:-status}'"
 case "$cmd" in
   on)
     num THRESHOLD_DB "$THRESHOLD_DB" -30 0
