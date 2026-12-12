@@ -1,0 +1,27 @@
+# The CPU log (deploy/pi/mantel-cpu-log.sh; docs/runbook.md, "Is the Pi busy? The CPU log"). Only reads /proc and
+# /sys and appends to /var/log/mantel-cpu/cpu.log; it changes nothing else. Settings below are the defaults; override
+# them in /etc/mantel-cpu-log.env (CL_INTERVAL, CL_TOP, CL_MAX_BYTES, CL_KEEP), not here.
+[Unit]
+Description=Mantel CPU log (one line of CPU, load, temperature and busiest processes every 30 s)
+
+[Service]
+Type=simple
+Environment=CL_INTERVAL=30
+Environment=CL_TOP=5
+EnvironmentFile=-/etc/mantel-cpu-log.env
+ExecStart=/usr/local/sbin/mantel-cpu-log
+Restart=on-failure
+RestartSec=30
+# Its own throwaway user; the video group lets vcgencmd read the throttle flags.
+DynamicUser=yes
+SupplementaryGroups=video
+LogsDirectory=mantel-cpu
+# Lowest priority, so the log never competes with the wall.
+Nice=19
+IOSchedulingClass=idle
+PrivateNetwork=yes
+ProtectHome=yes
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target
