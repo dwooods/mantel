@@ -102,7 +102,7 @@ async function removeTicket(id: string): Promise<string> {
 
 /** The page's text with the form's carried link values taken out: what remains must not hold the link. */
 function withoutCarriedLink(html: string): string {
-  return html.replace(/<input type="(?:hidden|password)" name="link" value="[^"]*"/g, "<carried>");
+  return html.replace(/<input type="(?:hidden|text" inputmode="url)" name="link" value="[^"]*"/g, "<carried>");
 }
 function noSecretIn(text: string, where: string): void {
   for (const part of SECRET_PARTS) expect(text, where).not.toContain(part);
@@ -147,7 +147,9 @@ describe("the list page", () => {
     expect(tab.indexOf("Team schedule")).toBeLessThan(tab.indexOf("Mantel example calendar"));
     // Fails if the stored feed address (scheme and path) is shown instead of the host.
     expect(r.text).not.toContain("webcal://example.com/feed");
-    expect(r.text).toContain('type="password" name="link"');
+    // Shown as typed (David's card, 2026-12-12), with autofill, autocorrect and password managers kept out.
+    expect(r.text).toMatch(/<input type="text" inputmode="url" name="link" value="" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore data-bwignore required>/);
+    expect(r.text).not.toContain('type="password" name="link"');
     expect(r.text).toContain('autocomplete="off"');
   });
 

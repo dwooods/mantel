@@ -18,7 +18,8 @@
  * - Only a signed-in person (not the display's service token). Everyone on the Family list may do everything
  *   (David, 2026-12-03).
  * - Skylight only: WRITE_BACKEND must be "skylight", as for meals. Anything else refuses.
- * - The link is a secret. It comes in only in a POST body, from a password-type field with autofill off; it is
+ * - The link is a secret. It comes in only in a POST body, from a text field shown as typed (David, 2026-12-12) with
+ *   autofill, autocorrect and password managers off; it is
  *   carried from the preview to the commit in the page itself (a hidden field in a no-store page) and never in an
  *   address, never stored, never logged (the audit line has the action, the outcome and the writer only), never
  *   written into an error. A calendar is shown by its name and host.
@@ -164,8 +165,11 @@ function chips(all: string[], picked: string[]): string {
 
 const linkField = (value: string): string =>
   `<label class="field"><span class="field-label">Calendar link</span>` +
-  `<input type="password" name="link" value="${escape(value)}" autocomplete="off" autocapitalize="off" spellcheck="false" required></label>` +
-  `<p class="note">Paste the calendar's subscribe link (https:// or webcal://). It works like a password, so it stays hidden and is only sent to Skylight.</p>`;
+  // Shown as typed (David's card, 2026-12-12: "Show it as plain text"), so a bad paste can be seen and fixed, and
+  // password managers stop offering to save it. Still never stored, logged or shown after the preview; no autofill
+  // history, autocorrect or password-manager capture.
+  `<input type="text" inputmode="url" name="link" value="${escape(value)}" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore data-bwignore required></label>` +
+  `<p class="note">Paste the calendar's subscribe link (https:// or webcal://). Anyone with it can see that calendar, so Mantel only sends it to Skylight and never keeps it.</p>`;
 
 /**
  * Where each service keeps its subscribe link (David, 2026-12-04, after Skylight's own "Sync Calendar" menu).
