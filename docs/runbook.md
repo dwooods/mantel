@@ -626,6 +626,25 @@ ssh -t pi 'sudo install -m 755 /tmp/mantel-wifi-throughput.sh /usr/local/sbin/ma
 - **With a USB adapter:** nothing to change; it probes whichever Wi-Fi device is connected and reloads that device's
   driver. Turn it off as above if the adapter never stalls and the data is not wanted.
 
+### Is the Pi busy? The CPU log
+A small service that writes one line every 30 seconds to `/var/log/mantel-cpu/cpu.log`: the machine's CPU busy share,
+load, temperature, clock, throttle flags, free memory, wayvnc's share (a Pi Connect screen share; near 0 % means nobody
+is watching) and the five busiest processes, with Chromium named by process type and profile (the viewer's renderer is
+`chromium[renderer,mantel-viewer]`). It only reads `/proc` and `/sys`, runs as its own user at the lowest priority with
+no network, and rotates at 5 MB keeping 4 old files (about three weeks). A deploy does not install or change it.
+Install or update it from the Mac, in the repo folder:
+```sh
+scp deploy/pi/mantel-cpu-log.sh deploy/pi/mantel-cpu-log.service pi:/tmp/
+ssh -t pi 'sudo install -m 755 /tmp/mantel-cpu-log.sh /usr/local/sbin/mantel-cpu-log && sudo install -m 644 /tmp/mantel-cpu-log.service /etc/systemd/system/ && sudo systemctl daemon-reload && sudo systemctl enable --now mantel-cpu-log.service && sudo systemctl restart mantel-cpu-log.service && rm /tmp/mantel-cpu-log.*'
+```
+- **Report:** `ssh -t pi 'sudo mantel-cpu-log summary 24'` (any number of hours): average and peak CPU, minutes at
+  80 % or more, peak load, hottest, any throttling, minutes of screen share, and the busiest processes.
+- **Around a moment:** `ssh -t pi 'sudo grep T19:1 /var/log/mantel-cpu/cpu.log'` (lines from 7:10 to 7:19 PM).
+  `sudo` because the log sits in systemd's private log folder.
+- **Settings** in `/etc/mantel-cpu-log.env`, one `NAME=value` a line: `CL_INTERVAL` (seconds), `CL_TOP` (processes a
+  line), `CL_MAX_BYTES`, `CL_KEEP`. Then `ssh -t pi 'sudo systemctl restart mantel-cpu-log'`.
+- **Off:** `ssh -t pi 'sudo systemctl disable --now mantel-cpu-log'`. The log stays until removed.
+
 ### Home control: set up (thermostats and lights)
 
 Once, after the change that adds it is deployed. Every key goes into the setup page, never a chat, a file or a

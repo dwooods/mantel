@@ -326,6 +326,11 @@ new router or password, not first-time setup: the wall must already be on a netw
   `wifi: on Wi-Fi with no address for 2 minutes; asking to rejoin the network`. Why: the Pi's address expired exactly
   24 hours after boot although NetworkManager had logged two renewals; Wi-Fi stayed joined, so the disconnect check
   never fired and the wall sat off the network for 20 minutes until a power cycle.
+- **CPU log (2026-12-12):** a separate service (`deploy/pi/mantel-cpu-log.sh`, `.service`; installed by hand, see
+  docs/runbook.md, "Is the Pi busy? The CPU log") that writes one line every 30 s: CPU busy share, load, temperature,
+  throttle flags, wayvnc's share and the busiest processes, Chromium named by type and profile. It acts on nothing.
+  Why: video in the viewer is software-decoded on the Pi 5 (no H.264 hardware decode), and a Pi Connect screen share
+  looks choppy even when the wall is smooth; the log tells the two apart after the fact.
 - **Throughput watchdog (2026-12-08):** a separate root timer (`deploy/pi/mantel-wifi-throughput.sh`, `.service`,
   `.timer`; installed by hand, see docs/runbook.md, "Slow Wi-Fi: the throughput watchdog"), on whether or not
   `MANTEL_WIFI` is. Every 15 minutes it downloads 2 MB from Cloudflare's speed test (about 190 MB a day); over 4 s, a
