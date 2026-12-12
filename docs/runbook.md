@@ -659,6 +659,14 @@ ssh -t pi 'sudo install -m 755 /tmp/mantel-cpu-log.sh /usr/local/sbin/mantel-cpu
   line), `CL_MAX_BYTES`, `CL_KEEP`. Then `ssh -t pi 'sudo systemctl restart mantel-cpu-log'`.
 - **Off:** `ssh -t pi 'sudo systemctl disable --now mantel-cpu-log'`. The log stays until removed.
 
+### Family polls: set up
+
+Once, before deploying the change that adds polls. `wrangler.local.jsonc` is a full copy of `wrangler.jsonc`: add the
+`ROOM` binding (`{ "name": "ROOM", "class_name": "FamilyRoom" }`) and the `v5` migration (`{ "tag": "v5",
+"new_sqlite_classes": ["FamilyRoom"] }`) exactly as `wrangler.example.jsonc` has them, then deploy the Worker as
+usual. Without them the Worker still deploys and `/app/polls` says "Polls are not set up yet". Then deploy the Pi
+(`npm run deploy:pi`). Each phone picks who it is on its first visit to Polls (under More).
+
 ### Home control: set up (thermostats and lights)
 
 Once, after the change that adds it is deployed. Every key goes into the setup page, never a chat, a file or a

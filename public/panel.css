@@ -894,3 +894,35 @@ body.clean-show #clock, body.clean-show #date, body.clean-show #weather, body.cl
 .sheet.timer-done .sheet-actions { align-self: stretch; justify-content: center; }
 .sheet.timer-done .btn { font-size: 1.4em; min-width: 6em; }
 #rail-theme[hidden] { display: none; }
+
+/* Family polls (David, 2026-12-12): a poll is a note beside the texts; its sheet shows who picked what. */
+.note-poll .note-text, .snote-poll .snote-text { display: block; -webkit-line-clamp: unset; white-space: normal; }
+.poll-q { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.poll-bars { list-style: none; margin: 0.25em 0 0; padding: 0; font-family: "Mantel", sans-serif; font-size: 0.62em; font-weight: 600; }
+.poll-bars li { margin: 0.25em 0 0; }
+.pb-line { display: flex; justify-content: space-between; gap: 0.6em; }
+.pb-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.pb-n { font-variant-numeric: tabular-nums; font-weight: 700; }
+.pb-track { display: block; height: 0.45em; border-radius: 0.25em; background: rgba(51, 41, 10, 0.14); overflow: hidden; margin-top: 0.1em; }
+.pb-fill { display: block; height: 100%; background: currentColor; opacity: 0.7; }
+.poll-bars .won .pb-text { font-weight: 800; }
+.poll-foot { display: block; font-family: "Mantel", sans-serif; font-size: 0.58em; font-weight: 700; margin-top: 0.35em; }
+.snote-poll { cursor: pointer; }
+/* Over the slideshow, at most the first four choices, so a poll note stays a note. */
+:is(#notes, #notes-right) .note-poll .poll-bars li:nth-child(n + 5) { display: none; }
+.snote-poll .poll-bars li:nth-child(n + 5) { display: none; }
+.sheet.sheet-small.poll-sheet { width: min(52em, 94%); }
+.poll-body { display: flex; gap: 2em; align-items: flex-start; }
+.poll-main { flex: 1 1 auto; min-width: 0; }
+.poll-side { flex: none; display: flex; flex-direction: column; align-items: center; text-align: center; width: 14em; }
+.poll-side .phone-qr { width: 12em; height: 12em; }
+.poll-by { color: var(--soft); margin: 0; overflow-wrap: anywhere; }
+.poll-title { font-size: 1.5em; font-weight: 700; margin: 0 0 0.2em; overflow-wrap: anywhere; }
+.poll-status { color: var(--soft); font-weight: 600; margin: 0 0 0.4em; }
+.poll-status.poll-won { color: inherit; font-weight: 800; }
+.poll-sheet .poll-bars { font-size: 1em; }
+.poll-sheet .poll-bars li { margin: 0.55em 0 0; }
+.poll-sheet .pb-track { height: 0.6em; background: rgba(0, 0, 0, 0.1); }
+.poll-sheet .pb-fill { background: var(--accent); opacity: 1; }
+.poll-sheet .won .pb-fill { background: #0b8f4a; }
+.pb-who { display: block; font-size: 0.85em; font-weight: 400; opacity: 0.8; overflow-wrap: anywhere; }

@@ -9,8 +9,9 @@
       { "name": "SESSION", "class_name": "TestSession" },
       { "name": "GOOGLE", "class_name": "TestGoogle" },
       { "name": "HOME", "class_name": "TestHome" },
-      { "name": "TEXTS", "class_name": "TextsBox" }
+      { "name": "TEXTS", "class_name": "TextsBox" },
+      { "name": "ROOM", "class_name": "FamilyRoom" }
     ]
   },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["TestSession", "TestGoogle", "TestHome", "TextsBox"] }]
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["TestSession", "TestGoogle", "TestHome", "TextsBox", "FamilyRoom"] }]
 }

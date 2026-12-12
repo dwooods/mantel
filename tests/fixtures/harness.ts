@@ -16,8 +16,10 @@ import worker from "../../worker/index";
 import { SkylightSession, sessionFor } from "../../worker/session";
 import { pendingStore, type StoredCredential } from "../../worker/stores";
 import { handleTextEmail, textsFor } from "../../worker/texts";
+import { roomFor } from "../../worker/family-room";
 
 export { TextsBox } from "../../worker/texts";
+export { FamilyRoom } from "../../worker/family-room";
 
 export class TestSession extends SkylightSession {
   seed(credential: StoredCredential): void {
@@ -114,6 +116,16 @@ export default {
     if (op === "texts:add" || op === "texts:list" || op === "texts:senders" || op === "texts:saveSenders") {
       const box = textsFor(env as unknown as RealEnv) as unknown as Record<string, (...a: unknown[]) => Promise<unknown>>;
       return Response.json({ result: await box[op.slice(6)]!(...args) });
+    }
+    // The family room's methods, named "room:<method>"; "room:many" runs several at once, as phones tapping together would.
+    if (op === "room:many") {
+      const room = roomFor(env as unknown as RealEnv) as unknown as Record<string, (...a: unknown[]) => Promise<unknown>>;
+      const calls = args as [string, unknown[]][];
+      return Response.json({ result: await Promise.all(calls.map(([m, a]) => room[m]!(...a))) });
+    }
+    if (op.startsWith("room:")) {
+      const room = roomFor(env as unknown as RealEnv) as unknown as Record<string, (...a: unknown[]) => Promise<unknown>>;
+      return Response.json({ result: (await room[op.slice(5)]!(...args)) ?? null });
     }
     if (op.startsWith("home:")) {
       const home = homeFor(env as unknown as RealEnv) as unknown as Record<string, (...a: unknown[]) => Promise<unknown>> | null;

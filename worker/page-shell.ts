@@ -28,7 +28,7 @@ export const escape = (text: string): string =>
   text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 
 /** The sections of the site, as the home page and the top bar name them. */
-export type Section = "home" | "calendar" | "meals" | "photos" | "house" | "setup" | "more";
+export type Section = "home" | "calendar" | "meals" | "photos" | "house" | "polls" | "setup" | "more";
 
 /** Line icons in the wall's rail style (24-unit box, drawn with the current colour). Decorative: a word is always beside them. */
 export const NAV_ICONS = {
@@ -36,6 +36,7 @@ export const NAV_ICONS = {
   meals: `<path d="M7 3v8M5 3v5a2 2 0 0 0 4 0V3M7 11v10M17 21V3c-2 1-3 4-3 8h3"/>`,
   house: `<path d="M14 14.8V4a2 2 0 0 0-4 0v10.8a4 4 0 1 0 4 0z"/><path d="M12 10v6"/>`,
   setup: `<path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/>`,
+  polls: `<path d="M5 20V11M12 20V5M19 20v-6"/>`,
   more: `<circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/>`,
 } as const;
 const icon = (name: keyof typeof NAV_ICONS): string => `<svg viewBox="0 0 24 24" aria-hidden="true">${NAV_ICONS[name]}</svg>`;
@@ -76,7 +77,7 @@ export const SCRIPT_PAGE_HEADERS: Readonly<Record<string, string>> = {
  */
 type NavKey = Exclude<Section, "photos">;
 const SIDEBAR: { group: string; items: [NavKey, string, keyof typeof NAV_ICONS, string][] }[] = [
-  { group: "Family", items: [["calendar", "/app/calendar", "calendar", "Calendar"], ["meals", "/app/meal-plan", "meals", "Meals"]] },
+  { group: "Family", items: [["calendar", "/app/calendar", "calendar", "Calendar"], ["meals", "/app/meal-plan", "meals", "Meals"], ["polls", "/app/polls", "polls", "Polls"]] },
   { group: "House", items: [["house", "/app/house", "house", "Heat and lights"]] },
   { group: "Settings", items: [["setup", "/app/setup", "setup", "Manage"]] },
 ];
@@ -98,9 +99,9 @@ export function sideNav(section: Section | "more"): string {
   return `<aside class="side"><a class="brand" href="/app/calendar">Mantel</a><nav aria-label="Site">${groups}</nav></aside>`;
 }
 
-/** The phone's bottom tab bar. Texts and Set up count as More. */
+/** The phone's bottom tab bar. Set up and Polls count as More. */
 export function tabBar(section: Section | "more"): string {
-  const on = section === "setup" ? "more" : section;
+  const on = section === "setup" || section === "polls" ? "more" : section;
   const tabs = TABS.map(([key, href, ic, name]) => `<a class="tab" href="${href}"${here(key === on)}>${icon(ic)}<span>${escape(name)}</span></a>`).join("");
   return `<nav class="tabs" aria-label="Sections">${tabs}</nav>`;
 }
