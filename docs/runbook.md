@@ -489,6 +489,20 @@ ssh pi wpctl set-volume @DEFAULT_AUDIO_SINK@ 1.0
 
 Leave it at 1.0 and set the loudness with the monitor's own buttons. Above 1.0 is software gain and loud scenes clip.
 
+A new output appears whenever the monitor reconnects as a different device (a new cable or monitor: on 2026-12-12 an
+HDMI extension cable brought the 0.40 back). `deploy/pi/wireplumber-mantel-volume.conf` makes WirePlumber start every
+new output at 1.0 instead. Outputs it has seen before keep their saved volume. Install it once, from the Mac in the
+repo; the `wpctl settings` line applies it now, so WirePlumber is not restarted and no sound is cut:
+
+```
+ssh pi 'mkdir -p ~/.config/wireplumber/wireplumber.conf.d'
+scp deploy/pi/wireplumber-mantel-volume.conf pi:.config/wireplumber/wireplumber.conf.d/51-mantel-volume.conf
+ssh pi 'wpctl settings device.routes.default-sink-volume 1.0 && wpctl settings device.routes.default-sink-volume'
+```
+
+The last command should print 1.0. Remove: `ssh pi 'rm ~/.config/wireplumber/wireplumber.conf.d/51-mantel-volume.conf'`
+(takes effect at the next boot).
+
 For more than that, the loudness stage (`deploy/pi/mantel-loudness.sh`): a compressor (quiet sound such as film
 dialogue comes up, loud sound is held back), makeup gain, and a limiter at -1 dB so nothing crackles. It is a
 WirePlumber 0.5 smart filter: its own small PipeWire process (`mantel-loudness.service`, a user unit), which
