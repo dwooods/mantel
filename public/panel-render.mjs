@@ -2275,6 +2275,7 @@ export function renderSettings(settings, status, tab) {
       row("Position", seg("slideshow.fit", s.slideshow.fit, [["fit", "Fit"], ["fill", "Fill"]])) +
       row("Blur background", toggle("slideshow.blur", s.slideshow.blur, "Blur background")) +
       row("Seconds per photo", stepper("slideshow.seconds", s.slideshow.seconds, 5, 120, 5, String(s.slideshow.seconds))) +
+      row("Today in history", toggle("history", s.history !== false, "Today in history")) +
       `</section></div>` +
       `<div class="set-col">` +
       `<section class="set-sections"><h2>Sections</h2>` +
@@ -4733,4 +4734,47 @@ export function timerSoundOn(settings) {
 export function timerRingDue(ring, now) {
   if (!ring || now < ring.from || now - ring.from >= TIMER_RING_MS) return false;
   return ring.last == null || now - ring.last >= TIMER_RING_EVERY_MS;
+}
+
+// ----- Today in history (David, 2026-12-12) -----
+// A line from this day in history on the screensaver, under the date. The lines come from a bundled snapshot of
+// Wikipedia's "On this day" (CC BY-SA 4.0, see public/history/NOTICE.txt), filtered to family-friendly ones. The
+// page never reads the internet for it.
+
+/** How long each of the day's lines stays up before the next. */
+export const HISTORY_ROTATE_MS = 10 * 60 * 1000;
+
+/** "MM-DD" for `now` in `timeZone` (the household's), or the runtime's own zone when that is missing or unknown. */
+export function monthDayKey(now, timeZone) {
+  const fmt = (tz) => new Intl.DateTimeFormat("en-US", { timeZone: tz, month: "2-digit", day: "2-digit" }).formatToParts(now);
+  let parts;
+  try { parts = fmt(timeZone || undefined); } catch { parts = fmt(undefined); }
+  const get = (t) => (parts.find((p) => p.type === t) || {}).value;
+  return `${get("month")}-${get("day")}`;
+}
+
+/**
+ * The line to show at `now`: the day's lines take turns, HISTORY_ROTATE_MS each, in the file's order. Null when
+ * the file is missing, malformed, or has nothing for the day. Each line is `{ y, t }`: the year (negative for BC)
+ * and the text.
+ */
+export function historyLine(data, now, timeZone) {
+  const days = data && typeof data === "object" ? data.days : null;
+  if (!days || typeof days !== "object") return null;
+  const list = days[monthDayKey(now, timeZone)];
+  if (!Array.isArray(list)) return null;
+  const ok = list.filter((x) => x && Number.isInteger(x.y) && typeof x.t === "string" && x.t.trim() !== "");
+  if (ok.length === 0) return null;
+  return ok[Math.floor(now.getTime() / HISTORY_ROTATE_MS) % ok.length];
+}
+
+/** "1901", or "44 BC". */
+export function historyYear(y) {
+  return y < 0 ? `${-y} BC` : String(y);
+}
+
+/** The line's markup, escaped (the file is data, never markup). Empty for no line. */
+export function renderHistory(line) {
+  if (!line) return "";
+  return `<span class="hist-when">On this day in ${esc(historyYear(line.y))}</span><span class="hist-text">${esc(line.t)}</span>`;
 }

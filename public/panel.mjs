@@ -133,6 +133,7 @@ function applySettings() {
   if (show) show.configure({ ...s.slideshow, textSize: s.textSize });
   drawSections();
   drawUpcoming();
+  drawHistory();
 }
 
 /**
@@ -552,6 +553,25 @@ async function dismissNote(id) {
   notePos.delete(`m:${id}`);
   drawNotes();
   await postJson("/api/texts/dismiss", { id });
+}
+
+// Today in history (David, 2026-12-12): the bundled file is read once; a failed read is tried again on the hour.
+const history = { data: null, triedAt: 0 };
+async function loadHistory() {
+  history.triedAt = Date.now();
+  try {
+    const r = await fetch("/history/on-this-day.json", { cache: "no-store" });
+    if (r.ok) history.data = await r.json();
+  } catch { /* drawn as nothing; tried again later */ }
+}
+function drawHistory() {
+  const el = $("history");
+  if (!el) return;
+  if (!history.data && Date.now() - history.triedAt > 3600000) void loadHistory().then(drawHistory);
+  const on = !state.settings || state.settings.history !== false;
+  const html = on ? R.renderHistory(R.historyLine(history.data, new Date(), zone())) : "";
+  if (el.innerHTML !== html) el.innerHTML = html;
+  el.hidden = html === "";
 }
 
 function drawUpcoming() {
@@ -3372,6 +3392,7 @@ async function begin() {
   loadTimers();
   drawTimerRail();
   drawUpcoming();
+  drawHistory();
   if (state.timers.done.length) showTimerDone();
   drawHeader();
   drawWeather();
@@ -3388,6 +3409,7 @@ async function begin() {
     if ((state.view === "calendar" || state.view === "weather") && state.mode === "panel") draw();
     drawUpcoming();
     drawNotes();
+    drawHistory();
     setTimeout(onMinute, R.msToNextMinute(Date.now()));
   };
   setTimeout(onMinute, R.msToNextMinute(Date.now()));

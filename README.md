@@ -127,6 +127,18 @@ Open-Meteo's licence wants an on-screen credit for a private display was not set
 
 Dimming is a software filter. It does not switch the panel off; do that at the OS or panel level if you want the backlight down.
 
+## Today in history
+
+Under the date in the screensaver's corner, a line from this day in history: "On this day in 1969", then the line,
+two lines at most. The day's lines (up to three) take turns every 10 minutes. The day follows the household's time
+zone, as the clock does. Settings > Display > Slideshow > Today in history turns it off.
+
+The lines are bundled in `public/history/on-this-day.json`, so nothing is read from the internet for them. They are a
+snapshot of English Wikipedia's "On this day" (Selected anniversaries) for all 366 dates, taken 2026-12-12 and
+filtered for a family wall: no wars, violence, disasters, deaths, crime, religion or party politics, then read line
+by line. The text is CC BY-SA 4.0 (Wikipedia contributors); `public/history/NOTICE.txt` gives the attribution and
+says what changed. That licence covers only those two files.
+
 ## Supported media
 
 JPEG, PNG, WebP, MP4/M4V, WebM. Not supported: HEIC (iPhone originals) and MOV/HEVC, because Chromium on a Pi will not decode them reliably. Convert on sync (below).
@@ -951,4 +963,4 @@ or the timezone missing or malformed, the Worker cannot reach `GoogleSession` at
 
 ## Licence
 
-MIT, see `LICENSE`. The bundled font, Atkinson Hyperlegible, is under the SIL Open Font License 1.1 (`public/fonts/OFL.txt`).
+MIT, see `LICENSE`. The bundled font, Atkinson Hyperlegible, is under the SIL Open Font License 1.1 (`public/fonts/OFL.txt`). The Today in history lines (`public/history/on-this-day.json`) are from Wikipedia under CC BY-SA 4.0, see `public/history/NOTICE.txt`.
