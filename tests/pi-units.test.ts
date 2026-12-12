@@ -48,3 +48,17 @@ describe("the journal drop-in", () => {
     expect(max).toMatch(/^SystemMaxUse=\d{1,3}M$/);
   });
 });
+
+describe("the WirePlumber volume drop-in", () => {
+  const text = readFileSync(new URL("../deploy/pi/wireplumber-mantel-volume.conf", import.meta.url), "utf8");
+  const body = text.split("\n").filter((l) => !l.trim().startsWith("#")).join("\n");
+
+  it("starts a new sound output at full volume, not WirePlumber's 0.40", () => {
+    expect(body).toMatch(/wireplumber\.settings\s*=\s*\{[^}]*device\.routes\.default-sink-volume\s*=\s*1\.0\s*\}/);
+  });
+
+  it("sets nothing else, and no software gain above 1.0", () => {
+    const keys = [...body.matchAll(/^\s*([a-z][\w.-]*)\s*=/gm)].map((m) => m[1]);
+    expect(keys).toEqual(["wireplumber.settings", "device.routes.default-sink-volume"]);
+  });
+});
