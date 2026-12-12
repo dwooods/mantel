@@ -769,8 +769,8 @@ Worker converts them in the household timezone. Every POST needs an `Origin` equ
   a reason Mantel has no words for gets the general line, never the library's message. One list of every calendar,
   one line each: link calendars first (name, site (host only), whose it is), each opening its own page with Who is
   it for and Unsubscribe; Google calendars after, read-only ("change it in the Skylight app"), since the library does not
-  yet change people on an account calendar. Below it, Subscribe to a calendar: paste the link into a hidden (password-type,
-  autofill off) field ("Where's the link?" opens one line each for TeamSnap, Cozi, iPhone and school sites), pick
+  yet change people on an account calendar. Below it, Subscribe to a calendar: paste the link into a text field shown as typed
+  (David, 2026-12-12; autofill, autocorrect and password managers off) ("Where's the link?" opens one line each for TeamSnap, Cozi, iPhone and school sites), pick
   people (optional), Preview (changes nothing, sends the link nowhere), then Subscribe. The same link in another form (`webcal://` for `https://`) is recognised as already there.
   Unsubscribe asks first. A signed-in person only (not the display's token); `WRITE_BACKEND=skylight` only. The link is a
   secret: it travels only in POST bodies, from the form to the preview page's hidden field and back, and goes to
