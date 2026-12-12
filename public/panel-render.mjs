@@ -2242,6 +2242,8 @@ export function renderSettings(settings, status, tab) {
       row("Start week on", seg("calendar.weekStart", s.calendar.weekStart, [["sunday", "Sunday"], ["monday", "Monday"], ["today", "Today"]])) +
       row("Dim past events", toggle("calendar.dimPast", s.calendar.dimPast, "Dim past events")) +
       row("Shade weekends", toggle("calendar.shadeWeekends", s.calendar.shadeWeekends, "Shade weekends")) +
+      // On Calendar, not General (2026-12-12): General is full at Large, and polls show on today's card.
+      row("Family polls", toggle("polls", s.polls !== false, "Family polls"), "polls from the phones, on today and over the photos") +
       `</section>`,
     meals:
       `<section><h2>Meals on the calendar</h2>` +
@@ -4360,6 +4362,9 @@ function lum(hex) { return 0.2126 * channel(parseInt(hex.slice(1, 3), 16)) + 0.7
 export function contrastOf(a, b) { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); }
 const paperStyle = (from, profiles) => { const c = noteColors(from, profiles); return ` style="--sticky:${c.paper};--sticky-fold:${c.fold}"`; };
 
+const noteFrom = (n) => (n.poll ? `Poll \u00b7 ${esc(n.from)}` : esc(n.from));
+const noteXLabel = (n) => (n.poll ? `Remove the poll from ${esc(n.from)} from the wall` : `Remove the text from ${esc(n.from)}`);
+
 /** The cards over the slideshow: no controls (the first touch there only wakes the wall). */
 export function renderNotesShow(notes, now, side = "left", profiles = []) {
   // Five top left; when more came today, up to five more top right, and only then "+N more" (David, 2026-12-04:
@@ -4371,8 +4376,8 @@ export function renderNotesShow(notes, now, side = "left", profiles = []) {
   return (
     list
       .slice(from, from + NOTES_SHOW_SIDE)
-      .map((n) => `<div class="note${now - n.at < NOTE_BIG_MS ? " note-big" : ""}" data-note-id="${esc(n.id)}"${paperStyle(n.from, profiles)}><div class="note-head"><span class="note-from">${esc(n.from)}</span></div><div class="note-text">${noteWords(n.text)}</div>` +
-        `<button type="button" class="note-x" data-note-dismiss="${esc(n.id)}" aria-label="Remove the text from ${esc(n.from)}"><span aria-hidden="true">\u00d7</span></button></div>`)
+      .map((n) => `<div class="note${now - n.at < NOTE_BIG_MS ? " note-big" : ""}${n.poll ? " note-poll" : ""}" data-note-id="${esc(n.id)}"${paperStyle(n.from, profiles)}><div class="note-head"><span class="note-from">${noteFrom(n)}</span></div><div class="note-text">${n.poll ? pollNoteBody(n.poll, now) : noteWords(n.text)}</div>` +
+        `<button type="button" class="note-x" data-note-dismiss="${esc(n.id)}" aria-label="${noteXLabel(n)}"><span aria-hidden="true">\u00d7</span></button></div>`)
       .join("") + (side === "right" ? moreNote(list.length - 2 * NOTES_SHOW_SIDE) : "")
   );
 }
@@ -4394,9 +4399,9 @@ export function renderNotesStack(notes, now, profiles = []) {
     list
       .slice(0, NOTES_ON_DAY)
       .map((n) =>
-        `<div class="snote" data-note-id="${esc(n.id)}"${paperStyle(n.from, profiles)}><div class="note-head"><span class="note-from">${esc(n.from)}</span></div>` +
-        `<div class="snote-text">${noteWords(n.text)}</div>` +
-        `<button type="button" class="note-x" data-note-dismiss="${esc(n.id)}" aria-label="Remove the text from ${esc(n.from)}"><span aria-hidden="true">\u00d7</span></button>` + `</div>`)
+        `<div class="snote${n.poll ? " snote-poll" : ""}" data-note-id="${esc(n.id)}"${n.poll ? ` data-poll-open="${esc(n.poll.id)}" role="button" tabindex="0"` : ""}${paperStyle(n.from, profiles)}><div class="note-head"><span class="note-from">${noteFrom(n)}</span></div>` +
+        `<div class="snote-text">${n.poll ? pollNoteBody(n.poll, now) : noteWords(n.text)}</div>` +
+        `<button type="button" class="note-x" data-note-dismiss="${esc(n.id)}" aria-label="${noteXLabel(n)}"><span aria-hidden="true">\u00d7</span></button>` + `</div>`)
       .join("") + (more > 0 ? `<div class="snote-more">+${more} more</div>` : "")
   );
 }
@@ -4777,4 +4782,83 @@ export function historyYear(y) {
 export function renderHistory(line) {
   if (!line) return "";
   return `<span class="hist-when">On this day in ${esc(historyYear(line.y))}</span><span class="hist-text">${esc(line.t)}</span>`;
+}
+
+// ---- Family polls (David, 2026-12-12; design approved the same day) ----
+// Asked and voted on the phones (/app/polls); the wall shows each open poll as a note beside the texts, on Calendar
+// (this week or month only, sharing the four-then-"+N more" count) and over the slideshow. A closed poll's note shows
+// its winner for the rest of the day. A tap on the note opens the poll's sheet: every choice with who picked it, and a
+// code to the phones' Polls page. No voting on the wall. The question, choices and names are untrusted: escaped here.
+
+/**
+ * The polls as notes, for the same lists as the texts: open polls always (dated today, at the earliest, so they sit
+ * with today's texts), closed ones only on the day they closed. A note's id is "poll:" and the poll's id.
+ */
+export function pollNotes(polls, now) {
+  const today = new Date(now);
+  const startOfToday = new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime();
+  return (Array.isArray(polls) ? polls : [])
+    .filter((p) => p && typeof p.id === "string" && typeof p.question === "string" && typeof p.by === "string" && Array.isArray(p.choices))
+    .filter((p) => p.open || (typeof p.closedAt === "number" && sameDay(new Date(p.closedAt), today)))
+    .map((p) => ({ id: `poll:${p.id}`, at: p.open ? Math.max(p.at, startOfToday) : p.closedAt, from: p.by, text: p.question, poll: p }));
+}
+
+/** "Winner: Tacos", "Tie: Tacos and Pizza", "No votes", as the phones write it. */
+export function pollResult(p) {
+  const won = (p.winners || []).map((i) => p.choices[i] && p.choices[i].text).filter((t) => typeof t === "string");
+  if (won.length === 0) return "No votes";
+  if (won.length === 1) return `Winner: ${won[0]}`;
+  return `Tie: ${won.slice(0, -1).join(", ")} and ${won[won.length - 1]}`;
+}
+
+/** "Closes tonight at 9 PM", "Closes tomorrow at 9 PM", "Closes Tue at 9 PM", "Closes when everyone has voted". */
+export function pollCloses(p, now) {
+  if (typeof p.closesAt !== "number") return "Closes when everyone has voted";
+  const d = new Date(p.closesAt);
+  const time = noteTime(p.closesAt).replace(":00", "");
+  if (sameDay(d, new Date(now))) return `Closes tonight at ${time}`;
+  if (sameDay(d, new Date(now + 86400000))) return `Closes tomorrow at ${time}`;
+  return `Closes ${["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][d.getDay()]} at ${time}`;
+}
+
+function pollBars(p, names) {
+  const most = Math.max(1, ...p.choices.map((c) => c.votes));
+  return (
+    `<ul class="poll-bars">` +
+    p.choices
+      .map((c, i) => {
+        const won = !p.open && (p.winners || []).includes(i);
+        const pct = Math.round((c.votes / most) * 100);
+        return (
+          `<li${won ? ` class="won"` : ""}><span class="pb-line"><span class="pb-text">${esc(c.text)}</span><span class="pb-n">${c.votes}</span></span>` +
+          `<span class="pb-track"><span class="pb-fill" style="width:${pct}%"></span></span>` +
+          (names && c.who.length ? `<span class="pb-who">${esc(c.who.join(", "))}</span>` : "") +
+          `</li>`
+        );
+      })
+      .join("") +
+    `</ul>`
+  );
+}
+
+/** The note's body: the question, a bar per choice, and how many voted (open) or the winner (closed). */
+export function pollNoteBody(p, now) {
+  return (
+    `<span class="poll-q">${esc(p.question)}</span>${pollBars(p, false)}` +
+    `<span class="poll-foot">${p.open ? `${p.voted} of ${p.of} voted` : esc(pollResult(p))}</span>`
+  );
+}
+
+/** The poll's sheet: the question, each choice with who picked it, how it stands, and a code to vote on a phone. Close only. */
+export function renderPollSheet(p, qr, now) {
+  const head = `<header class="sheet-head"><h2>Family poll</h2><button type="button" class="btn" data-poll="close">Close</button></header>`;
+  if (!p) return `<div class="sheet sheet-small poll-sheet">${head}<p class="sheet-note">This poll is gone. Someone may have deleted it.</p></div>`;
+  const code = safeQr(qr);
+  const status = p.open ? `${p.voted} of ${p.of} voted \u00b7 ${pollCloses(p, now)}` : pollResult(p);
+  return (
+    `<div class="sheet sheet-small poll-sheet">${head}<div class="poll-body"><div class="poll-main"><p class="poll-by">Asked by ${esc(p.by)}</p><p class="poll-title">${esc(p.question)}</p>` +
+    `<p class="poll-status${p.open ? "" : " poll-won"}">${esc(status)}</p>${pollBars(p, true)}</div>` +
+    (p.open && code ? `<div class="poll-side"><div class="phone-qr">${code}</div><p class="sheet-note">Vote on a phone: point the camera at the code.</p></div>` : "") +
+    `</div></div>`
+  );
 }

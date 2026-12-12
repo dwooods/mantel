@@ -271,3 +271,26 @@ export function places(q: string): string[] {
   const s = q.trim().toLowerCase();
   return all.filter((p) => p.toLowerCase().includes(s)).slice(0, 5);
 }
+
+/** The demo's one open poll: asked by Avery, three of four voted, closes tomorrow at 9 PM (wall clock). */
+export function poll(now: number): import("../room.js").WallPoll {
+  const d = new Date(now + 24 * 3600_000);
+  d.setHours(21, 0, 0, 0);
+  return {
+    id: "00000000-0000-4000-8000-0000000000a1",
+    question: "Dinner on Friday?",
+    by: PEOPLE[0].label,
+    at: now - 40 * 60_000,
+    open: true,
+    closesAt: d.getTime(),
+    closedAt: null,
+    choices: [
+      { text: "Tacos", votes: 2, who: [PEOPLE[1].label, PEOPLE[2].label] },
+      { text: "Homemade pizza", votes: 1, who: [PEOPLE[0].label] },
+      { text: "Curry", votes: 0, who: [] },
+    ],
+    voted: 3,
+    of: 4,
+    winners: [],
+  };
+}

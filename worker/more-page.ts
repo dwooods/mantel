@@ -18,6 +18,7 @@ export function handleMorePage(request: Request, env: Env): Response {
   // here because it is not a setting and opens the Pi's own page.
   const body =
     `<ul class="list">` +
+    item("/app/polls", "Polls", "Ask the family a question; the wall shows the results") +
     (photos ? item(photos, "Photos", "Add photos to the wall, home Wi-Fi only") : "") +
     item("/app/setup", "Manage", "Status, Skylight, home control, calendars and texts") +
     `</ul>`;

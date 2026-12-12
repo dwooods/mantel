@@ -779,6 +779,7 @@ export function start(
       GOOGLE: { className: options.googleClass ?? "TestGoogle", useSQLite: true },
       HOME: { className: "TestHome", useSQLite: true },
       TEXTS: { className: "TextsBox", useSQLite: true },
+      ROOM: { className: "FamilyRoom", useSQLite: true },
     },
     outboundService: (request) => {
       const google = options.google;

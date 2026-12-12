@@ -958,6 +958,42 @@ handwriting face (Caveat 600, SIL OFL 1.1, licence in `public/fonts/OFL-caveat.t
 wall's font. Emoji show in colour (the Pi's `fonts-noto-color-emoji`), and a typed "<3" becomes a heart.
 `scripts/texts-wiring.mjs` checks the cards in Chrome at 1920x1080 at every text size.
 
+### Family polls (Worker part, 2026-12-12)
+
+Anyone signed in on a phone asks the family a question with two to six choices; each person votes from their own
+phone and the wall shows the results. Nothing is written to Skylight: Skylight's people are only read, so a vote
+carries the person's name and colour.
+
+- **The family room** (`worker/family-room.ts`, binding `ROOM`, class `FamilyRoom`, migration `v5`): one Durable
+  Object, apart from every credential, for what the family does together. It holds who is who (each phone's Cloudflare
+  Access user id and the Skylight person picked on it, once) and the polls; trivia will join it under its own keys.
+  Names, family-typed words and times only. Every phone write goes through the caller's picked name: votes are kept by
+  name, so one person has one vote even on two phones. Each method runs with no await inside, so two phones tapping
+  at the same moment are applied one after the other.
+- **Rules:** a question up to 80 characters, two to six different choices up to 40 each; closes tonight at 9 PM,
+  tomorrow at 9 PM, in 3 days at 9 PM (the household's time zone) or when everyone has voted ("everyone" is
+  Skylight's people when the poll was asked, Family and Special Occasion left out). A vote can be changed until the
+  poll closes. Anyone may Close Now or Delete (Delete asks first). At most 5 open polls and 20 kept; a closed poll is
+  kept 3 days. A tie names every winner.
+- **Phone pages** (`worker/polls-page.ts`, a signed-in person only, never the display's token, no script):
+  `GET /app/polls` (first visit: "Who are you?", picked from Skylight's people), `/app/polls/new`, and POSTs `name`,
+  `add`, `vote`, `close`, `delete` and `delete/commit`. Each POST must carry this Worker's own Origin; a done POST
+  answers 303 back to the list, so a reload never votes twice. Results and who picked what show after you vote. The
+  audit line is the action, the outcome and the writer; never the words.
+- **`GET /app/room?parts=polls`** (a signed-in person or the display's service token): one Durable Object call,
+  `{ status: "ok", polls: [{ id, question, by, at, open, closesAt, closedAt, choices: [{ text, votes, who }], voted, of, winners }] }`.
+  Unknown parts are ignored.
+
+**On the wall:** the Pi's server reads `/app/room` every 30 seconds with the display's token (`src/room.ts`, cleaned
+field by field like texts), and the page reads `GET /api/room` every 15 seconds. Each open poll is a note beside the
+texts: on this week's or month's Calendar over today, sharing the four-then-"+N more" count, and over the slideshow.
+The note shows the question, a bar per choice and "3 of 5 voted"; a closed poll shows "Winner: X" (or "Tie: ...") for
+the rest of the day it closed. A tap on the note opens the poll's sheet: each choice with who picked it, how it
+stands, and a code to the phones' Polls page (Close only; no voting on the wall). While the sheet is open the page
+asks `/api/room?fresh=1` every 2 seconds and the server reads the Worker at most once every 2 seconds. The note's x
+(`POST /api/room/dismiss`) hides it on this wall only, kept in `room-dismissed.json` beside the settings file
+(mode 600). Settings > Calendar > Family polls Off stops the reads and shows nothing.
+
 `GOOGLE_SERVICE_ACCOUNT_KEY` is a Wrangler secret (command above), never a line in a file. With the calendar id, the key
 or the timezone missing or malformed, the Worker cannot reach `GoogleSession` at all and the week is Skylight only.
 

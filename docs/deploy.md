@@ -50,7 +50,7 @@ Edit `wrangler.local.jsonc`:
 npx wrangler deploy -c wrangler.local.jsonc
 ```
 
-This creates the Worker, runs the two Durable Object migrations, and prints the Worker's URL. That URL is personal
+This creates the Worker, runs the Durable Object migrations, and prints the Worker's URL. That URL is personal
 config: keep it out of the repo, docs, commit messages and chat.
 
 Check it refuses (replace the URL):

@@ -101,7 +101,7 @@ async function listOf(env: Env, box: Box): Promise<{ list: SenderList; bad: bool
 const NOT_PEOPLE = new Set(["family", "special occasion"]);
 
 /** Skylight's people, offered as names (a name written as Skylight has it gives the notes that person's colour). */
-async function skylightNames(env: Env): Promise<string[]> {
+export async function skylightNames(env: Env): Promise<string[]> {
   const session = sessionFor(env);
   if (!session) return [];
   try {

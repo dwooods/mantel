@@ -36,6 +36,7 @@ import { createScreenServer, ScreenService, type Power } from "../screen.js";
 import { createServer } from "../server.js";
 import { SettingsStore } from "../settings.js";
 import type { WallNote } from "../texts.js";
+import type { WallPoll } from "../room.js";
 import { Viewer, type ViewerProcess } from "../viewer.js";
 import type { WeatherSource } from "../weather.js";
 import type { WeekReading, WeekSource } from "../week.js";
@@ -253,6 +254,20 @@ export async function startDemoWall(opts: DemoWallOptions): Promise<DemoWall> {
     poll: async () => undefined,
   };
 
+  // Polls: one open, as the phones would have it after three votes. Read with the texts; nothing is voted on the wall.
+  const polls: WallPoll[] = [F.poll(now())];
+  const room = {
+    current: () => (settings.current().polls ? { state: "ok" as const, polls: polls.slice() } : { state: "off" as const, polls: [] }),
+    dismiss: async (id: unknown) => {
+      const i = polls.findIndex((x) => x.id === id);
+      if (i < 0) return false;
+      polls.splice(i, 1);
+      return true;
+    },
+    poll: async () => undefined,
+    fresh: async () => undefined,
+  };
+
   const appsFile = path.join(tmp, "apps.json");
   writeFileSync(appsFile, F.APPS_FILE);
   const apps = parseApps(F.APPS_FILE);
@@ -266,6 +281,7 @@ export async function startDemoWall(opts: DemoWallOptions): Promise<DemoWall> {
     () => [], async () => null, undefined, undefined, homeControl,
     { sites: () => [], youtube: () => apps.youtube, web: () => apps.web, youtubeAt: () => apps.youtubeAt },
     texts,
+    room,
   );
 
   // The demo's own routes go first; everything else is the real server.

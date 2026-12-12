@@ -19,6 +19,7 @@ import { WorkerEventEditor, type EventEditor } from "./edits.js";
 import { WorkerMealEditor, type MealEditor } from "./meal-edits.js";
 import { WorkerHome, type HomeControl } from "./home.js";
 import { dismissedFileFor, WallTexts } from "./texts.js";
+import { roomDismissedFileFor, WallRoom } from "./room.js";
 import { cleanBatch, MeasureStore } from "./measure.js";
 import { WorkerEventWriter, type EventWriter } from "./events.js";
 import { SettingsStore, readsPaused } from "./settings.js";
@@ -198,7 +199,10 @@ export function createServer(
   homeControl?: HomeControl,
   links?: { sites: () => readonly LinkSite[]; youtube?: () => readonly YouTubePick[]; web?: () => readonly WebApp[]; youtubeAt?: () => number },
   texts?: Pick<WallTexts, "current" | "dismiss" | "poll">,
+  room?: Pick<WallRoom, "current" | "dismiss" | "poll" | "fresh">,
 ): http.Server {
+  // The phone's Polls page, as a code on the poll's sheet: the Worker's own host (personal config, never in the repo).
+  const pollsQr = config.week ? qrSvg(new URL("/app/polls", config.week.baseUrl).toString()) : null;
   const allowed = new Set([...LOOPBACK, ...config.allowedHosts]);
 
   return http.createServer(async (req, res) => {
@@ -235,6 +239,7 @@ export function createServer(
       }
       // Texts turned on: read now, so a waiting text shows without the 30-second wait.
       if (r.settings.texts && !before.texts) void texts?.poll();
+      if (r.settings.polls && !before.polls) void room?.poll();
       return send(res, 200, JSON.stringify({ settings: r.settings, persistent: settings.persistent }), "application/json");
     }
 
@@ -456,6 +461,36 @@ export function createServer(
         return json(400, { ok: false });
       }
       return json(200, { ok: texts ? await texts.dismiss(id) : false });
+    }
+
+    // Family polls (src/room.ts; David, 2026-12-12): the page reads the cleaned list, with ?fresh=1 while a poll's sheet
+    // is open (a read of the Worker at most every 2 seconds), and dismisses one on this wall only.
+    if (url.pathname === "/api/room" || url.pathname === "/api/room/dismiss") {
+      const json = (status: number, body: unknown) => send(res, status, JSON.stringify(body), "application/json");
+      if (url.pathname === "/api/room") {
+        if (req.method !== "GET") return send(res, 405, "Method not allowed");
+        if (!room) return json(200, { state: "not_configured", polls: [], qr: null });
+        if (url.searchParams.get("fresh") === "1") await room.fresh();
+        return json(200, { ...room.current(), qr: pollsQr });
+      }
+      if (req.method !== "POST") {
+        req.resume();
+        return send(res, 405, "Method not allowed");
+      }
+      if (!sameOrigin(req) || !/^application\/json\b/i.test(req.headers["content-type"] ?? "")) {
+        req.resume();
+        return json(403, { ok: false });
+      }
+      const body = await readBody(req, 256);
+      if (body === null) return json(413, { ok: false });
+      let id: unknown = null;
+      try {
+        const parsed: unknown = JSON.parse(body);
+        id = parsed && typeof parsed === "object" ? (parsed as Record<string, unknown>).id : null;
+      } catch {
+        return json(400, { ok: false });
+      }
+      return json(200, { ok: room ? await room.dismiss(id) : false });
     }
 
     if (url.pathname === "/api/control" || url.pathname === "/api/control/thermostat" || url.pathname === "/api/control/switch") {
@@ -851,7 +886,9 @@ async function main() {
   const homeControl = worker ? new WorkerHome(worker) : undefined;
   const texts = worker ? new WallTexts({ ...worker, dismissedFile: dismissedFileFor(config.settingsFile), enabled: () => settings.current().texts }) : undefined;
   texts?.start(30_000);
-  const server = createServer(config, library, weather, week, settings, events, editor, meals, measure, ownPlaces, undefined, undefined, undefined, usb, wifi, homeControl, links, texts);
+  const room = worker ? new WallRoom({ ...worker, dismissedFile: roomDismissedFileFor(config.settingsFile), enabled: () => settings.current().polls }) : undefined;
+  room?.start(30_000);
+  const server = createServer(config, library, weather, week, settings, events, editor, meals, measure, ownPlaces, undefined, undefined, undefined, usb, wifi, homeControl, links, texts, room);
   setInterval(() => library.refresh().catch(() => undefined), config.rescanSeconds * 1000).unref();
   if (config.uploadPort) {
     const uploads = createUploadServer({

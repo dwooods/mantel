@@ -1,0 +1,241 @@
+/**
+ * The family room, the Pi's side (polls, David 2026-12-12; trivia will join it): this server asks Mantel's own Worker
+ * for the room (GET /app/room?parts=polls) every 30 seconds, and sooner when the page asks for a fresh read (a poll's
+ * sheet is open), keeps a cleaned copy for the page, and remembers which polls were dismissed on this wall.
+ *
+ * Rules, as for texts (texts.ts):
+ * - Fixed https host and headers; redirects are never followed; the token is never returned, logged or put in a URL.
+ * - What comes back is rebuilt field by field. The question, choices and names are untrusted display text: control
+ *   and direction-changing characters are dropped and lengths capped here; the page escapes them.
+ * - A failed read keeps the last good list.
+ * - Settings' Polls Off stops the reads and shows nothing.
+ * - A fresh read is never asked for more than once every FRESH_MS, however often the page asks.
+ */
+import { randomBytes } from "node:crypto";
+import { chmod, readFile, rename, unlink, writeFile } from "node:fs/promises";
+import path from "node:path";
+
+export interface WallChoice {
+  text: string;
+  votes: number;
+  who: string[];
+}
+export interface WallPoll {
+  id: string;
+  question: string;
+  by: string;
+  at: number;
+  open: boolean;
+  closesAt: number | null;
+  closedAt: number | null;
+  choices: WallChoice[];
+  voted: number;
+  of: number;
+  winners: number[];
+}
+
+export type RoomState = "ok" | "not_configured" | "not_allowed" | "unavailable" | "off";
+
+export interface RoomOptions {
+  baseUrl: string;
+  clientId: string;
+  clientSecret: string;
+  dismissedFile: string | null;
+  enabled: () => boolean;
+  fetchFn?: typeof fetch;
+  timeoutMs?: number;
+  now?: () => number;
+}
+
+const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const HIDDEN = /[\u0000-\u001F\u007F-\u009F\u200B-\u200F\u2028\u2029\u202A-\u202E\u2066-\u2069]/g;
+export const MAX_QUESTION = 80;
+export const MAX_CHOICE = 40;
+export const MAX_NAME = 40;
+/** The soonest a page-asked read follows the last one. */
+export const FRESH_MS = 2000;
+const DAY = 24 * 3600_000;
+
+function clean(v: unknown, max: number): string | null {
+  if (typeof v !== "string") return null;
+  const s = v.replace(HIDDEN, " ").replace(/\s+/g, " ").trim();
+  const chars = Array.from(s);
+  if (chars.length === 0) return null;
+  return chars.length > max ? `${chars.slice(0, max - 1).join("").trimEnd()}…` : s;
+}
+const count = (v: unknown, max: number): number | null => (typeof v === "number" && Number.isInteger(v) && v >= 0 && v <= max ? v : null);
+const time = (v: unknown, now: number): number | null | undefined =>
+  v === null ? null : typeof v === "number" && Number.isFinite(v) && v > now - 30 * DAY && v < now + 30 * DAY ? v : undefined;
+
+/** One poll from the Worker, or null if any field is wrong. */
+export function readPoll(v: unknown, now: number): WallPoll | null {
+  if (!v || typeof v !== "object") return null;
+  const p = v as Record<string, unknown>;
+  if (typeof p.id !== "string" || !ID.test(p.id) || typeof p.open !== "boolean") return null;
+  const question = clean(p.question, MAX_QUESTION);
+  const by = clean(p.by, MAX_NAME);
+  const at = time(p.at, now);
+  const closesAt = time(p.closesAt, now);
+  const closedAt = time(p.closedAt, now);
+  if (!question || !by || typeof at !== "number" || closesAt === undefined || closedAt === undefined) return null;
+  if (p.open !== (closedAt === null)) return null;
+  if (!Array.isArray(p.choices) || p.choices.length < 2 || p.choices.length > 6) return null;
+  const choices: WallChoice[] = [];
+  for (const c of p.choices as unknown[]) {
+    if (!c || typeof c !== "object") return null;
+    const r = c as Record<string, unknown>;
+    const text = clean(r.text, MAX_CHOICE);
+    const votes = count(r.votes, 50);
+    if (!text || votes === null || !Array.isArray(r.who) || r.who.length > 50) return null;
+    const who = (r.who as unknown[]).map((n) => clean(n, MAX_NAME)).filter((n): n is string => n !== null);
+    choices.push({ text, votes, who });
+  }
+  const voted = count(p.voted, 50);
+  const of = count(p.of, 50);
+  if (voted === null || of === null || !Array.isArray(p.winners)) return null;
+  const winners = (p.winners as unknown[]).filter((i): i is number => count(i, choices.length - 1) !== null);
+  return { id: p.id, question, by, at, open: p.open, closesAt, closedAt, choices, voted, of, winners: p.open ? [] : winners };
+}
+
+export class WallRoom {
+  private list: WallPoll[] = [];
+  private dismissed = new Set<string>();
+  private state: RoomState = "unavailable";
+  private readAt = 0;
+  private readonly fetchFn: typeof fetch;
+  private readonly timeoutMs: number;
+  private readonly now: () => number;
+  private loaded: Promise<void> | null = null;
+  private saving: Promise<unknown> = Promise.resolve();
+  private polling: Promise<void> | null = null;
+
+  constructor(private readonly opts: RoomOptions) {
+    this.fetchFn = opts.fetchFn ?? fetch;
+    this.timeoutMs = opts.timeoutMs ?? 15_000;
+    this.now = opts.now ?? Date.now;
+  }
+
+  start(everyMs = 30_000): void {
+    void this.poll();
+    setInterval(() => void this.poll(), everyMs).unref();
+  }
+
+  private load(): Promise<void> {
+    this.loaded ??= (async () => {
+      if (!this.opts.dismissedFile) return;
+      try {
+        const ids: unknown = JSON.parse(await readFile(this.opts.dismissedFile, "utf8"));
+        if (Array.isArray(ids)) for (const id of ids.slice(0, 100)) if (typeof id === "string" && ID.test(id)) this.dismissed.add(id);
+      } catch {
+        // Missing or unreadable: nothing dismissed.
+      }
+    })();
+    return this.loaded;
+  }
+
+  /** One read. Never throws; overlapping calls share one request. */
+  poll(): Promise<void> {
+    this.polling ??= this.read().finally(() => {
+      this.polling = null;
+    });
+    return this.polling;
+  }
+
+  /** A read now if the last one started at least FRESH_MS ago (a poll's sheet is open), else the one in flight or nothing. */
+  async fresh(): Promise<void> {
+    if (this.polling) return this.polling;
+    if (this.now() - this.readAt < FRESH_MS) return;
+    return this.poll();
+  }
+
+  private async read(): Promise<void> {
+    this.readAt = this.now();
+    await this.load();
+    if (!this.opts.enabled()) {
+      this.state = "off";
+      return;
+    }
+    let status = 0;
+    let body: Record<string, unknown> = {};
+    try {
+      const url = new URL("/app/room", this.opts.baseUrl);
+      url.searchParams.set("parts", "polls");
+      const res = await this.fetchFn(url.toString(), {
+        method: "GET",
+        redirect: "manual",
+        signal: AbortSignal.timeout(this.timeoutMs),
+        headers: { Accept: "application/json", "CF-Access-Client-Id": this.opts.clientId, "CF-Access-Client-Secret": this.opts.clientSecret },
+      });
+      status = res.status;
+      const raw = await res.text();
+      if (raw.length > 200_000) throw new Error("too large");
+      const parsed: unknown = JSON.parse(raw);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) body = parsed as Record<string, unknown>;
+    } catch {
+      if (status === 0) {
+        this.state = "unavailable";
+        return;
+      }
+    }
+    if ((status >= 300 && status < 400) || status === 401 || status === 403) {
+      this.state = "not_allowed";
+      return;
+    }
+    if (body.status === "not_configured") {
+      this.state = "not_configured";
+      this.list = [];
+      return;
+    }
+    if (status !== 200 || body.status !== "ok" || !Array.isArray(body.polls)) {
+      this.state = "unavailable";
+      return;
+    }
+    const now = this.now();
+    this.list = (body.polls as unknown[])
+      .slice(0, 20)
+      .map((p) => readPoll(p, now))
+      .filter((p): p is WallPoll => p !== null);
+    this.state = "ok";
+    const live = new Set(this.list.map((p) => p.id));
+    const before = this.dismissed.size;
+    for (const id of this.dismissed) if (!live.has(id)) this.dismissed.delete(id);
+    if (this.dismissed.size !== before) await this.save();
+  }
+
+  /** What the page shows: the polls not dismissed here. Nothing while Polls is off. */
+  current(): { state: RoomState; polls: WallPoll[] } {
+    if (!this.opts.enabled()) return { state: "off", polls: [] };
+    return { state: this.state, polls: this.list.filter((p) => !this.dismissed.has(p.id)) };
+  }
+
+  /** Hide one poll on this wall (phones still see it). False for an id this wall does not have. */
+  async dismiss(id: unknown): Promise<boolean> {
+    await this.load();
+    if (typeof id !== "string" || !this.list.some((p) => p.id === id)) return false;
+    this.dismissed.add(id);
+    await this.save();
+    return true;
+  }
+
+  private save(): Promise<unknown> {
+    const file = this.opts.dismissedFile;
+    if (!file) return Promise.resolve();
+    const run = this.saving.then(async () => {
+      const temp = path.join(path.dirname(file), `.room-${randomBytes(6).toString("hex")}.tmp`);
+      try {
+        await writeFile(temp, JSON.stringify([...this.dismissed]) + "\n", { mode: 0o600 });
+        await chmod(temp, 0o600);
+        await rename(temp, file);
+      } catch {
+        await unlink(temp).catch(() => {});
+      }
+    });
+    this.saving = run.catch(() => undefined);
+    return run;
+  }
+}
+
+/** The dismissed-polls file beside the settings file, or null when settings are in memory only. */
+export function roomDismissedFileFor(settingsFile: string | null): string | null {
+  return settingsFile ? path.join(path.dirname(settingsFile), "room-dismissed.json") : null;
+}

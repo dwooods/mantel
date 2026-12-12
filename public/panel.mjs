@@ -387,12 +387,43 @@ async function loadNotes() {
   try {
     const r = await getJson("/api/texts");
     state.notes = r && Array.isArray(r.notes) ? r.notes : [];
-    noteArrivals(state.notes);
+    noteArrivals(allNotes());
   } catch {
     /* keep what is shown: a missed read does not take a text away */
   }
   drawNotes();
 }
+// Family polls (David, 2026-12-12): read with the texts every 15 seconds, and every 2 seconds (a fresh read of the
+// Worker) while a poll's sheet is open, so votes from the phones show as they come. They join the texts' notes.
+state.polls = [];
+state.pollQr = null;
+state.pollSheet = null;
+async function loadPolls(fresh = false) {
+  try {
+    const r = await getJson(fresh ? "/api/room?fresh=1" : "/api/room");
+    state.polls = r && Array.isArray(r.polls) ? r.polls : [];
+    state.pollQr = r && typeof r.qr === "string" ? r.qr : null;
+    noteArrivals(allNotes());
+  } catch {
+    /* keep what is shown */
+  }
+  drawNotes();
+  if (state.pollSheet) drawAdd();
+}
+// The texts and the polls, as one list of notes.
+function allNotes() {
+  return [...state.notes, ...R.pollNotes(state.polls, Date.now())];
+}
+function openPollSheet(id) {
+  state.pollSheet = { id };
+  drawAdd();
+  void loadPolls(true);
+}
+function closePollSheet() {
+  state.pollSheet = null;
+  drawAdd();
+}
+setInterval(() => { if (state.pollSheet && state.mode === "panel" && !document.hidden) void loadPolls(true); }, 2000);
 // On this week's Week view the texts are layered on today's card instead of the row (David, 2026-12-04).
 // Today's texts float over today on the Calendar page, on Week or Month, only while today is on screen (David,
 // 2026-12-04: "if i forward a week, then i shouldnt see notes, because they are for that day").
@@ -457,11 +488,12 @@ function stickOn(root) {
 let stackShown = "";
 function drawNotes() {
   const now = Date.now();
-  const show = R.renderNotesShow(state.notes, now, "left", noteProfiles());
+  const notes = allNotes();
+  const show = R.renderNotesShow(notes, now, "left", noteProfiles());
   const onToday = notesOnToday();
-  const stack = onToday ? R.renderNotesStack(state.notes, now, noteProfiles()) : "";
+  const stack = onToday ? R.renderNotesStack(notes, now, noteProfiles()) : "";
   if ($("notes").innerHTML !== show) { $("notes").innerHTML = show; stickOn($("notes")); }
-  const showRight = R.renderNotesShow(state.notes, now, "right", noteProfiles());
+  const showRight = R.renderNotesShow(notes, now, "right", noteProfiles());
   if ($("notes-right").innerHTML !== showRight) { $("notes-right").innerHTML = showRight; stickOn($("notes-right")); }
   if (stack !== stackShown && state.mode === "panel" && state.view === "calendar") draw();
 }
@@ -472,7 +504,7 @@ let noteDrag = null;
 function placeTodayNotes() {
   const old = document.getElementById("todaynotes");
   if (old) old.remove();
-  stackShown = notesOnToday() ? R.renderNotesStack(state.notes, Date.now(), noteProfiles()) : "";
+  stackShown = notesOnToday() ? R.renderNotesStack(allNotes(), Date.now(), noteProfiles()) : "";
   if (!stackShown) return;
   const card = view.querySelector("button.day-today, .mday-today");
   const list = card && (card.querySelector(".evs, .mlist") || card);
@@ -548,11 +580,15 @@ function endNoteDrag() {
 document.addEventListener("pointerup", endNoteDrag);
 document.addEventListener("pointercancel", endNoteDrag);
 async function dismissNote(id) {
-  state.notes = state.notes.filter((n) => n.id !== id);
+  const poll = typeof id === "string" && id.startsWith("poll:") ? id.slice(5) : null;
+  if (poll) state.polls = state.polls.filter((p) => p.id !== poll);
+  else state.notes = state.notes.filter((n) => n.id !== id);
   notePos.delete(`w:${id}`);
   notePos.delete(`m:${id}`);
   drawNotes();
-  await postJson("/api/texts/dismiss", { id });
+  // A poll's x hides it on this wall only; the phones still have it (design 2026-12-12).
+  if (poll) await postJson("/api/room/dismiss", { id: poll });
+  else await postJson("/api/texts/dismiss", { id });
 }
 
 // Today in history (David, 2026-12-12): the bundled file is read once; a failed read is tried again on the hour.
@@ -865,6 +901,7 @@ function drawAdd() {
   drawTimerRail();
   const sheet = $("sheet");
   if (state.ding) { sheet.hidden = false; sheet.innerHTML = R.renderDoorbell(state.ding, zone(), `${RING}/ding/${state.ding.id}.jpg`); return; }
+  if (state.pollSheet) { sheet.hidden = false; sheet.innerHTML = R.renderPollSheet(state.polls.find((p) => p.id === state.pollSheet.id) || null, state.pollQr, Date.now()); return; }
   if (state.timers.done.length) { sheet.hidden = false; sheet.innerHTML = R.renderTimerDone(state.timers); return; }
   if (state.timerSheet) { sheet.hidden = false; sheet.innerHTML = R.renderTimersSheet(state.timers, state.timerSheet.pick, Date.now(), state.timerSheet.name); return; }
   if (state.wifi) { sheet.hidden = false; sheet.innerHTML = R.renderWifi(state.wifi); return; }
@@ -1945,8 +1982,9 @@ function tick() {
   state.wasInWindow = inWindow;
   // Left alone, the panel goes back to this week's calendar.
   // Week or Month stays as chosen (David, 2026-11-27); the month goes back to this one.
-  if (state.mode === "panel" && idleMs >= idleLimitMs && (state.view !== "calendar" || state.weekOffset !== 0 || state.monthOffset !== 0 || state.weekPick || state.add || state.day || state.meal || state.usb || state.phone || state.photosAdd || state.person || state.timerSheet || state.gridDelete)) {
+  if (state.mode === "panel" && idleMs >= idleLimitMs && (state.view !== "calendar" || state.weekOffset !== 0 || state.monthOffset !== 0 || state.weekPick || state.add || state.day || state.meal || state.usb || state.phone || state.photosAdd || state.person || state.timerSheet || state.gridDelete || state.pollSheet)) {
     state.weekPick = null;
+    state.pollSheet = null;
     state.timerSheet = null;
     state.gridDelete = null;
     state.person = null;
@@ -2062,6 +2100,11 @@ panel.addEventListener("click", (event) => {
   const t = event.target.closest("button");
   // A ring at the door sits over everything and takes every tap; its one button is Close.
   if (state.ding) { if (t && panel.contains(t) && t.dataset.ding === "close") closeDing(); return; }
+  // A poll's sheet takes every tap while it is open; its one button is Close.
+  if (state.pollSheet) { if (t && panel.contains(t) && t.dataset.poll === "close") closePollSheet(); return; }
+  // A poll's note on today opens its sheet (a drag that moved is swallowed above).
+  const pollNote = !t && !state.weekPick ? event.target.closest("[data-poll-open]") : null;
+  if (pollNote && !state.add && !state.day && !state.meal) { openPollSheet(pollNote.dataset.pollOpen); return; }
   // A timer that has ended sits over everything else (below a ring) and takes every tap: Stop, or +1 min.
   if (state.timers.done.length) { if (t && panel.contains(t)) onTimer(t.dataset); return; }
   // The Apps screen's Timer tile, or the floating timer while one runs, opens the Timers sheet over whatever sheet is not open.
@@ -2792,6 +2835,10 @@ document.addEventListener("keydown", (e) => {
   }
   // The Home sheet: Escape goes back a step (or closes), Enter searches, a real keyboard types the town.
   // Escape is Back on the phone sheet when it came from the "Add photos" step, else Close.
+  if (state.pollSheet && state.mode === "panel") {
+    if (e.key === "Escape") { e.preventDefault(); closePollSheet(); }
+    return;
+  }
   if (state.phone && state.mode === "panel") {
     if (e.key === "Escape") { e.preventDefault(); if (state.phone.back) backPhone(); else closePhone(); }
     return;
@@ -3416,6 +3463,8 @@ async function begin() {
   setInterval(loadSettings, 300000);
   void loadNotes();
   setInterval(loadNotes, 15000);
+  void loadPolls();
+  setInterval(() => void loadPolls(), 15000);
   void checkBuild();
   setInterval(checkBuild, 60000);
   void refreshWifi();

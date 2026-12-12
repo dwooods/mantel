@@ -4,7 +4,8 @@
  * Routes: GET /app/ (redirects to /app/calendar); GET /app/week; GET /app/calendars (the add forms' calendar choices); POST /app/places (address search for Where); the Skylight sign-in page under /app/setup/skylight; the calendar
  * write routes under /app/events and the add-event page under /app/add (see events.ts); meal edit
  * and delete under /app/meals (see meals.ts); home control under /app/home and its setup page under /app/setup/home
- * (see home-routes.ts and home-setup.ts); GET /app/texts (texts to the wall, see texts.ts); calendars added from a
+ * (see home-routes.ts and home-setup.ts); GET /app/texts (texts to the wall, see texts.ts); family polls under /app/polls (polls-page.ts) and the wall's
+ * read of them at GET /app/room (family-room.ts); calendars added from a
  * link under /app/calendar-links (see calendar-links.ts); the off-site photo backup under /app/photo-backup (the wall's
  * service token only, see photo-backup.ts).
  * The email handler takes texts forwarded to the wall's mailbox (see texts.ts); it never replies.
@@ -33,12 +34,15 @@ import { handleMeals } from "./meals";
 import { handleNewEvents, handleSetup } from "./setup";
 import { handleTextEmail, handleTexts } from "./texts";
 import { handleTextsPeople } from "./texts-people";
+import { handleRoom } from "./family-room";
+import { handlePolls } from "./polls-page";
 import { handleWeek } from "./week";
 
 export { GoogleSession } from "./google";
 export { HomeSession } from "./home";
 export { SkylightSession } from "./session";
 export { TextsBox } from "./texts";
+export { FamilyRoom } from "./family-room";
 
 function plain(status: number, body: string): Response {
   return new Response(body, { status, headers: { "Cache-Control": "no-store" } });
@@ -100,6 +104,9 @@ export default {
     // Who may text the wall: a signed-in person only, never the display's service token.
     if (pathname === "/app/texts/people" || pathname.startsWith("/app/texts/people/")) return handleTextsPeople(request, env, pathname, access.user);
     if (pathname === "/app/texts" || pathname.startsWith("/app/texts/")) return handleTexts(request, env, pathname, writer);
+    // Family polls (polls-page.ts): a signed-in person only. The wall reads them, and later trivia, from /app/room.
+    if (pathname === "/app/polls" || pathname.startsWith("/app/polls/")) return handlePolls(request, env, pathname, access.user);
+    if (pathname === "/app/room") return handleRoom(request, env, writer);
     if (pathname === "/app/font/400.woff2" || pathname === "/app/font/700.woff2") {
       if (request.method !== "GET") return plain(405, "Method not allowed");
       return font(pathname === "/app/font/700.woff2" ? FONT_700 : FONT_400);
