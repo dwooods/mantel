@@ -8,7 +8,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { appsFile, iconFor, parseApps, parseWebApp, pickUrl, picksForPage, webForPage, type WebApp, type YouTubePick } from "../src/apps.js";
+import { appsFile, iconFor, isLanAddress, parseApps, parseWebApp, pickUrl, picksForPage, webForPage, type WebApp, type YouTubePick } from "../src/apps.js";
 import { loadConfig } from "../src/config.js";
 import { MediaLibrary } from "../src/media.js";
 import { createScreenServer, ScreenService, type Power, type ScreenSwitch, type Target } from "../src/screen.js";
@@ -233,7 +233,10 @@ describe("web apps (Plex, David 2026-12-02)", () => {
       { title: "Http", url: "http://app.plex.tv/" },
       { title: "Port", url: "https://app.plex.tv:8443/" },
       { title: "User", url: "https://me:pw@app.plex.tv/" },
-      { title: "Ip", url: "https://192.168.1.50/web" },
+      { title: "Public ip", url: "http://8.8.8.8:32400/web" },
+      { title: "Lan host typo", url: "http://192.168.1.50:32400/web", hosts: ["192.168.1.5"] },
+      { title: "Lan ftp", url: "ftp://192.168.1.50/web" },
+      { title: "Lan user", url: "http://me:pw@192.168.1.50:32400/web" },
       { title: "Off hosts", url: "https://app.plex.tv/", hosts: ["example.org"] },
       { title: "Bad host", url: "https://app.plex.tv/", hosts: ["plex.tv", "*.tv"] },
       { title: "No hosts", url: "https://app.plex.tv/", hosts: [] },
@@ -243,6 +246,21 @@ describe("web apps (Plex, David 2026-12-02)", () => {
     expect(web).toEqual([]);
     expect(problems).toHaveLength(bad.length);
     expect(problems.join("\n")).not.toMatch(/plex|example|192\.168/);
+  });
+  it("Plex from the NAS (2026-12-13): a home-network address may use http and a port, and gets the Plex icon", () => {
+    const r = parseWebApp({ title: "Plex", url: "http://192.168.1.50:32400/web", hosts: ["192.168.1.50", "plex.tv"] }, 1);
+    expect(r.problems).toEqual([]);
+    expect(r.app).toEqual({ title: "Plex", url: "http://192.168.1.50:32400/web", hosts: ["192.168.1.50", "plex.tv"] });
+    expect(parseWebApp({ title: "Plex", url: "http://10.0.0.7:32400/web" }, 1).app?.hosts).toEqual(["10.0.0.7"]);
+    expect(parseWebApp({ title: "Plex", url: "https://172.20.1.2:32400/web" }, 1).app).not.toBeNull();
+    expect(iconFor("http://192.168.1.50:32400/web")).toBe("plex");
+    expect(iconFor("http://192.168.1.50:8080/")).toBeNull();
+    const rules = guardRules([], PLAYER, false, r.app!.hosts) as Array<Record<string, any>>;
+    expect(rules.find((x) => x.id === 2)!.condition.requestDomains).toEqual(["192.168.1.50", "plex.tv"]);
+  });
+  it("only private IPv4 addresses count as the home network", () => {
+    for (const ok of ["10.0.0.1", "172.16.0.1", "172.31.255.255", "192.168.0.1"]) expect(isLanAddress(ok)).toBe(true);
+    for (const no of ["8.8.8.8", "172.15.0.1", "172.32.0.1", "192.169.0.1", "127.0.0.1", "192.168.1.256", "192.168.01.5", "192.168.1", "nas.local"]) expect(isLanAddress(no)).toBe(false);
   });
   it("a file with only web apps, or only picks, is fine; with neither it fails closed", () => {
     expect(parseApps(JSON.stringify({ web: [{ title: "Plex", url: "https://app.plex.tv/" }] })).problems).toEqual([]);
