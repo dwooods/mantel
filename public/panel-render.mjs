@@ -1850,6 +1850,12 @@ function appIcon(key, title) {
 // A tile that opens a small sheet with a code to the phones' Polls page; voting stays on the wall.
 const POLLS_ICON = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h16M6 16V11M10 16V6M14 16V9M18 16V4"/></svg>`;
 
+/** Today's Poll chip: a hidden poll is waiting (`n` of them). Inside the day's button, so a span, not a button. */
+export function pollChip(n) {
+  const count = Number.isInteger(n) && n > 1 ? ` (${n})` : "";
+  return `<span class="poll-chip" data-polls-back="1" role="button" aria-label="Show the hidden poll${n > 1 ? "s" : ""}">Poll${count}</span>`;
+}
+
 export function pollsTile() {
   return `<button type="button" class="app-launch app-polls" data-polls-qr="open" aria-label="Polls"><span class="app-icon app-icon-polls">${POLLS_ICON}</span><span class="app-name">Polls</span></button>`;
 }

@@ -311,3 +311,12 @@ describe("Apps > Polls (David, 2026-12-13)", () => {
     expect(R.renderPollsQr({ status: "failed" })).toContain("isn't ready");
   });
 });
+
+describe("today's Poll chip (David, 2026-12-13)", () => {
+  it("a span inside the day's button, with the count when more than one is hidden", () => {
+    expect(R.pollChip(1)).toBe('<span class="poll-chip" data-polls-back="1" role="button" aria-label="Show the hidden poll">Poll</span>');
+    expect(R.pollChip(3)).toContain(">Poll (3)<");
+    expect(R.pollChip(3)).toContain("hidden polls");
+    expect(R.pollChip(1)).not.toContain("<button");
+  });
+});

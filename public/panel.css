@@ -307,9 +307,13 @@ body.mode-sleep { background: #000; cursor: none; }
 #panel .btn-add span { font-size: 1.3em; line-height: 0; margin-right: 0.15em; vertical-align: -0.08em; }
 #panel .btn-add[hidden] { display: none; }
 /* Polls closed with x on this wall come back from here (David, 2026-12-13); shown on Calendar only while one is hidden. */
-#panel .btn-polls { flex: none; margin-left: auto; align-self: center; white-space: nowrap; }
-#panel .btn-polls + .btn-add { margin-left: 0.6em; }
-#panel .btn-polls[hidden] { display: none; }
+/* Today's Poll chip (David, 2026-12-13): a hidden poll is waiting; a tap brings it back. Big enough to hit, small
+   enough to keep the day's events. */
+.poll-chip { align-self: center; display: inline-flex; align-items: center; padding: 0.15em 0.7em; min-height: 1.6em; border-radius: 999px;
+  background: #fff27a; color: #33290a; border: 1px solid #e8d55a; font-size: 0.8em; font-weight: 700; white-space: nowrap; cursor: pointer; position: relative; }
+/* The tap area reaches past the pill, so a finger finds it (about 56px tall at 1080p). */
+.poll-chip::before { content: ""; position: absolute; inset: -0.6em -0.5em; }
+.mnum .poll-chip { font-size: 0.7em; margin-left: 0.3em; }
 /* Over a held photo (touched on Photos; David, 2026-11-30): the question a long press opens ("Delete this photo?").
    Outside the panel, which is hidden while a slideshow plays; it takes its own touches only. No bar: a tap leaves. */
 #showui {

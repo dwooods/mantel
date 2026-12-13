@@ -433,22 +433,27 @@ async function loadPolls(fresh = false) {
     /* keep what is shown */
   }
   drawNotes();
-  drawPollsButton();
+  drawPollChip();
   if (state.pollSheet) drawAdd();
 }
-// The Calendar's Polls button: only while an open poll is hidden on this wall. A tap brings them all back and opens the newest.
-function drawPollsButton() {
-  const b = $("pollsbtn");
-  if (!b) return;
-  const show = state.view === "calendar" && state.pollsHidden > 0;
-  if (b.hidden === show) b.hidden = !show;
-  const label = state.pollsHidden > 1 ? `Polls (${state.pollsHidden})` : "Polls";
-  if (b.textContent !== label) b.textContent = label;
+// A Poll chip on today's tile (week or month), only while an open poll is hidden on this wall (David, 2026-12-13:
+// "a poll button on the day tile", not the top bar). A tap brings them all back and opens the newest. The grid is
+// redrawn often, so the chip is put back after each draw.
+function drawPollChip() {
+  const want = state.view === "calendar" && state.pollsHidden > 0 ? R.pollChip(state.pollsHidden) : "";
+  for (const old of view.querySelectorAll(".poll-chip")) if (!want || !old.closest(".day-today, .mday-today")) old.remove();
+  if (!want) return;
+  const at = view.querySelector(".day-today .day-num, .mday-today .mnum-n");
+  if (!at) return;
+  const have = at.parentElement.querySelector(".poll-chip");
+  if (have && have.outerHTML === want) return;
+  if (have) have.remove();
+  at.insertAdjacentHTML("afterend", want);
 }
 async function bringPollsBack() {
   const r = await postJson("/api/room/restore", {});
   state.pollsHidden = 0;
-  drawPollsButton();
+  drawPollChip();
   await loadPolls(true);
   if (r && typeof r.id === "string" && state.polls.some((p) => p.id === r.id)) openPollSheet(r.id);
 }
@@ -1961,6 +1966,7 @@ function drawMonth() {
   view.innerHTML = merged ? R.renderMonth(R.forPerson(merged, state.person), state.settings, Date.now(), state.monthOffset, weatherDays(), missing || bad ? covered : null)
     : missing ? `<div class="empty">Reading the calendar...</div>`
     : R.emptyCalendar(bad ? bad.state : "unavailable");
+  drawPollChip();
   placeTodayNotes();
   fitMonth();
   clearTheme();
@@ -2110,7 +2116,7 @@ function draw() {
   const mealsAdd = state.view === "meals";
   const photosAdd = state.view === "photos";
   addbtn.hidden = !(state.view === "calendar" || mealsAdd || (photosAdd && (uploadOn || usbOn)));
-  drawPollsButton();
+  drawPollChip();
   delete addbtn.dataset.add; delete addbtn.dataset.mealAddOpen; delete addbtn.dataset.photosAddOpen;
   if (mealsAdd) addbtn.dataset.mealAddOpen = "1"; else if (photosAdd) addbtn.dataset.photosAddOpen = "1"; else addbtn.dataset.add = "open";
   addbtn.setAttribute("aria-label", mealsAdd ? "Add meal" : photosAdd ? "Add photos" : "Add event");
@@ -2132,6 +2138,7 @@ function draw() {
       : shownReading.data ? R.renderCalendar(R.forPerson(shownReading.data, state.person), state.settings, Date.now(), state.weekOffset, weatherDays())
       : R.emptyCalendar(shownReading.state);
     view.innerHTML = body;
+    drawPollChip();
     placeTodayNotes();
     fitDays();
     clearTheme();
@@ -2348,7 +2355,8 @@ panel.addEventListener("click", (event) => {
     else if (t.dataset.pollName !== undefined) void votePoll(Number(t.dataset.pollName));
     return;
   }
-  if (t && t.dataset.pollsBack && !state.add && !state.day && !state.meal) { void bringPollsBack(); return; }
+  // Today's Poll chip sits inside the day's button, so it is found before the day itself.
+  if (event.target.closest("[data-polls-back]") && !state.add && !state.day && !state.meal) { void bringPollsBack(); return; }
   // A poll's note on today opens its sheet (a drag that moved is swallowed above).
   const pollNote = !t && !state.weekPick ? event.target.closest("[data-poll-open]") : null;
   if (pollNote && !state.add && !state.day && !state.meal) { openPollSheet(pollNote.dataset.pollOpen); return; }
