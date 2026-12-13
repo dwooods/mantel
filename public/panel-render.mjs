@@ -1864,11 +1864,117 @@ export function renderAppsHome(apps, playing = null, timerLeft = null) {
   });
   // The picks tile goes where the Pi's file places it among the others (first when it says nothing).
   const at = Number.isInteger(apps && apps.youtubeAt) ? Math.min(Math.max(apps.youtubeAt, 0), tiles.length) : 0;
-  const all = [...tiles.slice(0, at), yt, ...tiles.slice(at), timer].filter(Boolean);
+  const all = [...tiles.slice(0, at), yt, ...tiles.slice(at), wordTile(), timer].filter(Boolean);
   // Big tiles centred on the screen (David, 2026-12-03: "we have a lot of space"): one row up to 4 apps, then
   // smaller tiles in rows of 4 (5 to 8) or 5 (9 or more), so added apps never push a tile off the screen.
   const fit = all.length <= 4 ? "few" : all.length <= 8 ? "some" : "many";
   return `<div class="apps-home"><div class="apps-row apps-${fit}">${all.join("")}</div></div>`;
+}
+
+/** Daily word's icon: five letter boxes, the middle one marked, Mantel's own (no game's look). */
+const WORD_ICON = `<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="1.5" y="8.5" width="3.6" height="7" rx="0.8"/><rect x="5.9" y="8.5" width="3.6" height="7" rx="0.8"/><rect x="10.3" y="8.5" width="3.6" height="7" rx="0.8" class="on"/><rect x="14.7" y="8.5" width="3.6" height="7" rx="0.8"/><rect x="19.1" y="8.5" width="3.6" height="7" rx="0.8"/></svg>`;
+
+/** The Daily word tile on Apps (David, 2026-12-12): Mantel's own game, before Timer. */
+export function wordTile() {
+  return `<button type="button" class="app-launch app-word" data-apps-open="word" aria-label="Daily word"><span class="app-icon app-icon-word">${WORD_ICON}</span><span class="app-name">Daily word</span></button>`;
+}
+
+export const WORD_ROWS = 6;
+export const WORD_LEN = 5;
+const PAD_ROWS = ["qwertyuiop", "asdfghjkl", "zxcvbnm"];
+const MARK_WORDS = { right: "right place", near: "in the word, another place", no: "not in the word" };
+const MARK_RANK = { right: 3, near: 2, no: 1 };
+
+/** The best mark each letter has had so far (right beats near beats no), for the letter pad. */
+export function padMarks(guesses) {
+  const out = {};
+  for (const g of Array.isArray(guesses) ? guesses : []) {
+    const w = g && typeof g.word === "string" ? g.word : "";
+    const m = g && Array.isArray(g.marks) ? g.marks : [];
+    for (let i = 0; i < w.length; i++) {
+      const was = out[w[i]];
+      if (MARK_RANK[m[i]] && (!was || MARK_RANK[m[i]] > MARK_RANK[was])) out[w[i]] = m[i];
+    }
+  }
+  return out;
+}
+
+/** What the line under the board says. */
+export function wordNote(game, note) {
+  if (note === "not_a_word") return "That word isn't in the list. Try another.";
+  if (note === "short") return "Five letters, then Check.";
+  if (note === "not_saved") return "That guess couldn't be saved. Try again.";
+  if (note === "unavailable" || note === "full") return "The game isn't answering. Try again in a moment.";
+  if (!game) return "Who's playing? Tap your name.";
+  const n = game.guesses.length;
+  if (game.solved) return n === 1 ? "Solved in one!" : `Solved in ${n}.`;
+  if (game.done) return `Out of tries. The word was ${String(game.answer || "").toUpperCase()}.`;
+  const left = WORD_ROWS - n;
+  return n === 0 ? "Six tries to find today's five-letter word." : `${left} ${left === 1 ? "try" : "tries"} left.`;
+}
+
+function wordCell(letter, mark, label) {
+  const cls = mark ? ` mark-${mark}` : letter ? " typed" : "";
+  const dot = mark === "near" ? `<i class="near-dot" aria-hidden="true"></i>` : mark === "right" ? `<i class="right-bar" aria-hidden="true"></i>` : "";
+  return `<span class="word-cell${cls}"${label ? ` aria-label="${esc(label)}"` : ""}>${letter ? esc(letter.toUpperCase()) : ""}${dot}</span>`;
+}
+
+/**
+ * Daily word's screen: the board on the left; who is playing, the letter pad and the streaks on the right.
+ * `people` are personChoices (family text, escaped); `game` is the server's view for the chosen player (or null);
+ * `typing` the letters not yet checked; `board` the streak board; `note` a refusal to show under the board.
+ */
+export function renderWord(people, { player = null, game = null, typing = "", board = null, note = null, busy = false } = {}) {
+  const list = Array.isArray(people) ? people : [];
+  const chips = [...list.map((p) => ({ label: p.label, color: p.color })), { label: "Guest", color: null }]
+    .map((p) => {
+      const dot = p.color ? `<b class="pdot" style="--c:${p.color};--t:${inkOn(p.color)}" aria-hidden="true">${esc(initialOf(p.label))}</b>` : "";
+      return `<button type="button" class="chip chip-person" data-word-player="${esc(p.label)}" aria-pressed="${player === p.label}">${dot}<span class="chip-name">${esc(p.label)}</span></button>`;
+    }).join("");
+  const guesses = game && Array.isArray(game.guesses) ? game.guesses : [];
+  const rows = [];
+  for (let r = 0; r < WORD_ROWS; r++) {
+    const g = guesses[r];
+    let cells = "";
+    if (g) {
+      for (let i = 0; i < WORD_LEN; i++) cells += wordCell(g.word[i], g.marks[i], `${g.word[i].toUpperCase()}, ${MARK_WORDS[g.marks[i]] || ""}`);
+    } else if (r === guesses.length && game && !game.done) {
+      const t = String(typing || "");
+      for (let i = 0; i < WORD_LEN; i++) cells += wordCell(t[i] || "", null, null);
+    } else {
+      for (let i = 0; i < WORD_LEN; i++) cells += wordCell("", null, null);
+    }
+    rows.push(`<div class="word-row${r === guesses.length && game && !game.done ? " word-now" : ""}">${cells}</div>`);
+  }
+  const marks = padMarks(guesses);
+  const off = !game || game.done || busy;
+  const key = (k) => `<button type="button" class="word-key${marks[k] ? ` mark-${marks[k]}` : ""}" data-word-key="${k}"${off ? " disabled" : ""} aria-label="${k.toUpperCase()}${marks[k] ? `, ${MARK_WORDS[marks[k]]}` : ""}">${k.toUpperCase()}</button>`;
+  const pad = PAD_ROWS.map((row, i) => {
+    const keys = [...row].map(key).join("");
+    if (i < 2) return `<div class="word-keys">${keys}</div>`;
+    return `<div class="word-keys"><button type="button" class="word-key word-wide" data-word-key="back"${off ? " disabled" : ""} aria-label="Delete a letter">&#9003;</button>${keys}<button type="button" class="word-key word-wide word-check" data-word-key="check"${off ? " disabled" : ""}>Check</button></div>`;
+  }).join("");
+  const done = game && game.done;
+  const say = wordNote(game, note);
+  const streaks = renderWordStreaks(board);
+  return `<div class="word${done ? " word-over" : ""}">` +
+    `<div class="word-left"><div class="word-board" role="grid" aria-label="Guesses">${rows.join("")}</div>` +
+    `<p class="word-note${note ? " word-note-bad" : game && game.solved ? " word-note-good" : ""}" role="status">${esc(say)}</p></div>` +
+    `<div class="word-right"><div class="word-who" role="group" aria-label="Who is playing">${chips}</div>` +
+    `<div class="word-pad">${pad}</div>${streaks}</div></div>`;
+}
+
+/** The streak board: the family's streak, then each person's streak, best and today. */
+export function renderWordStreaks(board) {
+  if (!board || typeof board !== "object") return `<div class="word-streaks"></div>`;
+  const days = (n) => `${n} ${n === 1 ? "day" : "days"}`;
+  const fam = Number.isInteger(board.family) ? board.family : 0;
+  const today = (p) => p.today === "solved" ? `Solved in ${p.tries}` : p.today === "lost" ? "Out of tries" : p.today === "playing" ? "Playing" : "Not yet";
+  const rows = (Array.isArray(board.players) ? board.players : []).map((p) =>
+    `<tr><th scope="row">${esc(p.name)}</th><td class="word-today word-${esc(p.today)}">${esc(today(p))}</td><td>${esc(days(p.streak))}</td><td>${esc(days(p.best))}</td></tr>`).join("");
+  return `<div class="word-streaks"><p class="word-family"><b>Family streak</b> ${esc(days(fam))}</p>` +
+    (rows ? `<table class="word-table"><thead><tr><th scope="col">Who</th><th scope="col">Today</th><th scope="col">Streak</th><th scope="col">Best</th></tr></thead><tbody>${rows}</tbody></table>` : `<p class="word-none">No games yet. Today's could start a streak.</p>`) +
+    `</div>`;
 }
 
 /** The stopwatch drawn as the rail's Timer was, on the accent: Mantel's own app, so no service's mark. */

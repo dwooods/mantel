@@ -20,6 +20,7 @@ import { WorkerMealEditor, type MealEditor } from "./meal-edits.js";
 import { WorkerHome, type HomeControl } from "./home.js";
 import { dismissedFileFor, WallTexts } from "./texts.js";
 import { roomDismissedFileFor, WallRoom } from "./room.js";
+import { WordGame, wordFileFor } from "./word-game.js";
 import { cleanBatch, MeasureStore } from "./measure.js";
 import { WorkerEventWriter, type EventWriter } from "./events.js";
 import { SettingsStore, readsPaused } from "./settings.js";
@@ -200,6 +201,7 @@ export function createServer(
   links?: { sites: () => readonly LinkSite[]; youtube?: () => readonly YouTubePick[]; web?: () => readonly WebApp[]; youtubeAt?: () => number },
   texts?: Pick<WallTexts, "current" | "dismiss" | "poll">,
   room?: Pick<WallRoom, "current" | "dismiss" | "poll" | "fresh" | "vote" | "restore">,
+  words?: Pick<WordGame, "view" | "guess" | "board">,
 ): http.Server {
   // The phone's Polls page, as a code on the poll's sheet: the Worker's own host (personal config, never in the repo).
   const allowed = new Set([...LOOPBACK, ...config.allowedHosts]);
@@ -493,6 +495,40 @@ export function createServer(
       if (url.pathname === "/api/room/restore") return json(200, { id: room ? await room.restore() : null });
       if (url.pathname === "/api/room/vote") return json(200, room ? await room.vote(fields.id, fields.choice, fields.name) : { ok: false, reason: "not_configured" });
       return json(200, { ok: room ? await room.dismiss(fields.id) : false });
+    }
+
+    // Daily word (src/word-game.ts; David, 2026-12-13): the page reads a player's game and the streak board, and sends
+    // a guess; the day's word comes back only once that player's game is over.
+    if (url.pathname === "/api/word" || url.pathname === "/api/word/guess") {
+      const json = (status: number, body: unknown) => send(res, status, JSON.stringify(body), "application/json");
+      if (!words) {
+        req.resume();
+        return json(200, { ok: false, reason: "not_configured" });
+      }
+      if (url.pathname === "/api/word") {
+        if (req.method !== "GET") return send(res, 405, "Method not allowed");
+        const player = url.searchParams.get("player");
+        return json(200, { ok: true, game: player === null ? null : words.view(player), board: words.board() });
+      }
+      if (req.method !== "POST") {
+        req.resume();
+        return send(res, 405, "Method not allowed");
+      }
+      if (!sameOrigin(req) || !/^application\/json\b/i.test(req.headers["content-type"] ?? "")) {
+        req.resume();
+        return json(403, { ok: false, reason: "forbidden" });
+      }
+      const body = await readBody(req, 512);
+      if (body === null) return json(413, { ok: false, reason: "too_large" });
+      let parsed: Record<string, unknown> = {};
+      try {
+        const v: unknown = JSON.parse(body);
+        if (v && typeof v === "object") parsed = v as Record<string, unknown>;
+      } catch {
+        return json(400, { ok: false, reason: "invalid" });
+      }
+      const r = await words.guess(parsed.player, parsed.word);
+      return json(200, { ...r, board: words.board() });
     }
 
     if (url.pathname === "/api/control" || url.pathname === "/api/control/thermostat" || url.pathname === "/api/control/switch") {
@@ -890,7 +926,9 @@ async function main() {
   texts?.start(30_000);
   const room = worker ? new WallRoom({ ...worker, dismissedFile: roomDismissedFileFor(config.settingsFile), enabled: () => settings.current().polls }) : undefined;
   room?.start(30_000);
-  const server = createServer(config, library, weather, week, settings, events, editor, meals, measure, ownPlaces, undefined, undefined, undefined, usb, wifi, homeControl, links, texts, room);
+  const words = new WordGame(wordFileFor(config.settingsFile));
+  await words.load();
+  const server = createServer(config, library, weather, week, settings, events, editor, meals, measure, ownPlaces, undefined, undefined, undefined, usb, wifi, homeControl, links, texts, room, words);
   setInterval(() => library.refresh().catch(() => undefined), config.rescanSeconds * 1000).unref();
   if (config.uploadPort) {
     const uploads = createUploadServer({

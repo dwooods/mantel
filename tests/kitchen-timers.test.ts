@@ -209,9 +209,10 @@ describe("Timer is an Apps tile; the rail shows only a running countdown (David,
     expect(R.railTimerShown(null)).toBe(false);
   });
   it("Apps always has the Timer tile, last, even while the list is read or with no apps file", () => {
-    expect(names(R.renderAppsHome(null))).toEqual(["Timer"]);
-    expect(names(R.renderAppsHome({ youtube: [], web: [] }))).toEqual(["Timer"]);
-    expect(names(R.renderAppsHome({ youtube: [], web: [{ title: "Plex", icon: "plex" }] }))).toEqual(["Plex", "Timer"]);
+    // Daily word (David, 2026-12-13) is the wall's other own app, just before Timer.
+    expect(names(R.renderAppsHome(null))).toEqual(["Daily word", "Timer"]);
+    expect(names(R.renderAppsHome({ youtube: [], web: [] }))).toEqual(["Daily word", "Timer"]);
+    expect(names(R.renderAppsHome({ youtube: [], web: [{ title: "Plex", icon: "plex" }] }))).toEqual(["Plex", "Daily word", "Timer"]);
     expect(R.renderAppsHome({ youtube: [], web: [] })).toContain('data-timers="open"');
   });
   it("the tile carries the countdown while one runs, and nothing extra otherwise", () => {
@@ -222,10 +223,10 @@ describe("Timer is an Apps tile; the rail shows only a running countdown (David,
     expect(running).toContain('<span class="app-playing-tag timer-tag">4:00</span>');
     expect(running).toContain('aria-label="Timer, 4:00 left"');
   });
-  it("the Timer tile counts toward the grid's size, so a fifth tile moves to rows of four", () => {
-    const four = { youtube: [], web: ["A", "B", "C", "D"].map((title) => ({ title })) };
-    expect(R.renderAppsHome(four)).toContain("apps-some");
-    expect(R.renderAppsHome({ youtube: [], web: four.web.slice(1) })).toContain("apps-few");
+  it("the Timer and Daily word tiles count toward the grid's size, so a fifth tile moves to rows of four", () => {
+    const three = { youtube: [], web: ["A", "B", "C"].map((title) => ({ title })) };
+    expect(R.renderAppsHome(three)).toContain("apps-some");
+    expect(R.renderAppsHome({ youtube: [], web: three.web.slice(1) })).toContain("apps-few");
   });
 });
 
