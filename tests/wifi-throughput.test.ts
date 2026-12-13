@@ -1,8 +1,9 @@
 /**
  * The throughput watchdog (deploy/pi/mantel-wifi-throughput.sh) runs the real script with bash, with curl, ping, nmcli,
  * modprobe and systemctl replaced by fakes on PATH and a made-up /sys tree. What matters:
- * - it never acts on a slowdown shorter than about 9 minutes (opening a video app collapsed downloads for ~3 minutes),
- *   on one slow probe, on a dead internet (ping fails too), or when off Wi-Fi;
+ * - it never acts on one bad check, on a dead internet (the router answers, the internet does not), or when off Wi-Fi;
+ * - it acts after about 3 minutes, not 9, and between the 15-minute downloads it pings the router every minute, so a
+ *   link that is joined but passes nothing (2026-12-13: the router silent too) is caught and acted on;
  * - a confirmed stall reloads the driver first (holders such as brcmfmac_cyw removed before brcmfmac), and reboots only
  *   if that did not help;
  * - the daily caps hold across runs (they live in the state file), and watch mode changes nothing.
@@ -47,6 +48,7 @@ beforeEach(async () => {
   await writeFile(path.join(fake, "nm"), "lo:loopback:connected (externally)\nwlan0:wifi:connected\n");
   await writeFile(path.join(fake, "nm-after"), "wlan0:wifi:connected\n");
   await writeFile(path.join(fake, "ping"), "0");
+  await writeFile(path.join(fake, "route"), "default via 192.168.1.1 proto dhcp src 192.168.1.50 metric 600\n");
   await writeFile(path.join(fake, "uptime"), "7200.12 100.00\n");
   // curl: answers from the queue, one line per call ("exit seconds bytes"); the last line repeats.
   await tool(
@@ -54,7 +56,9 @@ beforeEach(async () => {
     `line=$(head -n 1 "$F/curl"); [ "$(wc -l < "$F/curl")" -gt 1 ] && sed -i 1d "$F/curl"
 set -- $line; printf '%s %s' "$2" "$3"; exit "$1"`,
   );
-  await tool("ping", `exit "$(cat "$F/ping")"`);
+  // ping: "$F/ping-<host>" when it exists, else "$F/ping" (the exit code).
+  await tool("ping", `h="\${@: -1}"; if [ -f "$F/ping-$h" ]; then exit "$(cat "$F/ping-$h")"; fi; exit "$(cat "$F/ping")"`);
+  await tool("ip", `cat "$F/route"`);
   await tool("nmcli", `cat "$F/nm"`);
   await tool(
     "modprobe",
@@ -115,9 +119,9 @@ describe("deploy/pi/mantel-wifi-throughput.sh", () => {
     expect(await acted()).toEqual([]);
   });
 
-  it("does nothing when ping fails too (the internet is down, not the chip)", async () => {
+  it("does nothing when the router answers but the internet does not (the internet is down, not the chip)", async () => {
     await curlAnswers(TIMEOUT);
-    await writeFile(path.join(fake, "ping"), "1");
+    await writeFile(path.join(fake, "ping-1.1.1.1"), "1");
     const r = run();
     expect(r.out).toMatch(/internet is down/);
     expect(await acted()).toEqual([]);
@@ -171,17 +175,18 @@ describe("deploy/pi/mantel-wifi-throughput.sh", () => {
     expect(await actions()).toMatch(/^reload \d+\n$/);
   });
 
-  it("only acts on a slowdown that lasts about 9 minutes: the confirmation gaps add up to at least 540 s", async () => {
+  it("acts on a stall that lasts about 3 minutes: the confirmation gaps add up to 180 s, not the old 540", async () => {
     await tool("nap", `exit 0`);
     await curlAnswers(SLOW, SLOW, SLOW, SLOW, FAST);
     run({ WT_SLEEP: path.join(bin, "nap") });
     const c = await calls();
     const before = c.slice(0, c.findIndex((x) => x.startsWith("modprobe")));
     const waited = before.filter((x) => x.startsWith("nap ")).reduce((n, x) => n + Number(x.split(" ")[1]), 0);
-    expect(waited).toBeGreaterThanOrEqual(540);
+    expect(waited).toBeGreaterThanOrEqual(180);
+    expect(waited).toBeLessThan(300);
   });
 
-  it("leaves a collapse under load alone when it clears within the window (2026-12-08: about 3 minutes)", async () => {
+  it("leaves a collapse alone when it clears before the last confirming probe", async () => {
     await curlAnswers(TIMEOUT, SLOW, SLOW, FAST);
     const r = run();
     expect(await acted()).toEqual([]);
@@ -278,6 +283,80 @@ describe("deploy/pi/mantel-wifi-throughput.sh", () => {
     run({ WT_IFACE: "wlx0" });
     expect(await calls()).toEqual(["nmcli -t -f DEVICE,TYPE,STATE device status"]);
   });
+
+  describe("between downloads (the last one under 15 minutes ago)", () => {
+    beforeEach(async () => {
+      await mkdir(state, { recursive: true });
+      await writeFile(path.join(state, "last-probe"), `${Math.floor(Date.now() / 1000) - 120}\n`);
+    });
+
+    it("only pings the router, and downloads nothing, when the router answers", async () => {
+      await curlAnswers(TIMEOUT);
+      const r = run();
+      expect(r.out).toBe("");
+      const c = await calls();
+      expect(c.some((x) => x.startsWith("curl"))).toBe(false);
+      expect(c.filter((x) => x.startsWith("ping"))).toEqual(["ping -c 3 -W 2 192.168.1.1"]);
+    });
+
+    it("2026-12-13: joined but nothing gets through, router silent too: reloads the driver after about 3 minutes", async () => {
+      await tool("nap", `exit 0`);
+      await writeFile(path.join(fake, "ping"), "1");
+      await curlAnswers(TIMEOUT, TIMEOUT, TIMEOUT, FAST);
+      await writeFile(path.join(fake, "nm-after"), "wlan0:wifi:connected\n");
+      const r = run({ WT_SLEEP: path.join(bin, "nap") });
+      expect(r.out).toMatch(/router did not answer/);
+      expect(r.out).toMatch(/the Pi's own link is dead/);
+      expect(await acted()).toEqual([
+        "modprobe -r brcmfmac_cyw",
+        "modprobe -r brcmfmac",
+        "modprobe brcmfmac",
+        "modprobe brcmfmac_cyw",
+      ]);
+      const c = await calls();
+      const before = c.slice(0, c.findIndex((x) => x.startsWith("modprobe")));
+      const waited = before.filter((x) => x.startsWith("nap ")).reduce((n, x) => n + Number(x.split(" ")[1]), 0);
+      expect(waited).toBe(180);
+    });
+
+    it("leaves a router blip alone when the next checks are fine", async () => {
+      await writeFile(path.join(fake, "ping"), "1");
+      await curlAnswers(FAST);
+      const r = run();
+      expect(r.out).toMatch(/recovered by itself; nothing done/);
+      expect(await acted()).toEqual([]);
+    });
+
+    it("does nothing when the router stops answering but answers again before it acts", async () => {
+      await writeFile(path.join(fake, "ping"), "1");
+      await curlAnswers(TIMEOUT);
+      // The router answers again by the final check, but the internet does not: an outage, not the chip.
+      await tool(
+        "ping",
+        `h="\${@: -1}"; n=$(cat "$F/pings" 2>/dev/null || echo 0); echo $((n + 1)) > "$F/pings"
+if [ "$h" = 192.168.1.1 ] && [ "$n" -ge 2 ]; then exit 0; fi; exit 1`,
+      );
+      const r = run();
+      expect(r.out).toMatch(/internet is down/);
+      expect(await acted()).toEqual([]);
+    });
+
+    it("downloads again once 15 minutes have passed", async () => {
+      await writeFile(path.join(state, "last-probe"), `${Math.floor(Date.now() / 1000) - 901}\n`);
+      await curlAnswers(FAST);
+      run();
+      expect((await calls()).filter((x) => x.startsWith("curl"))).toHaveLength(1);
+      expect(Number(await readFile(path.join(state, "last-probe"), "utf8"))).toBeGreaterThan(Date.now() / 1000 - 10);
+    });
+
+    it("without a router route, skips the ping and waits for the next download", async () => {
+      await writeFile(path.join(fake, "route"), "");
+      await writeFile(path.join(fake, "ping"), "1");
+      await curlAnswers(TIMEOUT);
+      run();
+      expect(await calls()).toEqual(["nmcli -t -f DEVICE,TYPE,STATE device status", "ip -4 route show default dev wlan0"]);
+    });
+  });
 });
 
 describe("the throughput watchdog's units", () => {
@@ -291,9 +370,9 @@ describe("the throughput watchdog's units", () => {
     expect(s).toMatch(/^EnvironmentFile=-\/etc\/mantel-wifi-throughput\.env$/m);
   });
 
-  it("first runs 10 minutes after boot, so it never acts inside the script's boot grace", async () => {
+  it("first runs 10 minutes after boot (inside the script's boot grace it would do nothing), then every minute", async () => {
     const t = await unit("mantel-wifi-throughput.timer");
     expect(t).toMatch(/^OnBootSec=10min$/m);
-    expect(t).toMatch(/^OnUnitInactiveSec=15min$/m);
+    expect(t).toMatch(/^OnUnitInactiveSec=1min$/m);
   });
 });
