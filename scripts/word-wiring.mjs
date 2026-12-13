@@ -2,7 +2,7 @@
 // Daily word on the real page (David, 2026-12-12/13). Runs the real server (dist/server.js) with a temporary settings
 // file (so its word-games.json is temporary too) and the real page in Chrome at 1920x1080, at Small, Medium and Large,
 // with /api/week faked (two made-up people):
-//   - Apps has a Daily word tile before Timer; it opens one step in, with "‹ Apps" in the Week/Month slot;
+//   - Apps has a Daily word tile before Timer; it opens one step in, with "Close" in the Week/Month slot;
 //   - before a name is picked the pad is off and the note asks who is playing; the chips are the people and Guest;
 //   - the board, the chips, the pad and the streaks all fit the view with no scrolling, every key at least 48 px;
 //   - a word not in the list is refused and stays typed; a wrong word comes back marked; the day's word solves it,
@@ -91,7 +91,8 @@ const look = (p) => p.evaluate(() => {
   const parts = [".word-board", ".word-who", ".word-pad", ".word-streaks", ".word-note"].map((s) => view.querySelector(s));
   return {
     open: !!view.querySelector(".word"),
-    back: !!document.querySelector("#pviews [data-apps-back]"),
+    back: !!document.querySelector("#phead [data-apps-back]"),
+    close: (() => { const b = document.querySelector("#phead [data-apps-back]"); if (!b) return null; const r = b.getBoundingClientRect(); return { text: b.textContent.trim(), filled: b.classList.contains("btn-primary"), right: r.right, h: r.height }; })(),
     scrolls: view.scrollHeight > view.clientHeight + 1,
     allInside: parts.every((el) => el && inside(el)) && keys.every(inside),
     minKey: keys.length ? Math.min(...keys.map((k) => Math.min(k.getBoundingClientRect().height, k.getBoundingClientRect().width))) : 0,
@@ -120,7 +121,8 @@ for (const size of ["small", "medium", "large"]) {
   check(order.slice(-3).join(",") === "Daily word,Trivia,Timer", `${size}: Apps ends with Daily word, Trivia, then Timer (${order.join(", ")})`);
   await tap(p, '[data-apps-open="word"]');
   let s = await look(p);
-  check(s.open && s.back, `${size}: Daily word opens one step in, with ‹ Apps`);
+  check(s.open && s.back, `${size}: Daily word opens one step in, with Close`);
+  check(!!s.close && s.close.text === "Close" && s.close.filled && s.close.right > 1800 && s.close.h >= 48, `${size}: Close is filled, at the top right like the viewer's, at least 48 px`);
   check(s.padOff && /Who's playing/.test(s.note), `${size}: before a name the pad is off and the note asks who is playing`);
   // Each chip is the person's initial, then the name (shown as text, never as markup), then Guest.
   check(s.chips.join("|") === "PPerson One|<<b>Two</b>|Guest", `${size}: chips are the people and Guest (${s.chips.join(" | ")})`);
@@ -157,8 +159,8 @@ for (const size of ["small", "medium", "large"]) {
   check(s.allInside && !s.scrolls, `${size}: still fits with the board full and a streak row`);
   if (SHOTS) await p.screenshot({ path: path.join(SHOTS, `word-${size}-solved.png`) });
   // Back forgets the player.
-  await tap(p, "#pviews [data-apps-back]");
-  check(await p.evaluate(() => !!document.querySelector("#pview .apps-home")), `${size}: ‹ Apps goes back to the tiles`);
+  await tap(p, "#phead [data-apps-back]");
+  check(await p.evaluate(() => !!document.querySelector("#pview .apps-home")), `${size}: Close goes back to the tiles`);
   await tap(p, '[data-apps-open="word"]');
   s = await look(p);
   check(s.padOff, `${size}: opening it again asks who is playing (the last player is forgotten)`);

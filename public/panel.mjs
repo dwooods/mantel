@@ -2077,11 +2077,12 @@ function draw() {
   // The Meals screen moves through weeks with the same bar (David, 2026-11-24).
   // Week or Month, left of the bar, on the calendar only (David, 2026-11-27).
   const wordOpen = state.view === "apps" && (state.appsOpen === "word" || state.appsOpen === "trivia");
-  $("pviews").innerHTML = state.view === "calendar" ? R.viewSwitch(calView()) : picks || wordOpen ? R.appsBack() : "";
+  $("pviews").innerHTML = state.view === "calendar" ? R.viewSwitch(calView()) : picks ? R.appsBack() : "";
   $("pweek").innerHTML = monthShown() ? R.monthBar(b.today, b.weekStart, state.monthOffset)
     : state.view === "calendar" || state.view === "meals" ? R.weekBar(b.today, b.weekStart, state.weekOffset, state.weekPick)
     : ph ? R.photosBar(state.photoPage, ph.pages)
-    : picks ? R.appsBar(state.appsPage, appsPages) : "";
+    : picks ? R.appsBar(state.appsPage, appsPages)
+    : wordOpen ? R.gameClose() : "";
   shortenMonthName();
   // One header for both screens (David, 2026-11-24): the week bar and the add button sit in the same
   // places on Calendar and Meals; on Meals the same button adds a meal.
