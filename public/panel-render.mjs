@@ -2061,6 +2061,12 @@ function triviaEndButton(confirmEnd) {
  * The Trivia screen. `t` is the page's trivia state: { read: {state, game, wins} | null, qr, cat, count, busy, note,
  * confirmEnd, setup } and `now` the wall's clock.
  */
+/** The question credits: the built-in bank always, and the extra set's own line while a game uses it. */
+export function triviaCredit(read) {
+  const base = "Questions from the Open Trivia Database (opentdb.com), CC BY-SA 4.0.";
+  return read && typeof read.credit === "string" && read.credit ? `${base} Also: ${esc(read.credit)}.` : base;
+}
+
 export function renderTrivia(t, now) {
   const read = t && t.read;
   const note = t && t.note ? `<p class="tv-note" role="status">${esc(TRIVIA_NOTES[t.note] || TRIVIA_NOTES.bad_input)}</p>` : "";
@@ -2074,7 +2080,7 @@ export function renderTrivia(t, now) {
     return `<div class="trivia tv-setup"><div class="tv-main"><p class="tv-head">Pick a category</p><div class="tv-cats" role="group" aria-label="Category">${cats}</div>` +
       `<p class="tv-head">How long</p><div class="seg" role="group" aria-label="How many questions">${counts}</div>` +
       `<button type="button" class="btn btn-primary tv-go" data-trivia-act="new"${t.busy || playing ? " disabled" : ""}>New Game</button>${note}` +
-      `<p class="tv-small">Questions from the Open Trivia Database (opentdb.com), CC BY-SA 4.0.</p></div>${triviaWins(read.wins)}</div>`;
+      `<p class="tv-small">${triviaCredit(read)}</p></div>${triviaWins(read.wins)}</div>`;
   }
   const head = `<p class="tv-head">${esc(triviaCatName(game.cat))}${game.number > 0 ? ` · Question ${esc(String(game.number))} of ${esc(String(game.of))}` : ` · ${esc(String(game.of))} questions`}</p>`;
   if (game.phase === "lobby") {

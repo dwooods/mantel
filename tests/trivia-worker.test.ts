@@ -228,3 +228,43 @@ describe("playing", () => {
     expect(later.wins).toEqual(again.wins);
   });
 });
+
+describe("extra questions from the optional bucket", () => {
+  const extra = Array.from({ length: 3000 }, (_, i) => ({ id: `xs${String(i).padStart(5, "0")}`, c: "science", q: `Extra science question ${i}?`, r: `Right ${i}`, w: [`A ${i}`, `B ${i}`, `C ${i}`] }));
+
+  async function bootWithBucket(files: Record<string, unknown> | null): Promise<void> {
+    const sky = new FakeSkylight();
+    sky.accessKeys = { keys: [keys.jwk] };
+    sky.categories = PEOPLE;
+    logs = [];
+    mf = start(built, { fake: sky, bindings: BASE, sessionClass: "TestSession", logs, r2Buckets: ["TRIVIA_EXTRA"] });
+    await op("seed", [sky.credential(60 * 60 * 1000)]);
+    if (files) {
+      const bucket = await mf.getR2Bucket("TRIVIA_EXTRA");
+      for (const [key, v] of Object.entries(files)) await bucket.put(key, typeof v === "string" ? v : JSON.stringify(v));
+    }
+  }
+
+  it("a game in a category the bucket has uses its questions and sends its credit line; the credit goes with the game", async () => {
+    await bootWithBucket({ "trivia/index.json": { v: 1, credit: "Extra set <i>B</i>, CC BY-SA 4.0", chunks: { science: 1 } }, "trivia/science-0.json": extra });
+    expect((await wall({ action: "new", cat: "science", count: 10 })).status).toBe("ok");
+    const r = await read();
+    expect(r.credit).toBe("Extra set <i>B</i>, CC BY-SA 4.0");
+    expect((await wall({ action: "end" })).status).toBe("ok");
+    expect((await read()).credit).toBeUndefined();
+  });
+
+  it("an empty or broken bucket changes nothing: the game starts from the built-in bank with no extra credit", async () => {
+    await bootWithBucket({ "trivia/index.json": "{broken" });
+    expect((await wall({ action: "new", cat: "science", count: 10 })).status).toBe("ok");
+    const r = await read();
+    expect(r.game.of).toBe(10);
+    expect(r.credit).toBeUndefined();
+  });
+
+  it("a category the bucket lacks uses the built-in bank only", async () => {
+    await bootWithBucket({ "trivia/index.json": { v: 1, credit: "Extra set", chunks: { science: 1 } }, "trivia/science-0.json": extra });
+    expect((await wall({ action: "new", cat: "history", count: 10 })).status).toBe("ok");
+    expect((await read()).credit).toBeUndefined();
+  });
+});

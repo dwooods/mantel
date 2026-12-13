@@ -32,6 +32,9 @@
   // your-photo-bucket), then add this line here, without the leading slashes, and deploy. A bound bucket that does not
   // exist fails the deploy, so the line is not in wrangler.jsonc. Without it the backup routes answer 503 not_set_up.
   // "r2_buckets": [{ "binding": "PHOTO_BACKUP", "bucket_name": "your-photo-bucket" }],
+  // Optional extra trivia questions (worker/trivia-extra.ts): a private bucket you fill yourself; add it to the same
+  // list, e.g. { "binding": "TRIVIA_EXTRA", "bucket_name": "your-trivia-bucket" }. Without it trivia uses the
+  // built-in bank alone.
   "vars": {
     "SKYLIGHT_FRAME_ID": "your_frame_id",
     "SKYLIGHT_TIMEZONE": "America/Los_Angeles",

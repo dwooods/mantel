@@ -197,6 +197,17 @@ describe("the Pi's copy of the game", () => {
     expect(readGame({ ...raw, phase: "reveal", right: 2 }, 0)?.right).toBe(2);
   });
 
+  it("passes on a credit line the Worker sends only when it is short, plain text", async () => {
+    const credits = ["Extra set, CC BY-SA 4.0", "x".repeat(101), "Hidden\u202Eline", 42];
+    const seen: unknown[] = [];
+    for (const credit of credits) {
+      const fetchFn = (async () => new Response(JSON.stringify({ status: "ok", trivia: { game: raw, wins: [], credit } }))) as unknown as typeof fetch;
+      const t = new WallTrivia({ baseUrl: "https://worker.example.com", clientId: "id", clientSecret: "secret", fetchFn, now: () => 10_000 });
+      seen.push((await t.current()).credit);
+    }
+    expect(seen).toEqual(["Extra set, CC BY-SA 4.0", undefined, undefined, undefined]);
+  });
+
   it("reads at most once a second however often the screen asks, and sends only the buttons it knows", async () => {
     const calls: { url: string; body?: string }[] = [];
     let now = 10_000;
