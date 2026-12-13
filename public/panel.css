@@ -403,7 +403,7 @@ body.mode-sleep { background: #000; cursor: none; }
    Large for a text's first 10 minutes, then small. No controls here: a touch only wakes the wall. */
 #notes { position: fixed; left: 3vw; top: calc(4 * var(--u)); z-index: 1; width: 46vw; max-height: 66vh; overflow: hidden; display: flex; flex-direction: column; align-items: flex-start; gap: calc(1.6 * var(--u)); pointer-events: none; padding: calc(0.8 * var(--u)); }
 /* More than three today: the next three top right, mirrored (David, 2026-12-04), clear of Up next (bottom right). */
-#notes-right { position: fixed; right: 3vw; top: calc(4 * var(--u)); z-index: 1; width: 46vw; max-height: 66vh; overflow: hidden; display: flex; flex-direction: column; align-items: flex-end; gap: calc(1.6 * var(--u)); pointer-events: none; padding: calc(0.8 * var(--u)); }
+#notes-right { width: 46vw; max-height: 66vh; overflow: hidden; display: flex; flex-direction: column; align-items: flex-end; gap: calc(1.6 * var(--u)); pointer-events: none; padding: calc(0.8 * var(--u)); }
 #notes:empty, #notes-right:empty { display: none; }
 body.mode-panel #notes, body.mode-sleep #notes, body.mode-panel #notes-right, body.mode-sleep #notes-right { visibility: hidden; }
 /* Each text is a yellow sticky note (David, 2026-12-04): the words in handwriting, the name and time small in the
