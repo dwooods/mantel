@@ -1007,7 +1007,8 @@ button. Vote asks "Who is voting?" with a button per person (`POST /api/room/vot
 checks against the poll's names before it calls the Worker). While the sheet is open the page asks
 `/api/room?fresh=1` every 2 seconds and the server reads the Worker at most once every 2 seconds. The note's x
 (`POST /api/room/dismiss`) hides it on this wall only, kept in `room-dismissed.json` beside the settings file
-(mode 600). While an open poll is hidden, a Polls button shows in the Calendar's top bar; it brings the hidden polls
+(mode 600). Apps has a Polls tile while Family polls is on: it opens a sheet with a code to the phones' Polls page
+(`GET /api/room/qr`, made from the Worker's address on the Pi, never in the repo), so anyone can add a poll. While an open poll is hidden, a Polls button shows in the Calendar's top bar; it brings the hidden polls
 back (`POST /api/room/restore`) and opens the newest. Settings > Calendar > Family polls Off stops the reads and
 shows nothing.
 

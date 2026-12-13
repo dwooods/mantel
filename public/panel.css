@@ -981,6 +981,8 @@ body.clean-show #clock, body.clean-show #date, body.clean-show #weather, body.cl
    without colour; the phone uses the same letters and colours. The scores sit on the right on every step. ---- */
 .app-icon-trivia { background: #6a3f8a; color: #fff; }
 .app-icon-trivia svg { width: 70%; height: 70%; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
+.app-icon-polls { background: #2f6f5e; color: #fff; }
+.app-icon-polls svg { width: 70%; height: 70%; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
 .trivia { height: 100%; container-type: size; display: grid; grid-template-columns: minmax(0, 1fr) minmax(14em, 26cqw); gap: min(2.5em, 2.5cqw); align-items: stretch; }
 .tv-wait { display: flex; align-items: center; justify-content: center; }
 .tv-main { display: flex; flex-direction: column; gap: 1.6cqh; min-width: 0; min-height: 0; }

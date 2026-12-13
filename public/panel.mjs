@@ -406,6 +406,23 @@ async function loadNotes() {
 state.polls = [];
 state.pollsHidden = 0;
 state.pollSheet = null;
+// Apps > Polls (2026-12-13): the sheet with a code to the phones' Polls page.
+state.pollsQr = null;
+async function openPollsQr() {
+  const p = { status: "loading", qr: null };
+  state.pollsQr = p;
+  drawAdd();
+  let r = null;
+  try { r = await getJson("/api/room/qr"); } catch { r = null; }
+  if (state.pollsQr !== p) return;
+  p.status = r && r.state === "ok" && typeof r.qr === "string" ? "ready" : r && r.state === "not_configured" ? "not_configured" : "failed";
+  p.qr = p.status === "ready" ? r.qr : null;
+  drawAdd();
+}
+function closePollsQr() {
+  state.pollsQr = null;
+  drawAdd();
+}
 async function loadPolls(fresh = false) {
   try {
     const r = await getJson(fresh ? "/api/room?fresh=1" : "/api/room");
@@ -963,6 +980,7 @@ function drawAdd() {
   if (state.wifi) { sheet.hidden = false; sheet.innerHTML = R.renderWifi(state.wifi); return; }
   if (state.home) { sheet.hidden = false; sheet.innerHTML = R.renderHome(state.home); return; }
   if (state.calTime) { sheet.hidden = false; sheet.innerHTML = R.renderCalendarTime(state.calTime, state.settings && state.settings.sleep); return; }
+  if (state.pollsQr) { sheet.hidden = false; sheet.innerHTML = R.renderPollsQr(state.pollsQr); return; }
   if (state.phone) { sheet.hidden = false; sheet.innerHTML = R.renderPhoneUpload(state.phone); return; }
   if (state.usb) { sheet.hidden = false; sheet.innerHTML = R.renderUsbImport(state.usb); return; }
   if (state.photosAdd) { sheet.hidden = false; sheet.innerHTML = R.renderPhotosAdd({ phone: uploadOn, usb: usbOn }); return; }
@@ -2128,7 +2146,7 @@ function draw() {
   else if (state.view === "apps" && state.appsOpen === "word") { view.innerHTML = R.renderWord(R.personChoices(state.reading.data), state.word); clearTheme(); }
   else if (state.view === "apps" && state.appsOpen === "trivia") { view.innerHTML = R.renderTrivia(state.trivia, Date.now()); clearTheme(); }
   else if (state.view === "apps" && picks) { view.innerHTML = R.renderApps(picks, { page: state.appsPage, perPage: state.appsPer }); fitApps(); clearTheme(); }
-  else if (state.view === "apps") { view.innerHTML = R.renderAppsHome(state.apps, state.viewer && state.viewer.hidden ? state.viewer.app : null, R.railTimerShown(state.timers) ? R.railTimerLabel(state.timers, Date.now()) : null); clearTheme(); }
+  else if (state.view === "apps") { view.innerHTML = R.renderAppsHome(state.apps, state.viewer && state.viewer.hidden ? state.viewer.app : null, R.railTimerShown(state.timers) ? R.railTimerLabel(state.timers, Date.now()) : null, !!(state.settings && state.settings.polls)); clearTheme(); }
   else if (state.view === "house") {
     $("pbanner").innerHTML = R.houseBanner(house.read);
     view.innerHTML = R.renderHouse(house.read, house.pending, { tz: zone(), now: Date.now(), open: house.open });
@@ -2198,9 +2216,10 @@ function tick() {
   state.wasInWindow = inWindow;
   // Left alone, the panel goes back to this week's calendar.
   // Week or Month stays as chosen (David, 2026-11-27); the month goes back to this one.
-  if (state.mode === "panel" && idleMs >= idleLimitMs && (state.view !== "calendar" || state.weekOffset !== 0 || state.monthOffset !== 0 || state.weekPick || state.add || state.day || state.meal || state.usb || state.phone || state.photosAdd || state.person || state.timerSheet || state.gridDelete || state.pollSheet)) {
+  if (state.mode === "panel" && idleMs >= idleLimitMs && (state.view !== "calendar" || state.weekOffset !== 0 || state.monthOffset !== 0 || state.weekPick || state.add || state.day || state.meal || state.usb || state.phone || state.photosAdd || state.person || state.timerSheet || state.gridDelete || state.pollSheet || state.pollsQr)) {
     state.weekPick = null;
     state.pollSheet = null;
+    state.pollsQr = null;
     leaveWord();
     leaveTrivia();
     state.timerSheet = null;
@@ -2348,6 +2367,11 @@ panel.addEventListener("click", (event) => {
   if (state.home) { if (t && panel.contains(t)) onHome(t.dataset); return; }
   // So does a calendar time's sheet (Settings > Display > Sleep, 2026-12-09).
   if (state.calTime) { if (t && panel.contains(t)) onCalendarTime(t.dataset); return; }
+  // So does Apps > Polls' code sheet; its one button is Close.
+  if (state.pollsQr) {
+    if (t && panel.contains(t) && t.dataset.pollsQr === "close") closePollsQr();
+    return;
+  }
   // So does the phone-upload sheet; its one button is Close.
   if (state.phone) {
     if (t && panel.contains(t)) { if (t.dataset.phone === "close") closePhone(); else if (t.dataset.phone === "back" && state.phone.back) backPhone(); }
@@ -2425,6 +2449,7 @@ panel.addEventListener("click", (event) => {
   if (d.photosPage !== undefined) { goPhotosPage(Number(d.photosPage) === -1 ? -1 : 1); return; }
   if (d.appsPage !== undefined) { goAppsPage(Number(d.appsPage) === -1 ? -1 : 1); return; }
   if (d.youtube !== undefined) { openPick(Number(d.youtube), d.youtube); return; }
+  if (d.pollsQr === "open") { void openPollsQr(); return; }
   if (d.appsOpen !== undefined) { if (d.appsOpen === "youtube") { state.appsOpen = "youtube"; state.appsPage = 0; draw(); } else if (d.appsOpen === "word") openWord(); else if (d.appsOpen === "trivia") openTrivia(); return; }
   if (d.appsBack !== undefined) { leaveWord(); leaveTrivia(); state.appsOpen = null; draw(); return; }
   if (d.triviaAct !== undefined) { void triviaAct(d.triviaAct); return; }
@@ -3069,6 +3094,10 @@ document.addEventListener("keydown", (e) => {
   // Escape is Back on the phone sheet when it came from the "Add photos" step, else Close.
   if (state.pollSheet && state.mode === "panel") {
     if (e.key === "Escape") { e.preventDefault(); if (state.pollSheet.pick !== null) { state.pollSheet.pick = null; drawAdd(); } else closePollSheet(); }
+    return;
+  }
+  if (state.pollsQr && state.mode === "panel") {
+    if (e.key === "Escape") { e.preventDefault(); closePollsQr(); }
     return;
   }
   if (state.phone && state.mode === "panel") {

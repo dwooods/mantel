@@ -121,6 +121,15 @@ export class WallRoom {
     this.now = opts.now ?? Date.now;
   }
 
+  /** The phones' Polls page on the Worker's own host (personal config, never in the repo), for the wall's code. */
+  phoneUrl(): string | null {
+    try {
+      return new URL("/app/polls", this.opts.baseUrl).toString();
+    } catch {
+      return null;
+    }
+  }
+
   start(everyMs = 30_000): void {
     void this.poll();
     setInterval(() => void this.poll(), everyMs).unref();

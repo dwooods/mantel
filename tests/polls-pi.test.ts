@@ -13,6 +13,7 @@ import { loadConfig } from "../src/config.js";
 import { MediaLibrary } from "../src/media.js";
 import { FRESH_MS, readPoll, WallRoom } from "../src/room.js";
 import { createServer } from "../src/server.js";
+import { qrSvg } from "../src/qr.js";
 import { applyPatch, DEFAULTS } from "../src/settings.js";
 // @ts-expect-error plain JS module shared with the browser
 import * as R from "../public/panel-render.mjs";
@@ -176,6 +177,20 @@ describe("the Pi's /api/room routes", () => {
     expect(JSON.parse((await req(port, "GET", "/api/room")).body)).toMatchObject({ polls: [{ id: id(1) }], hidden: 0 });
   });
 
+  it("Apps > Polls: a code to the phones' Polls page, made from the Worker's address; nothing without the room", async () => {
+    let port = await boot();
+    expect(JSON.parse((await req(port, "GET", "/api/room/qr")).body)).toEqual({ state: "not_configured", qr: null });
+    server!.close();
+    const { seen, room } = client(() => ({ status: 200, body: { status: "ok", polls: [] } }));
+    port = await boot(room);
+    const r = JSON.parse((await req(port, "GET", "/api/room/qr")).body);
+    expect(r.state).toBe("ok");
+    expect(r.qr).toBe(qrSvg("https://worker.example.com/app/polls"));
+    expect(R.safeQr(r.qr)).toBe(r.qr);
+    expect(seen).toHaveLength(0);
+    expect((await req(port, "POST", "/api/room/qr", "{}")).status).toBe(405);
+  });
+
   it("a vote goes to the Worker with the token, checked here first; the answer's poll replaces the kept one", async () => {
     let t = NOW;
     const after = poll(1, { choices: [{ text: "Tacos", votes: 3, who: ["Gran", "Mom", "Sam"] }, { text: "Pizza", votes: 1, who: ["Alex"] }], voted: 4 });
@@ -272,4 +287,27 @@ describe("the page's poll notes and sheet", () => {
     expect(R.renderPollSheet(null, null, NOW)).toContain("This poll is gone.");
   });
 
+});
+
+describe("Apps > Polls (David, 2026-12-13)", () => {
+  const names = (html: string) => [...html.matchAll(/class="app-name">([^<]*)</g)].map((m) => m[1]);
+  it("the tile shows only while Family polls is on, before Timer", () => {
+    expect(names(R.renderAppsHome({ youtube: [], web: [] }) as string)).not.toContain("Polls");
+    const on = R.renderAppsHome({ youtube: [], web: [] }, null, null, true) as string;
+    expect(names(on)).toEqual(["Daily word", "Trivia", "Polls", "Timer"]);
+    expect(on).toContain('data-polls-qr="open"');
+  });
+  it("the sheet: Close, the code only when it is the Pi's own shape, and where voting happens", () => {
+    const qr = qrSvg("https://worker.example.com/app/polls");
+    const ready = R.renderPollsQr({ status: "ready", qr }) as string;
+    expect(ready).toContain('data-polls-qr="close"');
+    expect(ready).toContain(qr);
+    expect(ready).toContain("Vote here on the wall");
+    const forged = R.renderPollsQr({ status: "ready", qr: '<svg onload="x()"></svg>' }) as string;
+    expect(forged).not.toContain("onload");
+    expect(forged).toContain("isn't ready");
+    expect(R.renderPollsQr({ status: "loading" })).toContain("Getting the code ready");
+    expect(R.renderPollsQr({ status: "not_configured" })).toContain("not set up");
+    expect(R.renderPollsQr({ status: "failed" })).toContain("isn't ready");
+  });
 });
