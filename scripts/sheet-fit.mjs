@@ -429,27 +429,27 @@ for (const [size, ts] of [["small", 1.75], ["medium", 2], ["large", 2.3]]) for (
   console.log(`${fits ? "fits" : "FAIL"}  ${size.padEnd(6)} head ${which.padEnd(13)}  title lines ${r.lines}, title to button ${r.titleGap} px, between buttons ${r.btnGap ?? "-"} px (need ${r.need})`);
 }
 
-// A family poll's sheet (2026-12-12): the longest question (80), six choices of 40, every name on a choice (40
-// characters each, five people), the code to vote on a phone, and a closed poll with a tie. On screen, never scrolling,
-// Close at least 48 px, the code a square at least 8 em wide, nothing past the sheet's right edge.
-for (const [size, ts] of [["small", 1.75], ["medium", 2], ["large", 2.3]]) for (const which of ["open", "closed"]) {
-  const r = await tab.evaluate(async ({ ts, which, qr }) => {
+// A family poll's sheet (2026-12-12; voting on the wall 2026-12-13): the longest question (80), six choices of 40, every
+// name on a choice (40 characters each, eight people), a Vote by each choice; the name step with eight names; and a
+// closed poll with a tie. On screen, never scrolling, Close and every Vote and name at least 48 px, nothing past the
+// sheet's right edge, no Vote once closed.
+for (const [size, ts] of [["small", 1.75], ["medium", 2], ["large", 2.3]]) for (const which of ["open", "names", "closed"]) {
+  const r = await tab.evaluate(async ({ ts, which }) => {
     const R = await import("/panel-render.mjs");
     document.getElementById("panel").style.setProperty("--ts", String(ts));
     const host = document.getElementById("sheet");
-    const names = Array.from({ length: 5 }, (_v, i) => `${"W".repeat(38)} ${i}`);
-    const choices = Array.from({ length: 6 }, (_v, i) => ({ text: `${"W".repeat(38)} ${i}`, votes: i === 0 ? 5 : 0, who: i === 0 ? names : [] }));
+    const names = Array.from({ length: 8 }, (_v, i) => `${"W".repeat(38)} ${i}`);
+    const choices = Array.from({ length: 6 }, (_v, i) => ({ text: `${"W".repeat(38)} ${i}`, votes: i === 0 ? 8 : 0, who: i === 0 ? names : [] }));
     const now = Date.UTC(2026, 11, 12, 20, 0);
-    const poll = { id: "00000000-0000-4000-8000-000000000001", question: "W".repeat(79) + "?", by: "W".repeat(40), at: now, open: which === "open",
-      closesAt: now + 3600e3, closedAt: which === "open" ? null : now, choices, voted: 5, of: 5, winners: which === "open" ? [] : [0, 1, 2, 3, 4, 5] };
-    host.innerHTML = R.renderPollSheet(poll, qr, now);
+    const open = which !== "closed";
+    const poll = { id: "00000000-0000-4000-8000-000000000001", question: "W".repeat(79) + "?", by: "W".repeat(40), at: now, open,
+      closesAt: now + 3600e3, closedAt: open ? null : now, choices, voted: 8, of: 8, names, winners: open ? [] : [0, 1, 2, 3, 4, 5] };
+    host.innerHTML = R.renderPollSheet(poll, which === "names" ? { pick: 5 } : null, now);
     await document.fonts.ready;
     const s = host.querySelector(".sheet");
     const box = s.getBoundingClientRect();
-    const code = s.querySelector(".phone-qr svg");
-    const c = code ? code.getBoundingClientRect() : null;
-    const em = parseFloat(getComputedStyle(s).fontSize);
     const close = s.querySelector('[data-poll="close"]').getBoundingClientRect();
+    const taps = [...s.querySelectorAll("[data-poll-vote], [data-poll-name]")].map((e) => e.getBoundingClientRect());
     // Text inside an element can run past it: measure the words themselves too.
     const range = document.createRange(); range.selectNodeContents(s);
     const wide = Math.max(...[...s.querySelectorAll("*")].map((e) => e.getBoundingClientRect().right), ...[...range.getClientRects()].map((x) => x.right));
@@ -457,14 +457,15 @@ for (const [size, ts] of [["small", 1.75], ["medium", 2], ["large", 2.3]]) for (
     const titleWords = document.createRange(); titleWords.selectNodeContents(s.querySelector(".sheet-head h2"));
     if ([...titleWords.getClientRects()].some((x) => x.right > close.left && x.top < close.bottom && x.bottom > close.top)) return { overlap: true };
     return { top: Math.round(box.top), bottom: Math.round(box.bottom), over: s.scrollHeight - s.clientHeight, vh: innerHeight, closeH: Math.round(close.height),
-      code: c ? { w: Math.round(c.width), h: Math.round(c.height), em: c.width / em } : null, right: Math.round(wide), boxRight: Math.round(box.right) };
-  }, { ts, which, qr: phoneQr });
-  const codeOk = which === "closed" ? r.code === null : r.code && r.code.w === r.code.h && r.code.em >= 8;
-  const fits = !r.overlap && r.top >= 0 && r.bottom <= r.vh && r.over <= 0 && r.closeH >= 48 && codeOk && r.right <= r.boxRight;
+      taps: taps.length, minTap: taps.length ? Math.round(Math.min(...taps.map((t) => Math.min(t.height, t.width)))) : null, right: Math.round(wide), boxRight: Math.round(box.right) };
+  }, { ts, which });
+  const want = which === "open" ? 6 : which === "names" ? 8 : 0;
+  const tapsOk = r.taps === want && (want === 0 || r.minTap >= 48);
+  const fits = !r.overlap && r.top >= 0 && r.bottom <= r.vh && r.over <= 0 && r.closeH >= 48 && tapsOk && r.right <= r.boxRight;
   if (!fits) bad++;
   if (shots) await tab.screenshot({ path: path.join(shots, `poll-${size}-${which}.png`) });
   if (r.overlap) { console.log(`FAIL  ${size.padEnd(6)} poll ${which.padEnd(6)}  the title runs under Close`); continue; }
-  console.log(`${fits ? "fits" : "FAIL"}  ${size.padEnd(6)} poll ${which.padEnd(6)}  sheet ${r.top}-${r.bottom} of ${r.vh}, over ${r.over}, code ${r.code ? `${r.code.w}x${r.code.h} px` : "none"}, right edge ${r.right} of ${r.boxRight}, Close ${r.closeH} px`);
+  console.log(`${fits ? "fits" : "FAIL"}  ${size.padEnd(6)} poll ${which.padEnd(6)}  sheet ${r.top}-${r.bottom} of ${r.vh}, over ${r.over}, ${r.taps} taps (smallest ${r.minTap ?? "-"} px, want ${want}), right edge ${r.right} of ${r.boxRight}, Close ${r.closeH} px`);
 }
 
 // The doorbell (2026-12-06): the longest name the service passes (40 characters), the picture wide (16:9) and square

@@ -1,6 +1,8 @@
 /**
  * Family polls on the phone (David, 2026-12-12: "Family poll ... sound good"; design approved the same day). Anyone
- * signed in adds a question with two to six choices; each person votes once and may change it until the poll closes;
+ * signed in adds a question with two to six choices. Voting is at the wall only: tap Vote, then your name; one vote
+ * per person, eight at most (David, 2026-12-13: "no vote on the phone, just on Mantel"; "1 vote per person"; "max votes
+ * per people on calendar"), so it closes once everyone on the calendar has voted; phones see the totals;
  * the wall shows the results as a note on Calendar. Nothing here writes to Skylight: it only reads Skylight's people,
  * so a vote carries the person's own name and colour.
  *
@@ -10,13 +12,12 @@
  *   GET  /app/polls/new             the add form
  *   POST /app/polls/name            save who this phone is
  *   POST /app/polls/add             add a poll
- *   POST /app/polls/vote            vote, or change a vote
  *   POST /app/polls/close           close a poll now
  *   POST /app/polls/delete          delete: the question (a delete asks first)
  *   POST /app/polls/delete/commit
  *
  * Rules:
- * - A signed-in person only, never the display's service token (the wall does not vote in v1).
+ * - A signed-in person only, never the display's service token. The wall votes through POST /app/room/vote.
  * - Every POST must carry this Worker's own Origin; bodies are capped. A done POST answers 303 to the list, so a
  *   reload does not vote twice.
  * - The question and choices are family text: cleaned in the room, escaped here.
@@ -83,14 +84,13 @@ function zoneOf(env: Env): string {
 }
 
 /** The close choices offered now. "Tonight" goes once 9 PM is under half an hour away. */
-export function closeChoices(now: number, tz: string): { key: string; label: string; at: number | null }[] {
+export function closeChoices(now: number, tz: string): { key: string; label: string; at: number }[] {
   const at = (days: number): number => Date.parse(wallTimeToIso(localDate(now + days * DAY, tz), CLOSE_TIME, tz) ?? "");
-  const out: { key: string; label: string; at: number | null }[] = [];
+  const out: { key: string; label: string; at: number }[] = [];
   const tonight = at(0);
   if (Number.isFinite(tonight) && tonight - now >= 30 * 60 * 1000) out.push({ key: "tonight", label: "Tonight 9 PM", at: tonight });
   out.push({ key: "tomorrow", label: "Tomorrow 9 PM", at: at(1) });
   out.push({ key: "3days", label: "In 3 days", at: at(3) });
-  out.push({ key: "all", label: "When everyone has voted", at: null });
   return out;
 }
 
@@ -133,29 +133,20 @@ function results(p: WallPoll): string {
   );
 }
 
-function voteForm(p: WallPoll, mine: number | null): string {
-  return (
-    `<form method="post" action="${BASE}/vote">${hidden("id", p.id)}<fieldset><legend class="field-label">${mine === null ? "Your vote" : "Change your vote"}</legend><div class="pick">` +
-    p.choices.map((c, i) => `<label class="chip"><input type="radio" name="choice" value="${i}"${i === mine ? " checked" : ""} required>${escape(c.text)}</label>`).join("") +
-    `</div></fieldset><button type="submit" class="btn main">${mine === null ? "Vote" : "Change Vote"}</button></form>`
-  );
-}
-
-function pollCard(p: WallPoll, me: string, now: number, tz: string, asked: string[]): string {
-  const mineAt = p.choices.findIndex((c) => c.who.includes(me));
-  const mine = mineAt < 0 ? null : mineAt;
+function pollCard(p: WallPoll, now: number, tz: string): string {
   const by = `Asked by ${escape(p.by)}`;
+  const count = `${p.voted} of ${p.max} votes`;
   if (!p.open) {
     return (
-      `<div class="card poll"><h2>${escape(p.question)}</h2><p class="meta">${by} · Closed</p><p class="winner">${escape(resultText(p))}</p>${results(p)}` +
+      `<div class="card poll"><h2>${escape(p.question)}</h2><p class="meta">${by} · Closed · ${count}</p><p class="winner">${escape(resultText(p))}</p>${results(p)}` +
       `<form method="post" action="${BASE}/delete">${hidden("id", p.id)}<button type="submit" class="btn main danger">Delete</button></form></div>`
     );
   }
-  const closes = p.closesAt === null ? "Closes when everyone has voted" : `Closes ${whenText(p.closesAt, now, tz)}`;
-  const waiting = asked.filter((n) => !p.choices.some((c) => c.who.includes(n)));
+  const closes = p.closesAt === null ? "" : ` · Closes ${escape(whenText(p.closesAt, now, tz))}`;
   return (
-    `<div class="card poll"><h2>${escape(p.question)}</h2><p class="meta">${by} · ${escape(closes)} · ${p.voted} of ${p.of} voted</p>` +
-    (mine === null ? voteForm(p, null) : `${results(p)}${waiting.length ? `<p class="note">Waiting on ${escape(waiting.join(", "))}</p>` : ""}${voteForm(p, mine)}`) +
+    `<div class="card poll"><h2>${escape(p.question)}</h2><p class="meta">${by}${closes} · ${count}</p>` +
+    results(p) +
+    `<p class="note">Vote on the wall: tap the poll, tap Vote by a choice, then your name. It closes once all ${p.max} have voted.</p>` +
     `<div class="row2"><form method="post" action="${BASE}/close">${hidden("id", p.id)}<button type="submit" class="btn main">Close Now</button></form>` +
     `<form method="post" action="${BASE}/delete">${hidden("id", p.id)}<button type="submit" class="btn main danger">Delete</button></form></div></div>`
   );
@@ -195,13 +186,12 @@ async function listPage(env: Env, user: string, room: Room, url: URL): Promise<R
   const shown = polls.map(wallPoll);
   const open = shown.filter((p) => p.open);
   const closed = shown.filter((p) => !p.open);
-  const asked = (id: string): string[] => polls.find((p) => p.id === id)?.of ?? [];
   const body =
     (DONE[m] ? `<p class="done" role="status">${escape(DONE[m]!)}</p>` : MESSAGES[m] ? errorBox(m) : "") +
     `<p class="who-line"><span>You are ${escape(me)}</span><a href="${BASE}?name=1">Not you?</a></p>` +
     (open.length < MAX_OPEN ? `<a class="btn main" href="${BASE}/new">Add Poll</a>` : `<p class="note">${escape(MESSAGES.too_many_open!)}</p>`) +
-    (open.length ? open.map((p) => pollCard(p, me!, now, tz, asked(p.id))).join("") : `<p class="note">No open polls. Add one and it shows on the wall.</p>`) +
-    (closed.length ? `<h2>Closed</h2>${closed.map((p) => pollCard(p, me!, now, tz, [])).join("")}` : "");
+    (open.length ? open.map((p) => pollCard(p, now, tz)).join("") : `<p class="note">No open polls. Add one and it shows on the wall.</p>`) +
+    (closed.length ? `<h2>Closed</h2>${closed.map((p) => pollCard(p, now, tz)).join("")}` : "");
   return page(200, body);
 }
 
@@ -282,7 +272,7 @@ export async function handlePolls(request: Request, env: Env, pathname: string, 
         const close = closeChoices(Date.now(), zoneOf(env)).find((c) => c.key === draft.close);
         if (!close) return page(400, addForm(env, draft, "bad_close"), "Add Poll", "Add poll");
         const of = await skylightNames(env);
-        if (close.at === null && of.length === 0) return page(503, addForm(env, draft, "no_people"), "Add Poll", "Add poll");
+        if (of.length === 0) return page(503, addForm(env, draft, "no_people"), "Add Poll", "Add poll");
         const { outcome } = await room.addPoll(sub, { question: draft.question, choices: draft.choices, closesAt: close.at, of });
         audit("add", outcome, user);
         if (outcome === "bad_input") {
@@ -292,12 +282,6 @@ export async function handlePolls(request: Request, env: Env, pathname: string, 
         }
         if (outcome === "too_many_open") return page(409, addForm(env, draft, outcome), "Add Poll", "Add poll");
         return outcomeTo(outcome, "added");
-      }
-      case `${BASE}/vote`: {
-        const choice = Number(form.get("choice") ?? "x");
-        const outcome = await room.vote(sub, id, choice);
-        audit("vote", outcome, user);
-        return outcomeTo(outcome, "voted");
       }
       case `${BASE}/close`: {
         const outcome = await room.closePoll(sub, id);

@@ -8,7 +8,9 @@
  * - What comes back is rebuilt field by field. The question, choices and names are untrusted display text: control
  *   and direction-changing characters are dropped and lengths capped here; the page escapes them.
  * - A failed read keeps the last good list.
- * - Settings' Polls Off stops the reads and shows nothing.
+ * - Settings' Polls Off stops the reads and shows nothing, and refuses votes.
+ * - Votes are cast here (David, 2026-12-13: "no vote on the phone, just on Mantel"): POST /app/room/vote with the
+ *   display's token, a choice and a name from the poll's own list. The answer's poll replaces the kept copy.
  * - A fresh read is never asked for more than once every FRESH_MS, however often the page asks.
  */
 import { randomBytes } from "node:crypto";
@@ -31,6 +33,8 @@ export interface WallPoll {
   choices: WallChoice[];
   voted: number;
   of: number;
+  /** Who may vote: the people on the calendar when the poll was added (the wall's name step). */
+  names: string[];
   winners: number[];
 }
 
@@ -94,7 +98,9 @@ export function readPoll(v: unknown, now: number): WallPoll | null {
   const of = count(p.of, 50);
   if (voted === null || of === null || !Array.isArray(p.winners)) return null;
   const winners = (p.winners as unknown[]).filter((i): i is number => count(i, choices.length - 1) !== null);
-  return { id: p.id, question, by, at, open: p.open, closesAt, closedAt, choices, voted, of, winners: p.open ? [] : winners };
+  // A name that does not come back clean is left out rather than shown changed: the Worker checks it exactly.
+  const names = Array.isArray(p.names) ? (p.names as unknown[]).slice(0, 20).filter((n): n is string => typeof n === "string" && clean(n, MAX_NAME) === n) : [];
+  return { id: p.id, question, by, at, open: p.open, closesAt, closedAt, choices, voted, of, names, winners: p.open ? [] : winners };
 }
 
 export class WallRoom {
@@ -202,10 +208,59 @@ export class WallRoom {
     if (this.dismissed.size !== before) await this.save();
   }
 
+  /**
+   * Cast one vote at the Worker. Refused here, without a request, for a poll or name this wall does not have, or while
+   * Polls is off. On success the poll in the answer replaces the kept one.
+   */
+  async vote(id: unknown, choice: unknown, name: unknown): Promise<{ ok: boolean; reason?: string; poll?: WallPoll }> {
+    if (!this.opts.enabled()) return { ok: false, reason: "off" };
+    const poll = this.list.find((p) => p.id === id);
+    if (!poll || typeof name !== "string" || !poll.names.includes(name)) return { ok: false, reason: "bad_input" };
+    if (typeof choice !== "number" || !Number.isInteger(choice) || choice < 0 || choice >= poll.choices.length) return { ok: false, reason: "bad_input" };
+    let status = 0;
+    let body: Record<string, unknown> = {};
+    try {
+      const res = await this.fetchFn(new URL("/app/room/vote", this.opts.baseUrl).toString(), {
+        method: "POST",
+        redirect: "manual",
+        signal: AbortSignal.timeout(this.timeoutMs),
+        headers: { Accept: "application/json", "Content-Type": "application/json", "CF-Access-Client-Id": this.opts.clientId, "CF-Access-Client-Secret": this.opts.clientSecret },
+        body: JSON.stringify({ id: poll.id, choice, name }),
+      });
+      status = res.status;
+      const raw = await res.text();
+      if (raw.length > 20_000) throw new Error("too large");
+      const parsed: unknown = JSON.parse(raw);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) body = parsed as Record<string, unknown>;
+    } catch {
+      if (status === 0) return { ok: false, reason: "unavailable" };
+    }
+    if ((status >= 300 && status < 400) || status === 401 || status === 403) return { ok: false, reason: "not_allowed" };
+    const fresh = body.poll === undefined ? null : readPoll(body.poll, this.now());
+    if (fresh && fresh.id === poll.id) this.list = this.list.map((p) => (p.id === fresh.id ? fresh : p));
+    if (body.status === "ok" && fresh) return { ok: true, poll: fresh };
+    return { ok: false, reason: typeof body.status === "string" && /^[a-z_]{1,20}$/.test(body.status) ? body.status : "unavailable" };
+  }
+
   /** What the page shows: the polls not dismissed here. Nothing while Polls is off. */
-  current(): { state: RoomState; polls: WallPoll[] } {
-    if (!this.opts.enabled()) return { state: "off", polls: [] };
-    return { state: this.state, polls: this.list.filter((p) => !this.dismissed.has(p.id)) };
+  current(): { state: RoomState; polls: WallPoll[]; hidden: number } {
+    if (!this.opts.enabled()) return { state: "off", polls: [], hidden: 0 };
+    return {
+      state: this.state,
+      polls: this.list.filter((p) => !this.dismissed.has(p.id)),
+      // Open polls closed with x on this wall: the Calendar's Polls button brings them back (David, 2026-12-13).
+      hidden: this.list.filter((p) => p.open && this.dismissed.has(p.id)).length,
+    };
+  }
+
+  /** Bring back every poll hidden on this wall. Returns the newest open one's id, for its sheet, or null. */
+  async restore(): Promise<string | null> {
+    await this.load();
+    const back = this.list.filter((p) => p.open && this.dismissed.has(p.id)).sort((a, b) => b.at - a.at);
+    if (back.length === 0) return null;
+    for (const p of back) this.dismissed.delete(p.id);
+    await this.save();
+    return back[0]!.id;
   }
 
   /** Hide one poll on this wall (phones still see it). False for an id this wall does not have. */

@@ -291,6 +291,7 @@ export function poll(now: number): import("../room.js").WallPoll {
     ],
     voted: 3,
     of: 4,
+    names: PEOPLE.slice(0, 4).map((p) => p.label),
     winners: [],
   };
 }

@@ -256,16 +256,32 @@ export async function startDemoWall(opts: DemoWallOptions): Promise<DemoWall> {
 
   // Polls: one open, as the phones would have it after three votes. Read with the texts; nothing is voted on the wall.
   const polls: WallPoll[] = [F.poll(now())];
+  const hidden = new Set<string>();
   const room = {
-    current: () => (settings.current().polls ? { state: "ok" as const, polls: polls.slice() } : { state: "off" as const, polls: [] }),
+    current: () => (settings.current().polls ? { state: "ok" as const, polls: polls.filter((p) => !hidden.has(p.id)), hidden: polls.filter((p) => p.open && hidden.has(p.id)).length } : { state: "off" as const, polls: [], hidden: 0 }),
     dismiss: async (id: unknown) => {
-      const i = polls.findIndex((x) => x.id === id);
-      if (i < 0) return false;
-      polls.splice(i, 1);
+      if (typeof id !== "string" || !polls.some((x) => x.id === id)) return false;
+      hidden.add(id);
       return true;
+    },
+    restore: async () => {
+      const back = polls.filter((p) => p.open && hidden.has(p.id));
+      for (const p of back) hidden.delete(p.id);
+      return back[0]?.id ?? null;
     },
     poll: async () => undefined,
     fresh: async () => undefined,
+    // A vote in the demo: one per name, replacing that name's earlier vote; the last name closes it.
+    vote: async (id: unknown, choice: unknown, name: unknown) => {
+      const p = polls.find((x) => x.id === id);
+      if (!p || !p.open || typeof name !== "string" || !p.names.includes(name) || typeof choice !== "number" || !p.choices[choice]) return { ok: false, reason: "bad_input" };
+      for (const c of p.choices) c.who = c.who.filter((n) => n !== name);
+      p.choices[choice]!.who.push(name);
+      for (const c of p.choices) c.votes = c.who.length;
+      p.voted = p.choices.reduce((a, c) => a + c.votes, 0);
+      if (p.voted >= p.of) Object.assign(p, { open: false, closedAt: Date.now(), winners: [p.choices.reduce((b, c, i, all) => (c.votes > all[b]!.votes ? i : b), 0)] });
+      return { ok: true, poll: p };
+    },
   };
 
   const appsFile = path.join(tmp, "apps.json");

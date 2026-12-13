@@ -306,6 +306,10 @@ body.mode-sleep { background: #000; cursor: none; }
 #panel .btn-add { flex: none; margin-left: auto; align-self: center; white-space: nowrap; }
 #panel .btn-add span { font-size: 1.3em; line-height: 0; margin-right: 0.15em; vertical-align: -0.08em; }
 #panel .btn-add[hidden] { display: none; }
+/* Polls closed with x on this wall come back from here (David, 2026-12-13); shown on Calendar only while one is hidden. */
+#panel .btn-polls { flex: none; margin-left: auto; align-self: center; white-space: nowrap; }
+#panel .btn-polls + .btn-add { margin-left: 0.6em; }
+#panel .btn-polls[hidden] { display: none; }
 /* Over a held photo (touched on Photos; David, 2026-11-30): the question a long press opens ("Delete this photo?").
    Outside the panel, which is hidden while a slideshow plays; it takes its own touches only. No bar: a tap leaves. */
 #showui {
@@ -912,17 +916,25 @@ body.clean-show #clock, body.clean-show #date, body.clean-show #weather, body.cl
 :is(#notes, #notes-right) .note-poll .poll-bars li:nth-child(n + 5) { display: none; }
 .snote-poll .poll-bars li:nth-child(n + 5) { display: none; }
 .sheet.sheet-small.poll-sheet { width: min(52em, 94%); }
-.poll-body { display: flex; gap: 2em; align-items: flex-start; }
 .poll-main { flex: 1 1 auto; min-width: 0; }
-.poll-side { flex: none; display: flex; flex-direction: column; align-items: center; text-align: center; width: 14em; }
-.poll-side .phone-qr { width: 12em; height: 12em; }
 .poll-by { color: var(--soft); margin: 0; overflow-wrap: anywhere; }
 .poll-title { font-size: 1.5em; font-weight: 700; margin: 0 0 0.2em; overflow-wrap: anywhere; }
 .poll-status { color: var(--soft); font-weight: 600; margin: 0 0 0.4em; }
 .poll-status.poll-won { color: inherit; font-weight: 800; }
+/* A many-way tie of long choices stays at two lines; the bars below name every winner. */
+.poll-sheet .poll-status { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
 .poll-sheet .poll-bars { font-size: 1em; }
-.poll-sheet .poll-bars li { margin: 0.55em 0 0; }
+.poll-sheet .poll-bars li { margin: 0.4em 0 0; }
 .poll-sheet .pb-track { height: 0.6em; background: rgba(0, 0, 0, 0.1); }
 .poll-sheet .pb-fill { background: var(--accent); opacity: 1; }
 .poll-sheet .won .pb-fill { background: #0b8f4a; }
-.pb-who { display: block; font-size: 0.85em; font-weight: 400; opacity: 0.8; overflow-wrap: anywhere; }
+.pb-who { display: block; font-size: 0.8em; font-weight: 400; opacity: 0.8; overflow-wrap: anywhere; }
+/* Voting on the wall (David, 2026-12-13): a Vote button by each choice, then a big name button per person. */
+.pb-row { display: flex; align-items: center; gap: 1em; }
+.pb-body { flex: 1 1 auto; min-width: 0; }
+.poll-vote { flex: none; min-width: 6em; min-height: 56px; padding-top: 0.2em; padding-bottom: 0.2em; }
+.poll-flash { color: #0b6b38; font-weight: 700; margin: 0 0 0.3em; }
+.poll-names { display: grid; grid-template-columns: repeat(auto-fill, minmax(11em, 1fr)); gap: 0.8em; margin: 0.8em 0 0; }
+.poll-name { min-width: 0; min-height: 88px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.15em; font-size: 1.25em; }
+.poll-name > span { max-width: 100%; overflow-wrap: anywhere; }
+.poll-name .pn-was { font-size: 0.62em; font-weight: 600; opacity: 0.9; }
