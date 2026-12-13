@@ -19,6 +19,8 @@
  */
 import { DurableObject } from "cloudflare:workers";
 import type { Env } from "./env";
+import { BANK } from "./trivia-bank";
+import { loadExtra } from "./trivia-extra";
 import { advance, answer as answerTrivia, join as joinTrivia, newGame, SEEN_KEEP, start as startTrivia, triviaView, type Game, type TriviaOutcome, type TriviaView } from "./trivia";
 
 export const MAX_QUESTION = 80;
@@ -59,6 +61,8 @@ const POLLS = "polls";
 const T_GAME = "trivia:game";
 const T_WINS = "trivia:wins";
 const T_SEEN = "trivia:seen";
+/** The credit line for the extra questions the current game used (trivia-extra.ts); absent when it used none. */
+const T_CREDIT = "trivia:credit";
 /** People kept on the trivia wins board. */
 export const MAX_WINNERS = 30;
 const WHO = "who:";
@@ -224,12 +228,13 @@ export class FamilyRoom extends DurableObject<Env> {
   }
 
   /** The game as everyone sees it (null when none), and the wins board, most first. */
-  async trivia(now = Date.now()): Promise<{ game: TriviaView | null; wins: { name: string; wins: number }[] }> {
+  async trivia(now = Date.now()): Promise<{ game: TriviaView | null; wins: { name: string; wins: number }[]; credit?: string }> {
     const g = this.#game(now);
     const wins = Object.entries(this.#kv.get<Record<string, number>>(T_WINS) ?? {})
       .map(([name, n]) => ({ name, wins: n }))
       .sort((a, b) => b.wins - a.wins || a.name.localeCompare(b.name));
-    return { game: g ? triviaView(g, now) : null, wins };
+    const credit = g ? this.#kv.get<string>(T_CREDIT) : undefined;
+    return { game: g ? triviaView(g, now) : null, wins, ...(credit ? { credit } : {}) };
   }
 
   /** The person this phone picked, and the game as it stands, in one call (the phone page). */
@@ -240,13 +245,23 @@ export class FamilyRoom extends DurableObject<Env> {
     return { me, game: g ? triviaView(g, now) : null, mine };
   }
 
+  #busy(now: number): boolean {
+    const g = this.#game(now);
+    return !!g && (g.phase === "question" || g.phase === "reveal");
+  }
+
   /** The wall's New game: a lobby with `count` questions from `cat`. Refused while a game is being played. */
   async triviaNew(cat: unknown, count: unknown, now = Date.now()): Promise<TriviaOutcome> {
-    const g = this.#game(now);
-    if (g && (g.phase === "question" || g.phase === "reveal")) return "busy";
+    if (this.#busy(now)) return "busy";
+    // Read the extra questions first: other calls can run while the bucket answers, so check for a game again after.
     const seen = this.#kv.get<string[]>(T_SEEN) ?? [];
-    const game = newGame(cat, count, new Set(seen), now);
+    const extra = typeof cat === "string" ? await loadExtra(this.env.TRIVIA_EXTRA, cat, new Set(seen)) : { questions: [], credit: null };
+    if (this.#busy(now)) return "busy";
+    const game = newGame(cat, count, new Set(seen), now, extra.questions.length > 0 ? [...BANK, ...extra.questions] : BANK);
     if (!game) return "bad_input";
+    const usedExtra = extra.credit !== null && game.qs.some((q) => q.id.startsWith("x"));
+    if (usedExtra) this.#kv.put(T_CREDIT, extra.credit);
+    else this.#kv.delete(T_CREDIT);
     this.#kv.put(T_SEEN, [...seen.filter((id) => !game.qs.some((q) => q.id === id)), ...game.qs.map((q) => q.id)].slice(-SEEN_KEEP));
     this.#kv.put(T_GAME, game);
     return "ok";

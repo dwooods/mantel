@@ -75,4 +75,9 @@ export interface Env {
    * Unbound: the backup routes answer 503 not_set_up.
    */
   PHOTO_BACKUP?: R2Bucket;
+  /**
+   * An optional R2 bucket of extra trivia questions kept outside this repo (worker/trivia-extra.ts has the layout).
+   * Bound in wrangler.local.jsonc only. Unbound: trivia uses the built-in bank alone.
+   */
+  TRIVIA_EXTRA?: R2Bucket;
 }

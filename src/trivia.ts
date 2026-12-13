@@ -41,6 +41,8 @@ export interface TriviaRead {
   state: TriviaState;
   game: TriviaGame | null;
   wins: { name: string; wins: number }[];
+  /** A credit line for extra questions the game in play uses, when the Worker sends one. */
+  credit?: string;
 }
 
 export interface TriviaOptions {
@@ -183,7 +185,8 @@ export class WallTrivia {
       if (now - this.goodAt > STALE_MS) this.last = { ...this.last, state: "unavailable" };
       return;
     }
-    this.last = { state: "ok", game, wins: readWins(t.wins) };
+    const credit = typeof t.credit === "string" && t.credit.length > 0 && t.credit.length <= 100 && !HIDDEN.test(t.credit) ? t.credit : null;
+    this.last = { state: "ok", game, wins: readWins(t.wins), ...(credit ? { credit } : {}) };
     this.goodAt = now;
   }
 
