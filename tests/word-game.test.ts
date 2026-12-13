@@ -271,9 +271,10 @@ describe("the screen", () => {
   it("a lost game says the word", () => {
     expect(R.wordNote({ guesses: Array(6).fill({}), done: true, solved: false, answer: "crane" }, null)).toBe("Out of tries. The word was CRANE.");
   });
-  it("the Apps screen has the Daily word tile, before Timer", () => {
+  it("the Apps screen has the Daily word tile, before Trivia and Timer", () => {
     const html = R.renderAppsHome({ youtube: [], web: [] });
     expect(html.indexOf('data-apps-open="word"')).toBeGreaterThan(-1);
-    expect(html.indexOf('data-apps-open="word"')).toBeLessThan(html.indexOf('data-timers="open"'));
+    expect(html.indexOf('data-apps-open="word"')).toBeLessThan(html.indexOf('data-apps-open="trivia"'));
+    expect(html.indexOf('data-apps-open="trivia"')).toBeLessThan(html.indexOf('data-timers="open"'));
   });
 });

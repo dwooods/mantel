@@ -1864,7 +1864,7 @@ export function renderAppsHome(apps, playing = null, timerLeft = null) {
   });
   // The picks tile goes where the Pi's file places it among the others (first when it says nothing).
   const at = Number.isInteger(apps && apps.youtubeAt) ? Math.min(Math.max(apps.youtubeAt, 0), tiles.length) : 0;
-  const all = [...tiles.slice(0, at), yt, ...tiles.slice(at), wordTile(), timer].filter(Boolean);
+  const all = [...tiles.slice(0, at), yt, ...tiles.slice(at), wordTile(), triviaTile(), timer].filter(Boolean);
   // Big tiles centred on the screen (David, 2026-12-03: "we have a lot of space"): one row up to 4 apps, then
   // smaller tiles in rows of 4 (5 to 8) or 5 (9 or more), so added apps never push a tile off the screen.
   const fit = all.length <= 4 ? "few" : all.length <= 8 ? "some" : "many";
@@ -1975,6 +1975,108 @@ export function renderWordStreaks(board) {
   return `<div class="word-streaks"><p class="word-family"><b>Family streak</b> ${esc(days(fam))}</p>` +
     (rows ? `<table class="word-table"><thead><tr><th scope="col">Who</th><th scope="col">Today</th><th scope="col">Streak</th><th scope="col">Best</th></tr></thead><tbody>${rows}</tbody></table>` : `<p class="word-none">No games yet. Today's could start a streak.</p>`) +
     `</div>`;
+}
+
+// ---- Family trivia (the games thread, David 2026-12-12/13) ----
+// The game lives in the Worker's family room; phones answer at /app/trivia. The wall picks the category and length,
+// shows the join code, each question with its clock, who has answered, the answer, and the scores.
+
+const TRIVIA_ICON = `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6V14M12 17.5h0"/></svg>`;
+
+export function triviaTile() {
+  return `<button type="button" class="app-launch app-trivia" data-apps-open="trivia" aria-label="Trivia"><span class="app-icon app-icon-trivia">${TRIVIA_ICON}</span><span class="app-name">Trivia</span></button>`;
+}
+
+/** The wall's categories, in the Worker's keys (worker/trivia-bank.ts). */
+export const TRIVIA_CATS = [["mix", "Everything"], ["science", "Science"], ["geography", "Geography"], ["history", "History"], ["sports", "Sports"], ["movies", "Movies & TV"], ["music", "Music"], ["games", "Games"], ["animals", "Animals"], ["books", "Books & Art"]];
+export const TRIVIA_LETTERS = ["A", "B", "C", "D"];
+const TRIVIA_NOTES = {
+  unavailable: "Mantel could not reach the game. It keeps trying.",
+  not_allowed: "The wall is not allowed to reach the game. Check Manage on the phone.",
+  not_configured: "Trivia needs the Worker's family room. It is not set up yet.",
+  busy: "A game is being played. End it first.",
+  no_players: "Nobody has joined yet. Scan the code with a phone.",
+  bad_input: "That did not work. Try again.",
+  no_game: "That game has ended.",
+  not_now: "Too late for that.",
+};
+
+export const triviaCatName = (key) => (TRIVIA_CATS.find(([k]) => k === key) || [null, "Trivia"])[1];
+
+/** Whole seconds left, from the game's end time and the wall's clock. */
+export const triviaSecondsLeft = (game, now) => Math.max(0, Math.ceil((((game && game.endsAt) || 0) - now) / 1000));
+
+function triviaScores(game, title) {
+  const players = game && Array.isArray(game.players) ? game.players : [];
+  const rows = players.map((p, i) => {
+    const mark = game.phase === "question" ? `<span class="tv-done${p.answered ? " on" : ""}" aria-label="${p.answered ? "Answered" : "Not yet"}">${p.answered ? "&#10003;" : ""}</span>` : "";
+    const gained = game.phase === "reveal" && p.gained > 0 ? `<span class="tv-gain">+${esc(String(p.gained))}</span>` : "";
+    return `<li><span class="tv-rank">${i + 1}</span><span class="tv-name">${esc(p.name)}</span>${mark}${gained}<span class="tv-score">${esc(String(p.score))}</span></li>`;
+  }).join("");
+  return `<div class="tv-side"><p class="tv-side-head">${esc(title)}</p>${rows ? `<ol class="tv-scores">${rows}</ol>` : `<p class="tv-none">Nobody yet.</p>`}</div>`;
+}
+
+function triviaWins(wins) {
+  const list = Array.isArray(wins) ? wins.slice(0, 8) : [];
+  const rows = list.map((w) => `<li><span class="tv-name">${esc(w.name)}</span><span class="tv-score">${esc(String(w.wins))} ${w.wins === 1 ? "win" : "wins"}</span></li>`).join("");
+  return `<div class="tv-side"><p class="tv-side-head">Most wins</p>${rows ? `<ol class="tv-scores tv-wins">${rows}</ol>` : `<p class="tv-none">No games won yet.</p>`}</div>`;
+}
+
+function triviaEndButton(confirmEnd) {
+  if (!confirmEnd) return `<button type="button" class="btn tv-end" data-trivia-act="end">End Game</button>`;
+  return `<div class="tv-confirm" role="group" aria-label="End this game?"><span>End this game? The scores go.</span>` +
+    `<button type="button" class="btn btn-danger" data-trivia-act="end-yes">End It</button><button type="button" class="btn" data-trivia-act="end-no">Keep Playing</button></div>`;
+}
+
+/**
+ * The Trivia screen. `t` is the page's trivia state: { read: {state, game, wins} | null, qr, cat, count, busy, note,
+ * confirmEnd, setup } and `now` the wall's clock.
+ */
+export function renderTrivia(t, now) {
+  const read = t && t.read;
+  const note = t && t.note ? `<p class="tv-note" role="status">${esc(TRIVIA_NOTES[t.note] || TRIVIA_NOTES.bad_input)}</p>` : "";
+  if (!read) return `<div class="trivia tv-wait"><p class="tv-big">Reading the game...</p></div>`;
+  if (read.state !== "ok" && !read.game) return `<div class="trivia tv-wait"><p class="tv-big">${esc(TRIVIA_NOTES[read.state] || TRIVIA_NOTES.unavailable)}</p></div>`;
+  const game = read.game;
+  if (!game || t.setup) {
+    const cats = TRIVIA_CATS.map(([k, name]) => `<button type="button" class="chip tv-cat" data-trivia-cat="${k}" aria-pressed="${t.cat === k}">${esc(name)}</button>`).join("");
+    const counts = [10, 20].map((n) => `<button type="button" class="seg-btn${t.count === n ? " on" : ""}" data-trivia-count="${n}" aria-pressed="${t.count === n}">${n} questions</button>`).join("");
+    const playing = game && (game.phase === "question" || game.phase === "reveal");
+    return `<div class="trivia tv-setup"><div class="tv-main"><p class="tv-head">Pick a category</p><div class="tv-cats" role="group" aria-label="Category">${cats}</div>` +
+      `<p class="tv-head">How long</p><div class="seg" role="group" aria-label="How many questions">${counts}</div>` +
+      `<button type="button" class="btn btn-primary tv-go" data-trivia-act="new"${t.busy || playing ? " disabled" : ""}>New Game</button>${note}` +
+      `<p class="tv-small">Questions from the Open Trivia Database (opentdb.com), CC BY-SA 4.0.</p></div>${triviaWins(read.wins)}</div>`;
+  }
+  const head = `<p class="tv-head">${esc(triviaCatName(game.cat))}${game.number > 0 ? ` · Question ${esc(String(game.number))} of ${esc(String(game.of))}` : ` · ${esc(String(game.of))} questions`}</p>`;
+  if (game.phase === "lobby") {
+    const qr = t.qr ? `<div class="tv-qr" aria-label="Code for the phone's trivia page">${t.qr}</div>` : "";
+    const n = game.players.length;
+    return `<div class="trivia tv-lobby"><div class="tv-main">${head}<div class="tv-join">${qr}<div class="tv-join-words"><p class="tv-big">Scan to join</p>` +
+      `<p class="tv-small">Or open Trivia under More on Mantel's phone site. Everyone answers on their phone.</p></div></div>` +
+      `<div class="tv-acts"><button type="button" class="btn btn-primary" data-trivia-act="start"${n === 0 || t.busy ? " disabled" : ""}>Start${n ? ` with ${n}` : ""}</button>${triviaEndButton(t.confirmEnd)}</div>${note}</div>` +
+      `${triviaScores(game, "Joined")}</div>`;
+  }
+  if (game.phase === "done") {
+    const won = game.winners.length === 0 ? "Nobody scored this time." : game.winners.length === 1 ? `${game.winners[0]} wins!` : `Tie: ${game.winners.join(" and ")}`;
+    return `<div class="trivia tv-done-screen"><div class="tv-main">${head}<p class="tv-winner">${esc(won)}</p>` +
+      `<div class="tv-acts"><button type="button" class="btn btn-primary" data-trivia-act="again">Play Again</button><button type="button" class="btn" data-apps-back>Done</button></div>${note}</div>` +
+      `${triviaScores(game, "Final scores")}</div>`;
+  }
+  const reveal = game.phase === "reveal";
+  const who = (k) => reveal ? game.players.filter((p) => p.picked === k).map((p) => p.name) : [];
+  const tiles = game.answers.map((a, k) => {
+    const cls = reveal ? (k === game.right ? " tv-right" : " tv-wrong") : "";
+    const names = who(k);
+    return `<div class="tv-ans tv-a${k}${cls}"><b class="tv-letter">${TRIVIA_LETTERS[k]}</b><span class="tv-ans-text">${esc(a)}</span>` +
+      (names.length ? `<span class="tv-picked">${esc(names.join(", "))}</span>` : "") + `</div>`;
+  }).join("");
+  const secs = triviaSecondsLeft(game, now);
+  const answered = game.players.filter((p) => p.answered).length;
+  const clock = reveal ? `<span class="tv-clock tv-clock-off">Answer</span>` : `<span class="tv-clock${secs <= 5 ? " tv-clock-low" : ""}" role="timer" aria-label="${secs} seconds left">${secs}</span>`;
+  const status = reveal ? "" : `<p class="tv-small">${answered} of ${game.players.length} answered · answer on your phone</p>`;
+  return `<div class="trivia tv-play${reveal ? " tv-reveal" : ""}"><div class="tv-main"><div class="tv-top">${head}${clock}</div>` +
+    `<p class="tv-q">${esc(game.question || "")}</p><div class="tv-grid">${tiles}</div>${status}` +
+    `<div class="tv-acts">${triviaEndButton(t.confirmEnd)}</div>${note}</div>${triviaScores(game, "Scores")}</div>`;
 }
 
 /** The stopwatch drawn as the rail's Timer was, on the accent: Mantel's own app, so no service's mark. */

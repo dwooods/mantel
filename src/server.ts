@@ -20,6 +20,7 @@ import { WorkerMealEditor, type MealEditor } from "./meal-edits.js";
 import { WorkerHome, type HomeControl } from "./home.js";
 import { dismissedFileFor, WallTexts } from "./texts.js";
 import { roomDismissedFileFor, WallRoom } from "./room.js";
+import { WallTrivia } from "./trivia.js";
 import { WordGame, wordFileFor } from "./word-game.js";
 import { cleanBatch, MeasureStore } from "./measure.js";
 import { WorkerEventWriter, type EventWriter } from "./events.js";
@@ -202,6 +203,7 @@ export function createServer(
   texts?: Pick<WallTexts, "current" | "dismiss" | "poll">,
   room?: Pick<WallRoom, "current" | "dismiss" | "poll" | "fresh" | "vote" | "restore">,
   words?: Pick<WordGame, "view" | "guess" | "board">,
+  trivia?: { game: Pick<WallTrivia, "current" | "act">; phoneQr: string | null },
 ): http.Server {
   // The phone's Polls page, as a code on the poll's sheet: the Worker's own host (personal config, never in the repo).
   const allowed = new Set([...LOOPBACK, ...config.allowedHosts]);
@@ -499,6 +501,37 @@ export function createServer(
 
     // Daily word (src/word-game.ts; David, 2026-12-13): the page reads a player's game and the streak board, and sends
     // a guess; the day's word comes back only once that player's game is over.
+    // Family trivia (src/trivia.ts): the Trivia screen reads the game about once a second while it is open, and its
+    // buttons (new game, start, end) go to the Worker with the display's token. Phones answer through the Worker.
+    if (url.pathname === "/api/trivia" || url.pathname === "/api/trivia/act") {
+      const json = (status: number, body: unknown) => send(res, status, JSON.stringify(body), "application/json");
+      if (!trivia) {
+        req.resume();
+        return json(200, { ok: false, state: "not_configured", game: null, wins: [], qr: null });
+      }
+      if (url.pathname === "/api/trivia") {
+        if (req.method !== "GET") return send(res, 405, "Method not allowed");
+        return json(200, { ok: true, ...(await trivia.game.current()), qr: trivia.phoneQr });
+      }
+      if (req.method !== "POST") {
+        req.resume();
+        return send(res, 405, "Method not allowed");
+      }
+      if (!sameOrigin(req) || !/^application\/json\b/i.test(req.headers["content-type"] ?? "")) {
+        req.resume();
+        return json(403, { ok: false, reason: "forbidden" });
+      }
+      const body = await readBody(req, 256);
+      if (body === null) return json(413, { ok: false, reason: "too_large" });
+      let parsed: Record<string, unknown> = {};
+      try {
+        const v: unknown = JSON.parse(body);
+        if (v && typeof v === "object") parsed = v as Record<string, unknown>;
+      } catch {
+        return json(400, { ok: false, reason: "invalid" });
+      }
+      return json(200, { ...(await trivia.game.act(parsed)), qr: trivia.phoneQr });
+    }
     if (url.pathname === "/api/word" || url.pathname === "/api/word/guess") {
       const json = (status: number, body: unknown) => send(res, status, JSON.stringify(body), "application/json");
       if (!words) {
@@ -928,7 +961,15 @@ async function main() {
   room?.start(30_000);
   const words = new WordGame(wordFileFor(config.settingsFile));
   await words.load();
-  const server = createServer(config, library, weather, week, settings, events, editor, meals, measure, ownPlaces, undefined, undefined, undefined, usb, wifi, homeControl, links, texts, room, words);
+  // The phone's trivia page as a code on the lobby screen: the Worker's own host (personal config, never in the repo).
+  const trivia = worker ? { game: new WallTrivia(worker), phoneQr: (() => {
+        try {
+          return qrSvg(new URL("/app/trivia", worker.baseUrl).toString());
+        } catch {
+          return null;
+        }
+      })() } : undefined;
+  const server = createServer(config, library, weather, week, settings, events, editor, meals, measure, ownPlaces, undefined, undefined, undefined, usb, wifi, homeControl, links, texts, room, words, trivia);
   setInterval(() => library.refresh().catch(() => undefined), config.rescanSeconds * 1000).unref();
   if (config.uploadPort) {
     const uploads = createUploadServer({

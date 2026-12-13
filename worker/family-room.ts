@@ -9,7 +9,9 @@
  *   "clicking vote ask you to sleect your name"; "1 vote per person"; "Mantel cant validate who votes"; "max votes per
  *   people on calendar"). Honour system: the wall cannot tell who taps. A poll closes at its time or once every person
  *   on the calendar has voted, whichever comes first.
- * - later, trivia under its own `trivia:*` keys (the games thread). Nothing here reads or writes those.
+ * - trivia (the games thread, David 2026-12-12/13) under its own `trivia:*` keys: the game in play (`trivia:game`),
+ *   the games each person has won (`trivia:wins`) and the questions asked lately (`trivia:seen`). The game's rules are
+ *   in trivia.ts; the methods below only load, run and save them. Phones join and answer as their `who:<sub>` person.
  *
  * It holds names, family-typed words and times only; never a credential, an email address or a Skylight id. The words
  * are untrusted display text: every screen escapes them. Each method runs without an await, so two phones voting at
@@ -17,6 +19,7 @@
  */
 import { DurableObject } from "cloudflare:workers";
 import type { Env } from "./env";
+import { advance, answer as answerTrivia, join as joinTrivia, newGame, SEEN_KEEP, start as startTrivia, triviaView, type Game, type TriviaOutcome, type TriviaView } from "./trivia";
 
 export const MAX_QUESTION = 80;
 export const MAX_CHOICE = 40;
@@ -53,6 +56,11 @@ export interface Poll {
 export type RoomOutcome = "ok" | "not_found" | "closed" | "bad_input" | "too_many_open" | "no_name";
 
 const POLLS = "polls";
+const T_GAME = "trivia:game";
+const T_WINS = "trivia:wins";
+const T_SEEN = "trivia:seen";
+/** People kept on the trivia wins board. */
+export const MAX_WINNERS = 30;
 const WHO = "who:";
 const HIDDEN = /[\u0000-\u001F\u007F-\u009F\u200B-\u200F\u2028\u2029\u202A-\u202E\u2066-\u2069]/g;
 
@@ -196,6 +204,92 @@ export class FamilyRoom extends DurableObject<Env> {
     return "ok";
   }
 
+  /** The trivia game moved on to `now`; saved back only when it changed. A game that ends here counts its winners' wins. */
+  #game(now: number): Game | null {
+    const before = this.#kv.get<Game>(T_GAME) ?? null;
+    if (!before) return null;
+    const was = JSON.stringify(before);
+    const g = advance(before, now, (done) => this.#won(done.winners));
+    if (!g) this.#kv.delete(T_GAME);
+    else if (JSON.stringify(g) !== was) this.#kv.put(T_GAME, g);
+    return g;
+  }
+
+  #won(names: string[]): void {
+    if (names.length === 0) return;
+    const wins = this.#kv.get<Record<string, number>>(T_WINS) ?? {};
+    for (const n of names) wins[n] = (wins[n] ?? 0) + 1;
+    const kept = Object.entries(wins).sort((a, b) => b[1] - a[1]).slice(0, MAX_WINNERS);
+    this.#kv.put(T_WINS, Object.fromEntries(kept));
+  }
+
+  /** The game as everyone sees it (null when none), and the wins board, most first. */
+  async trivia(now = Date.now()): Promise<{ game: TriviaView | null; wins: { name: string; wins: number }[] }> {
+    const g = this.#game(now);
+    const wins = Object.entries(this.#kv.get<Record<string, number>>(T_WINS) ?? {})
+      .map(([name, n]) => ({ name, wins: n }))
+      .sort((a, b) => b.wins - a.wins || a.name.localeCompare(b.name));
+    return { game: g ? triviaView(g, now) : null, wins };
+  }
+
+  /** The person this phone picked, and the game as it stands, in one call (the phone page). */
+  async triviaFor(sub: string, now = Date.now()): Promise<{ me: string | null; game: TriviaView | null; mine: number | null }> {
+    const me = this.#name(sub);
+    const g = this.#game(now);
+    const mine = me && g && g.phase === "question" ? (g.answers[me]?.k ?? null) : null;
+    return { me, game: g ? triviaView(g, now) : null, mine };
+  }
+
+  /** The wall's New game: a lobby with `count` questions from `cat`. Refused while a game is being played. */
+  async triviaNew(cat: unknown, count: unknown, now = Date.now()): Promise<TriviaOutcome> {
+    const g = this.#game(now);
+    if (g && (g.phase === "question" || g.phase === "reveal")) return "busy";
+    const seen = this.#kv.get<string[]>(T_SEEN) ?? [];
+    const game = newGame(cat, count, new Set(seen), now);
+    if (!game) return "bad_input";
+    this.#kv.put(T_SEEN, [...seen.filter((id) => !game.qs.some((q) => q.id === id)), ...game.qs.map((q) => q.id)].slice(-SEEN_KEEP));
+    this.#kv.put(T_GAME, game);
+    return "ok";
+  }
+
+  /** The wall's Start. */
+  async triviaStart(now = Date.now()): Promise<TriviaOutcome> {
+    const g = this.#game(now);
+    const outcome = startTrivia(g, now);
+    if (outcome === "ok") this.#kv.put(T_GAME, g);
+    return outcome;
+  }
+
+  /** The wall's End game: the game is dropped, nobody wins. */
+  async triviaEnd(now = Date.now()): Promise<TriviaOutcome> {
+    if (!this.#game(now)) return "no_game";
+    this.#kv.delete(T_GAME);
+    return "ok";
+  }
+
+  /** A phone joins as its person. */
+  async triviaJoin(sub: string, now = Date.now()): Promise<TriviaOutcome | "no_name"> {
+    const me = this.#name(sub);
+    if (!me) return "no_name";
+    const g = this.#game(now);
+    const outcome = joinTrivia(g, me);
+    if (outcome === "ok") this.#kv.put(T_GAME, g);
+    return outcome;
+  }
+
+  /** A phone's answer `k` to question `qi`. The game moves on at once if that was the last answer. */
+  async triviaAnswer(sub: string, qi: unknown, k: unknown, now = Date.now()): Promise<TriviaOutcome | "no_name"> {
+    const me = this.#name(sub);
+    if (!me) return "no_name";
+    const g = this.#game(now);
+    const outcome = answerTrivia(g, me, qi, k, now);
+    if (outcome === "ok" && g) {
+      this.#kv.put(T_GAME, g);
+      this.#game(now);
+    }
+    return outcome;
+  }
+
   /** Delete a poll, open or closed. The page asks first. */
   async deletePoll(sub: string, id: string, now = Date.now()): Promise<RoomOutcome> {
     if (!this.#name(sub)) return "no_name";
@@ -260,6 +354,7 @@ export async function handleRoom(request: Request, env: Env, reader: string | nu
   try {
     const body: Record<string, unknown> = { status: "ok" };
     if (parts.has("polls")) body.polls = (await room.polls()).map(wallPoll);
+    if (parts.has("trivia")) body.trivia = await room.trivia();
     return new Response(JSON.stringify(body), { headers: HEADERS });
   } catch {
     return new Response(JSON.stringify({ status: "unavailable" }), { status: 503, headers: HEADERS });
@@ -293,6 +388,37 @@ export async function handleRoomVote(request: Request, env: Env, display: boolea
     const { outcome, poll } = await room.wallVote(id, choice, name);
     console.log(JSON.stringify({ mantel: "polls-write", action: "wall_vote", outcome, user: "display" }));
     return new Response(JSON.stringify({ status: outcome, ...(poll ? { poll: wallPoll(poll) } : {}) }), { status: outcome === "bad_input" ? 400 : outcome === "not_found" ? 404 : 200, headers: HEADERS });
+  } catch {
+    return new Response(JSON.stringify({ status: "unavailable" }), { status: 503, headers: HEADERS });
+  }
+}
+
+/**
+ * POST /app/room/trivia: the wall's trivia buttons (the games thread). The display's service token only. Body:
+ * {"action": "new", "cat", "count"} | {"action": "start"} | {"action": "end"}, JSON, at most 200 bytes. Answers
+ * {"status": outcome, "trivia": the game and wins as GET /app/room?parts=trivia has them}, so the wall moves at once.
+ */
+export async function handleRoomTrivia(request: Request, env: Env, display: boolean): Promise<Response> {
+  if (request.method !== "POST") return new Response("Method not allowed", { status: 405, headers: { "Cache-Control": "no-store", Allow: "POST" } });
+  if (!display) return new Response(JSON.stringify({ status: "not_allowed" }), { status: 403, headers: HEADERS });
+  const room = roomFor(env);
+  if (!room) return new Response(JSON.stringify({ status: "not_configured" }), { headers: HEADERS });
+  let body: Record<string, unknown>;
+  try {
+    const raw = await request.text();
+    if (raw.length > 200) throw new Error("too large");
+    body = JSON.parse(raw) as Record<string, unknown>;
+  } catch {
+    return new Response(JSON.stringify({ status: "bad_input" }), { status: 400, headers: HEADERS });
+  }
+  try {
+    let outcome: TriviaOutcome;
+    if (body.action === "new") outcome = await room.triviaNew(body.cat, body.count);
+    else if (body.action === "start") outcome = await room.triviaStart();
+    else if (body.action === "end") outcome = await room.triviaEnd();
+    else return new Response(JSON.stringify({ status: "bad_input" }), { status: 400, headers: HEADERS });
+    console.log(JSON.stringify({ mantel: "trivia-write", action: body.action, outcome, user: "display" }));
+    return new Response(JSON.stringify({ status: outcome, trivia: await room.trivia() }), { status: outcome === "bad_input" ? 400 : 200, headers: HEADERS });
   } catch {
     return new Response(JSON.stringify({ status: "unavailable" }), { status: 503, headers: HEADERS });
   }

@@ -117,7 +117,7 @@ for (const size of ["small", "medium", "large"]) {
   const { p, ctx, bodies } = await open();
   await tap(p, '#rail [data-view="apps"]');
   const order = await p.evaluate(() => [...document.querySelectorAll("#pview .app-name")].map((n) => n.textContent));
-  check(order.slice(-2).join(",") === "Daily word,Timer", `${size}: Apps ends with Daily word, then Timer (${order.join(", ")})`);
+  check(order.slice(-3).join(",") === "Daily word,Trivia,Timer", `${size}: Apps ends with Daily word, Trivia, then Timer (${order.join(", ")})`);
   await tap(p, '[data-apps-open="word"]');
   let s = await look(p);
   check(s.open && s.back, `${size}: Daily word opens one step in, with ‹ Apps`);

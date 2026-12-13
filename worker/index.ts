@@ -34,7 +34,8 @@ import { handleMeals } from "./meals";
 import { handleNewEvents, handleSetup } from "./setup";
 import { handleTextEmail, handleTexts } from "./texts";
 import { handleTextsPeople } from "./texts-people";
-import { handleRoom, handleRoomVote } from "./family-room";
+import { handleRoom, handleRoomTrivia, handleRoomVote } from "./family-room";
+import { handleTrivia } from "./trivia-page";
 import { handlePolls } from "./polls-page";
 import { handleWeek } from "./week";
 
@@ -108,6 +109,9 @@ export default {
     if (pathname === "/app/polls" || pathname.startsWith("/app/polls/")) return handlePolls(request, env, pathname, access.user);
     if (pathname === "/app/room") return handleRoom(request, env, writer);
     if (pathname === "/app/room/vote") return handleRoomVote(request, env, isDisplay(env, access.service));
+    // Family trivia (trivia-page.ts): phones join and answer as a signed-in person; the wall's buttons use its own token.
+    if (pathname === "/app/trivia" || pathname.startsWith("/app/trivia/")) return handleTrivia(request, env, pathname, access.user);
+    if (pathname === "/app/room/trivia") return handleRoomTrivia(request, env, isDisplay(env, access.service));
     if (pathname === "/app/font/400.woff2" || pathname === "/app/font/700.woff2") {
       if (request.method !== "GET") return plain(405, "Method not allowed");
       return font(pathname === "/app/font/700.woff2" ? FONT_700 : FONT_400);
