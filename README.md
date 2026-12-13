@@ -345,11 +345,13 @@ new router or password, not first-time setup: the wall must already be on a netw
   looks choppy even when the wall is smooth; the log tells the two apart after the fact.
 - **Throughput watchdog (2026-12-08):** a separate root timer (`deploy/pi/mantel-wifi-throughput.sh`, `.service`,
   `.timer`; installed by hand, see docs/runbook.md, "Slow Wi-Fi: the throughput watchdog"), on whether or not
-  `MANTEL_WIFI` is. Every 15 minutes it downloads 2 MB from Cloudflare's speed test (about 190 MB a day); over 4 s, a
-  failed or a short download is slow. A slow probe is acted on only when ping to 1.1.1.1 still answers (else the internet
-  is down, not the chip) and 3 more probes 3 minutes apart are slow too: 9 minutes slow without a break, because
-  opening a video app at the wall collapsed downloads (2 MB in 21 to 30 s) for about 3 minutes and then they recovered
-  by themselves. Then it reloads the Wi-Fi device's driver (`modprobe -r` its holders such as `brcmfmac_cyw`, then the
+  `MANTEL_WIFI` is. It runs every minute. Every 15 minutes it downloads 2 MB from Cloudflare's speed test (about 190 MB
+  a day); over 4 s, a failed or a short download is slow. In between it only pings the router. A slow download or a
+  silent router is then judged: router answers but 1.1.1.1 does not = the internet is down, nothing done; router silent
+  too = the Pi's own link is dead (2026-12-13: still joined, nothing got through, ssh from the Mac timed out); both
+  answer = the slow-download stall. Unless the internet is down, 3 more probes 1 minute apart must be bad too (about
+  3 minutes; it was 9 until 2026-12-13, sized for 2026-12-08 collapses that turned out to be Pi Connect screen sharing),
+  and the fault is judged again. Then it reloads the Wi-Fi device's driver (`modprobe -r` its holders such as `brcmfmac_cyw`, then the
   driver, then loads both), waits up to 2 minutes for NetworkManager to rejoin and probes up to 3 times a minute apart;
   still slow, or still off Wi-Fi, it reboots. Caps: 3 reloads and 1 reboot a
   day (a reload that left the Pi off Wi-Fi may always reboot). It watches whichever Wi-Fi device is connected, so a USB

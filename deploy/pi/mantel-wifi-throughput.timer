@@ -1,12 +1,14 @@
-# Every 15 minutes, starting 10 minutes after boot. One 2 MB download each time (about 190 MB a day), more only while
-# the Wi-Fi looks stalled.
+# Every minute, starting 10 minutes after boot. Most runs only ping the router; one 2 MB download every 15 minutes
+# (about 190 MB a day), more only while the Wi-Fi looks stalled. Every minute so a dead link is caught within about
+# 1 minute and acted on after about 3 more (2026-12-13).
 [Unit]
-Description=Check the wall's Wi-Fi throughput every 15 minutes
+Description=Check the wall's Wi-Fi every minute
 
 [Timer]
 OnBootSec=10min
-OnUnitInactiveSec=15min
-RandomizedDelaySec=60
+OnUnitInactiveSec=1min
+RandomizedDelaySec=10
+AccuracySec=5s
 
 [Install]
 WantedBy=timers.target

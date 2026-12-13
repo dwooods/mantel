@@ -16,7 +16,7 @@ Environment=WT_MAX_REBOOTS=1
 EnvironmentFile=-/etc/mantel-wifi-throughput.env
 ExecStart=/usr/local/sbin/mantel-wifi-throughput
 StateDirectory=mantel-wifi-throughput
-# A confirmed stall takes about 9 minutes of probes, then a reload, a rejoin and up to 3 more probes: under 20 minutes.
+# A confirmed stall takes about 3 minutes of probes, then a reload, a rejoin and up to 3 more probes: under 10 minutes.
 TimeoutStartSec=25min
 PrivateTmp=true
 ProtectHome=true

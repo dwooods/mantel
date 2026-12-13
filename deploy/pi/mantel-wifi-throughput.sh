@@ -1,18 +1,26 @@
 #!/bin/bash
-# The throughput watchdog (2026-12-08). Run as root by mantel-wifi-throughput.timer, every 15 minutes.
+# The throughput watchdog (2026-12-08; faster 2026-12-13). Run as root by mantel-wifi-throughput.timer, every minute.
 #
 # Why: the Pi 5's built-in Wi-Fi chip (brcmfmac) sometimes stalls while still joined: NetworkManager says connected and
 # ping works, but bulk transfers crawl (5 MB in 11 to 30 s instead of about 1.6 s), so the wall's apps and viewer fail.
 # The reconnect watchdog in the server only acts on a disconnect, so it never sees this. A reboot fixed it every time.
 #
+# A second kind of stall (2026-12-13): still joined, but nothing at all got through, not even to the router; ssh from
+# the Mac timed out too. The old 15-minute download plus 9 minutes of confirming could not act for up to 25 minutes,
+# and its "ping fails too, so the internet is down" rule would have called this an outage and done nothing.
+#
 # What one run does:
 #   1. Nothing when off (WT_MODE=off), in the first WT_BOOT_GRACE seconds after boot, or when no Wi-Fi device is
 #      connected (being off Wi-Fi is the reconnect watchdog's job).
-#   2. Downloads WT_BYTES once. Fine (finished within WT_MAX_SECONDS) ends the run.
-#   3. Slow: pings WT_PING_HOST. No answer means the internet itself is down, not the chip: nothing is done.
-#   4. Probes WT_CONFIRM more times, WT_CONFIRM_GAP seconds apart (3 x 3 minutes: slow for 9 minutes straight). One fine
-#      probe ends the run. Why so long: at the wall (2026-12-08) opening a video app dropped a 2 MB download from 0.7 s
-#      to 21 to 30 s, and it came back by itself about 3 minutes later. Only a stall that outlasts that is acted on.
+#   2. Every WT_PROBE_EVERY seconds (15 minutes) downloads WT_BYTES once; fine (within WT_MAX_SECONDS) ends the run.
+#      Between downloads it only pings the router (no data used); an answer ends the run.
+#   3. Slow, or the router silent: decides whose fault it is. The router answers but WT_PING_HOST does not: the
+#      internet is down, not the chip, and nothing is done. The router silent too: the Pi's own link is dead (the
+#      router answers the rest of the house), so it carries on. Both answer: the slow-download stall; it carries on.
+#   4. Probes WT_CONFIRM more times, WT_CONFIRM_GAP seconds apart (3 x 1 minute: bad for about 3 minutes straight).
+#      One fine probe ends the run, and the fault is decided again before acting. Why 3 minutes, not the 9 it was:
+#      the 2026-12-08 collapses that cleared by themselves within 3 minutes were Pi Connect screen sharing, not the
+#      chip; a stall that lasts 3 minutes now leaves the wall dead, so it is worth a driver reload.
 #   5. Confirmed: reloads the Wi-Fi device's driver (at most WT_MAX_RELOADS a day), waits for NetworkManager to rejoin,
 #      and probes again, up to WT_AFTER_TRIES times WT_AFTER_GAP apart. Still slow, or not back on Wi-Fi: reboots (at most WT_MAX_REBOOTS a day; a reload that left the
 #      Pi off Wi-Fi may always reboot, since the reload cap already bounds that).
@@ -31,7 +39,8 @@ WT_MAX_SECONDS="${WT_MAX_SECONDS:-4}"
 WT_TIMEOUT="${WT_TIMEOUT:-20}"
 WT_PING_HOST="${WT_PING_HOST:-1.1.1.1}"
 WT_CONFIRM="${WT_CONFIRM:-3}"
-WT_CONFIRM_GAP="${WT_CONFIRM_GAP:-180}"
+WT_CONFIRM_GAP="${WT_CONFIRM_GAP:-60}"
+WT_PROBE_EVERY="${WT_PROBE_EVERY:-900}"
 WT_AFTER_TRIES="${WT_AFTER_TRIES:-3}"
 WT_AFTER_GAP="${WT_AFTER_GAP:-60}"
 WT_REJOIN_WAIT="${WT_REJOIN_WAIT:-120}"
@@ -50,7 +59,7 @@ log() { echo "wifi-throughput: $*"; }
 nap() { "$WT_SLEEP" "$1"; }
 is_num() { case "$1" in '' | *[!0-9]*) return 1 ;; esac; }
 
-for v in WT_BYTES WT_TIMEOUT WT_CONFIRM WT_CONFIRM_GAP WT_AFTER_TRIES WT_AFTER_GAP WT_REJOIN_WAIT WT_SETTLE WT_MAX_RELOADS WT_MAX_REBOOTS WT_BOOT_GRACE; do
+for v in WT_BYTES WT_TIMEOUT WT_CONFIRM WT_CONFIRM_GAP WT_PROBE_EVERY WT_AFTER_TRIES WT_AFTER_GAP WT_REJOIN_WAIT WT_SETTLE WT_MAX_RELOADS WT_MAX_REBOOTS WT_BOOT_GRACE; do
   is_num "${!v}" || { log "$v is not a whole number; doing nothing"; exit 2; }
 done
 case "$WT_MAX_SECONDS" in '' | *[!0-9.]*) log "WT_MAX_SECONDS is not a number; doing nothing"; exit 2 ;; esac
@@ -95,14 +104,43 @@ count() { # actions of kind $1 in the last day
 }
 record() { echo "$1 $(date +%s)" >>"$STATE/actions"; }
 
-r=$(probe)
-case "$r" in fine*) exit 0 ;; esac
-log "$dev: ${WT_BYTES} bytes: $r"
+# The router: the IPv4 default gateway on the Wi-Fi device. Empty when there is none.
+gateway() {
+  local g
+  g=$(ip -4 route show default dev "$1" 2>/dev/null | awk '$1 == "default" && $2 == "via" { print $3; exit }')
+  case "$g" in '' | *[!0-9.]*) return ;; esac
+  echo "$g"
+}
+answers() { ping -c 3 -W 2 "$1" >/dev/null 2>&1; }
 
-if ! ping -c 3 -W 2 "$WT_PING_HOST" >/dev/null 2>&1; then
-  log "$dev: no answer from $WT_PING_HOST either; the internet is down, not the Wi-Fi chip; nothing done"
-  exit 0
+# Whose fault is a bad probe? Succeeds when it is the Pi's link (act on it), fails when the internet is down.
+pi_fault() {
+  local gw
+  gw=$(gateway "$dev")
+  if [ -n "$gw" ] && ! answers "$gw"; then
+    log "$dev: the router does not answer either; the Pi's own link is dead"
+    return 0
+  fi
+  if ! answers "$WT_PING_HOST"; then
+    log "$dev: ${gw:+the router answers but }no answer from $WT_PING_HOST; the internet is down, not the Wi-Fi chip; nothing done"
+    return 1
+  fi
+  return 0
+}
+
+last=$(cat "$STATE/last-probe" 2>/dev/null)
+if is_num "$last" && [ $((now - last)) -lt "$WT_PROBE_EVERY" ]; then
+  gw=$(gateway "$dev")
+  if [ -z "$gw" ] || answers "$gw"; then exit 0; fi
+  log "$dev: the router did not answer 3 pings"
+else
+  echo "$now" >"$STATE/last-probe"
+  r=$(probe)
+  case "$r" in fine*) exit 0 ;; esac
+  log "$dev: ${WT_BYTES} bytes: $r"
 fi
+
+pi_fault || exit 0
 
 i=0
 while [ "$i" -lt "$WT_CONFIRM" ]; do
@@ -112,12 +150,13 @@ while [ "$i" -lt "$WT_CONFIRM" ]; do
   case "$r" in fine*) log "$dev: probe $((i + 1)) fine ($r); it recovered by itself; nothing done"; exit 0 ;; esac
   log "$dev: probe $((i + 1)) $r"
 done
+pi_fault || exit 0
 
 # Evidence for the bug report, before anything changes: the chip's flow-control counters, where debugfs shows them.
 for c in "$WT_SYS"/kernel/debug/ieee80211/*/counters; do
   [ -r "$c" ] && log "counters: $(grep -E '^(fc_|f2txdata|tx_sderrs)' "$c" 2>/dev/null | tr -s ' \n' ' ')"
 done
-log "$dev: stalled: connected and answering ping, but $((WT_CONFIRM + 1)) downloads were slow"
+log "$dev: stalled: still joined, but $((WT_CONFIRM + 1)) checks in a row were bad"
 
 reboot_now() {
   log "$dev: rebooting ($1)"
