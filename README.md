@@ -262,6 +262,11 @@ sudo systemctl restart mantel-screensaver.service
 ```
 Then uncomment the `MANTEL_APPS` line in `~/.config/systemd/user/mantel-screen.service` and run `systemctl --user daemon-reload && systemctl --user restart mantel-screen.service`. A change to the file takes both restarts; the wall reads the list each time Apps opens.
 
+### Daily word (Apps)
+A five-letter word a day on the wall (David, 2026-12-12/13), the same word for everyone. Apps > **Daily word** opens it one step in ("‹ Apps" or Escape goes back). Tap your name (the calendar's people, or Guest) and you get one game a day with six guesses, typed on the screen's own letter pad (a real keyboard works too). Each guess comes back marked: an accent tile with a bar is the right letter in the right place, a white tile with an accent ring and a dot is in the word somewhere else, grey is not in the word; the pad shows each letter's best mark. A word not in the list is refused and stays typed. The streak board beside the pad shows the family streak (days in a row that anyone solved it) and each person's result today, streak and best; Guest plays without a streak. A game being played holds off the screensaver for at least 5 minutes after the last touch, then the wall goes back as usual and forgets who was playing.
+
+The Pi server keeps the games and picks the day's word from the wall's own date (a fixed shuffle of the answer list, every word once before any repeats), so it needs no network; the page gets the word only when that person's game is over (`src/word-game.ts`, routes `GET /api/word?player=` and `POST /api/word/guess`, same-origin JSON only). Games are kept in `word-games.json` beside the settings file (mode 600, 400 days); names live only there. The word lists (`src/word-lists.ts`): any five-letter word in the Letterpress word list (CC0) is accepted as a guess, except a short blocked list; the 2,100 answers are the most frequent of them in spoken American English (SUBTLEX-US counts), with plurals, past tenses and rude, slang, archaic and foreign words taken out by hand. Checked in Chrome at 1920x1080 at all three text sizes by `scripts/word-wiring.mjs`; touch at the wall is not yet seen.
+
 ### Doorbell: a Ring popup (optional)
 When someone presses a Ring doorbell, the wall shows "Someone's at the door" with the doorbell's name, the time and
 one frame from its live view, over whatever is on screen, lighting a dark screen at any hour. It closes on Close or
@@ -1006,4 +1011,4 @@ or the timezone missing or malformed, the Worker cannot reach `GoogleSession` at
 
 ## Licence
 
-MIT, see `LICENSE`. The bundled font, Atkinson Hyperlegible, is under the SIL Open Font License 1.1 (`public/fonts/OFL.txt`). The Today in history lines (`public/history/on-this-day.json`) are from Wikipedia under CC BY-SA 4.0, see `public/history/NOTICE.txt`.
+MIT, see `LICENSE`. The bundled font, Atkinson Hyperlegible, is under the SIL Open Font License 1.1 (`public/fonts/OFL.txt`). The Today in history lines (`public/history/on-this-day.json`) are from Wikipedia under CC BY-SA 4.0, see `public/history/NOTICE.txt`. Daily word's guess list is the Letterpress word list (CC0 1.0); its answers are ranked by SUBTLEX-US counts from the npm package subtlex-word-frequencies (ISC), whose notice is in `docs/word-lists-notice.txt`.

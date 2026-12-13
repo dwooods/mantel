@@ -51,8 +51,11 @@ const state = {
   // Apps > YouTube's picks (/api/apps; David, 2026-12-02): [{title, kind}], or null until read. The page, and
   // how many tiles fit one (measured, as on Photos).
   apps: null,
-  // null: the Apps screen's tiles; "youtube": YouTube's picks, one step in.
+  // null: the Apps screen's tiles; "youtube": YouTube's picks, one step in; "word": Daily word.
   appsOpen: null,
+  // Daily word (David, 2026-12-12/13): the chosen player (a person's name or "Guest"), the server's view of their
+  // game today, the letters typed and not yet checked, the streak board, a refusal to show, and a guess in flight.
+  word: { player: null, game: null, typing: "", board: null, note: null, busy: false },
   appsPage: 0,
   appsPer: 16,
   persistent: false,
@@ -1314,6 +1317,74 @@ function stopHouse() {
   house.timer = 0;
 }
 
+// ---- Daily word (David, 2026-12-12/13) ----
+// The server keeps the games and the day's word (src/word-game.ts); the page sends guesses and shows the marks.
+const WORD_IDLE_MS = 5 * 60_000;
+
+function openWord() {
+  state.appsOpen = "word";
+  state.word = { player: null, game: null, typing: "", board: state.word.board, note: null, busy: false };
+  draw();
+  void loadWord();
+}
+
+/** Leaving the game forgets who was playing, so the next person never lands on someone else's board. */
+function leaveWord() {
+  state.word = { player: null, game: null, typing: "", board: state.word.board, note: null, busy: false };
+}
+
+async function loadWord() {
+  const who = state.word.player;
+  let r = null;
+  try {
+    r = await getJson(who === null ? "/api/word" : `/api/word?player=${encodeURIComponent(who)}`);
+  } catch {
+    r = null;
+  }
+  if (state.word.player !== who) return;
+  if (r && r.ok) {
+    state.word.board = r.board || null;
+    state.word.game = r.game || null;
+    state.word.note = null;
+  } else if (who !== null) state.word.note = "unavailable";
+  if (state.view === "apps" && state.appsOpen === "word") draw();
+}
+
+function pickWordPlayer(name) {
+  if (typeof name !== "string" || !name) return;
+  state.word.player = name;
+  state.word.game = null;
+  state.word.typing = "";
+  state.word.note = null;
+  draw();
+  void loadWord();
+}
+
+function wordKey(k) {
+  const w = state.word;
+  if (!w.game || w.game.done || w.busy) return;
+  if (k === "back") { w.typing = w.typing.slice(0, -1); w.note = null; draw(); return; }
+  if (k === "check") { void checkWord(); return; }
+  if (/^[a-z]$/.test(k) && w.typing.length < R.WORD_LEN) { w.typing += k; w.note = null; draw(); }
+}
+
+async function checkWord() {
+  const w = state.word;
+  if (w.typing.length < R.WORD_LEN) { w.note = "short"; draw(); return; }
+  const who = w.player;
+  w.busy = true;
+  draw();
+  const r = await postJson("/api/word/guess", { player: who, word: w.typing });
+  if (state.word !== w || w.player !== who) return;
+  w.busy = false;
+  if (r && r.board) w.board = r.board;
+  if (r && r.view) w.game = r.view;
+  if (r && r.ok) { w.typing = ""; w.note = null; }
+  else w.note = r && typeof r.reason === "string" ? r.reason : "unavailable";
+  // A word that isn't in the list stays typed, so one letter can be changed.
+  if (state.view === "apps" && state.appsOpen === "word") draw();
+}
+
 async function postJson(url, body) {
   try {
     const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
@@ -1918,7 +1989,8 @@ function draw() {
   if (picks) state.appsPage = Math.min(Math.max(state.appsPage, 0), appsPages - 1);
   // The Meals screen moves through weeks with the same bar (David, 2026-11-24).
   // Week or Month, left of the bar, on the calendar only (David, 2026-11-27).
-  $("pviews").innerHTML = state.view === "calendar" ? R.viewSwitch(calView()) : picks ? R.appsBack() : "";
+  const wordOpen = state.view === "apps" && state.appsOpen === "word";
+  $("pviews").innerHTML = state.view === "calendar" ? R.viewSwitch(calView()) : picks || wordOpen ? R.appsBack() : "";
   $("pweek").innerHTML = monthShown() ? R.monthBar(b.today, b.weekStart, state.monthOffset)
     : state.view === "calendar" || state.view === "meals" ? R.weekBar(b.today, b.weekStart, state.weekOffset, state.weekPick)
     : ph ? R.photosBar(state.photoPage, ph.pages)
@@ -1966,6 +2038,7 @@ function draw() {
     clearTheme();
   }
   else if (state.view === "photos") { view.innerHTML = photosHtml(ph || photosState()); clearTheme(); }
+  else if (state.view === "apps" && state.appsOpen === "word") { view.innerHTML = R.renderWord(R.personChoices(state.reading.data), state.word); clearTheme(); }
   else if (state.view === "apps" && picks) { view.innerHTML = R.renderApps(picks, { page: state.appsPage, perPage: state.appsPer }); fitApps(); clearTheme(); }
   else if (state.view === "apps") { view.innerHTML = R.renderAppsHome(state.apps, state.viewer && state.viewer.hidden ? state.viewer.app : null, R.railTimerShown(state.timers) ? R.railTimerLabel(state.timers, Date.now()) : null); clearTheme(); }
   else if (state.view === "house") {
@@ -2024,7 +2097,11 @@ function tick() {
   // While the viewer window is up the wall never sees a touch (they land in the other window), so it never
   // counts as left alone: the screen service closes the viewer after its own idle time instead.
   // A ring at the door stays up until Close or its own two minutes (pollDoorbell), whatever the idle time.
-  const idleLimitMs = viewerUp() || state.ding || state.timers.done.length ? Infinity : state.settings.idleSeconds * 1000;
+  // A game being played holds the screensaver off for at least WORD_IDLE_MS since the last touch (David, 2026-12-13),
+  // then the wall goes back as usual.
+  const idleLimitMs = viewerUp() || state.ding || state.timers.done.length ? Infinity
+    : state.view === "apps" && state.appsOpen === "word" ? Math.max(state.settings.idleSeconds * 1000, WORD_IDLE_MS)
+    : state.settings.idleSeconds * 1000;
   const next = R.nextMode({
     mode: state.mode, manualShow: state.manualShow, manualSleep: state.manualSleep, inWindow, wasInWindow: state.wasInWindow, idleMs, idleLimitMs,
     asleep: R.asleep(state.settings.sleep, now),
@@ -2035,6 +2112,7 @@ function tick() {
   if (state.mode === "panel" && idleMs >= idleLimitMs && (state.view !== "calendar" || state.weekOffset !== 0 || state.monthOffset !== 0 || state.weekPick || state.add || state.day || state.meal || state.usb || state.phone || state.photosAdd || state.person || state.timerSheet || state.gridDelete || state.pollSheet)) {
     state.weekPick = null;
     state.pollSheet = null;
+    leaveWord();
     state.timerSheet = null;
     state.gridDelete = null;
     state.person = null;
@@ -2257,8 +2335,10 @@ panel.addEventListener("click", (event) => {
   if (d.photosPage !== undefined) { goPhotosPage(Number(d.photosPage) === -1 ? -1 : 1); return; }
   if (d.appsPage !== undefined) { goAppsPage(Number(d.appsPage) === -1 ? -1 : 1); return; }
   if (d.youtube !== undefined) { openPick(Number(d.youtube), d.youtube); return; }
-  if (d.appsOpen !== undefined) { if (d.appsOpen === "youtube") { state.appsOpen = "youtube"; state.appsPage = 0; draw(); } return; }
-  if (d.appsBack !== undefined) { state.appsOpen = null; draw(); return; }
+  if (d.appsOpen !== undefined) { if (d.appsOpen === "youtube") { state.appsOpen = "youtube"; state.appsPage = 0; draw(); } else if (d.appsOpen === "word") openWord(); return; }
+  if (d.appsBack !== undefined) { leaveWord(); state.appsOpen = null; draw(); return; }
+  if (d.wordPlayer !== undefined) { pickWordPlayer(d.wordPlayer); return; }
+  if (d.wordKey !== undefined) { wordKey(d.wordKey); return; }
   if (d.appShow !== undefined) { void showViewer(); return; }
   if (d.app !== undefined) { openWebApp(Number(d.app), d.app); return; }
   if (d.photoDel && ID.test(d.photoDel)) { openGridDelete(d.photoDel); return; }
@@ -2958,7 +3038,13 @@ document.addEventListener("keydown", (e) => {
   }
   // On Apps they turn the page too.
   if (!viewerUp() && state.mode === "panel" && state.view === "apps" && state.appsOpen && !e.ctrlKey && !e.metaKey && !e.altKey) {
-    if (e.key === "Escape") { e.preventDefault(); state.appsOpen = null; draw(); return; }
+    if (e.key === "Escape") { e.preventDefault(); leaveWord(); state.appsOpen = null; draw(); return; }
+    // Daily word takes a real keyboard too (letters, Backspace, Enter), as its own pad does.
+    if (state.appsOpen === "word") {
+      if (/^[a-zA-Z]$/.test(e.key)) { e.preventDefault(); wordKey(e.key.toLowerCase()); return; }
+      if (e.key === "Backspace") { e.preventDefault(); wordKey("back"); return; }
+      if (e.key === "Enter") { e.preventDefault(); wordKey("check"); return; }
+    }
     if (e.key === "ArrowLeft") { e.preventDefault(); goAppsPage(-1); return; }
     if (e.key === "ArrowRight") { e.preventDefault(); goAppsPage(1); return; }
   }
