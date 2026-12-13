@@ -7,7 +7,8 @@
  * - one tab: any new tab or window (an ad, a target=_blank link, window.open) is closed at once;
  * - no downloads;
  * - no full screen, because it would cover the Close bar and a touch screen has no Esc key;
- * - window.open does nothing.
+ * - window.open does nothing;
+ * - Plex Web's own pause/play loop on a first play is broken (see GUARD_PAGE_LIMITS).
  *
  * A Chromium managed policy would do the first part too, but it applies to every Chromium on the Pi, the
  * kiosk included, and could blank the wall (lesson 177). The files are written fresh from the allowlist each
@@ -71,6 +72,34 @@ export const GUARD_PAGE_LIMITS = `// In every page and frame the viewer shows.
       };
       document.addEventListener("focusin", (e) => { if (typing(e.target)) setTimeout(letGo, 0); }, true);
       document.addEventListener("DOMContentLoaded", letGo);
+    }
+  } catch {}
+  // Plex Web (app.plex.tv, or a Plex server's own copy on port 32400) can fall into a loop on the first play after
+  // the window opens: its own player calls pause() then play() on the video dozens of times a second, from its
+  // React update code, the play/pause button flips by itself and the film stutters (found with a DevTools probe at
+  // the wall, 2026-12-13; Stop then Play cleared it by hand). Swallowing those pauses breaks the loop (tested live at
+  // the wall the same day). So: on a Plex page, once the page itself has paused a video 4 times in 3 seconds with no
+  // touch or key from the family, its pauses are ignored until it has been quiet for 3 seconds. A pause within a
+  // second of a real touch or key always goes through, so the family's own Pause still works.
+  try {
+    if (window.top === window && (location.hostname === "app.plex.tv" || location.port === "32400") && typeof HTMLMediaElement === "function") {
+      const pause = HTMLMediaElement.prototype.pause;
+      let touched = -Infinity, recent = [], quietUntil = 0;
+      for (const t of ["pointerdown", "pointerup", "click", "keydown"]) {
+        document.addEventListener(t, (e) => { if (e.isTrusted) touched = Date.now(); }, true);
+      }
+      Object.defineProperty(HTMLMediaElement.prototype, "pause", { configurable: true, writable: true, value: function (...args) {
+        if (this.tagName === "VIDEO") {
+          const now = Date.now();
+          if (now - touched > 1000) {
+            recent = recent.filter((t) => now - t < 3000);
+            recent.push(now);
+            if (recent.length >= 4) quietUntil = now + 3000;
+            if (now < quietUntil) return;
+          }
+        }
+        return pause.apply(this, args);
+      } });
     }
   } catch {}
   // Enter in a one-line text box (YouTube's search, a sign-in) ends the typing: once the page has had the key, the box
