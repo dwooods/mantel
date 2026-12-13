@@ -2116,15 +2116,10 @@ export function timerTile(timerLeft = null) {
     (left ? `<span class="app-playing-tag timer-tag">${esc(left)}</span>` : "") + `</button>`;
 }
 
-/** Back from YouTube's picks to Apps, in the slot Week and Month use on the calendar. */
-export function appsBack() {
-  return `<button type="button" class="btn apps-back" data-apps-back="1">&lsaquo; Apps</button>`;
-}
-
 /**
- * Close on Daily word and Trivia, top right (David, 2026-12-13: "the <Apps seems to break that pattern"). Every
- * other app closes with a filled Close at the top right of the screen, so the games do the same; it goes back to
- * the Apps tiles.
+ * Close on every step inside Apps (Daily word, Trivia, YouTube's picks), top right (David, 2026-12-13: "the <Apps
+ * seems to break that pattern"; "yes, same for all"). Every app in the viewer closes with a filled Close at the top
+ * right, so these do the same; it goes back to the Apps tiles.
  */
 export function gameClose() {
   return `<button type="button" class="btn btn-primary game-close" data-apps-back="1">Close</button>`;

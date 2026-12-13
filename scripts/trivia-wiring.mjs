@@ -138,7 +138,7 @@ for (const size of ["small", "medium", "large"]) {
   const { p, ctx } = await open();
   await tap(p, '#rail [data-view="apps"]');
   const order = await p.evaluate(() => [...document.querySelectorAll("#pview .app-name")].map((n) => n.textContent));
-  check(order.slice(-3).join(",") === "Daily word,Trivia,Timer", `${size}: Apps ends with Daily word, Trivia, Timer (${order.join(", ")})`);
+  check(order.filter((n) => n !== "Polls").slice(-3).join(",") === "Daily word,Trivia,Timer", `${size}: Apps ends with Daily word, Trivia, (Polls,) Timer (${order.join(", ")})`);
   await tap(p, '[data-apps-open="trivia"]');
   await wait(800);
   let s = await look(p);
