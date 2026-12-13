@@ -201,7 +201,7 @@ export function createServer(
   homeControl?: HomeControl,
   links?: { sites: () => readonly LinkSite[]; youtube?: () => readonly YouTubePick[]; web?: () => readonly WebApp[]; youtubeAt?: () => number },
   texts?: Pick<WallTexts, "current" | "dismiss" | "poll">,
-  room?: Pick<WallRoom, "current" | "dismiss" | "poll" | "fresh" | "vote" | "restore">,
+  room?: Pick<WallRoom, "current" | "dismiss" | "poll" | "fresh" | "vote" | "restore" | "phoneUrl">,
   words?: Pick<WordGame, "view" | "guess" | "board">,
   trivia?: { game: Pick<WallTrivia, "current" | "act">; phoneQr: string | null },
 ): http.Server {
@@ -468,6 +468,12 @@ export function createServer(
 
     // Family polls (src/room.ts; David, 2026-12-12): the page reads the cleaned list, with ?fresh=1 while a poll's sheet
     // is open (a read of the Worker at most every 2 seconds), and dismisses one on this wall only.
+    // Apps > Polls (David, 2026-12-13): a code to the phones' Polls page, so anyone can add a poll.
+    if (url.pathname === "/api/room/qr") {
+      if (req.method !== "GET") return send(res, 405, "Method not allowed");
+      const link = room ? room.phoneUrl() : null;
+      return send(res, 200, JSON.stringify(room ? { state: link ? "ok" : "failed", qr: link ? qrSvg(link) : null } : { state: "not_configured", qr: null }), "application/json");
+    }
     if (url.pathname === "/api/room" || url.pathname === "/api/room/dismiss" || url.pathname === "/api/room/vote" || url.pathname === "/api/room/restore") {
       const json = (status: number, body: unknown) => send(res, status, JSON.stringify(body), "application/json");
       if (url.pathname === "/api/room") {

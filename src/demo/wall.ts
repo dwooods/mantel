@@ -270,6 +270,7 @@ export async function startDemoWall(opts: DemoWallOptions): Promise<DemoWall> {
       return back[0]?.id ?? null;
     },
     poll: async () => undefined,
+    phoneUrl: () => "https://family.example.com/app/polls",
     fresh: async () => undefined,
     // A vote in the demo: one per name, replacing that name's earlier vote; the last name closes it.
     vote: async (id: unknown, choice: unknown, name: unknown) => {

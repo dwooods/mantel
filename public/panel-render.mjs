@@ -1846,7 +1846,30 @@ function appIcon(key, title) {
  * /api/apps, or null while it is read. A web tile carries only its place; the screen service finds the address.
  * Titles are the household's text, escaped.
  */
-export function renderAppsHome(apps, playing = null, timerLeft = null) {
+// ---- Apps > Polls (David, 2026-12-13: "a poll app icon that has a QR code to load the app") ----
+// A tile that opens a small sheet with a code to the phones' Polls page; voting stays on the wall.
+const POLLS_ICON = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h16M6 16V11M10 16V6M14 16V9M18 16V4"/></svg>`;
+
+export function pollsTile() {
+  return `<button type="button" class="app-launch app-polls" data-polls-qr="open" aria-label="Polls"><span class="app-icon app-icon-polls">${POLLS_ICON}</span><span class="app-name">Polls</span></button>`;
+}
+
+/** `p` is {status: "loading" | "ready" | "not_configured" | "failed", qr?}. One button: Close. */
+export function renderPollsQr(p) {
+  const head = `<header class="sheet-head"><h2>Polls</h2><button type="button" class="btn" data-polls-qr="close">Close</button></header>`;
+  const note = (t) => `<p class="sheet-note">${t}</p>`;
+  const qr = p && p.status === "ready" ? safeQr(p.qr) : null;
+  const body = !p || p.status === "loading" ? note("Getting the code ready...")
+    : qr
+      ? `<div class="phone-qr">${qr}</div>` +
+        `<p class="phone-steps">Point a phone's camera at the code to add a poll. It is Mantel's phone site, so sign in as you usually do.</p>` +
+        note("Vote here on the wall: tap the poll on the Calendar, tap Vote by a choice, then your name.")
+      : p.status === "not_configured" ? note("Polls need the Worker's family room. It is not set up on this wall.")
+      : note("The code isn't ready. Close this and try again in a minute.");
+  return `<div class="sheet sheet-small phone-sheet polls-qr-sheet">${head}${body}</div>`;
+}
+
+export function renderAppsHome(apps, playing = null, timerLeft = null, polls = false) {
   // The kitchen Timer is an app of the wall's own (David, 2026-12-08): always last, whatever the Pi's file lists,
   // and there even while the list is read or when the file is missing, so a timer can always be started.
   const timer = timerTile(timerLeft);
@@ -1864,7 +1887,7 @@ export function renderAppsHome(apps, playing = null, timerLeft = null) {
   });
   // The picks tile goes where the Pi's file places it among the others (first when it says nothing).
   const at = Number.isInteger(apps && apps.youtubeAt) ? Math.min(Math.max(apps.youtubeAt, 0), tiles.length) : 0;
-  const all = [...tiles.slice(0, at), yt, ...tiles.slice(at), wordTile(), triviaTile(), timer].filter(Boolean);
+  const all = [...tiles.slice(0, at), yt, ...tiles.slice(at), wordTile(), triviaTile(), polls ? pollsTile() : "", timer].filter(Boolean);
   // Big tiles centred on the screen (David, 2026-12-03: "we have a lot of space"): one row up to 4 apps, then
   // smaller tiles in rows of 4 (5 to 8) or 5 (9 or more), so added apps never push a tile off the screen.
   const fit = all.length <= 4 ? "few" : all.length <= 8 ? "some" : "many";
