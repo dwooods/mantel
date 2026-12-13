@@ -19,7 +19,15 @@ import { handleTextEmail, textsFor } from "../../worker/texts";
 import { roomFor } from "../../worker/family-room";
 
 export { TextsBox } from "../../worker/texts";
-export { FamilyRoom } from "../../worker/family-room";
+import { FamilyRoom as RealFamilyRoom, type Poll } from "../../worker/family-room";
+/** The real room, plus one test-only method: make a poll look like one saved with "when everyone has voted" (no time). */
+export class FamilyRoom extends RealFamilyRoom {
+  async legacyOpenEnded(id: string): Promise<void> {
+    const all = this.ctx.storage.kv.get<Poll[]>("polls") ?? [];
+    for (const p of all) if (p.id === id) p.closesAt = null;
+    this.ctx.storage.kv.put("polls", all);
+  }
+}
 
 export class TestSession extends SkylightSession {
   seed(credential: StoredCredential): void {

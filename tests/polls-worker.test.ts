@@ -83,6 +83,15 @@ async function post(path: string, fields: Record<string, string | string[]>, who
   });
   return { status: res.status, html: await res.text(), location: res.headers.get("Location") };
 }
+/** A vote tapped at the wall: the display's token, JSON. */
+async function wallVote(body: Record<string, unknown> | string, who: Who = DISPLAY): Promise<any> {
+  const res = await mf!.dispatchFetch(`${ORIGIN}/app/room/vote`, {
+    method: "POST",
+    headers: { "Cf-Access-Jwt-Assertion": await accessToken(who), "Content-Type": "application/json" },
+    body: typeof body === "string" ? body : JSON.stringify(body),
+  });
+  return { ...((await res.json()) as any), http: res.status };
+}
 async function room(who: Who = DISPLAY): Promise<any> {
   const res = await mf!.dispatchFetch(`${ORIGIN}/app/room?parts=polls`, { headers: { "Cf-Access-Jwt-Assertion": await accessToken(who) } });
   return { ...((await res.json()) as any), http: res.status };
@@ -119,77 +128,88 @@ describe("who is who", () => {
     // Family is a Skylight profile but not a person.
     expect((await post("/app/polls/name", { name: "Family" })).status).toBe(400);
   });
-
-  it("a vote before picking a name saves nothing", async () => {
-    const id = await setUp();
-    const r = await post("/app/polls/vote", { id, choice: "0" }, "sub-stranger");
-    expect(r.location).toBe("/app/polls?m=no_name");
-    expect((await room()).polls[0].voted).toBe(0);
-  });
 });
 
-describe("voting", () => {
-  it("one vote per person: a second vote replaces the first", async () => {
+describe("voting at the wall (David, 2026-12-13: no vote on the phone; tap Vote, then your name; one each)", () => {
+  it("one vote per person, by name: a second vote by the same name replaces the first", async () => {
     const id = await setUp();
-    await post("/app/polls/vote", { id, choice: "0" }, "sub-gran");
-    await post("/app/polls/vote", { id, choice: "1" }, "sub-gran");
+    expect((await wallVote({ id, choice: 0, name: "Gran" })).status).toBe("ok");
+    const r = await wallVote({ id, choice: 1, name: "Gran" });
+    expect(r.status).toBe("ok");
+    expect(r.poll.choices.map((c: any) => c.votes)).toEqual([0, 1, 0]);
     const [p] = (await room()).polls;
     expect(p.voted).toBe(1);
-    expect(p.choices.map((c: any) => c.votes)).toEqual([0, 1, 0]);
     expect(p.choices[1].who).toEqual(["Gran"]);
+    expect(p.names).toEqual(["Mom", "Gran", "Alex"]);
   });
 
-  it("two phones voting at the same moment both count, and one person tapping twice at once counts once", async () => {
+  it("two votes at the same moment both count, and one name tapped twice at once counts once", async () => {
     const id = await setUp();
-    const both = await Promise.all([post("/app/polls/vote", { id, choice: "0" }, "sub-gran"), post("/app/polls/vote", { id, choice: "2" }, "sub-alex")]);
-    expect(both.map((r) => r.location)).toEqual(["/app/polls?m=voted", "/app/polls?m=voted"]);
-    await op("room:many", [["vote", ["sub-mom", id, 0]], ["vote", ["sub-mom", id, 1]], ["vote", ["sub-mom", id, 1]]]);
+    await Promise.all([wallVote({ id, choice: 0, name: "Gran" }), wallVote({ id, choice: 2, name: "Alex" })]);
+    await op("room:many", [["wallVote", [id, 1, "Mom"]], ["wallVote", [id, 1, "Mom"]]]);
     const [p] = (await room()).polls;
     expect(p.voted).toBe(3);
     expect(p.choices.map((c: any) => c.who)).toEqual([["Gran"], ["Mom"], ["Alex"]]);
   });
 
-  it("the same person on two phones (two Access ids, one name) still has one vote", async () => {
+  it("only the display votes: a signed-in phone is refused, and the phone page has no vote", async () => {
     const id = await setUp();
-    await post("/app/polls/name", { name: "Gran" }, "sub-gran-tablet");
-    await post("/app/polls/vote", { id, choice: "0" }, "sub-gran");
-    await post("/app/polls/vote", { id, choice: "1" }, "sub-gran-tablet");
-    expect((await room()).polls[0].voted).toBe(1);
+    const phone = await wallVote({ id, choice: 0, name: "Gran" }, "sub-gran");
+    expect(phone.http).toBe(403);
+    expect((await room()).polls[0].voted).toBe(0);
+    const page = await get("/app/polls", "sub-gran");
+    expect(page.html).not.toContain("/app/polls/vote");
+    expect(page.html).not.toContain(">Vote</button>");
+    expect(page.html).toContain("Vote on the wall");
+    expect((await post("/app/polls/vote", { id, choice: "0" }, "sub-gran")).status).toBe(404);
   });
 
-  it("a choice that is not on the poll is refused", async () => {
+  it("a choice that is not on the poll, a name not on the calendar, or a bad body is refused", async () => {
     const id = await setUp();
-    for (const choice of ["3", "-1", "1.5", "x"]) expect((await post("/app/polls/vote", { id, choice }, "sub-gran")).location).toBe("/app/polls?m=bad_input");
+    for (const choice of [3, -1, 1.5]) expect((await wallVote({ id, choice, name: "Gran" })).status).toBe("bad_input");
+    for (const name of ["Family", "gran", "Stranger", 7]) expect((await wallVote({ id, choice: 0, name })).status).toBe("bad_input");
+    expect((await wallVote("not json")).http).toBe(400);
+    expect((await wallVote({ id, choice: 0, name: "x".repeat(400) })).http).toBe(400);
+    expect((await wallVote({ id: "00000000-0000-4000-8000-000000000000", choice: 0, name: "Gran" })).status).toBe("not_found");
     expect((await room()).polls[0].voted).toBe(0);
   });
 
-  it("the phone shows results and who picked what only after you vote", async () => {
+  it("the phone shows each choice's total and who voted", async () => {
     const id = await setUp();
-    await post("/app/polls/vote", { id, choice: "1" }, "sub-gran");
-    const before = await get("/app/polls", "sub-alex");
-    expect(before.html).toContain(">Vote</button>");
-    expect(before.html).not.toContain('class="names"');
-    await post("/app/polls/vote", { id, choice: "1" }, "sub-alex");
-    const after = await get("/app/polls?m=voted", "sub-alex");
-    expect(after.html).toContain("Vote saved.");
-    expect(after.html).toContain('<span class="names">Alex, Gran</span>');
-    expect(after.html).toContain("Change Vote");
-    expect(after.html).toContain("Waiting on Mom");
+    await wallVote({ id, choice: 1, name: "Gran" });
+    await wallVote({ id, choice: 1, name: "Alex" });
+    const page = await get("/app/polls", "sub-mom");
+    expect(page.html).toContain('<span class="names">Alex, Gran</span>');
+    expect(page.html).toContain("2 of 3 votes");
   });
 });
 
 describe("closing", () => {
-  it("'when everyone has voted' closes on the last vote, and a vote after that is refused", async () => {
-    const id = await setUp("all");
-    await post("/app/polls/vote", { id, choice: "0" }, "sub-mom");
-    await post("/app/polls/vote", { id, choice: "0" }, "sub-gran");
+  it("closes when everyone on the calendar has voted (the most votes is one per person), and a vote after that is refused", async () => {
+    const id = await setUp();
+    await wallVote({ id, choice: 0, name: "Mom" });
+    await wallVote({ id, choice: 0, name: "Gran" });
     expect((await room()).polls[0].open).toBe(true);
-    await post("/app/polls/vote", { id, choice: "1" }, "sub-alex");
+    const last = await wallVote({ id, choice: 1, name: "Alex" });
+    expect(last.poll.open).toBe(false);
     const [p] = (await room()).polls;
     expect(p.open).toBe(false);
     expect(p.of).toBe(3);
+    expect(p.max).toBe(3);
     expect(p.winners).toEqual([0]);
-    expect((await post("/app/polls/vote", { id, choice: "1" }, "sub-mom")).location).toBe("/app/polls?m=closed");
+    expect((await wallVote({ id, choice: 1, name: "Mom" })).status).toBe("closed");
+  });
+
+  it("the add form no longer offers 'when everyone has voted'; an old poll saved that way closes after eight days", async () => {
+    await boot();
+    await post("/app/polls/name", { name: "Mom" }, "sub-mom");
+    expect((await get("/app/polls/new", "sub-mom")).html).not.toContain("When everyone has voted");
+    expect((await post("/app/polls/add", { question: "Q", choice: ["A", "B"], close: "all" }, "sub-mom")).status).toBe(400);
+    const t0 = Date.now();
+    const added = await op("room:addPoll", ["sub-mom", { question: "Q", choices: ["A", "B"], closesAt: t0 + 60_000, of: ["Mom"] }, t0]);
+    await op("room:legacyOpenEnded", [added.id]);
+    expect((await op("room:polls", [t0 + 8 * 86400_000 - 1]))[0].closedAt).toBeNull();
+    expect((await op("room:polls", [t0 + 8 * 86400_000]))[0].closedAt).toBe(t0 + 8 * 86400_000);
   });
 
   it("a poll closes by itself at its time", async () => {
@@ -200,13 +220,13 @@ describe("closing", () => {
     expect(added.outcome).toBe("ok");
     expect((await op("room:polls", [t0 + 59_000]))[0].closedAt).toBeNull();
     expect((await op("room:polls", [t0 + 60_000]))[0].closedAt).toBe(t0 + 60_000);
-    expect(await op("room:vote", ["sub-mom", added.id, 0, t0 + 61_000])).toBe("closed");
+    expect((await op("room:wallVote", [added.id, 0, "Mom", t0 + 61_000])).outcome).toBe("closed");
   });
 
   it("a tie names every winner; Close Now works for anyone", async () => {
     const id = await setUp();
-    await post("/app/polls/vote", { id, choice: "0" }, "sub-mom");
-    await post("/app/polls/vote", { id, choice: "2" }, "sub-gran");
+    await wallVote({ id, choice: 0, name: "Mom" });
+    await wallVote({ id, choice: 2, name: "Gran" });
     expect((await post("/app/polls/close", { id }, "sub-alex")).location).toBe("/app/polls?m=closed_now");
     const [p] = (await room()).polls;
     expect(p.winners).toEqual([0, 2]);

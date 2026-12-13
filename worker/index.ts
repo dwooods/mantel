@@ -34,7 +34,7 @@ import { handleMeals } from "./meals";
 import { handleNewEvents, handleSetup } from "./setup";
 import { handleTextEmail, handleTexts } from "./texts";
 import { handleTextsPeople } from "./texts-people";
-import { handleRoom } from "./family-room";
+import { handleRoom, handleRoomVote } from "./family-room";
 import { handlePolls } from "./polls-page";
 import { handleWeek } from "./week";
 
@@ -107,6 +107,7 @@ export default {
     // Family polls (polls-page.ts): a signed-in person only. The wall reads them, and later trivia, from /app/room.
     if (pathname === "/app/polls" || pathname.startsWith("/app/polls/")) return handlePolls(request, env, pathname, access.user);
     if (pathname === "/app/room") return handleRoom(request, env, writer);
+    if (pathname === "/app/room/vote") return handleRoomVote(request, env, isDisplay(env, access.service));
     if (pathname === "/app/font/400.woff2" || pathname === "/app/font/700.woff2") {
       if (request.method !== "GET") return plain(405, "Method not allowed");
       return font(pathname === "/app/font/700.woff2" ? FONT_700 : FONT_400);

@@ -394,33 +394,79 @@ async function loadNotes() {
   drawNotes();
 }
 // Family polls (David, 2026-12-12): read with the texts every 15 seconds, and every 2 seconds (a fresh read of the
-// Worker) while a poll's sheet is open, so votes from the phones show as they come. They join the texts' notes.
+// Worker) while a poll's sheet is open. They join the texts' notes. Voting is on the wall only (2026-12-13): Vote by a
+// choice, then a name; the server sends it to the Worker with the display's token.
 state.polls = [];
-state.pollQr = null;
+state.pollsHidden = 0;
 state.pollSheet = null;
 async function loadPolls(fresh = false) {
   try {
     const r = await getJson(fresh ? "/api/room?fresh=1" : "/api/room");
     state.polls = r && Array.isArray(r.polls) ? r.polls : [];
-    state.pollQr = r && typeof r.qr === "string" ? r.qr : null;
+    state.pollsHidden = r && Number.isInteger(r.hidden) ? r.hidden : 0;
     noteArrivals(allNotes());
   } catch {
     /* keep what is shown */
   }
   drawNotes();
+  drawPollsButton();
   if (state.pollSheet) drawAdd();
+}
+// The Calendar's Polls button: only while an open poll is hidden on this wall. A tap brings them all back and opens the newest.
+function drawPollsButton() {
+  const b = $("pollsbtn");
+  if (!b) return;
+  const show = state.view === "calendar" && state.pollsHidden > 0;
+  if (b.hidden === show) b.hidden = !show;
+  const label = state.pollsHidden > 1 ? `Polls (${state.pollsHidden})` : "Polls";
+  if (b.textContent !== label) b.textContent = label;
+}
+async function bringPollsBack() {
+  const r = await postJson("/api/room/restore", {});
+  state.pollsHidden = 0;
+  drawPollsButton();
+  await loadPolls(true);
+  if (r && typeof r.id === "string" && state.polls.some((p) => p.id === r.id)) openPollSheet(r.id);
 }
 // The texts and the polls, as one list of notes.
 function allNotes() {
   return [...state.notes, ...R.pollNotes(state.polls, Date.now())];
 }
 function openPollSheet(id) {
-  state.pollSheet = { id };
+  state.pollSheet = { id, pick: null, busy: false, flash: null, error: null };
   drawAdd();
   void loadPolls(true);
 }
 function closePollSheet() {
   state.pollSheet = null;
+  drawAdd();
+}
+// One vote: the picked choice for the tapped name. The answer carries the poll, so the count changes at once.
+async function votePoll(nameAt) {
+  const sh = state.pollSheet;
+  const p = sh && state.polls.find((x) => x.id === sh.id);
+  if (!sh || !p || sh.busy || !Number.isInteger(sh.pick)) return;
+  const name = Array.isArray(p.names) ? p.names[nameAt] : undefined;
+  const choice = p.choices[sh.pick];
+  if (typeof name !== "string" || !choice) return;
+  sh.busy = true;
+  sh.error = null;
+  drawAdd();
+  const r = await postJson("/api/room/vote", { id: p.id, choice: sh.pick, name });
+  if (state.pollSheet !== sh) return;
+  sh.busy = false;
+  if (r && r.ok && r.poll) {
+    state.polls = state.polls.map((x) => (x.id === r.poll.id ? r.poll : x));
+    sh.pick = null;
+    sh.flash = r.poll.open ? `Saved: ${name} voted ${choice.text}.` : `Saved: ${name} voted ${choice.text}. Everyone has voted, so the poll is closed.`;
+    drawNotes();
+  } else if (r && r.reason === "closed") {
+    sh.pick = null;
+    sh.flash = "This poll has closed.";
+    void loadPolls(true);
+  } else {
+    sh.error = "The vote was not saved. Check the internet and try again.";
+  }
   drawAdd();
 }
 setInterval(() => { if (state.pollSheet && state.mode === "panel" && !document.hidden) void loadPolls(true); }, 2000);
@@ -586,8 +632,11 @@ async function dismissNote(id) {
   notePos.delete(`w:${id}`);
   notePos.delete(`m:${id}`);
   drawNotes();
-  // A poll's x hides it on this wall only; the phones still have it (design 2026-12-12).
-  if (poll) await postJson("/api/room/dismiss", { id: poll });
+  // A poll's x hides it on this wall only; the Calendar's Polls button brings it back (David, 2026-12-13).
+  if (poll) {
+    await postJson("/api/room/dismiss", { id: poll });
+    await loadPolls();
+  }
   else await postJson("/api/texts/dismiss", { id });
 }
 
@@ -901,7 +950,7 @@ function drawAdd() {
   drawTimerRail();
   const sheet = $("sheet");
   if (state.ding) { sheet.hidden = false; sheet.innerHTML = R.renderDoorbell(state.ding, zone(), `${RING}/ding/${state.ding.id}.jpg`); return; }
-  if (state.pollSheet) { sheet.hidden = false; sheet.innerHTML = R.renderPollSheet(state.polls.find((p) => p.id === state.pollSheet.id) || null, state.pollQr, Date.now()); return; }
+  if (state.pollSheet) { sheet.hidden = false; sheet.innerHTML = R.renderPollSheet(state.polls.find((p) => p.id === state.pollSheet.id) || null, state.pollSheet, Date.now()); return; }
   if (state.timers.done.length) { sheet.hidden = false; sheet.innerHTML = R.renderTimerDone(state.timers); return; }
   if (state.timerSheet) { sheet.hidden = false; sheet.innerHTML = R.renderTimersSheet(state.timers, state.timerSheet.pick, Date.now(), state.timerSheet.name); return; }
   if (state.wifi) { sheet.hidden = false; sheet.innerHTML = R.renderWifi(state.wifi); return; }
@@ -1883,6 +1932,7 @@ function draw() {
   const mealsAdd = state.view === "meals";
   const photosAdd = state.view === "photos";
   addbtn.hidden = !(state.view === "calendar" || mealsAdd || (photosAdd && (uploadOn || usbOn)));
+  drawPollsButton();
   delete addbtn.dataset.add; delete addbtn.dataset.mealAddOpen; delete addbtn.dataset.photosAddOpen;
   if (mealsAdd) addbtn.dataset.mealAddOpen = "1"; else if (photosAdd) addbtn.dataset.photosAddOpen = "1"; else addbtn.dataset.add = "open";
   addbtn.setAttribute("aria-label", mealsAdd ? "Add meal" : photosAdd ? "Add photos" : "Add event");
@@ -2100,8 +2150,17 @@ panel.addEventListener("click", (event) => {
   const t = event.target.closest("button");
   // A ring at the door sits over everything and takes every tap; its one button is Close.
   if (state.ding) { if (t && panel.contains(t) && t.dataset.ding === "close") closeDing(); return; }
-  // A poll's sheet takes every tap while it is open; its one button is Close.
-  if (state.pollSheet) { if (t && panel.contains(t) && t.dataset.poll === "close") closePollSheet(); return; }
+  // A poll's sheet takes every tap while it is open: Close, Vote by a choice, a name, or Back from the names.
+  if (state.pollSheet) {
+    if (!t || !panel.contains(t)) return;
+    const sh = state.pollSheet;
+    if (t.dataset.poll === "close") closePollSheet();
+    else if (t.dataset.poll === "back") { sh.pick = null; sh.error = null; drawAdd(); }
+    else if (t.dataset.pollVote !== undefined) { sh.pick = Number(t.dataset.pollVote); sh.flash = null; sh.error = null; drawAdd(); }
+    else if (t.dataset.pollName !== undefined) void votePoll(Number(t.dataset.pollName));
+    return;
+  }
+  if (t && t.dataset.pollsBack && !state.add && !state.day && !state.meal) { void bringPollsBack(); return; }
   // A poll's note on today opens its sheet (a drag that moved is swallowed above).
   const pollNote = !t && !state.weekPick ? event.target.closest("[data-poll-open]") : null;
   if (pollNote && !state.add && !state.day && !state.meal) { openPollSheet(pollNote.dataset.pollOpen); return; }
@@ -2836,7 +2895,7 @@ document.addEventListener("keydown", (e) => {
   // The Home sheet: Escape goes back a step (or closes), Enter searches, a real keyboard types the town.
   // Escape is Back on the phone sheet when it came from the "Add photos" step, else Close.
   if (state.pollSheet && state.mode === "panel") {
-    if (e.key === "Escape") { e.preventDefault(); closePollSheet(); }
+    if (e.key === "Escape") { e.preventDefault(); if (state.pollSheet.pick !== null) { state.pollSheet.pick = null; drawAdd(); } else closePollSheet(); }
     return;
   }
   if (state.phone && state.mode === "panel") {

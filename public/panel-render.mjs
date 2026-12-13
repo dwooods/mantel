@@ -4821,7 +4821,7 @@ export function pollCloses(p, now) {
   return `Closes ${["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][d.getDay()]} at ${time}`;
 }
 
-function pollBars(p, names) {
+function pollBars(p, names, vote = false) {
   const most = Math.max(1, ...p.choices.map((c) => c.votes));
   return (
     `<ul class="poll-bars">` +
@@ -4830,9 +4830,10 @@ function pollBars(p, names) {
         const won = !p.open && (p.winners || []).includes(i);
         const pct = Math.round((c.votes / most) * 100);
         return (
-          `<li${won ? ` class="won"` : ""}><span class="pb-line"><span class="pb-text">${esc(c.text)}</span><span class="pb-n">${c.votes}</span></span>` +
+          `<li${won ? ` class="won"` : ""}>${vote ? `<div class="pb-row"><div class="pb-body">` : ""}<span class="pb-line"><span class="pb-text">${esc(c.text)}</span><span class="pb-n">${c.votes}</span></span>` +
           `<span class="pb-track"><span class="pb-fill" style="width:${pct}%"></span></span>` +
           (names && c.who.length ? `<span class="pb-who">${esc(c.who.join(", "))}</span>` : "") +
+          (vote ? `</div><button type="button" class="btn btn-primary poll-vote" data-poll-vote="${i}">Vote</button></div>` : "") +
           `</li>`
         );
       })
@@ -4850,15 +4851,42 @@ export function pollNoteBody(p, now) {
 }
 
 /** The poll's sheet: the question, each choice with who picked it, how it stands, and a code to vote on a phone. Close only. */
-export function renderPollSheet(p, qr, now) {
+/**
+ * A poll's sheet on the wall. Voting is here only (David, 2026-12-13: "no vote on the phone, just on Mantel"): each
+ * choice has a Vote button; Vote asks who is voting (the people on the calendar, kept on the poll); one vote each,
+ * and voting again changes it. Honour system: the wall cannot tell who taps. `ui` is {pick, busy, flash, error}:
+ * `pick` the choice being voted for (the name step), `flash` the line after a saved vote.
+ */
+export function renderPollSheet(p, ui, now) {
+  const u = ui || {};
   const head = `<header class="sheet-head"><h2>Family poll</h2><button type="button" class="btn" data-poll="close">Close</button></header>`;
   if (!p) return `<div class="sheet sheet-small poll-sheet">${head}<p class="sheet-note">This poll is gone. Someone may have deleted it.</p></div>`;
-  const code = safeQr(qr);
+  const names = Array.isArray(p.names) ? p.names : [];
+  const picking = p.open && Number.isInteger(u.pick) && p.choices[u.pick] && names.length > 0;
+  if (picking) {
+    const choice = p.choices[u.pick];
+    const votedFor = (n) => p.choices.findIndex((c) => (c.who || []).includes(n));
+    return (
+      `<div class="sheet sheet-small poll-sheet">${head}<p class="poll-title">Who is voting for ${esc(choice.text)}?</p>` +
+      (u.error ? `<div class="banner banner-bad" role="alert">${esc(u.error)}</div>` : "") +
+      `<div class="poll-names">` +
+      names
+        .map((n, i) => {
+          const at = votedFor(n);
+          const was = at >= 0 ? `<span class="pn-was">${at === u.pick ? "Voted this" : `Now: ${esc(p.choices[at].text)}`}</span>` : "";
+          return `<button type="button" class="btn btn-primary poll-name" data-poll-name="${i}"${u.busy ? " disabled" : ""}><span>${esc(n)}</span>${was}</button>`;
+        })
+        .join("") +
+      `</div><div class="sheet-actions"><button type="button" class="btn" data-poll="back">Back</button></div></div>`
+    );
+  }
   const status = p.open ? `${p.voted} of ${p.of} voted \u00b7 ${pollCloses(p, now)}` : pollResult(p);
   return (
-    `<div class="sheet sheet-small poll-sheet">${head}<div class="poll-body"><div class="poll-main"><p class="poll-by">Asked by ${esc(p.by)}</p><p class="poll-title">${esc(p.question)}</p>` +
-    `<p class="poll-status${p.open ? "" : " poll-won"}">${esc(status)}</p>${pollBars(p, true)}</div>` +
-    (p.open && code ? `<div class="poll-side"><div class="phone-qr">${code}</div><p class="sheet-note">Vote on a phone: point the camera at the code.</p></div>` : "") +
+    `<div class="sheet sheet-small poll-sheet">${head}<div class="poll-main"><p class="poll-by">Asked by ${esc(p.by)}</p><p class="poll-title">${esc(p.question)}</p>` +
+    `<p class="poll-status${p.open ? "" : " poll-won"}">${esc(status)}</p>` +
+    (u.flash ? `<p class="poll-flash" role="status">${esc(u.flash)}</p>` : "") +
+    pollBars(p, true, p.open && names.length > 0) +
+    (p.open && names.length ? `<p class="sheet-note">Tap Vote by a choice, then your name. One vote each; vote again to change it.</p>` : "") +
     `</div></div>`
   );
 }

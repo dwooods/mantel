@@ -4,7 +4,11 @@
  * One Durable Object for the things the family does together from their phones and sees on the wall. It holds:
  * - who is who: the Cloudflare Access user id (`sub`) of each phone and the Skylight person they picked, once
  *   (`who:<sub>`). Every phone write goes through `asPerson`, which turns the caller into that name or refuses.
- * - polls (`polls`): a question, two to six choices, one vote per person, changeable until the poll closes.
+ * - polls (`polls`): a question and two to six choices, voted on at the wall only: tap a choice's Vote, then your
+ *   name; one vote per person, changeable until it closes (David, 2026-12-13: "no vote on the phone, just on Mantel";
+ *   "clicking vote ask you to sleect your name"; "1 vote per person"; "Mantel cant validate who votes"; "max votes per
+ *   people on calendar"). Honour system: the wall cannot tell who taps. A poll closes at its time or once every person
+ *   on the calendar has voted, whichever comes first.
  * - later, trivia under its own `trivia:*` keys (the games thread). Nothing here reads or writes those.
  *
  * It holds names, family-typed words and times only; never a credential, an email address or a Skylight id. The words
@@ -36,13 +40,13 @@ export interface Poll {
   /** Who added it. */
   by: string;
   at: number;
-  /** When it closes by itself; null when it closes once everyone has voted. */
+  /** When it closes by itself. Null only on polls saved with "when everyone has voted" (12-12): those close MAX_OPEN_MS after `at`. */
   closesAt: number | null;
   /** The people asked: Skylight's people when it was added. "Everyone has voted" means each of these. */
   of: string[];
-  /** Person's name to the index of the choice they picked. */
+  /** Person's name (one of `of`) to the index of the choice they voted for, at the wall. */
   votes: Record<string, number>;
-  /** When it closed, by time, by the last vote, or by someone's Close Now. Null while open. */
+  /** When it closed, by time, by the last person's vote, or by someone's Close Now. Null while open. */
   closedAt: number | null;
 }
 
@@ -60,10 +64,21 @@ export function cleanLine(v: unknown, max: number): string | null {
   return s;
 }
 
+/** Each choice's number of votes. */
+export function totals(poll: Pick<Poll, "choices" | "votes">): number[] {
+  const counts = poll.choices.map(() => 0);
+  for (const i of Object.values(poll.votes ?? {})) if (counts[i] !== undefined) counts[i]++;
+  return counts;
+}
+
+/** When a poll closes by itself: its time, or for one saved with "when everyone has voted" (no time), MAX_OPEN_MS after it was added. */
+export function closesAtOf(p: Pick<Poll, "closesAt" | "at">): number {
+  return p.closesAt ?? p.at + MAX_OPEN_MS;
+}
+
 /** The choices that won: every choice with the most votes. Empty when nobody voted. */
 export function winners(poll: Pick<Poll, "choices" | "votes">): number[] {
-  const counts = poll.choices.map(() => 0);
-  for (const i of Object.values(poll.votes)) if (counts[i] !== undefined) counts[i]++;
+  const counts = totals(poll);
   const top = Math.max(0, ...counts);
   return top === 0 ? [] : counts.flatMap((c, i) => (c === top ? [i] : []));
 }
@@ -101,8 +116,8 @@ export class FamilyRoom extends DurableObject<Env> {
     const all = this.#kv.get<Poll[]>(POLLS) ?? [];
     let changed = false;
     for (const p of all) {
-      if (p.closedAt === null && p.closesAt !== null && now >= p.closesAt) {
-        p.closedAt = p.closesAt;
+      if (p.closedAt === null && now >= closesAtOf(p)) {
+        p.closedAt = closesAtOf(p);
         changed = true;
       }
     }
@@ -117,11 +132,8 @@ export class FamilyRoom extends DurableObject<Env> {
     return this.#polls(now).sort((a, b) => b.at - a.at);
   }
 
-  /**
-   * Add a poll as `sub`'s person. `of` is Skylight's people (the caller reads them); `closesAt` is null for "when
-   * everyone has voted". Returns the outcome and, when added, its id.
-   */
-  async addPoll(sub: string, input: { question: unknown; choices: unknown; closesAt: number | null; of: string[] }, now = Date.now()): Promise<{ outcome: RoomOutcome; id?: string }> {
+  /** Add a poll as `sub`'s person. `of` is Skylight's people (the caller reads them). Returns the outcome and, when added, its id. */
+  async addPoll(sub: string, input: { question: unknown; choices: unknown; closesAt: number; of: string[] }, now = Date.now()): Promise<{ outcome: RoomOutcome; id?: string }> {
     const by = this.#name(sub);
     if (!by) return { outcome: "no_name" };
     const question = cleanLine(input.question, MAX_QUESTION);
@@ -136,10 +148,10 @@ export class FamilyRoom extends DurableObject<Env> {
     }
     if (choices.length < MIN_CHOICES || choices.length > MAX_CHOICES) return { outcome: "bad_input" };
     const closesAt = input.closesAt;
-    if (closesAt !== null && (typeof closesAt !== "number" || !Number.isFinite(closesAt) || closesAt <= now || closesAt > now + MAX_OPEN_MS)) return { outcome: "bad_input" };
+    if (typeof closesAt !== "number" || !Number.isFinite(closesAt) || closesAt <= now || closesAt > now + MAX_OPEN_MS) return { outcome: "bad_input" };
     const of = Array.isArray(input.of) ? [...new Set(input.of.map((n) => cleanLine(n, MAX_NAME)).filter((n): n is string => n !== null))].slice(0, 20) : [];
-    // "When everyone has voted" needs a list of everyone.
-    if (closesAt === null && of.length === 0) return { outcome: "bad_input" };
+    // The wall's name picker needs the people.
+    if (of.length === 0) return { outcome: "bad_input" };
     const all = this.#polls(now);
     if (all.filter((p) => p.closedAt === null).length >= MAX_OPEN) return { outcome: "too_many_open" };
     const poll: Poll = { id: crypto.randomUUID(), question, choices, by, at: now, closesAt, of, votes: {}, closedAt: null };
@@ -154,19 +166,22 @@ export class FamilyRoom extends DurableObject<Env> {
     return { outcome: "ok", id: poll.id };
   }
 
-  /** Vote, or change a vote, as `sub`'s person. The last vote of everyone asked closes a "when everyone has voted" poll. */
-  async vote(sub: string, id: string, choice: number, now = Date.now()): Promise<RoomOutcome> {
-    const who = this.#name(sub);
-    if (!who) return "no_name";
+  /**
+   * A vote tapped at the wall (the caller checks it is the display's token): `name` must be one of the people asked,
+   * `choice` one of the choices. One vote per person; a second vote by the same name replaces the first. The last
+   * person's vote closes the poll (so the most votes is the number of people on the calendar).
+   */
+  async wallVote(id: string, choice: number, name: string, now = Date.now()): Promise<{ outcome: RoomOutcome; poll?: Poll }> {
     const all = this.#polls(now);
     const poll = all.find((p) => p.id === id);
-    if (!poll) return "not_found";
-    if (poll.closedAt !== null) return "closed";
-    if (!Number.isInteger(choice) || choice < 0 || choice >= poll.choices.length) return "bad_input";
-    poll.votes[who] = choice;
-    if (poll.closesAt === null && poll.of.length > 0 && poll.of.every((n) => n in poll.votes)) poll.closedAt = now;
+    if (!poll) return { outcome: "not_found" };
+    if (poll.closedAt !== null) return { outcome: "closed", poll };
+    if (!Number.isInteger(choice) || choice < 0 || choice >= poll.choices.length) return { outcome: "bad_input" };
+    if (typeof name !== "string" || !poll.of.includes(name)) return { outcome: "bad_input" };
+    poll.votes[name] = choice;
+    if (poll.of.every((n) => n in poll.votes)) poll.closedAt = now;
     this.#kv.put(POLLS, all);
-    return "ok";
+    return { outcome: "ok", poll };
   }
 
   /** Close a poll now. Anyone may (David, 2026-12-03: everyone can do everything). */
@@ -202,8 +217,14 @@ export interface WallPoll {
   open: boolean;
   closesAt: number | null;
   closedAt: number | null;
+  /** Each choice's votes and who cast them. */
   choices: { text: string; votes: number; who: string[] }[];
+  /** Votes in all. */
   voted: number;
+  /** The most a poll takes: one per person on the calendar. */
+  max: number;
+  /** The people who may vote, as the wall's name picker shows them. */
+  names: string[];
   /** How many were asked. */
   of: number;
   /** Indexes of the winning choices once closed (more than one is a tie); empty while open or when nobody voted. */
@@ -211,15 +232,16 @@ export interface WallPoll {
 }
 
 export function wallPoll(p: Poll): WallPoll {
+  const counts = totals(p);
   const choices = p.choices.map((text, i) => {
-    const who = Object.entries(p.votes)
+    const who = Object.entries(p.votes ?? {})
       .filter(([, c]) => c === i)
       .map(([n]) => n)
       .sort();
-    return { text, votes: who.length, who };
+    return { text, votes: counts[i] ?? 0, who };
   });
   const open = p.closedAt === null;
-  return { id: p.id, question: p.question, by: p.by, at: p.at, open, closesAt: p.closesAt, closedAt: p.closedAt, choices, voted: Object.keys(p.votes).length, of: p.of.length, winners: open ? [] : winners(p) };
+  return { id: p.id, question: p.question, by: p.by, at: p.at, open, closesAt: closesAtOf(p), closedAt: p.closedAt, choices, voted: counts.reduce((a, b) => a + b, 0), max: p.of.length, names: [...p.of], of: p.of.length, winners: open ? [] : winners(p) };
 }
 
 const HEADERS: Record<string, string> = { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" };
@@ -239,6 +261,38 @@ export async function handleRoom(request: Request, env: Env, reader: string | nu
     const body: Record<string, unknown> = { status: "ok" };
     if (parts.has("polls")) body.polls = (await room.polls()).map(wallPoll);
     return new Response(JSON.stringify(body), { headers: HEADERS });
+  } catch {
+    return new Response(JSON.stringify({ status: "unavailable" }), { status: 503, headers: HEADERS });
+  }
+}
+
+/**
+ * POST /app/room/vote: a vote from the wall (David, 2026-12-13: "no vote on the phone, just on Mantel"; "clicking vote
+ * ask you to sleect your name"). The display's service token only; a signed-in phone is refused. Body:
+ * {"id", "choice", "name"}, JSON, at most 300 bytes. Answers {"status": outcome, "poll": the poll as the wall reads it},
+ * so the wall shows the new count at once.
+ */
+export async function handleRoomVote(request: Request, env: Env, display: boolean): Promise<Response> {
+  if (request.method !== "POST") return new Response("Method not allowed", { status: 405, headers: { "Cache-Control": "no-store", Allow: "POST" } });
+  if (!display) return new Response(JSON.stringify({ status: "not_allowed" }), { status: 403, headers: HEADERS });
+  const room = roomFor(env);
+  if (!room) return new Response(JSON.stringify({ status: "not_configured" }), { headers: HEADERS });
+  let body: Record<string, unknown>;
+  try {
+    const raw = await request.text();
+    if (raw.length > 300) throw new Error("too large");
+    body = JSON.parse(raw) as Record<string, unknown>;
+  } catch {
+    return new Response(JSON.stringify({ status: "bad_input" }), { status: 400, headers: HEADERS });
+  }
+  const { id, choice, name } = body;
+  if (typeof id !== "string" || id.length > 64 || typeof choice !== "number" || typeof name !== "string" || name.length > MAX_NAME * 4) {
+    return new Response(JSON.stringify({ status: "bad_input" }), { status: 400, headers: HEADERS });
+  }
+  try {
+    const { outcome, poll } = await room.wallVote(id, choice, name);
+    console.log(JSON.stringify({ mantel: "polls-write", action: "wall_vote", outcome, user: "display" }));
+    return new Response(JSON.stringify({ status: outcome, ...(poll ? { poll: wallPoll(poll) } : {}) }), { status: outcome === "bad_input" ? 400 : outcome === "not_found" ? 404 : 200, headers: HEADERS });
   } catch {
     return new Response(JSON.stringify({ status: "unavailable" }), { status: 503, headers: HEADERS });
   }

@@ -34,22 +34,23 @@ const poll = (n: number, over: Record<string, unknown> = {}) => ({
   ],
   voted: 3,
   of: 4,
+  names: ["Mom", "Gran", "Alex", "Sam"],
   winners: [],
   ...over,
 });
 
-function fakeWorker(answer: () => { status: number; body: unknown } | Error) {
+function fakeWorker(answer: (url: string) => { status: number; body: unknown } | Error) {
   const seen: { url: string; init: RequestInit }[] = [];
   const fetchFn = (async (url: string, init: RequestInit) => {
     seen.push({ url, init });
-    const a = answer();
+    const a = answer(url);
     if (a instanceof Error) throw a;
     return new Response(JSON.stringify(a.body), { status: a.status });
   }) as unknown as typeof fetch;
   return { seen, fetchFn };
 }
 
-function client(answer: () => { status: number; body: unknown } | Error, opts: { file?: string | null; enabled?: () => boolean; now?: () => number } = {}) {
+function client(answer: (url: string) => { status: number; body: unknown } | Error, opts: { file?: string | null; enabled?: () => boolean; now?: () => number } = {}) {
   const w = fakeWorker(answer);
   const room = new WallRoom({ baseUrl: "https://worker.example.com", ...TOKEN, dismissedFile: opts.file ?? null, enabled: opts.enabled ?? (() => true), fetchFn: w.fetchFn, now: opts.now ?? (() => NOW) });
   return { ...w, room };
@@ -73,6 +74,9 @@ describe("the Pi's room client", () => {
     expect(readPoll(poll(1, { open: true, closedAt: NOW }), NOW)).toBeNull();
     expect(readPoll(poll(1, { voted: -1 }), NOW)).toBeNull();
     expect(readPoll(poll(1, { question: "x".repeat(200) }), NOW)!.question).toHaveLength(80);
+    // A name that does not come back clean is left out of the wall's name step, never shown changed.
+    expect(readPoll(poll(1, { names: ["Mom", "G\u200Bran", 7, "x".repeat(60)] }), NOW)!.names).toEqual(["Mom"]);
+    expect(readPoll(poll(1, { names: undefined }), NOW)!.names).toEqual([]);
     // Winners outside the choices are dropped; an open poll has none.
     expect(readPoll(poll(1, { open: false, closedAt: NOW, winners: [0, 7] }), NOW)!.winners).toEqual([0]);
     expect(readPoll(poll(1, { winners: [0] }), NOW)!.winners).toEqual([]);
@@ -94,7 +98,7 @@ describe("the Pi's room client", () => {
     const { seen, room } = client(() => ({ status: 200, body: { status: "ok", polls: [poll(1)] } }), { enabled: () => false });
     await room.poll();
     expect(seen).toHaveLength(0);
-    expect(room.current()).toEqual({ state: "off", polls: [] });
+    expect(room.current()).toEqual({ state: "off", polls: [], hidden: 0 });
   });
 
   it("a fresh read asks the Worker at most once every two seconds, however often the page asks", async () => {
@@ -148,7 +152,7 @@ describe("the Pi's /api/room routes", () => {
 
   it("lists, reads fresh on ?fresh=1, and dismisses only from this server's own page as JSON", async () => {
     let port = await boot();
-    expect(JSON.parse((await req(port, "GET", "/api/room")).body)).toEqual({ state: "not_configured", polls: [], qr: null });
+    expect(JSON.parse((await req(port, "GET", "/api/room")).body)).toEqual({ state: "not_configured", polls: [], hidden: 0 });
     server!.close();
     let t = NOW;
     const { seen, room } = client(() => ({ status: 200, body: { status: "ok", polls: [poll(1)] } }), { now: () => t });
@@ -165,7 +169,37 @@ describe("the Pi's /api/room routes", () => {
     expect((await req(port, "GET", "/api/room/dismiss")).status).toBe(405);
     const ok = await req(port, "POST", "/api/room/dismiss", body, { "Content-Type": "application/json", Origin: origin, Host: `127.0.0.1:${port}` });
     expect(JSON.parse(ok.body)).toEqual({ ok: true });
-    expect(JSON.parse((await req(port, "GET", "/api/room")).body).polls).toEqual([]);
+    expect(JSON.parse((await req(port, "GET", "/api/room")).body)).toMatchObject({ polls: [], hidden: 1 });
+    // The Calendar's Polls button brings it back (David, 2026-12-13).
+    const back = await req(port, "POST", "/api/room/restore", "{}", { "Content-Type": "application/json", Origin: origin, Host: `127.0.0.1:${port}` });
+    expect(JSON.parse(back.body)).toEqual({ id: id(1) });
+    expect(JSON.parse((await req(port, "GET", "/api/room")).body)).toMatchObject({ polls: [{ id: id(1) }], hidden: 0 });
+  });
+
+  it("a vote goes to the Worker with the token, checked here first; the answer's poll replaces the kept one", async () => {
+    let t = NOW;
+    const after = poll(1, { choices: [{ text: "Tacos", votes: 3, who: ["Gran", "Mom", "Sam"] }, { text: "Pizza", votes: 1, who: ["Alex"] }], voted: 4 });
+    const { seen, room } = client((url) => (url.endsWith("/app/room/vote") ? { status: 200, body: { status: "ok", poll: after } } : { status: 200, body: { status: "ok", polls: [poll(1)] } }), { now: () => t });
+    await room.poll();
+    const port = await boot(room);
+    const origin = `http://127.0.0.1:${port}`;
+    const headers = { "Content-Type": "application/json", Origin: origin, Host: `127.0.0.1:${port}` };
+    // Refused here, with no request: a name or choice this wall does not have, or another origin.
+    for (const bad of [{ id: id(1), choice: 0, name: "Stranger" }, { id: id(1), choice: 5, name: "Sam" }, { id: id(9), choice: 0, name: "Sam" }]) {
+      expect(JSON.parse((await req(port, "POST", "/api/room/vote", JSON.stringify(bad), headers)).body)).toEqual({ ok: false, reason: "bad_input" });
+    }
+    expect((await req(port, "POST", "/api/room/vote", JSON.stringify({ id: id(1), choice: 0, name: "Sam" }), { ...headers, Origin: "http://evil.example" })).status).toBe(403);
+    expect(seen).toHaveLength(1);
+    const ok = JSON.parse((await req(port, "POST", "/api/room/vote", JSON.stringify({ id: id(1), choice: 0, name: "Sam" }), headers)).body);
+    expect(ok.ok).toBe(true);
+    expect(ok.poll.voted).toBe(4);
+    const sent = seen[1]!;
+    expect(sent.url).toBe("https://worker.example.com/app/room/vote");
+    expect(sent.init.method).toBe("POST");
+    expect(sent.init.redirect).toBe("manual");
+    expect(JSON.parse(String(sent.init.body))).toEqual({ id: id(1), choice: 0, name: "Sam" });
+    expect(sent.url).not.toContain(TOKEN.clientSecret);
+    expect(JSON.parse((await req(port, "GET", "/api/room")).body).polls[0].voted).toBe(4);
   });
 });
 
@@ -214,19 +248,28 @@ describe("the page's poll notes and sheet", () => {
     expect(R.pollResult({ ...tie, winners: [] })).toBe("No votes");
   });
 
-  it("the sheet shows who picked what and the code to vote while open; Close only; no code once closed", () => {
-    const qr = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 29 29" shape-rendering="crispEdges" role="img" aria-label="QR code"><rect width="29" height="29" fill="#fff"/><path d="M0 0h1v1h-1z" fill="#000"/></svg>';
-    const open = R.renderPollSheet(poll(1), qr, NOW);
+  it("the sheet shows who voted, a Vote by each choice while open, then the names; nothing to vote once closed", () => {
+    const open = R.renderPollSheet(poll(1), null, NOW);
     expect(open).toContain("Gran, Mom");
     expect(open).toContain("3 of 4 voted");
     expect(open).toContain("Closes tonight at 8:30 PM");
-    expect(open).toContain('aria-label="QR code"');
-    expect(open.match(/<button/g)).toHaveLength(1);
-    const closed = R.renderPollSheet(poll(1, { open: false, closedAt: NOW, winners: [1] }), qr, NOW);
+    expect(open.match(/data-poll-vote="\d"/g)).toHaveLength(2);
+    expect(open).not.toContain("QR");
+    const names = R.renderPollSheet(poll(1), { pick: 1 }, NOW);
+    expect(names).toContain("Who is voting for Pizza?");
+    expect(names.match(/data-poll-name="\d"/g)).toHaveLength(4);
+    expect(names).toContain("Now: Tacos");
+    expect(names).toContain("Voted this");
+    expect(names).toContain('data-poll="back"');
+    const busy = R.renderPollSheet(poll(1), { pick: 1, busy: true }, NOW);
+    expect(busy.match(/ disabled/g)).toHaveLength(4);
+    const closed = R.renderPollSheet(poll(1, { open: false, closedAt: NOW, winners: [1] }), { pick: 1 }, NOW);
     expect(closed).toContain("Winner: Pizza");
-    expect(closed).not.toContain("QR code");
-    // A code that is not one the Pi drew is never put on the page.
-    expect(R.renderPollSheet(poll(1), "<svg onload=alert(1)>", NOW)).not.toContain("onload");
-    expect(R.renderPollSheet(null, qr, NOW)).toContain("This poll is gone.");
+    expect(closed).not.toContain("data-poll-vote");
+    expect(closed).not.toContain("data-poll-name");
+    const evil = R.renderPollSheet(poll(1, { names: ["<img src=x onerror=1>"] }), { pick: 0 }, NOW);
+    expect(evil).not.toContain("<img");
+    expect(R.renderPollSheet(null, null, NOW)).toContain("This poll is gone.");
   });
+
 });
