@@ -1,0 +1,17 @@
+Family trivia's questions (worker/trivia-bank.ts)
+
+Source: the Open Trivia Database, https://opentdb.com, a free, user-contributed trivia question database.
+Licence: Creative Commons Attribution-ShareAlike 4.0 International (CC BY-SA 4.0),
+https://creativecommons.org/licenses/by-sa/4.0/
+
+Taken 2026-12-13 through the database's public API (multiple-choice questions only).
+
+Changes made: HTML entities decoded; only easy and medium questions kept; the Politics, Celebrities and Anime
+categories left out; questions that date (words such as "currently", "latest" or a year from 2010 on), repeats,
+questions over 160 characters or answers over 48, "all/none of the above" answers and any containing a word on a
+short block list, or an adult name or topic (drugs, violence, sexual content) on a phrase list, dropped; the database's categories grouped into ten of Mantel's own. Each question carries a short
+hash of its text as an id.
+
+worker/trivia-bank.ts, as a work adapted from the Open Trivia Database, is shared under the same licence,
+CC BY-SA 4.0. The rest of Mantel is under the MIT licence (LICENSE). The wall's trivia setup screen credits the
+source on screen.

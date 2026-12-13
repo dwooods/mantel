@@ -10,9 +10,9 @@
 //   - Apps opens on a tile per app: YouTube (with its count) and each web app (Plex, David 2026-12-02); a web app's
 //     tile asks the screen service for {app: n} and the Close bar names it; the page never holds its address;
 //   - YouTube's picks are one step in, with "‹ Apps" in the Week/Month slot, and Escape goes back too;
-//   - Timer is Apps' last tile, always (David, 2026-12-08), with Daily word before it (2026-12-13); the rail has no
+//   - Timer is Apps' last tile, always (David, 2026-12-08), with Daily word and Trivia before it (2026-12-13); the rail has no
 //     Timer while none runs; at Large two rows of tiles leave room for one corner scene only (the other hides);
-//   - with no apps file: only Daily word and Timer, no bar.
+//   - with no apps file: only Daily word, Trivia and Timer, no bar.
 // Exit 0 only if every check holds. Touch is proven only on the Pi.
 //
 // Not part of `npm test` (it needs Chrome and a build):  npm run build && node scripts/apps-wiring.mjs [shot-folder]
@@ -171,11 +171,11 @@ try {
     await wait(600);
     const home = await look(p);
     if (SHOTS) await p.screenshot({ path: path.join(SHOTS, `apps-home-${size}.png`) });
-    check(JSON.stringify(home.names) === JSON.stringify(["YouTube picks", "Plex", "<i>Films</i>", "Daily word", "Timer"]) && !home.italic, `${size}: Apps shows YouTube picks, then the web apps as text (${home.names.join(", ")})`);
-    check(JSON.stringify(home.icons) === JSON.stringify(["app-icon-youtube", "app-icon-plex", "app-icon-letter", "app-icon-word", "app-icon-timer"]), `${size}: each tile has its service's icon, else a letter, Timer its own (${home.icons.join(", ")})`);
+    check(JSON.stringify(home.names) === JSON.stringify(["YouTube picks", "Plex", "<i>Films</i>", "Daily word", "Trivia", "Timer"]) && !home.italic, `${size}: Apps shows YouTube picks, then the web apps as text (${home.names.join(", ")})`);
+    check(JSON.stringify(home.icons) === JSON.stringify(["app-icon-youtube", "app-icon-plex", "app-icon-letter", "app-icon-word", "app-icon-trivia", "app-icon-timer"]), `${size}: each tile has its service's icon, else a letter, Timer its own (${home.icons.join(", ")})`);
     check(home.iconSquare && home.launchFits && !home.nameCut, `${size}: square icons of 96 px or more, every tile and name in view`);
-    // Five tiles with Daily word (David, 2026-12-13): rows of four, so two centred rows.
-    check(home.iconMin >= 240 && home.rows === 2 && home.centred, `${size}: 5 tiles sit in two centred rows of icons 240 px or more (${home.iconMin} px, ${home.rows} rows)`);
+    // Six tiles with Daily word and Trivia (2026-12-13): rows of four, so two centred rows.
+    check(home.iconMin >= 240 && home.rows === 2 && home.centred, `${size}: 6 tiles sit in two centred rows of icons 240 px or more (${home.iconMin} px, ${home.rows} rows)`);
     check(home.remote === 0, `${size}: no image loaded from anywhere on Apps`);
     check(home.theme === "christmas" && home.railArt === 3 && (home.scenes === 2 || (size === "large" && home.scenes === 1)) && !home.sceneOver, `${size}: Apps shows the holiday theme (${home.theme}, ${home.railArt} rail pieces, ${home.scenes} scenes), no scene on a tile`);
     // The rail art shows on every page (David, 2026-12-04), and Photos has the theme too (David, 2026-12-08).
@@ -254,11 +254,11 @@ try {
       appsOverride = { youtube: [{ title: "x", kind: "channel" }], web, youtubeAt: 0 };
       await tap(p, '#rail button[data-view="photos"]');
       await tap(p, '#rail button[data-view="apps"]');
-      await p.waitForFunction((n) => document.querySelectorAll("#pview .app-launch").length === n + 2, n, { timeout: 5000 }).catch(() => {});
+      await p.waitForFunction((n) => document.querySelectorAll("#pview .app-launch").length === n + 3, n, { timeout: 5000 }).catch(() => {});
       await wait(300);
       const m = await look(p);
       check(!m.sceneOver, `${size}: ${n} apps: no holiday scene on a tile`);
-      check(m.names.length === n + 2 && m.names.at(-2) === "Daily word" && m.names.at(-1) === "Timer" && m.iconSquare && m.launchFits && !m.nameCut && m.centred && m.rows === 2, `${size}: ${n} apps, Daily word and Timer fit in 2 centred rows, no name cut (${m.iconMin} px icons)`);
+      check(m.names.length === n + 3 && m.names.at(-3) === "Daily word" && m.names.at(-2) === "Trivia" && m.names.at(-1) === "Timer" && m.iconSquare && m.launchFits && !m.nameCut && m.centred && m.rows === (n + 3 <= 10 ? 2 : 3), `${size}: ${n} apps, Daily word, Trivia and Timer fit in centred rows, no name cut (${m.iconMin} px icons, ${m.rows} rows)`);
       if (SHOTS) await p.screenshot({ path: path.join(SHOTS, `apps-home-${n}-${size}.png`) });
     }
     // Music behind the wall (David, 2026-12-07): the playing app's tile says Playing, the rail's Apps too, and
@@ -303,7 +303,7 @@ try {
   await tap(p, '#rail button[data-view="apps"]');
   const e = await look(p);
   if (SHOTS) await p.screenshot({ path: path.join(SHOTS, `apps-medium-none.png`) });
-  check(JSON.stringify(e.names) === JSON.stringify(["Daily word", "Timer"]) && e.tiles === 0 && e.label === null && e.launchFits && e.centred, `no apps file: only Daily word and Timer, centred, no bar (${e.names.join(", ")})`);
+  check(JSON.stringify(e.names) === JSON.stringify(["Daily word", "Trivia", "Timer"]) && e.tiles === 0 && e.label === null && e.launchFits && e.centred, `no apps file: only Daily word, Trivia and Timer, centred, no bar (${e.names.join(", ")})`);
   await ctx.close();
 } finally {
   await browser.close();

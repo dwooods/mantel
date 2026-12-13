@@ -56,6 +56,10 @@ const state = {
   // Daily word (David, 2026-12-12/13): the chosen player (a person's name or "Guest"), the server's view of their
   // game today, the letters typed and not yet checked, the streak board, a refusal to show, and a guess in flight.
   word: { player: null, game: null, typing: "", board: null, note: null, busy: false },
+  // Family trivia (the games thread): the last read of the game ({state, game, wins}), the join code, the setup
+  // screen's picks, a button in flight, a note for a refused button, the End Game question, and whether Play Again
+  // brought the setup back over a finished game.
+  trivia: { read: null, qr: null, cat: "mix", count: 10, busy: false, note: null, confirmEnd: false, setup: false },
   appsPage: 0,
   appsPer: 16,
   persistent: false,
@@ -1385,6 +1389,89 @@ async function checkWord() {
   if (state.view === "apps" && state.appsOpen === "word") draw();
 }
 
+// ---- Family trivia (the games thread) ----
+// The Worker's family room runs the game (src/trivia.ts on the Pi passes it on). The screen reads it about once a
+// second while it is open and showing, and not at all otherwise: hidden, asleep, the screensaver, another screen, or
+// a ring or a timer's alarm on top (those pause it; the game itself goes on on the phones).
+const TRIVIA_READ_MS = 1000;
+// Nobody touches the wall during a game (answers come from phones), so a game going on holds the screensaver off
+// this long since the last touch: longer than a 20-question game with its lobby. Not for ever, in case reads stop.
+const TRIVIA_IDLE_MS = 15 * 60_000;
+
+function triviaShown() {
+  return state.view === "apps" && state.appsOpen === "trivia" && state.mode === "panel" && !document.hidden && !state.ding && !state.timers.done.length;
+}
+
+/** A game is going on the Worker (lobby, question or reveal): the screensaver waits for it. */
+function triviaLive() {
+  const g = state.trivia.read && state.trivia.read.game;
+  return !!g && (g.phase === "lobby" || g.phase === "question" || g.phase === "reveal");
+}
+
+function openTrivia() {
+  state.appsOpen = "trivia";
+  state.trivia = { ...state.trivia, busy: false, note: null, confirmEnd: false, setup: false };
+  draw();
+  void loadTrivia();
+}
+
+/** Leaving forgets only the screen's own questions; the game goes on in the Worker (a lobby times out by itself). */
+function leaveTrivia() {
+  state.trivia = { ...state.trivia, busy: false, note: null, confirmEnd: false, setup: false };
+}
+
+let triviaReading = false;
+async function loadTrivia() {
+  if (triviaReading) return;
+  triviaReading = true;
+  let r = null;
+  try {
+    r = await getJson("/api/trivia");
+  } catch {
+    r = null;
+  } finally {
+    triviaReading = false;
+  }
+  if (r && typeof r === "object") {
+    takeTrivia(r);
+  } else if (!state.trivia.read) state.trivia.read = { state: "unavailable", game: null, wins: [] };
+  if (state.view === "apps" && state.appsOpen === "trivia") draw();
+}
+
+/** Keep what the server said; a new game ending makes the setup screen go. */
+function takeTrivia(r) {
+  const t = state.trivia;
+  const before = t.read && t.read.game ? t.read.game.id : null;
+  // The server's clock and the wall's are the same machine's; endsAt is already in this clock.
+  t.read = { state: typeof r.state === "string" ? r.state : "unavailable", game: r.game || null, wins: Array.isArray(r.wins) ? r.wins : [] };
+  if (typeof r.qr === "string" || r.qr === null) t.qr = r.qr;
+  const after = t.read.game ? t.read.game.id : null;
+  if (after !== before) { t.confirmEnd = false; if (after) t.setup = false; }
+}
+
+async function triviaAct(act) {
+  const t = state.trivia;
+  if (act === "cat") return;
+  if (act === "end") { t.confirmEnd = true; draw(); return; }
+  if (act === "end-no") { t.confirmEnd = false; draw(); return; }
+  if (act === "again") { t.setup = true; t.note = null; draw(); return; }
+  if (t.busy) return;
+  const body = act === "new" ? { action: "new", cat: t.cat, count: t.count } : act === "start" ? { action: "start" } : act === "end-yes" ? { action: "end" } : null;
+  if (!body) return;
+  t.busy = true;
+  t.note = null;
+  draw();
+  const r = await postJson("/api/trivia/act", body);
+  t.busy = false;
+  t.confirmEnd = false;
+  if (r && typeof r === "object" && "game" in r) takeTrivia(r);
+  if (act === "end-yes" && r && r.ok) t.setup = false;
+  if (!(r && r.ok)) t.note = r && typeof r.reason === "string" ? r.reason : "unavailable";
+  if (state.view === "apps" && state.appsOpen === "trivia") draw();
+}
+
+setInterval(() => { if (triviaShown()) void loadTrivia(); }, TRIVIA_READ_MS);
+
 async function postJson(url, body) {
   try {
     const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
@@ -1929,7 +2016,7 @@ function fitMonthToday(list, items, heights, room, gap, already) {
  * draw. The right one on Calendar, House and Photos has its place kept clear first (keepCornerClear, the House CSS,
  * R.photoPages), so it hides only where even that cannot make room (a six-week Month at Large with a busy last day).
  */
-const THEME_CLEAR = ".evs li, .mlist li, .mbar, .mnum-n, .meals-line, .meal-list li, .day-head, .app-launch, .app-tile, .photo-tile, .house-card";
+const THEME_CLEAR = ".evs li, .mlist li, .mbar, .mnum-n, .meals-line, .meal-list li, .day-head, .app-launch, .app-tile, .photo-tile, .house-card, .trivia button, .tv-ans, .tv-scores li, .tv-qr";
 // Screens that show the theme: Calendar and Meals (2026-11-28), Apps (David, 2026-12-03: "like on calendar"),
 // House and Photos (David, 2026-12-08: "House, Photos, should have themes as well"). Weather has its own touches.
 const THEME_VIEWS = ["calendar", "meals", "apps", "house", "photos"];
@@ -1989,7 +2076,7 @@ function draw() {
   if (picks) state.appsPage = Math.min(Math.max(state.appsPage, 0), appsPages - 1);
   // The Meals screen moves through weeks with the same bar (David, 2026-11-24).
   // Week or Month, left of the bar, on the calendar only (David, 2026-11-27).
-  const wordOpen = state.view === "apps" && state.appsOpen === "word";
+  const wordOpen = state.view === "apps" && (state.appsOpen === "word" || state.appsOpen === "trivia");
   $("pviews").innerHTML = state.view === "calendar" ? R.viewSwitch(calView()) : picks || wordOpen ? R.appsBack() : "";
   $("pweek").innerHTML = monthShown() ? R.monthBar(b.today, b.weekStart, state.monthOffset)
     : state.view === "calendar" || state.view === "meals" ? R.weekBar(b.today, b.weekStart, state.weekOffset, state.weekPick)
@@ -2039,6 +2126,7 @@ function draw() {
   }
   else if (state.view === "photos") { view.innerHTML = photosHtml(ph || photosState()); clearTheme(); }
   else if (state.view === "apps" && state.appsOpen === "word") { view.innerHTML = R.renderWord(R.personChoices(state.reading.data), state.word); clearTheme(); }
+  else if (state.view === "apps" && state.appsOpen === "trivia") { view.innerHTML = R.renderTrivia(state.trivia, Date.now()); clearTheme(); }
   else if (state.view === "apps" && picks) { view.innerHTML = R.renderApps(picks, { page: state.appsPage, perPage: state.appsPer }); fitApps(); clearTheme(); }
   else if (state.view === "apps") { view.innerHTML = R.renderAppsHome(state.apps, state.viewer && state.viewer.hidden ? state.viewer.app : null, R.railTimerShown(state.timers) ? R.railTimerLabel(state.timers, Date.now()) : null); clearTheme(); }
   else if (state.view === "house") {
@@ -2100,7 +2188,8 @@ function tick() {
   // A game being played holds the screensaver off for at least WORD_IDLE_MS since the last touch (David, 2026-12-13),
   // then the wall goes back as usual.
   const idleLimitMs = viewerUp() || state.ding || state.timers.done.length ? Infinity
-    : state.view === "apps" && state.appsOpen === "word" ? Math.max(state.settings.idleSeconds * 1000, WORD_IDLE_MS)
+    : state.view === "apps" && state.appsOpen === "trivia" && triviaLive() ? Math.max(state.settings.idleSeconds * 1000, TRIVIA_IDLE_MS)
+    : state.view === "apps" && (state.appsOpen === "word" || state.appsOpen === "trivia") ? Math.max(state.settings.idleSeconds * 1000, WORD_IDLE_MS)
     : state.settings.idleSeconds * 1000;
   const next = R.nextMode({
     mode: state.mode, manualShow: state.manualShow, manualSleep: state.manualSleep, inWindow, wasInWindow: state.wasInWindow, idleMs, idleLimitMs,
@@ -2113,6 +2202,7 @@ function tick() {
     state.weekPick = null;
     state.pollSheet = null;
     leaveWord();
+    leaveTrivia();
     state.timerSheet = null;
     state.gridDelete = null;
     state.person = null;
@@ -2335,8 +2425,11 @@ panel.addEventListener("click", (event) => {
   if (d.photosPage !== undefined) { goPhotosPage(Number(d.photosPage) === -1 ? -1 : 1); return; }
   if (d.appsPage !== undefined) { goAppsPage(Number(d.appsPage) === -1 ? -1 : 1); return; }
   if (d.youtube !== undefined) { openPick(Number(d.youtube), d.youtube); return; }
-  if (d.appsOpen !== undefined) { if (d.appsOpen === "youtube") { state.appsOpen = "youtube"; state.appsPage = 0; draw(); } else if (d.appsOpen === "word") openWord(); return; }
-  if (d.appsBack !== undefined) { leaveWord(); state.appsOpen = null; draw(); return; }
+  if (d.appsOpen !== undefined) { if (d.appsOpen === "youtube") { state.appsOpen = "youtube"; state.appsPage = 0; draw(); } else if (d.appsOpen === "word") openWord(); else if (d.appsOpen === "trivia") openTrivia(); return; }
+  if (d.appsBack !== undefined) { leaveWord(); leaveTrivia(); state.appsOpen = null; draw(); return; }
+  if (d.triviaAct !== undefined) { void triviaAct(d.triviaAct); return; }
+  if (d.triviaCat !== undefined) { if (R.TRIVIA_CATS.some(([k]) => k === d.triviaCat)) { state.trivia.cat = d.triviaCat; draw(); } return; }
+  if (d.triviaCount !== undefined) { const n = Number(d.triviaCount); if (n === 10 || n === 20) { state.trivia.count = n; draw(); } return; }
   if (d.wordPlayer !== undefined) { pickWordPlayer(d.wordPlayer); return; }
   if (d.wordKey !== undefined) { wordKey(d.wordKey); return; }
   if (d.appShow !== undefined) { void showViewer(); return; }
@@ -3038,7 +3131,7 @@ document.addEventListener("keydown", (e) => {
   }
   // On Apps they turn the page too.
   if (!viewerUp() && state.mode === "panel" && state.view === "apps" && state.appsOpen && !e.ctrlKey && !e.metaKey && !e.altKey) {
-    if (e.key === "Escape") { e.preventDefault(); leaveWord(); state.appsOpen = null; draw(); return; }
+    if (e.key === "Escape") { e.preventDefault(); leaveWord(); leaveTrivia(); state.appsOpen = null; draw(); return; }
     // Daily word takes a real keyboard too (letters, Backspace, Enter), as its own pad does.
     if (state.appsOpen === "word") {
       if (/^[a-zA-Z]$/.test(e.key)) { e.preventDefault(); wordKey(e.key.toLowerCase()); return; }

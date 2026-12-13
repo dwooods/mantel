@@ -976,3 +976,55 @@ body.clean-show #clock, body.clean-show #date, body.clean-show #weather, body.cl
 .word-table tbody th { font-weight: 600; max-width: 9em; overflow: hidden; text-overflow: ellipsis; }
 .word-solved { color: var(--accent); font-weight: 600; }
 .word-none { margin: 0; color: var(--soft); }
+
+/* ---- Family trivia (the games thread). Four answers in a 2x2 grid, each with its own colour AND letter, so they read
+   without colour; the phone uses the same letters and colours. The scores sit on the right on every step. ---- */
+.app-icon-trivia { background: #6a3f8a; color: #fff; }
+.app-icon-trivia svg { width: 70%; height: 70%; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
+.trivia { height: 100%; container-type: size; display: grid; grid-template-columns: minmax(0, 1fr) minmax(14em, 26cqw); gap: min(2.5em, 2.5cqw); align-items: stretch; }
+.tv-wait { display: flex; align-items: center; justify-content: center; }
+.tv-main { display: flex; flex-direction: column; gap: 1.6cqh; min-width: 0; min-height: 0; }
+.tv-head { margin: 0; font-size: 1.2em; font-weight: 700; color: var(--soft); }
+.tv-big { margin: 0; font-size: 1.8em; font-weight: 700; }
+.tv-small { margin: 0; color: var(--soft); font-size: 1.05em; }
+.tv-note { margin: 0; color: #9b2c2c; font-weight: 600; font-size: 1.15em; }
+.tv-cats { display: flex; flex-wrap: wrap; gap: 0.6em; }
+#panel .tv-cat { min-height: max(48px, 3em); font-size: 1.15em; font-weight: 600; }
+#panel .tv-cat[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
+#panel .trivia .seg-btn { min-height: max(48px, 3em); font-size: 1.1em; }
+#panel .trivia .btn { min-height: max(48px, 3em); font-size: 1.15em; padding: 0 1.4em; }
+#panel .tv-go { align-self: flex-start; }
+.tv-acts { display: flex; flex-wrap: wrap; gap: 0.8em; align-items: center; }
+.tv-confirm { display: flex; flex-wrap: wrap; gap: 0.8em; align-items: center; font-weight: 600; font-size: 1.1em; }
+.tv-join { display: flex; gap: 2.5cqw; align-items: center; flex: 1 1 auto; min-height: 0; }
+.tv-qr { flex: none; height: min(52cqh, 30cqw); aspect-ratio: 1; background: #fff; padding: 0.8em; border-radius: 0.8em; border: 1px solid var(--line); }
+.tv-qr svg { width: 100%; height: 100%; display: block; }
+.tv-join-words { display: flex; flex-direction: column; gap: 1em; max-width: 22em; }
+.tv-top { display: flex; justify-content: space-between; align-items: center; gap: 1em; }
+.tv-clock { flex: none; min-width: 2.2em; height: 2.2em; padding: 0 0.4em; display: inline-flex; align-items: center; justify-content: center; border-radius: 999px; background: var(--accent); color: #fff; font-size: 1.6em; font-weight: 700; }
+.tv-clock-low { background: #9b2c2c; }
+.tv-clock-off { background: var(--soft); font-size: 1.1em; padding: 0 1em; }
+.tv-q { margin: 0; font-size: clamp(1.5em, 5.2cqh, 2.6em); font-weight: 700; line-height: 1.25; }
+.tv-grid { display: grid; grid-template-columns: 1fr 1fr; grid-auto-rows: minmax(0, 1fr); gap: 1.4cqh 1.4cqw; flex: 1 1 auto; min-height: 0; max-height: 46cqh; }
+.tv-ans { position: relative; display: flex; align-items: center; gap: 0.7em; padding: 0.6em 1em; border-radius: 0.8em; color: #fff; font-size: clamp(1.15em, 3.6cqh, 1.8em); font-weight: 700; min-height: 0; overflow: hidden; }
+.tv-a0 { background: #2f5d8a; } .tv-a1 { background: #8a4b2f; } .tv-a2 { background: #2f7a4f; } .tv-a3 { background: #6a3f8a; }
+.tv-letter { flex: none; width: 1.9em; height: 1.9em; border-radius: 50%; background: #fff; color: var(--ink); display: inline-flex; align-items: center; justify-content: center; font-size: 0.85em; }
+.tv-ans-text { min-width: 0; overflow-wrap: anywhere; }
+.tv-picked { position: absolute; right: 0.8em; bottom: 0.4em; font-size: 0.6em; font-weight: 600; opacity: 0.95; max-width: 60%; text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tv-reveal .tv-wrong { opacity: 0.35; }
+.tv-reveal .tv-right { outline: 0.25em solid var(--ink); outline-offset: 0.15em; }
+.tv-side { background: var(--card); border: 1px solid var(--line); border-radius: 0.8em; padding: 0.8em 1em; overflow: hidden; min-height: 0; }
+.tv-side-head { margin: 0 0 0.4em; font-weight: 700; color: var(--soft); }
+.tv-scores { list-style: none; margin: 0; padding: 0; font-size: 1.2em; }
+.tv-scores li { display: flex; align-items: center; gap: 0.5em; padding: 0.35em 0; border-top: 1px solid var(--line); }
+.tv-scores li:first-child { border-top: 0; }
+.tv-rank { flex: none; width: 1.3em; color: var(--soft); font-weight: 600; }
+.tv-name { flex: 1 1 auto; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tv-score { flex: none; font-weight: 700; }
+.tv-gain { flex: none; color: #0b7a3f; font-weight: 700; }
+.tv-done { flex: none; width: 1.3em; height: 1.3em; border-radius: 50%; border: 2px solid var(--line); display: inline-flex; align-items: center; justify-content: center; font-size: 0.8em; }
+.tv-done.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.tv-none { margin: 0; color: var(--soft); }
+.tv-winner { margin: 0; font-size: clamp(2em, 9cqh, 4em); font-weight: 700; color: var(--accent); }
+/* The bottom-right holiday scene always shows (ux-standards section 2): the scores card ends above it. */
+#panel[data-theme] .tv-side { margin-bottom: 4.4em; }
