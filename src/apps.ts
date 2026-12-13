@@ -49,6 +49,21 @@ const MAX_HOSTS = 6;
 /** A bare DNS name: lower-case labels, at least one dot, not an IP address (as src/link-sites.ts). */
 const HOST = /^(?=.{4,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$/;
 
+/**
+ * A device on the home network, by its private IPv4 address (10/8, 172.16/12, 192.168/16). Plex's web app as the NAS
+ * serves it (http://<nas>:32400/web, David 2026-12-13): app.plex.tv's Plex Web 4.163 gets stuck re-rendering on the
+ * first play after the window opens (page thread at 100%, the film at half speed; Stop then Play cleared it), and the
+ * NAS's own copy played the same film smoothly. Only such an address may use http or a port: it never leaves the house.
+ */
+export function isLanAddress(host: string): boolean {
+  const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+  if (!m) return false;
+  const [a, b, c, d] = m.slice(1).map(Number) as [number, number, number, number];
+  if ([a, b, c, d].some((x) => x > 255) || m.slice(1).some((x) => x.length > 1 && x.startsWith("0"))) return false;
+  return a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168);
+}
+const hostOk = (h: string) => HOST.test(h) || isLanAddress(h);
+
 /** At most this many picks; more are dropped with a log line. Enough for a few pages of tiles. */
 export const MAX_PICKS = 60;
 /** Two lines on a tile at Large text (scripts/apps-wiring.mjs measures the longest). */
@@ -78,15 +93,18 @@ export function parseWebApp(entry: unknown, n: number): { app: WebApp | null; pr
   } catch {
     return { app: null, problems: [...problems, `apps: web app ${n} has no usable address; dropped`] };
   }
-  if (url.protocol !== "https:" || url.username || url.password || url.port || !HOST.test(url.hostname)) {
-    return { app: null, problems: [...problems, `apps: web app ${n}'s address must be https with a plain host name; dropped`] };
+  const lan = isLanAddress(url.hostname);
+  const plain = url.protocol === "https:" && !url.port && HOST.test(url.hostname);
+  const local = lan && (url.protocol === "http:" || url.protocol === "https:");
+  if (url.username || url.password || !(plain || local)) {
+    return { app: null, problems: [...problems, `apps: web app ${n}'s address must be https with a plain host name, or a home-network address; dropped`] };
   }
   const given = o!.hosts === undefined ? [url.hostname] : o!.hosts;
   if (!Array.isArray(given) || given.length === 0 || given.length > MAX_HOSTS) {
     return { app: null, problems: [...problems, `apps: web app ${n}'s hosts must be a list of 1 to ${MAX_HOSTS} host names; dropped`] };
   }
   const hosts = [...new Set(given.map((h) => (typeof h === "string" ? h.trim().toLowerCase() : "")))];
-  if (!hosts.every((h) => HOST.test(h))) return { app: null, problems: [...problems, `apps: web app ${n} has a host that is not a plain host name; dropped`] };
+  if (!hosts.every(hostOk)) return { app: null, problems: [...problems, `apps: web app ${n} has a host that is not a plain host name; dropped`] };
   const on = (h: string) => url.hostname === h || url.hostname.endsWith("." + h);
   if (!hosts.some(on)) return { app: null, problems: [...problems, `apps: web app ${n}'s address is not on its own hosts; dropped`] };
   if (o!.chromebook !== undefined && o!.chromebook !== true && o!.chromebook !== false) {
@@ -214,11 +232,14 @@ export type AppIcon = "plex" | "primevideo" | "youtube" | "youtubetv" | "spotify
  */
 export function iconFor(url: string): AppIcon | null {
   let host: string;
+  let port: string;
   try {
-    host = new URL(url).hostname;
+    ({ hostname: host, port } = new URL(url));
   } catch {
     return null;
   }
+  // Plex as the NAS serves it, on Plex's own port.
+  if (isLanAddress(host) && port === "32400") return "plex";
   const on = (h: string) => host === h || host.endsWith("." + h);
   if (on("tv.youtube.com")) return "youtubetv";
   if (on("youtube.com")) return "youtube";
