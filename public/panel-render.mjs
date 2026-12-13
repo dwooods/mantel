@@ -2120,6 +2120,15 @@ export function timerTile(timerLeft = null) {
 export function appsBack() {
   return `<button type="button" class="btn apps-back" data-apps-back="1">&lsaquo; Apps</button>`;
 }
+
+/**
+ * Close on Daily word and Trivia, top right (David, 2026-12-13: "the <Apps seems to break that pattern"). Every
+ * other app closes with a filled Close at the top right of the screen, so the games do the same; it goes back to
+ * the Apps tiles.
+ */
+export function gameClose() {
+  return `<button type="button" class="btn btn-primary game-close" data-apps-back="1">Close</button>`;
+}
 export function renderApps(youtube, { page = 0, perPage = 16 } = {}) {
   const head = `<h3 class="photos-day apps-head">YouTube</h3>`;
   if (youtube === null) return `${head}<div class="empty apps-empty">Reading the list...</div>`;

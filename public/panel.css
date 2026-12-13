@@ -520,6 +520,8 @@ body.clean-show #clock, body.clean-show #date, body.clean-show #weather, body.cl
 #pweek .week-step { flex: none; width: var(--step-w); }
 #pweek .week-step .week-range { flex: 1; }
 #pweek .week-bar .btn { flex: none; }
+/* Close on Daily word and Trivia: filled, at the top right like the viewer's Close (David, 2026-12-13). */
+#pweek .game-close { margin-left: auto; min-width: 7em; }
 /* The dates are a button that opens the week picker (David, 2026-11-21). */
 #panel .week-step .week-range { height: 100%; padding: 0 0.3em; }
 /* The Photos page label is text, not a button, so it centres itself in the bar like the calendar's dates. */

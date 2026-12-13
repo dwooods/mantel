@@ -140,7 +140,7 @@ const look = (p) => p.evaluate(() => {
     heading: view.querySelector(".apps-head")?.textContent || null,
     kindsAll: tiles.map((t) => t.querySelector(".app-kind").textContent),
     italic: !!view.querySelector(".app-title i"),
-    back: !!document.querySelector("#pviews [data-apps-back]"),
+    back: !!document.querySelector("#phead [data-apps-back]"),
     addresses: /example\.org/.test(document.body.innerHTML),
     tiles: tiles.length,
     titles: tiles.map((t) => t.querySelector(".app-title").textContent),

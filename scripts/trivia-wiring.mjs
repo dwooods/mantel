@@ -2,12 +2,12 @@
 // Family trivia on the real page (the games thread, 2026-12-13). Runs the real server (dist/server.js) and the real
 // page in Chrome at 1920x1080, at Small, Medium and Large, with /api/week faked and /api/trivia faked by a small game
 // in this script (the Worker's room is tested in workerd, tests/trivia-worker.test.ts):
-//   - Apps has a Trivia tile between Daily word and Timer; it opens one step in, with "‹ Apps";
+//   - Apps has a Trivia tile between Daily word and Timer; it opens one step in, with "Close";
 //   - setup: ten categories and 10 or 20, New Game sends the picks; everything fits, every control at least 48 px;
 //   - the lobby: the join code, Start off with nobody, on once someone joins;
 //   - a question with the longest text the bank allows: the clock, four answers and the scores fit with no scrolling,
 //     and the page has no right answer; the reveal marks it; the end names the winner; Play Again goes to setup;
-//   - End Game asks first; ‹ Apps and Escape go back, and the screen stops reading the game once it is left;
+//   - End Game asks first; Close and Escape go back, and the screen stops reading the game once it is left;
 //   - (Medium only) left alone past the wall's idle time (30 s here) during a game, the screen stays up.
 // Exit 0 only if every check holds. Touch is proven only on the Pi.
 //
@@ -108,7 +108,8 @@ const look = (p) => p.evaluate(() => {
   const over = (el) => el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1;
   return {
     open: !!view.querySelector(".trivia"),
-    back: !!document.querySelector("#pviews [data-apps-back]"),
+    back: !!document.querySelector("#phead [data-apps-back]"),
+    close: (() => { const b = document.querySelector("#phead [data-apps-back]"); if (!b) return null; const r = b.getBoundingClientRect(); return { text: b.textContent.trim(), filled: b.classList.contains("btn-primary"), right: r.right, h: r.height }; })(),
     scrolls: view.scrollHeight > view.clientHeight + 1,
     allInside: all.filter((el) => el.getClientRects().length).every(inside),
     minControl: controls.length ? Math.min(...controls.map((c) => c.getBoundingClientRect().height)) : 0,
@@ -141,7 +142,8 @@ for (const size of ["small", "medium", "large"]) {
   await tap(p, '[data-apps-open="trivia"]');
   await wait(800);
   let s = await look(p);
-  check(s.open && s.back && s.cats === 10, `${size}: Trivia opens one step in, with ‹ Apps and ten categories`);
+  check(s.open && s.back && s.cats === 10, `${size}: Trivia opens one step in, with Close and ten categories`);
+  check(!!s.close && s.close.text === "Close" && s.close.filled && s.close.right > 1800 && s.close.h >= 48, `${size}: Close is filled, at the top right like the viewer's, at least 48 px`);
   check(s.allInside && !s.scrolls && s.minControl >= 48, `${size}: setup fits with no scrolling, every control 48 px or more (${Math.round(s.minControl)})`);
   check(!s.rawHtml && s.escaped, `${size}: a name on the wins board is escaped`);
   if (SHOTS) await p.screenshot({ path: path.join(SHOTS, `trivia-${size}-setup.png`) });
@@ -183,7 +185,7 @@ for (const size of ["small", "medium", "large"]) {
   await tap(p, '[data-trivia-act="again"]');
   s = await look(p);
   check(s.cats === 10, `${size}: Play Again goes back to setup`);
-  await tap(p, "#pviews [data-apps-back]");
+  await tap(p, "#phead [data-apps-back]");
   const before = fake.reads;
   await wait(3000);
   check(fake.reads === before, `${size}: once left, the screen stops reading the game (${fake.reads - before} reads in 3 s)`);
