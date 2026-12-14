@@ -29,6 +29,10 @@ describe("the family filter", () => {
       "The American Psychiatric Association votes 13–0 to remove homosexuality from its list of disorders.",
       "Anarchist insurrection suppressed in Zaragoza, Spain.",
       "The town council votes to rename the old harbour.",
+      // Seen Dec 16 and 17 (2026-12-14): an editor pick, and full-list lines.
+      "Adolf Hitler instituted the Cross of Honour of the German Mother.",
+      "An American general is abducted by the Red Brigades in Verona.",
+      "A Pokémon episode caused seizures in 685 children in Japan.",
       "The last reactor at the Chernobyl plant was shut down.",
       "The F-22 Raptor fighter jet entered service with the US Air Force.",
     ]) expect(familySafe(t), t).toBe(false);
@@ -41,6 +45,7 @@ describe("the family filter", () => {
       "The explorer reached the source of the river.",
       "The first Christmas card was sent in London.",
       "The Hangzhou Bay Bridge opened to traffic.",
+      "The Soviet Union launched Sputnik 1, the first artificial satellite.",
       "The Wright brothers made the first powered flight.",
       "The firstborn panda cub at the zoo was named.",
     ]) expect(familySafe(t), t).toBe(true);
@@ -48,27 +53,24 @@ describe("the family filter", () => {
 });
 
 describe("reading the sources", () => {
-  it("takes Wikipedia's selected anniversaries before the full list, filtered, deduplicated and capped (fails if order, filter or cap broke)", () => {
+  it("takes only Wikipedia's selected anniversaries, filtered, deduplicated and capped (fails if the full list were used or the cap broke)", () => {
     const body = {
       selected: [
         { year: 1911, text: "Roald Amundsen became the first person to reach the South Pole (pictured)." },
         { year: 2012, text: "A shooting at a school left 28 people dead." },
-      ],
-      events: [
-        { year: 1850, text: "An ordinary first of the full list happened today." },
-        { year: 1911, text: "Roald Amundsen became the first person to reach the South Pole." },
         ...Array.from({ length: 30 }, (_, i) => ({ year: 1900 + i, text: `A harmless first number ${i} happened today.` })),
       ],
+      events: [{ year: 1850, text: "A full-list line that must never show." }],
     };
     const lines = fromWikipedia(body);
     expect(lines[0]).toEqual({ y: 1911, t: "Roald Amundsen became the first person to reach the South Pole." });
-    expect(lines.some((l) => l.t.includes("shooting"))).toBe(false);
-    expect(lines.filter((l) => l.t.startsWith("Roald")).length).toBe(1);
+    expect(lines.some((l) => l.t.includes("shooting") || l.y === 1850)).toBe(false);
     expect(lines.length).toBe(MAX_LINES);
+    expect(fromWikipedia({ events: [{ year: 1850, text: "A full-list line that must never show." }] })).toEqual([]);
   });
 
   it("ignores junk: missing years, year zero, non-strings, hidden characters (fails if junk reached the wall)", () => {
-    const lines = fromWikipedia({ events: [{ text: "No year here at all, sadly." }, { year: 0, text: "Year zero does not exist." }, { year: 1950, text: 42 }, { year: 1969, text: "Apollo 11 ‮landed‬ on the Moon." }] });
+    const lines = fromWikipedia({ selected: [{ text: "No year here at all, sadly." }, { year: 0, text: "Year zero does not exist." }, { year: 1950, text: 42 }, { year: 1969, text: "Apollo 11 ‮landed‬ on the Moon." }] });
     expect(lines).toEqual([{ y: 1969, t: "Apollo 11 landed on the Moon." }]);
     expect(fromWikipedia(null)).toEqual([]);
     expect(fromWikipedia({ selected: "nope" })).toEqual([]);
@@ -100,18 +102,9 @@ describe("reading the sources", () => {
     ]);
   });
 
-  it("shows only the editors' selected lines when at least three survive (fails if the full list were mixed in again)", () => {
-    const lines = fromWikipedia({
-      selected: [1901, 1911, 1969].map((year) => ({ year, text: `A selected first from the year ${year}.` })),
-      events: [{ year: 1850, text: "A full-list line that should not show today." }],
-    });
-    expect(lines.map((l) => l.y)).toEqual([1901, 1911, 1969]);
-  });
-
   it("keeps one line per year, so one event told twice shows once (fails if both 1972 lines showed, as seen live 2026-12-14)", () => {
     const lines = fromWikipedia({
-      selected: [{ year: 1972, text: "Apollo 17 astronaut Gene Cernan became the last person to walk on the Moon." }],
-      events: [{ year: 1972, text: "Gene Cernan was the last person to leave the surface of the Moon, ending Apollo 17's moonwalks." }, { year: 1903, text: "The Wright brothers made their first try at powered flight." }],
+      selected: [{ year: 1972, text: "Apollo 17 astronaut Gene Cernan became the last person to walk on the Moon." }, { year: 1972, text: "Gene Cernan was the last person to leave the surface of the Moon, ending Apollo 17's moonwalks." }, { year: 1903, text: "The Wright brothers made their first try at powered flight." }],
     });
     expect(lines.map((l) => l.y)).toEqual([1972, 1903]);
     expect(lines[0]!.t).toContain("last person to walk");
@@ -218,6 +211,21 @@ describe("the page", () => {
     expect(R.historyAskDue("12-14", 1000, true, "12-14", 1000 + 10 * R.HISTORY_RETRY_MS)).toBe(false);
     expect(R.historyAskDue("12-14", 1000, false, "12-14", 1000 + R.HISTORY_RETRY_MS - 1)).toBe(false);
     expect(R.historyAskDue("12-14", 1000, false, "12-14", 1000 + R.HISTORY_RETRY_MS)).toBe(true);
+  });
+
+  it("tops a short live day up from the hand-read snapshot, each line with its own credit (fails if a short day showed only one or two lines, or credits were mixed up)", () => {
+    const now = new Date("2026-12-17T18:00:00Z");
+    const data = { days: { "12-17": [{ y: 1903, t: "The Wright brothers flew." }, { y: 1969, t: "A snapshot line from 1969." }, { y: 1843, t: "A Christmas Carol was published." }] } };
+    const live = { lines: [{ y: 1969, t: "A live line from 1969." }], credit: "Wikipedia via ZenQuotes.io, CC BY-SA 4.0" };
+    expect(R.historyDayLines(live, data, now, "UTC")).toEqual([
+      { y: 1969, t: "A live line from 1969.", c: "Wikipedia via ZenQuotes.io, CC BY-SA 4.0" },
+      { y: 1903, t: "The Wright brothers flew.", c: R.SNAPSHOT_CREDIT },
+      { y: 1843, t: "A Christmas Carol was published.", c: R.SNAPSHOT_CREDIT },
+    ]);
+    const full = { lines: [1, 2, 3].map((i) => ({ y: 1900 + i, t: `Live line ${i}` })), credit: "Wikipedia, CC BY-SA 4.0" };
+    expect(R.historyDayLines(full, data, now, "UTC").length).toBe(3);
+    expect(R.historyDayLines(null, data, now, "UTC").every((x: any) => x.c === R.SNAPSHOT_CREDIT)).toBe(true);
+    expect(R.historyDayLines(null, null, now, "UTC")).toEqual([]);
   });
 
   it("shows the credit under the line, escaped (fails if the credit were drawn as markup or went missing)", () => {

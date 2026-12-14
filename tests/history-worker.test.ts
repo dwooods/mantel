@@ -130,7 +130,7 @@ describe("GET /app/history", () => {
 
   it("answers a kept day younger than a week without pulling, even when no pull was tried lately (fails if the store were ignored)", async () => {
     boot();
-    await op("room:historyPut", ["04-04", { lines: [{ y: 1968, t: "A kept line from this week's pull." }], source: "wikipedia", at: Date.now() - 6 * 24 * 3600 * 1000, v: 2 }, 0]);
+    await op("room:historyPut", ["04-04", { lines: [{ y: 1968, t: "A kept line from this week's pull." }], source: "wikipedia", at: Date.now() - 6 * 24 * 3600 * 1000, v: 3 }, 0]);
     const r = await read("04-04");
     expect(r.body).toMatchObject({ stale: false, lines: [{ y: 1968, t: "A kept line from this week's pull." }] });
     expect(src.seen.length).toBe(0);

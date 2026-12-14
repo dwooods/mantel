@@ -707,10 +707,10 @@ function drawHistory() {
   const key = R.monthDayKey(now, zone());
   const live = history.live && history.live.key === key && history.live.lines.length > 0 ? history.live : null;
   if (on && !history.asking && R.historyAskDue(history.askedKey, history.askedAt, live !== null, key, now.getTime())) void loadLiveHistory(key).then(drawHistory);
-  if (on && !live && !history.data && Date.now() - history.triedAt > 3600000) void loadHistory().then(drawHistory);
-  const html = !on ? "" : live
-    ? R.renderHistory(R.pickHistoryLine(live.lines, now), live.credit)
-    : R.renderHistory(R.historyLine(history.data, now, zone()), R.SNAPSHOT_CREDIT);
+  // The hand-read snapshot is read when there are no live lines, or too few to fill the day (2026-12-14).
+  if (on && (!live || live.lines.length < R.HISTORY_MIN_LIVE) && !history.data && Date.now() - history.triedAt > 3600000) void loadHistory().then(drawHistory);
+  const line = on ? R.pickHistoryLine(R.historyDayLines(live, history.data, now, zone()), now) : null;
+  const html = line ? R.renderHistory(line, line.c) : "";
   if (el.innerHTML !== html) el.innerHTML = html;
   el.hidden = html === "";
 }
