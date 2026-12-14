@@ -908,7 +908,8 @@ body.clean-show #clock, body.clean-show #date, body.clean-show #weather, body.cl
 
 /* Family polls (David, 2026-12-12): a poll is a note beside the texts; its sheet shows who picked what. */
 .note-poll .note-text, .snote-poll .snote-text { display: block; -webkit-line-clamp: unset; white-space: normal; }
-.poll-q { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The whole question, wrapped (David, 2026-12-13: "we need to see the whole question"); 80 characters at most. */
+.poll-q { display: block; white-space: normal; overflow-wrap: anywhere; }
 .poll-bars { list-style: none; margin: 0.25em 0 0; padding: 0; font-family: "Mantel", sans-serif; font-size: 0.62em; font-weight: 600; }
 .poll-bars li { margin: 0.25em 0 0; }
 .pb-line { display: flex; justify-content: space-between; gap: 0.6em; }
