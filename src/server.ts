@@ -583,7 +583,7 @@ export function createServer(
       return json(200, { ...r, board: words.board() });
     }
 
-    // The arcade games' high scores (src/arcade-scores.ts; Sky shield, David 2026-12-14): the page reads a game's board
+    // The arcade games' high scores (src/arcade-scores.ts; Lightkeeper, David 2026-12-14): the page reads a game's board
     // and sends a finished game's score. Guest plays but is never kept.
     if (url.pathname === "/api/arcade" || url.pathname === "/api/arcade/score") {
       const json = (status: number, body: unknown) => send(res, status, JSON.stringify(body), "application/json");

@@ -2117,20 +2117,20 @@ export function renderTrivia(t, now) {
 /** The stopwatch drawn as the rail's Timer was, on the accent: Mantel's own app, so no service's mark. */
 const TIMER_ICON = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21a8 8 0 1 0 0-16 8 8 0 0 0 0 16ZM9.500 2.500h5M12 2.500V5M12 13V9M18.500 6.500 20 5"/></svg>`;
 
-// ---- Sky shield (the games thread, David 2026-12-14) ----
+// ---- Lightkeeper (the games thread, David 2026-12-14) ----
 // Mantel's own arcade game (public/sky-game.mjs has the rules and the drawing). The page keeps the canvas; these draw
 // the tile and the cards over it: who is playing before a game, "Paused" during one, and the result after.
 
-/** Sky shield's icon: a comet falling toward a shield over a roof, Mantel's own. */
+/** Lightkeeper's icon: a comet falling toward a shield over a roof, Mantel's own. */
 const SKY_ICON = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 3.5l7 7" class="tail"/><circle cx="12.2" cy="11.7" r="1.9" class="head"/><path d="M6.5 15.5a7 7 0 0 1 11 0" class="arc"/><path d="M8 21v-3.2l4-2.8 4 2.8V21z" class="roof"/></svg>`;
 
 export function skyTile() {
-  return `<button type="button" class="app-launch app-sky" data-apps-open="sky" aria-label="Sky shield"><span class="app-icon app-icon-sky">${SKY_ICON}</span><span class="app-name">Sky shield</span></button>`;
+  return `<button type="button" class="app-launch app-sky" data-apps-open="sky" aria-label="Lightkeeper"><span class="app-icon app-icon-sky">${SKY_ICON}</span><span class="app-name">Lightkeeper</span></button>`;
 }
 
 /** The game's frame: the canvas, and the card layer over it (renderSkyCard fills it). */
 export function renderSkyShell() {
-  return `<div class="sky"><canvas class="sky-canvas" aria-label="Sky shield: tap the sky to open a shield where a comet will fly into it"></canvas><div class="sky-card-layer"></div></div>`;
+  return `<div class="sky"><canvas class="sky-canvas" aria-label="Lightkeeper: tap the sky to open a shield where a comet will fly into it"></canvas><div class="sky-card-layer"></div></div>`;
 }
 
 /** The best scores, best first. `board` is [{name, best, wave, played}] (family text, escaped). */
@@ -2143,7 +2143,7 @@ export function skyBoard(board, player = null) {
 }
 
 /**
- * The card over the game. `t` is the page's Sky shield state: { phase: "pick" | "play" | "over", player, board,
+ * The card over the game. `t` is the page's Lightkeeper state: { phase: "pick" | "play" | "over", player, board,
  * paused, result: {score, wave, newBest, kept} | null, note }.
  */
 export function renderSkyCard(people, t) {
@@ -2156,7 +2156,7 @@ export function renderSkyCard(people, t) {
     }).join("");
   const note = t && t.note ? `<p class="sky-note">${esc(t.note)}</p>` : "";
   if (!t || t.phase === "pick") {
-    return `<div class="sky-card"><h3 class="sky-title">Sky shield</h3>` +
+    return `<div class="sky-card"><h3 class="sky-title">Lightkeeper</h3>` +
       `<p class="sky-how">Comets are falling on the town. Tap the sky to open a shield where a comet will fly into it. Each shield uses light from the tower; it fills back up.</p>` +
       `<p class="sky-head">Who's playing?</p><div class="sky-who" role="group" aria-label="Who is playing">${chips}</div>` +
       `<button type="button" class="btn btn-primary sky-go" data-sky-act="play"${player ? "" : " disabled"}>Play</button>${note}` +
@@ -2186,7 +2186,7 @@ export function timerTile(timerLeft = null) {
 }
 
 /**
- * Close on every step inside Apps (Daily word, Trivia, Sky shield, YouTube's picks), top right (David, 2026-12-13: "the <Apps
+ * Close on every step inside Apps (Daily word, Trivia, Lightkeeper, YouTube's picks), top right (David, 2026-12-13: "the <Apps
  * seems to break that pattern"; "yes, same for all"). Every app in the viewer closes with a filled Close at the top
  * right, so these do the same; it goes back to the Apps tiles.
  */

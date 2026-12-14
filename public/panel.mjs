@@ -61,7 +61,7 @@ const state = {
   // screen's picks, a button in flight, a note for a refused button, the End Game question, and whether Play Again
   // brought the setup back over a finished game.
   trivia: { read: null, qr: null, cat: "mix", count: 10, busy: false, note: null, confirmEnd: false, setup: false },
-  // Sky shield (the games thread, David 2026-12-14): which card is up ("pick" before a game, "play", "over"), who is
+  // Lightkeeper (the games thread, David 2026-12-14): which card is up ("pick" before a game, "play", "over"), who is
   // playing, the best scores, whether the game is paused, the last game's result, and a note. The game itself is
   // `sky.game` (public/sky-game.mjs), outside the state, as it changes every frame.
   sky: { phase: "pick", player: null, board: null, paused: false, result: null, note: null },
@@ -1436,7 +1436,7 @@ async function checkWord() {
   if (state.view === "apps" && state.appsOpen === "word") draw();
 }
 
-// ---- Sky shield (the games thread, David 2026-12-14) ----
+// ---- Lightkeeper (the games thread, David 2026-12-14) ----
 // The rules and the drawing are public/sky-game.mjs; the page keeps one canvas while the game is open, runs it at
 // about 30 frames a second only while it is being played and seen, and stops drawing whenever the game is hidden,
 // the wall is asleep or on photos, or a ring, a timer's alarm, the Timers sheet or the viewer is on top. A game

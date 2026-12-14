@@ -1,4 +1,4 @@
-// Sky shield (the games thread, David 2026-12-14): Mantel's own arcade game for the wall. Comets fall on a small
+// Lightkeeper (the games thread, David 2026-12-14): Mantel's own arcade game for the wall. Comets fall on a small
 // town at night; a tap on the sky opens a shield of light there, and a comet that flies into a shield bursts, and its
 // burst catches comets close by. Shields draw on the tower's light, which fills back up on its own. A wave ends when
 // every comet of it is gone; the game ends when every house is dark.

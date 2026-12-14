@@ -1,5 +1,5 @@
 /**
- * Sky shield (the games thread, David 2026-12-14): the rules (public/sky-game.mjs), the high scores
+ * Lightkeeper (the games thread, David 2026-12-14): the rules (public/sky-game.mjs), the high scores
  * (src/arcade-scores.ts), the Pi server's /api/arcade routes and the cards over the game. Properties: a comet left
  * alone puts out the house it lands on; a shield in its path catches it and scores; a caught comet's burst catches a
  * comet close by for more; a shield costs light, no light means no shield, and the light fills back up; a wave ends
