@@ -13,5 +13,5 @@ This file and on-this-day.json are shared under CC BY-SA 4.0. The licence covers
 the rest of Mantel, which is under the MIT licence (see LICENSE).
 
 Live lines (2026-12-14): the wall now gets most of its lines from Wikipedia's "On this day" feed through Mantel's
-Worker (directly, or through ZenQuotes' OnThisDay, which serves the same Wikipedia text). They are under the same
+Worker (the editors' selected anniversaries only). They are under the same
 CC BY-SA 4.0 licence, filtered by keyword the same way, and credited on the card. This file stays the fallback.

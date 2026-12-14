@@ -135,10 +135,9 @@ time zone, as the clock does. Settings > Display > Slideshow > Today in history 
 
 The lines are pulled live (2026-12-14) by Mantel's Worker, at `GET /app/history?day=MM-DD` (`worker/history.ts`, the
 sources and filter in `worker/history-lines.ts`). It tries, in order, Wikipedia's own "On this day" feed
-(`en.wikipedia.org/api/rest_v1/feed/onthisday`), the same feed through Wikimedia's API gateway (`api.wikimedia.org`,
-which Wikimedia is retiring), and ZenQuotes' OnThisDay (`today.zenquotes.io`, which serves Wikipedia's text; its free
-tier asks for the credit line the card shows). No key is needed for any of them. Each pull keeps up to 12 lines, the
-editors' "selected" anniversaries first, and is kept in the family room Durable Object (`history:MM-DD`) for a week, so
+(`en.wikipedia.org/api/rest_v1/feed/onthisday`), then the same feed through Wikimedia's API gateway (`api.wikimedia.org`,
+which Wikimedia is retiring). No key is needed for either. Each pull keeps up to 12 of the editors' "selected"
+anniversaries only (never the full, unpicked list), and is kept in the family room Durable Object (`history:MM-DD`) for a week, so
 a date is pulled about once a year and an outage still shows the last pull of that date. A failed pull is not tried
 again for 15 minutes. The Pi asks the Worker once a day (`src/history-live.ts`), and again every 15 minutes while it has
 nothing.

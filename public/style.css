@@ -58,6 +58,6 @@ body { --u: 0.85vh; }
 #topright #notes-right { flex: 0 1 auto; min-height: 0; }
 #history .hist-when { display: block; margin-bottom: calc(0.5 * var(--u)); font-weight: 700; font-size: calc(2.1 * var(--u)); letter-spacing: 0.02em; color: #ffd98a; }
 #history .hist-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 5; overflow: hidden; }
-/* Where the line came from (2026-12-14, live lines): CC BY-SA and ZenQuotes both ask for credit. Small and quiet. */
+/* Where the line came from (2026-12-14, live lines): CC BY-SA asks for credit. Small and quiet. */
 #history .hist-credit { display: block; margin-top: calc(0.7 * var(--u)); font-size: calc(1.6 * var(--u)); color: rgba(244, 245, 255, 0.6); }
 body.clean-show #history, body.mode-panel #history, body.mode-sleep #history { display: none; }

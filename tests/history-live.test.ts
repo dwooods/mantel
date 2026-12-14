@@ -5,7 +5,7 @@
  * real one has; no network.
  */
 import { describe, expect, it } from "vitest";
-import { cleanText, decodeEntities, familySafe, fromWikipedia, fromZenQuotes, MAX_LINES, readDay, sources } from "../worker/history-lines";
+import { cleanText, familySafe, fromWikipedia, MAX_LINES, readDay, sources } from "../worker/history-lines";
 import { ASK_MS, RETRY_MS, WallHistory } from "../src/history-live";
 // @ts-expect-error - plain browser module, no types
 import * as R from "../public/panel-render.mjs";
@@ -76,30 +76,27 @@ describe("reading the sources", () => {
     expect(fromWikipedia({ selected: "nope" })).toEqual([]);
   });
 
-  it("reads ZenQuotes' 'YEAR – text' lines, with BC years and entities (fails if the year or dash parsing broke)", () => {
-    const lines = fromZenQuotes({ data: { Events: [
-      { text: "1911 &#8211; Roald Amundsen's team reached the South Pole." },
-      { text: "44 BC – A long-ago first happened in the old city." },
-      { text: "557 – Constantinople is severely damaged by an earthquake." },
-      { text: "no year line" },
-    ] } });
-    expect(lines).toEqual([
-      { y: 1911, t: "Roald Amundsen's team reached the South Pole." },
-      { y: -44, t: "A long-ago first happened in the old city." },
-    ]);
-    expect(fromZenQuotes({})).toEqual([]);
-  });
-
-  it("decodes entities to text, never to live markup (the wall escapes again)", () => {
-    expect(decodeEntities("A &amp; B &lt;b&gt; &#x41; &#0;")).toBe("A & B <b> A ");
-  });
-
-  it("asks Wikipedia first, its gateway second, ZenQuotes last, with padded and unpadded dates as each wants (fails if the order or URLs changed)", () => {
+  it("asks Wikipedia first and its gateway second, and nothing else (fails if the order changed or the unpicked ZenQuotes list came back)", () => {
     expect(sources("03-07").map((s) => s.url)).toEqual([
       "https://en.wikipedia.org/api/rest_v1/feed/onthisday/all/03/07",
       "https://api.wikimedia.org/feed/v1/wikipedia/en/onthisday/all/03/07",
-      "https://today.zenquotes.io/api/3/7",
     ]);
+  });
+
+  it("does not read back a day kept from ZenQuotes, so its unpicked lines are never shown again (fails if a kept ZenQuotes day were served)", () => {
+    expect(readDay({ source: "zenquotes", at: 1, v: 3, lines: [{ y: 1911, t: "Roald Amundsen's team reached the South Pole." }] })).toBeNull();
+    expect(readDay({ source: "wikipedia", at: 1, v: 3, lines: [{ y: 1911, t: "Roald Amundsen's team reached the South Pole." }] })?.lines).toHaveLength(1);
+  });
+
+  it("drops the two Dec 18 lines flagged on 2026-12-14 (fails if 'controversial' or 'Jew' got through)", () => {
+    expect(familySafe("The Oakland school board passed a controversial resolution on a dialect.")).toBe(false);
+    expect(familySafe("The silent film The Jew's Christmas was released.")).toBe(false);
+    expect(familySafe("The Tale of Peter Rabbit was first published privately.")).toBe(true);
+    // Jan 6 and Jan 8 editor picks that got through on 2026-12-14.
+    expect(familySafe("A skater was hit on the leg with a baton by an assailant.")).toBe(false);
+    expect(familySafe("A brawl broke out between hockey players and fans.")).toBe(false);
+    expect(familySafe("Women were ordered to remove their hijabs in public.")).toBe(false);
+    expect(familySafe("Police cleared the town square at noon.")).toBe(false);
   });
 
   it("keeps one line per year, so one event told twice shows once (fails if both 1972 lines showed, as seen live 2026-12-14)", () => {
@@ -216,9 +213,9 @@ describe("the page", () => {
   it("tops a short live day up from the hand-read snapshot, each line with its own credit (fails if a short day showed only one or two lines, or credits were mixed up)", () => {
     const now = new Date("2026-12-17T18:00:00Z");
     const data = { days: { "12-17": [{ y: 1903, t: "The Wright brothers flew." }, { y: 1969, t: "A snapshot line from 1969." }, { y: 1843, t: "A Christmas Carol was published." }] } };
-    const live = { lines: [{ y: 1969, t: "A live line from 1969." }], credit: "Wikipedia via ZenQuotes.io, CC BY-SA 4.0" };
+    const live = { lines: [{ y: 1969, t: "A live line from 1969." }], credit: "Wikipedia, CC BY-SA 4.0" };
     expect(R.historyDayLines(live, data, now, "UTC")).toEqual([
-      { y: 1969, t: "A live line from 1969.", c: "Wikipedia via ZenQuotes.io, CC BY-SA 4.0" },
+      { y: 1969, t: "A live line from 1969.", c: "Wikipedia, CC BY-SA 4.0" },
       { y: 1903, t: "The Wright brothers flew.", c: R.SNAPSHOT_CREDIT },
       { y: 1843, t: "A Christmas Carol was published.", c: R.SNAPSHOT_CREDIT },
     ]);

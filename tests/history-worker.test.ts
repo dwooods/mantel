@@ -1,6 +1,6 @@
 /**
  * Today in history through the real Worker in workerd (David, 2026-12-14): GET /app/history pulls from fake Wikipedia,
- * Wikimedia gateway and ZenQuotes hosts, keeps what it pulled in the family room, and answers the wall. Nothing real is
+ * Wikimedia gateway and (retired) ZenQuotes hosts, keeps what it pulled in the family room, and answers the wall. Nothing real is
  * read. What matters: a kept day is not pulled again; the sources are tried in order; an outage answers the kept day;
  * with nothing kept the list is empty; a failed pull is not repeated within RETRY_MS; only the wall or a person may read.
  */
@@ -8,6 +8,7 @@ import { webcrypto } from "node:crypto";
 import { Response as MfResponse, type Miniflare } from "miniflare";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import { ACCESS_HOST, build, FakeSkylight, start, type Built } from "./helpers/workerd";
+import { FILTER_VERSION } from "../worker/history-lines";
 
 const AUD = "test-audience-tag";
 const ORIGIN = "http://mantel.test";
@@ -97,15 +98,15 @@ describe("GET /app/history", () => {
     expect(src.seen.length).toBe(1);
   }, 60_000);
 
-  it("falls through to the gateway, then ZenQuotes, in order (fails if a source were skipped or the order changed)", async () => {
+  it("falls through to the gateway, and never asks ZenQuotes (fails if a source were skipped, the order changed, or ZenQuotes came back)", async () => {
     boot();
     src.down.add(WIKI);
     expect((await read("01-01")).body.lines[0].y).toBe(1903);
     src.down.add(GATEWAY);
-    const zen = await read("01-02");
-    expect(zen.body.lines).toEqual([{ y: 1900, t: "A harmless first happened in the old town square." }]);
-    expect(zen.body.credit).toContain("ZenQuotes");
-    expect(src.seen.filter((s) => s.path.endsWith("01/02") || s.path.endsWith("1/2")).map((s) => s.host)).toEqual([WIKI, GATEWAY, ZEN]);
+    const none = await read("01-02");
+    expect(none.body.lines).toEqual([]);
+    expect(src.seen.filter((s) => s.path.endsWith("01/02") || s.path.endsWith("1/2")).map((s) => s.host)).toEqual([WIKI, GATEWAY]);
+    expect(src.seen.some((s) => s.host === ZEN)).toBe(false);
   }, 60_000);
 
   it("answers an empty list when nothing answers and nothing is kept, and does not pull again within the retry time (fails if an outage hammered the sources)", async () => {
@@ -114,7 +115,7 @@ describe("GET /app/history", () => {
     const r = await read("02-02");
     expect(r.body).toMatchObject({ status: "ok", lines: [], credit: null });
     const n = src.seen.length;
-    expect(n).toBe(3);
+    expect(n).toBe(2);
     await read("02-02");
     expect(src.seen.length).toBe(n);
   }, 60_000);
@@ -125,12 +126,12 @@ describe("GET /app/history", () => {
     for (const h of [WIKI, GATEWAY, ZEN]) src.down.add(h);
     const r = await read("03-03");
     expect(r.body).toMatchObject({ status: "ok", stale: true, lines: [{ y: 1876, t: "Bell was granted the telephone patent today." }], credit: "Wikipedia, CC BY-SA 4.0" });
-    expect(src.seen.length).toBe(3);
+    expect(src.seen.length).toBe(2);
   }, 60_000);
 
   it("answers a kept day younger than a week without pulling, even when no pull was tried lately (fails if the store were ignored)", async () => {
     boot();
-    await op("room:historyPut", ["04-04", { lines: [{ y: 1968, t: "A kept line from this week's pull." }], source: "wikipedia", at: Date.now() - 6 * 24 * 3600 * 1000, v: 3 }, 0]);
+    await op("room:historyPut", ["04-04", { lines: [{ y: 1968, t: "A kept line from this week's pull." }], source: "wikipedia", at: Date.now() - 6 * 24 * 3600 * 1000, v: FILTER_VERSION }, 0]);
     const r = await read("04-04");
     expect(r.body).toMatchObject({ stale: false, lines: [{ y: 1968, t: "A kept line from this week's pull." }] });
     expect(src.seen.length).toBe(0);
