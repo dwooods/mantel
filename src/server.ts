@@ -20,6 +20,7 @@ import { WorkerMealEditor, type MealEditor } from "./meal-edits.js";
 import { WorkerHome, type HomeControl } from "./home.js";
 import { dismissedFileFor, WallTexts } from "./texts.js";
 import { roomDismissedFileFor, WallRoom } from "./room.js";
+import { WallHistory } from "./history-live.js";
 import { WallTrivia } from "./trivia.js";
 import { WordGame, wordFileFor } from "./word-game.js";
 import { ArcadeScores, arcadeFileFor } from "./arcade-scores.js";
@@ -207,6 +208,7 @@ export function createServer(
   words?: Pick<WordGame, "view" | "guess" | "board">,
   trivia?: { game: Pick<WallTrivia, "current" | "act">; phoneQr: string | null },
   arcade?: Pick<ArcadeScores, "board" | "record">,
+  history?: Pick<WallHistory, "day">,
 ): http.Server {
   // The phone's Polls page, as a code on the poll's sheet: the Worker's own host (personal config, never in the repo).
   const allowed = new Set([...LOOPBACK, ...config.allowedHosts]);
@@ -467,6 +469,14 @@ export function createServer(
         return json(400, { ok: false });
       }
       return json(200, { ok: texts ? await texts.dismiss(id) : false });
+    }
+
+    // Today in history, pulled live by the Worker (src/history-live.ts; David, 2026-12-14). Off in Settings: nothing.
+    if (url.pathname === "/api/history") {
+      if (req.method !== "GET") return send(res, 405, "Method not allowed");
+      if (!settings.current().history) return send(res, 200, JSON.stringify({ state: "off", lines: [], credit: null }), "application/json");
+      if (!history) return send(res, 200, JSON.stringify({ state: "not_configured", lines: [], credit: null }), "application/json");
+      return send(res, 200, JSON.stringify(await history.day(url.searchParams.get("day"))), "application/json");
     }
 
     // Family polls (src/room.ts; David, 2026-12-12): the page reads the cleaned list, with ?fresh=1 while a poll's sheet
@@ -1013,7 +1023,8 @@ async function main() {
           return null;
         }
       })() } : undefined;
-  const server = createServer(config, library, weather, week, settings, events, editor, meals, measure, ownPlaces, undefined, undefined, undefined, usb, wifi, homeControl, links, texts, room, words, trivia, arcade);
+  const history = worker ? new WallHistory(worker) : undefined;
+  const server = createServer(config, library, weather, week, settings, events, editor, meals, measure, ownPlaces, undefined, undefined, undefined, usb, wifi, homeControl, links, texts, room, words, trivia, arcade, history);
   setInterval(() => library.refresh().catch(() => undefined), config.rescanSeconds * 1000).unref();
   if (config.uploadPort) {
     const uploads = createUploadServer({

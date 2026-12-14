@@ -5062,19 +5062,44 @@ export function monthDayKey(now, timeZone) {
   return `${get("month")}-${get("day")}`;
 }
 
+/** The bundled snapshot's credit line (public/history/NOTICE.txt). */
+export const SNAPSHOT_CREDIT = "Wikipedia, CC BY-SA 4.0";
+/** How often the page asks again for a day that has no live lines yet. */
+export const HISTORY_RETRY_MS = 15 * 60 * 1000;
+
+/** Which of `lines` shows at `now`: they take turns, HISTORY_ROTATE_MS each, in order. Null for none. */
+export function pickHistoryLine(lines, now) {
+  const ok = Array.isArray(lines) ? lines.filter((x) => x && Number.isInteger(x.y) && typeof x.t === "string" && x.t.trim() !== "") : [];
+  if (ok.length === 0) return null;
+  return ok[Math.floor(now.getTime() / HISTORY_ROTATE_MS) % ok.length];
+}
+
 /**
- * The line to show at `now`: the day's lines take turns, HISTORY_ROTATE_MS each, in the file's order. Null when
- * the file is missing, malformed, or has nothing for the day. Each line is `{ y, t }`: the year (negative for BC)
- * and the text.
+ * The line to show at `now` from the bundled snapshot: the household's day, in the file's order. Null when the file
+ * is missing, malformed, or has nothing for the day. Each line is `{ y, t }`: the year (negative for BC) and the text.
  */
 export function historyLine(data, now, timeZone) {
   const days = data && typeof data === "object" ? data.days : null;
   if (!days || typeof days !== "object") return null;
   const list = days[monthDayKey(now, timeZone)];
   if (!Array.isArray(list)) return null;
-  const ok = list.filter((x) => x && Number.isInteger(x.y) && typeof x.t === "string" && x.t.trim() !== "");
-  if (ok.length === 0) return null;
-  return ok[Math.floor(now.getTime() / HISTORY_ROTATE_MS) % ok.length];
+  return pickHistoryLine(list, now);
+}
+
+/** The server's /api/history answer as the page keeps it: whole lines only, and a credit only with lines. */
+export function readLiveHistory(body) {
+  const lines = body && Array.isArray(body.lines) ? body.lines.filter((x) => x && Number.isInteger(x.y) && typeof x.t === "string" && x.t.trim() !== "") : [];
+  const credit = lines.length > 0 && body && typeof body.credit === "string" ? body.credit : null;
+  return { lines, credit };
+}
+
+/**
+ * Whether to ask the server for the day `key`: not yet asked for this day, or asked (at `askedAt`) and it has no lines
+ * for the day yet and HISTORY_RETRY_MS has passed. A day with lines is never asked again by the page.
+ */
+export function historyAskDue(askedKey, askedAt, hasLines, key, nowMs) {
+  if (askedKey !== key) return true;
+  return !hasLines && nowMs - askedAt >= HISTORY_RETRY_MS;
 }
 
 /** "1901", or "44 BC". */
@@ -5082,10 +5107,11 @@ export function historyYear(y) {
   return y < 0 ? `${-y} BC` : String(y);
 }
 
-/** The line's markup, escaped (the file is data, never markup). Empty for no line. */
-export function renderHistory(line) {
+/** The line's markup, escaped (the text is data, never markup), with its source's credit. Empty for no line. */
+export function renderHistory(line, credit) {
   if (!line) return "";
-  return `<span class="hist-when">On this day in ${esc(historyYear(line.y))}</span><span class="hist-text">${esc(line.t)}</span>`;
+  const by = typeof credit === "string" && credit !== "" ? `<span class="hist-credit">${esc(credit)}</span>` : "";
+  return `<span class="hist-when">On this day in ${esc(historyYear(line.y))}</span><span class="hist-text">${esc(line.t)}</span>${by}`;
 }
 
 // ---- Family polls (David, 2026-12-12; design approved the same day) ----

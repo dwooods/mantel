@@ -19,6 +19,7 @@
  */
 import { DurableObject } from "cloudflare:workers";
 import type { Env } from "./env";
+import type { HistDay } from "./history-lines";
 import { BANK } from "./trivia-bank";
 import { loadExtra } from "./trivia-extra";
 import { advance, answer as answerTrivia, join as joinTrivia, newGame, SEEN_KEEP, start as startTrivia, triviaView, type Game, type TriviaOutcome, type TriviaView } from "./trivia";
@@ -66,6 +67,10 @@ const T_CREDIT = "trivia:credit";
 /** People kept on the trivia wins board. */
 export const MAX_WINNERS = 30;
 const WHO = "who:";
+/** Today in history: a pulled day (`history:MM-DD`) and when a pull of it was last tried (`history-tried:MM-DD`). */
+const H_DAY = "history:";
+const H_TRIED = "history-tried:";
+const HIST_DAY = /^(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
 const HIDDEN = /[\u0000-\u001F\u007F-\u009F\u200B-\u200F\u2028\u2029\u202A-\u202E\u2066-\u2069]/g;
 
 /** One line of family-typed text, cleaned: hidden and direction characters dropped, spaces collapsed. Null when empty or too long. */
@@ -314,6 +319,19 @@ export class FamilyRoom extends DurableObject<Env> {
     all.splice(at, 1);
     this.#kv.put(POLLS, all);
     return "ok";
+  }
+
+  /** Today in history (history.ts): the day last pulled for this date, if any, and when a pull was last tried. */
+  async historyGet(day: string): Promise<{ day: HistDay | null; triedAt: number }> {
+    if (!HIST_DAY.test(day)) return { day: null, triedAt: 0 };
+    return { day: this.#kv.get<HistDay>(H_DAY + day) ?? null, triedAt: this.#kv.get<number>(H_TRIED + day) ?? 0 };
+  }
+
+  /** Keep a pulled day (the caller has filtered and capped it), or, for a failed pull, only when it was tried. */
+  async historyPut(day: string, pulled: HistDay | null, now = Date.now()): Promise<void> {
+    if (!HIST_DAY.test(day)) return;
+    this.#kv.put(H_TRIED + day, now);
+    if (pulled) this.#kv.put(H_DAY + day, pulled);
   }
 }
 

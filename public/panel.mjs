@@ -674,8 +674,11 @@ async function dismissNote(id) {
   else await postJson("/api/texts/dismiss", { id });
 }
 
-// Today in history (David, 2026-12-12): the bundled file is read once; a failed read is tried again on the hour.
-const history = { data: null, triedAt: 0 };
+// Today in history (David, 2026-12-12; live since 2026-12-14). The day's lines come from the Worker, which pulls them
+// from Wikipedia and keeps every day it pulled (/api/history; src/history-live.ts). The page asks once per day, and
+// again every 15 minutes while it has nothing. With no live lines it shows the bundled, hand-read snapshot, read once
+// (a failed read is tried again on the hour); with neither, no card.
+const history = { data: null, triedAt: 0, live: null, askedKey: null, askedAt: 0, asking: false };
 async function loadHistory() {
   history.triedAt = Date.now();
   try {
@@ -683,12 +686,28 @@ async function loadHistory() {
     if (r.ok) history.data = await r.json();
   } catch { /* drawn as nothing; tried again later */ }
 }
+async function loadLiveHistory(key) {
+  history.asking = true;
+  history.askedKey = key;
+  history.askedAt = Date.now();
+  try {
+    const r = await fetch(`/api/history?day=${encodeURIComponent(key)}`, { cache: "no-store" });
+    if (r.ok) history.live = { key, ...R.readLiveHistory(await r.json()) };
+  } catch { /* the snapshot shows; asked again later */ }
+  history.asking = false;
+}
 function drawHistory() {
   const el = $("history");
   if (!el) return;
-  if (!history.data && Date.now() - history.triedAt > 3600000) void loadHistory().then(drawHistory);
   const on = !state.settings || state.settings.history !== false;
-  const html = on ? R.renderHistory(R.historyLine(history.data, new Date(), zone())) : "";
+  const now = new Date();
+  const key = R.monthDayKey(now, zone());
+  const live = history.live && history.live.key === key && history.live.lines.length > 0 ? history.live : null;
+  if (on && !history.asking && R.historyAskDue(history.askedKey, history.askedAt, live !== null, key, now.getTime())) void loadLiveHistory(key).then(drawHistory);
+  if (on && !live && !history.data && Date.now() - history.triedAt > 3600000) void loadHistory().then(drawHistory);
+  const html = !on ? "" : live
+    ? R.renderHistory(R.pickHistoryLine(live.lines, now), live.credit)
+    : R.renderHistory(R.historyLine(history.data, now, zone()), R.SNAPSHOT_CREDIT);
   if (el.innerHTML !== html) el.innerHTML = html;
   el.hidden = html === "";
 }
