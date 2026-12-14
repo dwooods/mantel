@@ -10,7 +10,8 @@
  * outage still has last pull of that date to show. Sources, in order, each tried only when the one before fails:
  * 1. Wikipedia's own "On this day" feed at en.wikipedia.org (the wikifeeds service; CC BY-SA 4.0).
  * 2. The same feed through Wikimedia's API gateway at api.wikimedia.org (being retired in 2026; a second door only).
- * 3. ZenQuotes' OnThisDay (today.zenquotes.io), which serves Wikipedia's text; its free tier asks for a credit line.
+ * ZenQuotes' OnThisDay was a third source until 2026-12-14: David chose editor picks only, and ZenQuotes serves the full,
+ * unpicked list. A day kept from it is no longer read back.
  * Nothing answered and nothing kept: an empty list, and the wall falls back to its bundled, hand-read snapshot.
  *
  * The feeds are not filtered for a family wall, so every line passes familySafe() first. That is a keyword filter: it
@@ -25,7 +26,7 @@ export interface HistLine {
   y: number;
   t: string;
 }
-export type HistSource = "wikipedia" | "zenquotes";
+export type HistSource = "wikipedia";
 export interface HistDay {
   lines: HistLine[];
   source: HistSource;
@@ -36,7 +37,7 @@ export interface HistDay {
 }
 
 /** Raise when the filter or the choice of lines changes, so kept days are pulled again under the new rules. */
-export const FILTER_VERSION = 3;
+export const FILTER_VERSION = 4;
 
 /** A kept day is pulled again after this long. */
 export const KEEP_MS = 7 * 24 * 60 * 60 * 1000;
@@ -54,7 +55,6 @@ export const USER_AGENT = "Mantel/1.0 (family wall display; https://github.com/d
 
 export const CREDITS: Record<HistSource, string> = {
   wikipedia: "Wikipedia, CC BY-SA 4.0",
-  zenquotes: "Wikipedia via ZenQuotes.io, CC BY-SA 4.0",
 };
 
 const DAY = /^(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
@@ -91,14 +91,14 @@ const WORDS = [
   "mafia", "gang", "fraud", "scandal", "impeach", "impeached", "impeachment", "slave", "slaves", "slavery", "enslaved",
   // religion and party politics
   "pope", "papal", "church", "bishop", "archbishop", "cardinal", "saint", "religion", "religious", "christ", "christian", "christians", "christianity",
-  "catholic", "protestant", "muslim", "muslims", "islam", "islamic", "jewish", "jews", "judaism", "hindu", "buddhist", "heresy", "heretic", "crusade",
+  "catholic", "protestant", "muslim", "muslims", "islam", "islamic", "jew", "jewish", "jews", "judaism", "hindu", "buddhist", "heresy", "heretic", "crusade",
   "jihad", "mosque", "temple", "synagogue", "god", "gods", "jesus", "prophet", "election", "elections", "elected", "vote", "votes", "voted", "voting", "referendum",
   "party", "communist", "communism", "fascist", "fascism", "socialist", "dictator", "regime", "junta", "apartheid", "segregation", "protest",
   "protests", "protesters", "sanctions", "annexed", "annexation", "conflict", "conflicts", "law", "laws", "ratify", "ratified", "ratifies",
   "ratification", "legislation", "legislature", "parliament", "knesset", "congress", "senate", "government", "minister", "president", "treaty", "sovereignty",
   "territory", "territories", "border", "dispute", "ceasefire", "occupied",
   // adult
-  "sex", "sexual", "sexuality", "homosexual", "homosexuality", "abortion", "psychiatric", "insurrection", "anarchist", "anarchists", "anarchy",
+  "controversial", "police", "assailant", "brawl", "baton", "hijab", "hijabs", "sex", "sexual", "sexuality", "homosexual", "homosexuality", "abortion", "psychiatric", "insurrection", "anarchist", "anarchists", "anarchy",
   "chernobyl", "fukushima", "hitler", "reich", "fuhrer", "führer", "abducted", "abduction", "abducts", "brigades", "seizure", "seizures",
   "korean war", "vietnam war", "cold war", "gulag", "kgb", "spy", "spies", "espionage", "radiation", "fighter", "bomber", "warplane", "jet fighter", "capital punishment", "death penalty", "electric chair", "porn", "nude", "naked", "alcohol", "prostitute", "prostitution",
 ];
@@ -158,36 +158,6 @@ export function fromWikipedia(body: unknown): HistLine[] {
   return out;
 }
 
-const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ", ndash: "–", mdash: "—" };
-/** Decodes the few HTML entities ZenQuotes leaves in its plain text. Never produces markup: the wall escapes it all again. */
-export function decodeEntities(s: string): string {
-  return s.replace(/&(#x[0-9a-f]{1,6}|#\d{1,7}|[a-z]{2,6});/gi, (m, e: string) => {
-    if (e[0] === "#") {
-      const n = e[1] === "x" || e[1] === "X" ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
-      return n > 0 && n <= 0x10ffff ? String.fromCodePoint(n) : "";
-    }
-    return ENTITIES[e.toLowerCase()] ?? m;
-  });
-}
-
-/** Lines from ZenQuotes' OnThisDay: `data.Events[].text`, each "1911 – Roald Amundsen ..." (or "44 BC – ..."). */
-export function fromZenQuotes(body: unknown): HistLine[] {
-  const out: HistLine[] = [];
-  const seen = new Set<string>();
-  const data = body && typeof body === "object" ? (body as Record<string, unknown>).data : null;
-  const events = data && typeof data === "object" ? (data as Record<string, unknown>).Events : null;
-  if (!Array.isArray(events)) return out;
-  for (const item of events) {
-    const raw = item && typeof item === "object" ? (item as Record<string, unknown>).text : null;
-    if (typeof raw !== "string") continue;
-    const m = /^\s*(\d{1,4})(\s*BC)?\s*[–—-]\s*(.+)$/.exec(decodeEntities(raw));
-    if (!m) continue;
-    const y = Number(m[1]) * (m[2] ? -1 : 1);
-    keep(out, seen, y, m[3]);
-  }
-  return out;
-}
-
 type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
 
 async function getJson(fetchFn: Fetch, url: string): Promise<unknown> {
@@ -209,7 +179,6 @@ export function sources(day: string): { source: HistSource; url: string; read: (
   return [
     { source: "wikipedia", url: `https://en.wikipedia.org/api/rest_v1/feed/onthisday/all/${mm}/${dd}`, read: fromWikipedia },
     { source: "wikipedia", url: `https://api.wikimedia.org/feed/v1/wikipedia/en/onthisday/all/${mm}/${dd}`, read: fromWikipedia },
-    { source: "zenquotes", url: `https://today.zenquotes.io/api/${Number(mm)}/${Number(dd)}`, read: fromZenQuotes },
   ];
 }
 
@@ -230,7 +199,7 @@ export async function pullDay(day: string, fetchFn: Fetch, now: number): Promise
 export function readDay(v: unknown): HistDay | null {
   if (!v || typeof v !== "object") return null;
   const d = v as Record<string, unknown>;
-  if (d.source !== "wikipedia" && d.source !== "zenquotes") return null;
+  if (d.source !== "wikipedia") return null;
   if (typeof d.at !== "number" || !Array.isArray(d.lines)) return null;
   // Kept lines go through today's filter again, so a filter fix reaches days pulled before it.
   const lines: HistLine[] = [];
