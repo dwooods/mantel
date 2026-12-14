@@ -31,7 +31,12 @@ export interface HistDay {
   source: HistSource;
   /** When it was pulled. */
   at: number;
+  /** The FILTER_VERSION it was pulled with. A day pulled with an older one is pulled again (and shown only as a stale fallback). */
+  v?: number;
 }
+
+/** Raise when the filter or the choice of lines changes, so kept days are pulled again under the new rules. */
+export const FILTER_VERSION = 2;
 
 /** A kept day is pulled again after this long. */
 export const KEEP_MS = 7 * 24 * 60 * 60 * 1000;
@@ -39,6 +44,8 @@ export const KEEP_MS = 7 * 24 * 60 * 60 * 1000;
 export const RETRY_MS = 15 * 60 * 1000;
 /** The most lines kept for one day: two hours of the card's ten-minute turns before it repeats. */
 export const MAX_LINES = 12;
+/** Fewer selected lines than this after the filter, and the full events list tops the day up. */
+export const MIN_SELECTED = 3;
 /** A longer line would not fit the card. */
 export const MAX_TEXT = 200;
 /** The biggest answer read from a source. Wikipedia's whole-day feed is about 1 MB. */
@@ -87,13 +94,14 @@ const WORDS = [
   // religion and party politics
   "pope", "papal", "church", "bishop", "archbishop", "cardinal", "saint", "religion", "religious", "christ", "christian", "christians", "christianity",
   "catholic", "protestant", "muslim", "muslims", "islam", "islamic", "jewish", "jews", "judaism", "hindu", "buddhist", "heresy", "heretic", "crusade",
-  "jihad", "mosque", "temple", "synagogue", "god", "gods", "jesus", "prophet", "election", "elections", "elected", "vote", "voted", "voting", "referendum",
+  "jihad", "mosque", "temple", "synagogue", "god", "gods", "jesus", "prophet", "election", "elections", "elected", "vote", "votes", "voted", "voting", "referendum",
   "party", "communist", "communism", "fascist", "fascism", "socialist", "dictator", "regime", "junta", "apartheid", "segregation", "protest",
   "protests", "protesters", "sanctions", "annexed", "annexation", "conflict", "conflicts", "law", "laws", "ratify", "ratified", "ratifies",
   "ratification", "legislation", "legislature", "parliament", "knesset", "congress", "senate", "government", "minister", "president", "treaty", "sovereignty",
   "territory", "territories", "border", "dispute", "ceasefire", "occupied",
   // adult
-  "sex", "sexual", "porn", "nude", "naked", "alcohol", "prostitute", "prostitution",
+  "sex", "sexual", "sexuality", "homosexual", "homosexuality", "abortion", "psychiatric", "insurrection", "anarchist", "anarchists", "anarchy",
+  "chernobyl", "fukushima", "radiation", "fighter", "bomber", "warplane", "jet fighter", "capital punishment", "death penalty", "electric chair", "porn", "nude", "naked", "alcohol", "prostitute", "prostitution",
 ];
 // Word starts: anything that begins with one of these.
 const STARTS = ["catastroph", "genocid", "massacr", "murderer", "terroris", "wehrmacht", "luftwaffe", "u-boat", "nuclear weap", "occupation", "militar", "concentration camp"];
@@ -131,20 +139,24 @@ function keep(out: HistLine[], seen: Set<string>, y: unknown, t: unknown): void 
 }
 
 /**
- * Lines from Wikipedia's whole-day feed (`/feed/onthisday/all/MM/DD`): its editors' "selected" anniversaries first,
- * then the full events list.
+ * Lines from Wikipedia's whole-day feed (`/feed/onthisday/all/MM/DD`): its editors' "selected" anniversaries, topped
+ * up from the full events list only when fewer than MIN_SELECTED are left after the filter.
  */
 export function fromWikipedia(body: unknown): HistLine[] {
   const out: HistLine[] = [];
   const seen = new Set<string>();
   if (!body || typeof body !== "object") return out;
   const b = body as Record<string, unknown>;
-  for (const list of [b.selected, b.events]) {
-    if (!Array.isArray(list)) continue;
+  const take = (list: unknown) => {
+    if (!Array.isArray(list)) return;
     for (const item of list) {
       if (item && typeof item === "object") keep(out, seen, (item as Record<string, unknown>).year, (item as Record<string, unknown>).text);
     }
-  }
+  };
+  // Wikipedia's editors pick the "selected" lines for the Main Page; the full list is everything, and far more of it
+  // slips past a keyword filter (2026-12-14). The full list is read only when too few selected lines are left.
+  take(b.selected);
+  if (out.length < MIN_SELECTED) take(b.events);
   return out;
 }
 
@@ -208,7 +220,7 @@ export async function pullDay(day: string, fetchFn: Fetch, now: number): Promise
   for (const s of sources(day)) {
     try {
       const lines = s.read(await getJson(fetchFn, s.url));
-      if (lines.length > 0) return { lines, source: s.source, at: now };
+      if (lines.length > 0) return { lines, source: s.source, at: now, v: FILTER_VERSION };
     } catch {
       // The next source.
     }
@@ -226,6 +238,6 @@ export function readDay(v: unknown): HistDay | null {
   const lines: HistLine[] = [];
   const seen = new Set<string>();
   for (const l of d.lines) if (l && typeof l === "object") keep(lines, seen, (l as HistLine).y, (l as HistLine).t);
-  return { lines, source: d.source, at: d.at };
+  return { lines, source: d.source, at: d.at, ...(typeof d.v === "number" ? { v: d.v } : {}) };
 }
 

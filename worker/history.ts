@@ -3,7 +3,7 @@
  */
 import type { Env } from "./env";
 import { roomFor } from "./family-room";
-import { CREDITS, dayKey, KEEP_MS, pullDay, readDay, RETRY_MS, type HistDay } from "./history-lines";
+import { CREDITS, dayKey, FILTER_VERSION, KEEP_MS, pullDay, readDay, RETRY_MS, type HistDay } from "./history-lines";
 
 export type { HistDay, HistLine, HistSource } from "./history-lines";
 type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
@@ -33,7 +33,7 @@ export async function handleHistory(request: Request, env: Env, reader: string |
   } catch {
     return answer({ status: "unavailable" }, 503);
   }
-  if (kept.day && now - kept.day.at < KEEP_MS) return reply(kept.day, false);
+  if (kept.day && kept.day.v === FILTER_VERSION && now - kept.day.at < KEEP_MS) return reply(kept.day, false);
   if (now - kept.triedAt < RETRY_MS) return reply(kept.day, kept.day !== null);
   const fresh = await pullDay(day, fetchFn, now);
   try {
