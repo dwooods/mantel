@@ -69,6 +69,18 @@ The phone site runs on the real clock (`DEMO_DATE` is the wall's only).
 9. **A holiday theme.** Start with `DEMO_DATE` on a holiday (above). December dates show the season's art in the rail
    anyway; the corner scenes and the border are the holiday's own.
 
+10. **A poll voted on the wall.** Calendar: tap the poll note, Vote by a choice, then the last name (Drew). Everyone
+    has voted, so the poll closes and names its winner.
+11. **Daily word.** Apps, Daily word, a name, then guesses on the on-screen keys. Blake and Casey already have
+    streaks from made-up earlier days.
+12. **Trivia with phones.** Apps, Trivia, a category, New Game. Three made-up phones (Blake, Casey, Drew) join over a
+    few seconds and answer each question within a few seconds; the question is revealed once all three have
+    answered. The questions are ten written for the demo, not the real bank.
+13. **The arcade game.** Apps, the arcade tile, a name, Play. Best scores for three people are already on its board.
+
+Today in history shows on the screensaver as on the wall, with the bundled snapshot's lines for the day standing in
+for the live pull (credited "Wikipedia, CC BY-SA 4.0").
+
 `/demo` on the wall lists these links.
 
 ## Recording the clips
@@ -83,7 +95,7 @@ node scripts/demo-record.mjs demo-clips
 ```
 
 It needs Chrome (`CHROME=...`, default `/usr/bin/google-chrome`) and ffmpeg. A whole run takes about 15 minutes
-(the timer clip waits its minute, then cuts it). `ONLY=4,7` records only those clips; `ONLY=stills` only the wall stills; `ONLY=phone` the phone stills (Calendar, Meals, and Manage with the Wall tile green, amber and red, the last two faked through `/demo/wall`).
+(the timer clip waits its minute, then cuts it). `ONLY=4,7` records only those clips; `ONLY=stills` only the wall stills (including Apps with the games, the Polls code and the history card, which waits for the screensaver); `ONLY=phone` the phone stills (Calendar, Meals, and Manage with the Wall tile green, amber and red, the last two faked through `/demo/wall`).
 The holiday clips are December 25 and October 31.
 
 On the phone demo, <http://127.0.0.1:8789/demo/wall?state=warn> (or `bad`, or `ok` to go back) makes the wall's
@@ -95,6 +107,7 @@ shows amber "Having trouble" or red, judged by the Worker as it judges the Pi's 
 - Changing or deleting an event or a meal on the wall answers that it can't be changed there. Adding an event on the
   wall works (it goes onto the demo's week).
 - Links in meals do not open, and the apps do not open windows (Plex, Prime Video, YouTube, Spotify, Pandora).
+- Trivia's phones are the demo's own: the phone demo's Trivia page is not joined to the wall demo's game.
 - The doorbell is not there (Settings has no Doorbell line), nor Wi-Fi settings or USB import.
 - The phone's House page has no thermostats or lights (home control is not set up in the phone demo).
 

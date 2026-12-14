@@ -121,6 +121,52 @@ describe("the demo wall", () => {
     expect((await get("/api/week")).data.events.items.some((e: { title: string }) => e.title === "Book fair")).toBe(true);
   });
 
+  it("has Daily word with made-up streaks, and takes a guess", async () => {
+    const r = await get("/api/word?player=" + PEOPLE[0].label);
+    expect(r.ok).toBe(true);
+    expect(r.game.guesses).toEqual([]);
+    const rows = Object.fromEntries(r.board.players.map((p: { name: string; streak: number }) => [p.name, p.streak]));
+    expect(rows[PEOPLE[1].label]).toBe(4);
+    expect(rows[PEOPLE[2].label]).toBe(3);
+    const g = await (await post("/api/word/guess", { player: PEOPLE[0].label, word: "plant" })).json();
+    expect(g.ok).toBe(true);
+    expect(g.view.guesses).toHaveLength(1);
+  });
+
+  it("has best scores on the arcade board", async () => {
+    const r = await get("/api/arcade?game=sky");
+    expect(r.ok).toBe(true);
+    expect(r.board.map((x: { name: string }) => x.name)).toEqual([PEOPLE[1].label, PEOPLE[3].label, PEOPLE[0].label]);
+  });
+
+  it("has Today in history from the bundled snapshot, credited like a live pull", async () => {
+    const r = await get("/api/history?day=12-14");
+    expect(r.state).toBe("ok");
+    expect(r.lines.length).toBeGreaterThan(0);
+    expect(r.credit).toBe("Wikipedia, CC BY-SA 4.0");
+  });
+
+  it("plays trivia: three phones join a new game, answer, and the question is revealed with points", async () => {
+    const act = async (body: unknown) => (await post("/api/trivia/act", body)).json();
+    const fresh = await act({ action: "new", cat: "mix", count: 10 });
+    expect(fresh.ok).toBe(true);
+    expect(fresh.game.phase).toBe("lobby");
+    expect(fresh.qr).toContain("<svg");
+    let r = fresh;
+    for (let i = 0; i < 80 && r.game.players.length < 3; i++) { await new Promise((ok) => setTimeout(ok, 100)); r = await get("/api/trivia"); }
+    expect(r.game.players.map((p: { name: string }) => p.name).sort()).toEqual(PEOPLE.slice(1, 4).map((p) => p.label).sort());
+    const started = await act({ action: "start" });
+    expect(started.game.phase).toBe("question");
+    expect(started.game.right).toBeNull();
+    for (let i = 0; i < 150 && r.game.phase !== "reveal"; i++) { await new Promise((ok) => setTimeout(ok, 100)); r = await get("/api/trivia"); }
+    // Everyone answered before the bell, so the reveal came early.
+    expect(r.game.phase).toBe("reveal");
+    expect(r.game.right).not.toBeNull();
+    expect(r.game.players.every((p: { picked: number | null }) => p.picked !== null)).toBe(true);
+    expect(r.game.players.some((p: { gained: number }) => p.gained >= 50)).toBe(true);
+    expect((await act({ action: "end" })).ok).toBe(true);
+  }, 30_000);
+
   it("never reaches the network", () => {
     expect(outward).toEqual([]);
   });
