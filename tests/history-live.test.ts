@@ -22,6 +22,8 @@ describe("the family filter", () => {
       "The country held its first multi-party election.",
       "Nazi Germany occupied the city.",
       "The ship sank in the North Atlantic.",
+      // Seen live 2026-12-14: a politics line that got past the first word list.
+      "Arab–Israeli conflict: Israel's Knesset ratified the Golan Heights Law, extending Israeli law to the area.",
     ]) expect(familySafe(t), t).toBe(false);
   });
 
@@ -91,6 +93,21 @@ describe("reading the sources", () => {
     ]);
   });
 
+  it("keeps one line per year, so one event told twice shows once (fails if both 1972 lines showed, as seen live 2026-12-14)", () => {
+    const lines = fromWikipedia({
+      selected: [{ year: 1972, text: "Apollo 17 astronaut Gene Cernan became the last person to walk on the Moon." }],
+      events: [{ year: 1972, text: "Gene Cernan was the last person to leave the surface of the Moon, ending Apollo 17's moonwalks." }, { year: 1903, text: "The Wright brothers made their first try at powered flight." }],
+    });
+    expect(lines.map((l) => l.y)).toEqual([1972, 1903]);
+    expect(lines[0]!.t).toContain("last person to walk");
+  });
+
+  it("removes picture notes however they are worded (fails if '(poster pictured)' stayed, as seen live 2026-12-14)", () => {
+    expect(cleanText("Wozzeck, the first atonal opera (poster pictured), premiered in Berlin.")).toBe("Wozzeck, the first atonal opera, premiered in Berlin.");
+    expect(cleanText("The first comic strip (example shown) appeared in a newspaper.")).toBe("The first comic strip appeared in a newspaper.");
+    expect(cleanText("The (very first) public library opened its doors today.")).toBe("The (very first) public library opened its doors today.");
+  });
+
   it("drops over-long and too-short lines (fails if the card could overflow)", () => {
     expect(cleanText("x".repeat(201))).toBeNull();
     expect(cleanText("short")).toBeNull();
@@ -99,7 +116,20 @@ describe("reading the sources", () => {
 
   it("rebuilds a kept day from storage field by field (fails if an unknown source or bad line was trusted)", () => {
     expect(readDay({ source: "elsewhere", at: 1, lines: [] })).toBeNull();
-    expect(readDay({ source: "wikipedia", at: 1, lines: [{ y: 1901, t: "ok" }, { y: "x", t: "bad" }] })).toEqual({ source: "wikipedia", at: 1, lines: [{ y: 1901, t: "ok" }] });
+    expect(readDay({ source: "wikipedia", at: 1, lines: [{ y: 1901, t: "A fine kept line." }, { y: "x", t: "bad year line here" }] })).toEqual({ source: "wikipedia", at: 1, lines: [{ y: 1901, t: "A fine kept line." }] });
+  });
+
+  it("filters a kept day again, so a filter fix reaches days pulled before it (fails if old kept lines were trusted)", () => {
+    const kept = readDay({ source: "wikipedia", at: 1, lines: [
+      { y: 1981, t: "Arab–Israeli conflict: Israel's Knesset ratified the Golan Heights Law." },
+      { y: 1925, t: "Wozzeck, the first atonal opera (poster pictured), premiered in Berlin." },
+      { y: 1972, t: "Gene Cernan became the last person to walk on the Moon." },
+      { y: 1972, t: "Gene Cernan was the last person to leave the Moon." },
+    ] });
+    expect(kept!.lines).toEqual([
+      { y: 1925, t: "Wozzeck, the first atonal opera, premiered in Berlin." },
+      { y: 1972, t: "Gene Cernan became the last person to walk on the Moon." },
+    ]);
   });
 });
 

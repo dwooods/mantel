@@ -89,7 +89,9 @@ const WORDS = [
   "catholic", "protestant", "muslim", "muslims", "islam", "islamic", "jewish", "jews", "judaism", "hindu", "buddhist", "heresy", "heretic", "crusade",
   "jihad", "mosque", "temple", "synagogue", "god", "gods", "jesus", "prophet", "election", "elections", "elected", "vote", "voted", "voting", "referendum",
   "party", "communist", "communism", "fascist", "fascism", "socialist", "dictator", "regime", "junta", "apartheid", "segregation", "protest",
-  "protests", "protesters", "sanctions", "annexed", "annexation",
+  "protests", "protesters", "sanctions", "annexed", "annexation", "conflict", "conflicts", "law", "laws", "ratify", "ratified", "ratifies",
+  "ratification", "legislation", "legislature", "parliament", "knesset", "congress", "senate", "government", "minister", "president", "treaty", "sovereignty",
+  "territory", "territories", "border", "dispute", "ceasefire", "occupied",
   // adult
   "sex", "sexual", "porn", "nude", "naked", "alcohol", "prostitute", "prostitution",
 ];
@@ -104,12 +106,12 @@ export function familySafe(text: string): boolean {
   return !BLOCK.test(text);
 }
 
-/** One line cleaned for the wall: hidden characters dropped, "(pictured)" notes removed, spaces collapsed. Null when empty or too long. */
+/** One line cleaned for the wall: hidden characters dropped, notes such as "(pictured)" or "(poster pictured)" removed, spaces collapsed. Null when empty or too long. */
 export function cleanText(v: unknown): string | null {
   if (typeof v !== "string") return null;
   const s = v
     .replace(HIDDEN, " ")
-    .replace(/\s*\((?:pictured|shown|illustrated|depicted)[^)]*\)/gi, "")
+    .replace(/\s*\([^)]*\b(?:pictured|shown|illustrated|depicted)\b[^)]*\)/gi, "")
     .replace(/\s+/g, " ")
     .trim();
   if (s.length < 10 || s.length > MAX_TEXT) return null;
@@ -121,7 +123,8 @@ function keep(out: HistLine[], seen: Set<string>, y: unknown, t: unknown): void 
   if (typeof y !== "number" || !Number.isInteger(y) || y === 0 || y < -5000 || y > 3000) return;
   const text = cleanText(t);
   if (!text || !familySafe(text)) return;
-  const k = text.toLowerCase();
+  // One line per year: Wikipedia's "selected" and full lists often tell the same event twice in other words.
+  const k = `year:${y}`;
   if (seen.has(k)) return;
   seen.add(k);
   out.push({ y, t: text });
@@ -213,15 +216,16 @@ export async function pullDay(day: string, fetchFn: Fetch, now: number): Promise
   return null;
 }
 
-/** A kept day as read back from storage, rebuilt field by field; null when it is not one. */
+/** A kept day as read back from storage, rebuilt field by field and filtered again; null when it is not one. */
 export function readDay(v: unknown): HistDay | null {
   if (!v || typeof v !== "object") return null;
   const d = v as Record<string, unknown>;
   if (d.source !== "wikipedia" && d.source !== "zenquotes") return null;
   if (typeof d.at !== "number" || !Array.isArray(d.lines)) return null;
-  const lines = d.lines
-    .filter((l): l is HistLine => !!l && typeof l === "object" && Number.isInteger((l as HistLine).y) && typeof (l as HistLine).t === "string")
-    .slice(0, MAX_LINES);
+  // Kept lines go through today's filter again, so a filter fix reaches days pulled before it.
+  const lines: HistLine[] = [];
+  const seen = new Set<string>();
+  for (const l of d.lines) if (l && typeof l === "object") keep(lines, seen, (l as HistLine).y, (l as HistLine).t);
   return { lines, source: d.source, at: d.at };
 }
 
