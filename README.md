@@ -129,15 +129,28 @@ Dimming is a software filter. It does not switch the panel off; do that at the O
 
 ## Today in history
 
-Under the date in the screensaver's corner, a line from this day in history: "On this day in 1969", then the line,
-two lines at most. The day's lines (up to three) take turns every 10 minutes. The day follows the household's time
-zone, as the clock does. Settings > Display > Slideshow > Today in history turns it off.
+In the screensaver's top-right corner, a card with a line from this day in history: "On this day in 1969", the line,
+and a small credit for where it came from. The day's lines take turns every 10 minutes. The day follows the household's
+time zone, as the clock does. Settings > Display > Slideshow > Today in history turns it off.
 
-The lines are bundled in `public/history/on-this-day.json`, so nothing is read from the internet for them. They are a
-snapshot of English Wikipedia's "On this day" (Selected anniversaries) for all 366 dates, taken 2026-12-12 and
-filtered for a family wall: no wars, violence, disasters, deaths, crime, religion or party politics, then read line
-by line. The text is CC BY-SA 4.0 (Wikipedia contributors); `public/history/NOTICE.txt` gives the attribution and
-says what changed. That licence covers only those two files.
+The lines are pulled live (2026-12-14) by Mantel's Worker, at `GET /app/history?day=MM-DD` (`worker/history.ts`, the
+sources and filter in `worker/history-lines.ts`). It tries, in order, Wikipedia's own "On this day" feed
+(`en.wikipedia.org/api/rest_v1/feed/onthisday`), the same feed through Wikimedia's API gateway (`api.wikimedia.org`,
+which Wikimedia is retiring), and ZenQuotes' OnThisDay (`today.zenquotes.io`, which serves Wikipedia's text; its free
+tier asks for the credit line the card shows). No key is needed for any of them. Each pull keeps up to 12 lines, the
+editors' "selected" anniversaries first, and is kept in the family room Durable Object (`history:MM-DD`) for a week, so
+a date is pulled about once a year and an outage still shows the last pull of that date. A failed pull is not tried
+again for 15 minutes. The Pi asks the Worker once a day (`src/history-live.ts`), and again every 15 minutes while it has
+nothing.
+
+The feeds are not written for a family wall, so every line goes through a keyword filter first: no wars, violence,
+disasters, deaths, crime, religion or party politics. It errs towards dropping a line, but it is a keyword filter, not
+a reading, so an odd line can get through.
+
+With no live lines (no Worker, or every source down and nothing kept) the card falls back to the bundled snapshot in
+`public/history/on-this-day.json`: English Wikipedia's Selected anniversaries for all 366 dates, taken 2026-12-12,
+filtered the same way and then read line by line. With neither, no card. All of the text is CC BY-SA 4.0 (Wikipedia
+contributors); `public/history/NOTICE.txt` gives the attribution and says what changed.
 
 ## Supported media
 
