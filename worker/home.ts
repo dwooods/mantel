@@ -58,10 +58,11 @@ const KEY = /^[0-9a-f]{16}$/;
 
 export type HomeCode =
   | "not_set_up" | "signed_out" | "unavailable" | "rate_limited" | "busy" | "offline" | "eco" | "off" | "invalid" | "unknown_device"
-  | "refused" | "no_pending" | "expired" | "state_mismatch" | "no_switch" | "no_fan";
+  | "refused" | "no_pending" | "expired" | "state_mismatch" | "no_switch" | "no_fan" | "lapsed" | "quota";
 export type HomeResult<T> = { ok: true; data: T } | { ok: false; code: HomeCode };
 
-export type SectionState = "ok" | "not_set_up" | "signed_out" | "unavailable" | "rate_limited" | "busy";
+/** "lapsed" and "quota" are the lights' only: Tuya's free plan has ended, or its calls are used up. */
+export type SectionState = "ok" | "not_set_up" | "signed_out" | "unavailable" | "rate_limited" | "busy" | "lapsed" | "quota";
 
 /** A thermostat as the screens show it. Temperatures are in its own scale. */
 export interface ThermostatView {
@@ -299,7 +300,7 @@ export class HomeSession extends DurableObject<Env> {
       this.#tuya = { at: now, state: "ok", items };
     } catch (e) {
       const code = e instanceof TuyaError ? e.code : e instanceof Error && e.message === "busy" ? "busy" : "unavailable";
-      const state: SectionState = code === "refused" ? "signed_out" : code === "busy" ? "busy" : "unavailable";
+      const state: SectionState = code === "refused" ? "signed_out" : code === "busy" || code === "lapsed" || code === "quota" ? code : "unavailable";
       this.#tuya = { at: now, state, items: [] };
     }
   }

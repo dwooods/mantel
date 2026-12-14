@@ -4398,12 +4398,17 @@ function hourChart(hours, isToday, theme = null) {
  * The Weather screen. `selected` is the day tapped (YYYY-MM-DD) or null for today; `nowHour` is the
  * place's current "YYYY-MM-DDTHH".
  */
-export function renderWeather(weather, { selected = null, nowHour = null, tz = null, theme = null, scene = null } = {}) {
+export function renderWeather(weather, { placed = null, selected = null, nowHour = null, tz = null, theme = null, scene = null } = {}) {
   // A holiday (David, 2026-12-03): `theme` adds its touches to every icon here; `scene` is the holiday's own day,
   // whose wide picture sits beside the detail tiles. Both are fixed keys, checked against the lists.
   const th = theme && BADGES[theme.key || theme] ? theme : null;
   const sc = scene && BADGES[scene] ? scene : null;
   const icon = (d) => weatherIcon(d, th);
+  // No town set (2026-12-14): no reading will ever come, so say how to get one. The button opens the same
+  // town sheet as Settings > General > Town.
+  if ((!weather || !num(weather.tempF)) && placed === false) {
+    return `<div class="empty wx-unplaced"><p>Pick your town to see the weather.</p><button type="button" class="btn btn-primary" data-home-open>Pick your town</button></div>`;
+  }
   if (!weather || !num(weather.tempF)) return `<div class="empty">Reading the weather...</div>`;
   const days = (Array.isArray(weather.days) ? weather.days : []).filter((d) => d && typeof d.date === "string" && DATE.test(d.date) && WEATHER_ICONS[d.kind] && num(d.highF) && num(d.lowF)).slice(0, 7);
   const today = days[0] ? days[0].date : null;
@@ -4498,6 +4503,9 @@ const SECTION_WORDS = {
     unavailable: "Couldn't reach the lights just now.",
     rate_limited: "Couldn't reach the lights just now.",
     busy: "The lights have reached today's limit on the free plan. They come back tomorrow.",
+    // Tuya's own plan codes (2026-12-14): say which, never "couldn't reach".
+    lapsed: "Light control stopped: Tuya's free plan has ended. Renew it on the Tuya site, then Try again.",
+    quota: "Tuya's free plan has used up this month's calls. The lights come back when it resets.",
   },
 };
 

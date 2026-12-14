@@ -156,6 +156,8 @@ const SECTION_WORDS: Record<string, string> = {
   unavailable: "Didn't answer just now.",
   rate_limited: "Asked too often; try again in a minute.",
   busy: "Busy; try again in a minute.",
+  lapsed: "Tuya's free plan has ended. Renew it on the Tuya site.",
+  quota: "Tuya's free plan has used up this month's calls.",
 };
 
 export async function homeRows(env: Env, now: number): Promise<Row[]> {

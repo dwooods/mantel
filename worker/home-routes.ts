@@ -22,6 +22,7 @@ const json = (body: unknown, status = 200): Response => new Response(JSON.string
 const STATUS: Record<HomeCode, number> = {
   not_set_up: 503, signed_out: 503, unavailable: 502, rate_limited: 429, busy: 429, offline: 409, eco: 409, off: 409, invalid: 400,
   unknown_device: 404, refused: 400, no_pending: 400, expired: 400, state_mismatch: 400, no_switch: 409, no_fan: 409,
+  lapsed: 503, quota: 429,
 };
 const fail = (code: HomeCode | "not_allowed" | "bad_request") =>
   json({ ok: false, error: { code } }, code === "not_allowed" ? 403 : code === "bad_request" ? 400 : STATUS[code]);

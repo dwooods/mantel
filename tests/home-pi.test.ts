@@ -234,6 +234,19 @@ describe("the House screen", () => {
     expect(html).toContain("data-house-retry");
   });
 
+  it("says when Tuya's free plan has ended or run out of calls, on a read and on a tap (2026-12-14)", async () => {
+    for (const [state, words] of [["lapsed", "Tuya's free plan has ended"], ["quota", "used up this month's calls"]] as const) {
+      const { home } = fakeWorker(() => ({ status: 200, body: { status: "ok", nest: { state: "not_set_up", thermostats: [] }, lights: { state, devices: [], renewBy: null, renewSoon: false } } }));
+      const r = await home.read();
+      expect(r.ok && r.data.lights.state).toBe(state);
+      const html = R.renderHouse(read({ lights: { state, devices: [], renewBy: null, renewSoon: false } }));
+      expect(html).toContain(words);
+      expect(html).not.toContain("Couldn't reach the lights");
+      const tap = fakeWorker(() => ({ status: 503, body: { ok: false, error: { code: state } } }));
+      expect(await tap.home.setLight({ key: KEY, on: true })).toEqual({ ok: false, reason: state });
+    }
+  });
+
   it("warns under the header only when the free plan ends soon", () => {
     expect(R.houseBanner(read({ lights: { state: "ok", devices: [], renewBy: "2027-01-02", renewSoon: true } }))).toContain("Light control stops on Jan 2");
     expect(R.houseBanner(read({ lights: { state: "ok", devices: [], renewBy: "2027-01-02", renewSoon: false } }))).toBe("");

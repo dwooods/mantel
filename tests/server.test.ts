@@ -262,8 +262,8 @@ describe("methods", () => {
 });
 
 describe("GET /api/weather", () => {
-  async function withWeather(source: { current(): unknown } | undefined) {
-    const config = loadConfig({ SCREENSAVER_MEDIA_DIR: dir, SCREENSAVER_PORT: "0" });
+  async function withWeather(source: { current(): unknown } | undefined, env: Record<string, string> = {}) {
+    const config = loadConfig({ SCREENSAVER_MEDIA_DIR: dir, SCREENSAVER_PORT: "0", ...env });
     const library = new MediaLibrary(dir);
     await library.refresh();
     const s = createServer(config, library, source as never);
@@ -283,13 +283,13 @@ describe("GET /api/weather", () => {
   it("answers null when weather is not set up", async () => {
     const r = await withWeather(undefined);
     expect(r.status).toBe(200);
-    expect(JSON.parse(r.body)).toEqual({ weather: null });
+    expect(JSON.parse(r.body)).toEqual({ weather: null, placed: false });
     expect(r.headers["cache-control"]).toBe("no-store");
   });
 
   it("answers null when there is no current reading", async () => {
     const r = await withWeather({ current: () => null });
-    expect(JSON.parse(r.body)).toEqual({ weather: null });
+    expect(JSON.parse(r.body)).toEqual({ weather: null, placed: false });
   });
 
   it("answers the reading, and only the closed fields", async () => {
@@ -303,7 +303,13 @@ describe("GET /api/weather", () => {
     const r = await withWeather({
       current: () => ({ ...reading, secret: "no", days: [{ ...reading.days[0], secret: "no" }], hours: [{ ...reading.hours[0], secret: "no" }], alerts: [{ ...reading.alerts[0], headline: "no", description: "no" }] }),
     });
-    expect(JSON.parse(r.body)).toEqual({ weather: reading });
+    expect(JSON.parse(r.body)).toEqual({ weather: reading, placed: false });
+  });
+
+  it("says the wall has a town (only yes or no, never where) once a weather point is set", async () => {
+    const r = await withWeather({ current: () => null }, { WEATHER_LAT: "39.78", WEATHER_LON: "-89.65" });
+    expect(JSON.parse(r.body)).toEqual({ weather: null, placed: true });
+    expect(r.body).not.toContain("39.78");
   });
 });
 

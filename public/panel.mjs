@@ -1230,6 +1230,8 @@ const HOUSE_FAIL = {
   no_fan: "This thermostat can't run its fan from the wall.",
   rate_limited: "Too many changes just now. Try again in a minute.",
   busy: "The lights have reached today's limit. They come back tomorrow.",
+  lapsed: "Tuya's free plan has ended, so nothing changed. Renew it on the Tuya site.",
+  quota: "Tuya's free plan has used up this month's calls, so nothing changed.",
   signed_out: "The wall is signed out of that. Set it up again on the setup page.",
 };
 const houseFailText = (reason) => HOUSE_FAIL[reason] || "That change didn't reach the device. Nothing changed.";
@@ -2606,7 +2608,7 @@ function draw() {
     // Holiday touches on Weather (David, 2026-12-03), with the same switch and dates as Calendar and Meals.
     const today = d && typeof d.today === "string" ? d.today : nowHour().slice(0, 10);
     const on = state.settings.themes !== false;
-    view.innerHTML = R.renderWeather(show && show.weather(), { selected: state.wxDay, nowHour: nowHour(), tz: zone(), theme: on ? R.themeFor(today) : null, scene: on ? R.holidayDay(today) : null });
+    view.innerHTML = R.renderWeather(show && show.weather(), { placed: state.settings && state.settings.home ? true : show && show.placed ? show.placed() : null, selected: state.wxDay, nowHour: nowHour(), tz: zone(), theme: on ? R.themeFor(today) : null, scene: on ? R.holidayDay(today) : null });
   }
   else view.innerHTML = R.renderSettings(state.settings, { week: shownThisWeek(), photos: show ? show.items().length : 0, persistent: state.persistent, readingNow: readNow.busy === true, wifi: wifiInfo, doorbell: doorbellAnswer }, state.settingsTab);
   view.scrollTop = state.view === "settings" ? keep : 0;

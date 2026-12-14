@@ -25,6 +25,18 @@ describe("the Weather screen", () => {
     expect(html({ ...W, tempF: "warm" })).toContain("Reading the weather...");
   });
 
+  it("with no town set, says how to get the weather instead of loading forever (2026-12-14)", () => {
+    const out = html(null, { placed: false });
+    expect(out).not.toContain("Reading the weather...");
+    expect(out).toContain("Pick your town to see the weather.");
+    expect(out).toContain("data-home-open");
+    // Not known yet (the first read hasn't answered), or a town is set: still the loading line.
+    expect(html(null, { placed: null })).toContain("Reading the weather...");
+    expect(html(null, { placed: true })).toContain("Reading the weather...");
+    // A reading always wins.
+    expect(html(W, { placed: false })).toContain('class="wx-now"');
+  });
+
   it("shows today large: the temperature, words, high and low, feels like and air quality", () => {
     const out = html(W);
     const now = out.slice(out.indexOf('class="wx-now"'), out.indexOf('class="wx-hours"'));

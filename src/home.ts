@@ -17,9 +17,9 @@ const KEY = /^[0-9a-f]{16}$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const MODES = ["heat", "cool", "heatcool", "off"] as const;
 type Mode = (typeof MODES)[number];
-const STATES = ["ok", "not_set_up", "signed_out", "unavailable", "rate_limited", "busy"] as const;
+const STATES = ["ok", "not_set_up", "signed_out", "unavailable", "rate_limited", "busy", "lapsed", "quota"] as const;
 type SectionState = (typeof STATES)[number];
-const REASONS = ["not_set_up", "signed_out", "unavailable", "rate_limited", "busy", "offline", "eco", "off", "invalid", "unknown_device", "no_switch", "no_fan", "not_allowed"] as const;
+const REASONS = ["not_set_up", "signed_out", "unavailable", "rate_limited", "busy", "offline", "eco", "off", "invalid", "unknown_device", "no_switch", "no_fan", "not_allowed", "lapsed", "quota"] as const;
 export type HomeReason = (typeof REASONS)[number];
 
 export interface Thermostat {
