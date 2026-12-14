@@ -348,6 +348,10 @@ new router or password, not first-time setup: the wall must already be on a netw
   `wifi: on Wi-Fi with no address for 2 minutes; asking to rejoin the network`. Why: the Pi's address expired exactly
   24 hours after boot although NetworkManager had logged two renewals; Wi-Fi stayed joined, so the disconnect check
   never fired and the wall sat off the network for 20 minutes until a power cycle.
+- **HDMI hold (2026-12-14):** a small root service (`deploy/pi/mantel-hdmi-hold.sh`, `.service`; installed by hand, see
+  docs/runbook.md, "The wall flashes blue in sleep") that marks the monitor's HDMI port as always connected at each boot.
+  Why: the monitor dropped off HDMI 8 seconds after the screen went off and came back as a new, lit screen, so the wall
+  flashed all night. After moving the cable, restart the Pi.
 - **CPU log (2026-12-12):** a separate service (`deploy/pi/mantel-cpu-log.sh`, `.service`; installed by hand, see
   docs/runbook.md, "Is the Pi busy? The CPU log") that writes one line every 30 s: CPU busy share, load, temperature,
   throttle flags, wayvnc's share and the busiest processes, Chromium named by type and profile. It acts on nothing.
