@@ -36,7 +36,7 @@ export interface HistDay {
 }
 
 /** Raise when the filter or the choice of lines changes, so kept days are pulled again under the new rules. */
-export const FILTER_VERSION = 2;
+export const FILTER_VERSION = 3;
 
 /** A kept day is pulled again after this long. */
 export const KEEP_MS = 7 * 24 * 60 * 60 * 1000;
@@ -44,8 +44,6 @@ export const KEEP_MS = 7 * 24 * 60 * 60 * 1000;
 export const RETRY_MS = 15 * 60 * 1000;
 /** The most lines kept for one day: two hours of the card's ten-minute turns before it repeats. */
 export const MAX_LINES = 12;
-/** Fewer selected lines than this after the filter, and the full events list tops the day up. */
-export const MIN_SELECTED = 3;
 /** A longer line would not fit the card. */
 export const MAX_TEXT = 200;
 /** The biggest answer read from a source. Wikipedia's whole-day feed is about 1 MB. */
@@ -101,7 +99,8 @@ const WORDS = [
   "territory", "territories", "border", "dispute", "ceasefire", "occupied",
   // adult
   "sex", "sexual", "sexuality", "homosexual", "homosexuality", "abortion", "psychiatric", "insurrection", "anarchist", "anarchists", "anarchy",
-  "chernobyl", "fukushima", "radiation", "fighter", "bomber", "warplane", "jet fighter", "capital punishment", "death penalty", "electric chair", "porn", "nude", "naked", "alcohol", "prostitute", "prostitution",
+  "chernobyl", "fukushima", "hitler", "reich", "fuhrer", "führer", "abducted", "abduction", "abducts", "brigades", "seizure", "seizures",
+  "korean war", "vietnam war", "cold war", "gulag", "kgb", "spy", "spies", "espionage", "radiation", "fighter", "bomber", "warplane", "jet fighter", "capital punishment", "death penalty", "electric chair", "porn", "nude", "naked", "alcohol", "prostitute", "prostitution",
 ];
 // Word starts: anything that begins with one of these.
 const STARTS = ["catastroph", "genocid", "massacr", "murderer", "terroris", "wehrmacht", "luftwaffe", "u-boat", "nuclear weap", "occupation", "militar", "concentration camp"];
@@ -139,8 +138,7 @@ function keep(out: HistLine[], seen: Set<string>, y: unknown, t: unknown): void 
 }
 
 /**
- * Lines from Wikipedia's whole-day feed (`/feed/onthisday/all/MM/DD`): its editors' "selected" anniversaries, topped
- * up from the full events list only when fewer than MIN_SELECTED are left after the filter.
+ * Lines from Wikipedia's whole-day feed (`/feed/onthisday/all/MM/DD`): its editors' "selected" anniversaries only.
  */
 export function fromWikipedia(body: unknown): HistLine[] {
   const out: HistLine[] = [];
@@ -153,10 +151,10 @@ export function fromWikipedia(body: unknown): HistLine[] {
       if (item && typeof item === "object") keep(out, seen, (item as Record<string, unknown>).year, (item as Record<string, unknown>).text);
     }
   };
-  // Wikipedia's editors pick the "selected" lines for the Main Page; the full list is everything, and far more of it
-  // slips past a keyword filter (2026-12-14). The full list is read only when too few selected lines are left.
+  // Only Wikipedia's editors' "selected" lines (the Main Page's On this day). The full events list is never used: far
+  // more of it slips past a keyword filter (2026-12-14, Dec 15 and Dec 17). A short day is topped up on the wall from
+  // the bundled, hand-read lines instead.
   take(b.selected);
-  if (out.length < MIN_SELECTED) take(b.events);
   return out;
 }
 

@@ -5086,6 +5086,25 @@ export function historyLine(data, now, timeZone) {
   return pickHistoryLine(list, now);
 }
 
+/** Fewer live lines than this, and the day is topped up from the bundled, hand-read snapshot (2026-12-14). */
+export const HISTORY_MIN_LIVE = 3;
+
+/**
+ * The day's lines, each with its credit (`c`): the live lines, then, when there are fewer than HISTORY_MIN_LIVE, the
+ * snapshot's lines for the day from years the live lines do not have. With no live lines, the snapshot's alone.
+ */
+export function historyDayLines(live, data, now, timeZone) {
+  const ok = (x) => x && Number.isInteger(x.y) && typeof x.t === "string" && x.t.trim() !== "";
+  const out = live && Array.isArray(live.lines) ? live.lines.filter(ok).map((x) => ({ y: x.y, t: x.t, c: live.credit })) : [];
+  if (out.length >= HISTORY_MIN_LIVE) return out;
+  const days = data && typeof data === "object" ? data.days : null;
+  const list = days && typeof days === "object" ? days[monthDayKey(now, timeZone)] : null;
+  if (!Array.isArray(list)) return out;
+  const years = new Set(out.map((x) => x.y));
+  for (const x of list) if (ok(x) && !years.has(x.y)) { years.add(x.y); out.push({ y: x.y, t: x.t, c: SNAPSHOT_CREDIT }); }
+  return out;
+}
+
 /** The server's /api/history answer as the page keeps it: whole lines only, and a credit only with lines. */
 export function readLiveHistory(body) {
   const lines = body && Array.isArray(body.lines) ? body.lines.filter((x) => x && Number.isInteger(x.y) && typeof x.t === "string" && x.t.trim() !== "") : [];
