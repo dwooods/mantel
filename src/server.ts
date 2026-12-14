@@ -43,6 +43,7 @@ const STATIC: Record<string, { file: string; mime: string }> = {
   "/panel-render.mjs": { file: "panel-render.mjs", mime: "text/javascript; charset=utf-8" },
   "/measure.mjs": { file: "measure.mjs", mime: "text/javascript; charset=utf-8" },
   "/sky-game.mjs": { file: "sky-game.mjs", mime: "text/javascript; charset=utf-8" },
+  "/hop-game.mjs": { file: "hop-game.mjs", mime: "text/javascript; charset=utf-8" },
   // The viewer's video page (David, 2026-12-02): holds YouTube's player in a frame (src/link-sites.ts viewerUrl).
   "/player.html": { file: "player.html", mime: "text/html; charset=utf-8" },
   // The one bundled font (Atkinson Hyperlegible, SIL OFL 1.1), so the Pi shows the designed face.

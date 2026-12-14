@@ -1893,7 +1893,7 @@ export function renderAppsHome(apps, playing = null, timerLeft = null, polls = f
   });
   // The picks tile goes where the Pi's file places it among the others (first when it says nothing).
   const at = Number.isInteger(apps && apps.youtubeAt) ? Math.min(Math.max(apps.youtubeAt, 0), tiles.length) : 0;
-  const all = [...tiles.slice(0, at), yt, ...tiles.slice(at), wordTile(), triviaTile(), skyTile(), polls ? pollsTile() : "", timer].filter(Boolean);
+  const all = [...tiles.slice(0, at), yt, ...tiles.slice(at), wordTile(), triviaTile(), skyTile(), hopTile(), polls ? pollsTile() : "", timer].filter(Boolean);
   // Big tiles centred on the screen (David, 2026-12-03: "we have a lot of space"): one row up to 4 apps, then
   // smaller tiles in rows of 4 (5 to 8) or 5 (9 or more), so added apps never push a tile off the screen.
   const fit = all.length <= 4 ? "few" : all.length <= 8 ? "some" : "many";
@@ -2134,9 +2134,9 @@ export function renderSkyShell() {
 }
 
 /** The best scores, best first. `board` is [{name, best, wave, played}] (family text, escaped). */
-export function skyBoard(board, player = null) {
+export function skyBoard(board, player = null, unit = "Wave") {
   const rows = (Array.isArray(board) ? board : []).slice(0, 8).map((r) =>
-    `<tr${r.name === player ? ` class="sky-me"` : ""}><th scope="row">${esc(r.name)}</th><td>${esc(Number(r.best).toLocaleString("en-US"))}</td><td>Wave ${esc(r.wave)}</td></tr>`).join("");
+    `<tr${r.name === player ? ` class="sky-me"` : ""}><th scope="row">${esc(r.name)}</th><td>${esc(Number(r.best).toLocaleString("en-US"))}</td><td>${esc(unit)} ${esc(r.wave)}</td></tr>`).join("");
   return rows
     ? `<table class="sky-table"><thead><tr><th scope="col">Who</th><th scope="col">Best</th><th scope="col">Reached</th></tr></thead><tbody>${rows}</tbody></table>`
     : `<p class="sky-none">No scores yet. Guest games aren't kept.</p>`;
@@ -2174,6 +2174,54 @@ export function renderSkyCard(people, t) {
     skyBoard(t.board, player) + `</div>`;
 }
 
+// ---- Hop home (the games thread, David 2026-12-14; working name) ----
+// Mantel's own lane-crossing game (public/hop-game.mjs has the rules and the drawing). Like Lightkeeper, the page keeps
+// the canvas and these draw the tile and the cards over it; the cards share Lightkeeper's look (the sky-card classes).
+
+/** Hop home's icon: a duckling's head over a road's dashes and a wave, Mantel's own. */
+const HOP_ICON = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 20h4M10 20h4M17.500 20h4" class="road"/><path d="M2.5 16.200c2-1.400 3.500-1.400 5.300 0s3.500 1.400 5.300 0 3.500-1.400 5.300 0" class="wave"/><circle cx="12" cy="8.200" r="4.600" class="body"/><path d="M15.800 8.600l3.600-.9-3.400 2.300z" class="beak"/><circle cx="13.600" cy="7" r=".9" class="eye"/></svg>`;
+
+export function hopTile() {
+  return `<button type="button" class="app-launch app-hop" data-apps-open="hop" aria-label="Hop home"><span class="app-icon app-icon-hop">${HOP_ICON}</span><span class="app-name">Hop home</span></button>`;
+}
+
+/** The game's frame: the canvas, and the card layer over it (renderHopCard fills it). */
+export function renderHopShell() {
+  return `<div class="hop"><canvas class="hop-canvas" aria-label="Hop home: tap above, below or beside the duckling to hop that way"></canvas><div class="sky-card-layer"></div></div>`;
+}
+
+/**
+ * The card over Hop home. `t` is the page's Hop home state: { phase: "pick" | "play" | "over", player, board,
+ * paused, result: {score, level, newBest, kept} | null, note }.
+ */
+export function renderHopCard(people, t) {
+  const list = Array.isArray(people) ? people : [];
+  const player = t && typeof t.player === "string" ? t.player : null;
+  const chips = [...list.map((p) => ({ label: p.label, color: p.color })), { label: "Guest", color: null }]
+    .map((p) => {
+      const dot = p.color ? `<b class="pdot" style="--c:${p.color};--t:${inkOn(p.color)}" aria-hidden="true">${esc(initialOf(p.label))}</b>` : "";
+      return `<button type="button" class="chip chip-person" data-hop-player="${esc(p.label)}" aria-pressed="${player === p.label}">${dot}<span class="chip-name">${esc(p.label)}</span></button>`;
+    }).join("");
+  const note = t && t.note ? `<p class="sky-note">${esc(t.note)}</p>` : "";
+  if (!t || t.phase === "pick") {
+    return `<div class="sky-card"><h3 class="sky-title">Hop home</h3>` +
+      `<p class="sky-how">Help each duckling across the street and the creek to the nest. Tap above, below or beside it to hop that way. Ride the logs; the water and the traffic cost a life.</p>` +
+      `<p class="sky-head">Who's playing?</p><div class="sky-who" role="group" aria-label="Who is playing">${chips}</div>` +
+      `<button type="button" class="btn btn-primary sky-go" data-hop-act="play"${player ? "" : " disabled"}>Play</button>${note}` +
+      skyBoard(t && t.board, player, "Level") + `</div>`;
+  }
+  if (t.phase === "play") {
+    return t.paused ? `<button type="button" class="sky-card sky-paused" data-hop-act="resume"><span class="sky-title">Paused</span><span class="sky-how">Tap to carry on.</span></button>` : "";
+  }
+  const r = t.result || { score: 0, level: 1, newBest: false, kept: false };
+  const said = r.newBest && r.kept ? `A new best for ${player}!` : player === "Guest" ? "Guest games aren't kept." : "";
+  return `<div class="sky-card"><h3 class="sky-title">No ducklings left</h3>` +
+    `<p class="sky-score"><b>${esc(Number(r.score).toLocaleString("en-US"))}</b> points, level ${esc(r.level)}</p>` +
+    (said ? `<p class="sky-best">${esc(said)}</p>` : "") +
+    `<div class="sky-acts"><button type="button" class="btn btn-primary" data-hop-act="again">Play Again</button><button type="button" class="btn" data-hop-act="who">Change Player</button></div>${note}` +
+    skyBoard(t.board, player, "Level") + `</div>`;
+}
+
 /**
  * The Timer tile: opens the Timers sheet. While a timer runs it carries the soonest time left, as the playing app
  * carries "Playing" (`timerLeft` is railTimerLabel's text then, otherwise null).
@@ -2186,7 +2234,7 @@ export function timerTile(timerLeft = null) {
 }
 
 /**
- * Close on every step inside Apps (Daily word, Trivia, Lightkeeper, YouTube's picks), top right (David, 2026-12-13: "the <Apps
+ * Close on every step inside Apps (Daily word, Trivia, Lightkeeper, Hop home, YouTube's picks), top right (David, 2026-12-13: "the <Apps
  * seems to break that pattern"; "yes, same for all"). Every app in the viewer closes with a filled Close at the top
  * right, so these do the same; it goes back to the Apps tiles.
  */
