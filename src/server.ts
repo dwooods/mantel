@@ -895,7 +895,9 @@ export function createServer(
             alerts: Array.isArray(w.alerts) ? w.alerts.map((a) => ({ event: a.event, severity: a.severity, until: a.until })) : [],
           }
         : null;
-      return send(res, 200, JSON.stringify({ weather: out }), "application/json");
+      // `placed` says whether the wall has a town at all, so Weather can say "pick your town" instead of
+      // "Reading the weather..." forever (2026-12-14). Only the yes or no leaves, never the point.
+      return send(res, 200, JSON.stringify({ weather: out, placed: homePoint(settings, config) !== null }), "application/json");
     }
 
     if (url.pathname === "/api/week") {

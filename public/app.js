@@ -140,7 +140,9 @@
     var item = next();
     if (!item) {
       load().then(function (count) {
-        if (count === 0) { say("No photos or videos found in the media folder."); schedule(30000); }
+        // Not an error (2026-12-14): a new wall, or a calendar-only one. The same words as the Photos screen
+        // (ux-standards section 10). No "how to add": + Add shows only where uploads or USB are on, and Photos may be off.
+        if (count === 0) { say("No photos yet."); schedule(30000); }
         else advance(holdMs);
       }).catch(function () { say("Cannot reach the screensaver server."); schedule(15000); });
       return;
@@ -284,8 +286,11 @@
     if (d !== lastDate) { lastDate = d; dateEl.textContent = d; }
   }
   var lastWeather = null;
-  function showWeather(w) {
+  // False only when the server says the wall has no town at all (no reading can ever come); null when not known.
+  var lastPlaced = null;
+  function showWeather(w, placed) {
     lastWeather = w || null;
+    if (placed === true || placed === false) lastPlaced = placed;
     document.dispatchEvent(new Event("mantel-weather"));
     if (w && typeof w.tz === "string") { lastTz = w.tz; tick(); }
     if (!w || typeof w.tempF !== "number") { weatherEl.hidden = true; return; }
@@ -300,7 +305,7 @@
   function loadWeather() {
     fetch("/api/weather", { cache: "no-store" })
       .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
-      .then(function (data) { showWeather(data.weather); })
+      .then(function (data) { showWeather(data.weather, data.placed); })
       .catch(function () { showWeather(null); });
   }
   tick();
@@ -442,7 +447,8 @@
     items: function () { return all.slice().reverse(); },
     // Read the photo list again now (after photos are added from a phone), instead of within 10 minutes.
     refresh: function () { return load(); },
-    weather: function () { return lastWeather; }
+    weather: function () { return lastWeather; },
+    placed: function () { return lastPlaced; }
   };
 
   applyLook();

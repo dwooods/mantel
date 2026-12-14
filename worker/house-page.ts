@@ -30,6 +30,8 @@ const MESSAGES: Record<string, string> = {
   unavailable: "Couldn't reach the house just now. Try again in a minute.",
   rate_limited: "Asked too often. Try again in a minute.",
   busy: "The lights have reached today's limit on the free plan. They come back tomorrow.",
+  lapsed: "Light control stopped: Tuya's free plan has ended. Renew it on the Tuya site, then try again.",
+  quota: "Tuya's free plan has used up this month's calls. The lights come back when it resets.",
   offline: "That device is offline. Check it in its own app.",
   eco: "Turn Eco off first to change the temperature.",
   off: "The thermostat is off. Pick a mode first.",
@@ -44,7 +46,7 @@ const MESSAGES: Record<string, string> = {
 
 const SECTION_WORDS = {
   thermostats: { signed_out: MESSAGES.signed_out, rate_limited: MESSAGES.rate_limited, default: "Couldn't reach the thermostats just now." },
-  lights: { signed_out: "Smart Life turned down the keys. Save them again in Manage, Home tab.", busy: MESSAGES.busy, default: "Couldn't reach the lights just now." },
+  lights: { signed_out: "Smart Life turned down the keys. Save them again in Manage, Home tab.", busy: MESSAGES.busy, lapsed: MESSAGES.lapsed, quota: MESSAGES.quota, default: "Couldn't reach the lights just now." },
 } as const;
 
 const num = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);

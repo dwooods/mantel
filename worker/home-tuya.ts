@@ -42,8 +42,11 @@ export interface TuyaDevice {
   kind: "plug" | "light";
 }
 
-/** Why a Tuya call failed: "refused" means the keys were turned down; "expired" a token Tuya no longer takes. */
-export type TuyaFail = "refused" | "expired" | "unavailable" | "offline";
+/**
+ * Why a Tuya call failed: "refused" means the keys were turned down; "expired" a token Tuya no longer takes;
+ * "lapsed" the cloud project's free plan has ended; "quota" the plan's allowance of calls is used up.
+ */
+export type TuyaFail = "refused" | "expired" | "unavailable" | "offline" | "lapsed" | "quota";
 export class TuyaError extends Error {
   constructor(readonly code: TuyaFail) {
     super(code);
@@ -82,6 +85,13 @@ interface Envelope {
 const TOKEN_CODES = new Set([1010, 1011]);
 /** Tuya's codes for keys or a signature it refuses. */
 const KEY_CODES = new Set([1004, 1005, 1106, 2009, 2017]);
+/**
+ * Tuya's plan codes (2026-12-14, from the messages Tuya sends with them as other projects' users report them;
+ * never seen on this wall): 28841002 "Your subscription to cloud development plan has expired", and 28841004
+ * "Your quota of Trial Edition is used up" (the plan's monthly calls).
+ */
+const PLAN_LAPSED = 28841002;
+const PLAN_QUOTA = 28841004;
 
 async function call(
   keys: TuyaKeys,
@@ -119,6 +129,8 @@ async function call(
   if (TOKEN_CODES.has(code)) throw new TuyaError("expired");
   if (KEY_CODES.has(code)) throw new TuyaError("refused");
   if (code === 2001 || code === 1114) throw new TuyaError("offline");
+  if (code === PLAN_LAPSED) throw new TuyaError("lapsed");
+  if (code === PLAN_QUOTA) throw new TuyaError("quota");
   throw new TuyaError("unavailable");
 }
 

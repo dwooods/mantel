@@ -343,6 +343,37 @@ describe("reading the thermostats and lights", () => {
     expect(fake.tuyaTokens - tokensBefore).toBe(1);
   });
 
+  it("says the lights' free plan has ended, or is out of calls, when Tuya gives its plan codes (not 'couldn't reach')", async () => {
+    // 28841002 "subscription to cloud development plan has expired"; 28841004 "quota of Trial Edition is used up".
+    for (const [code, state] of [[28841002, "lapsed"], [28841004, "quota"]] as const) {
+      boot();
+      await seedConnected();
+      const before = await home();
+      const light = before.lights.devices[0];
+      fake.tuyaFailCode = code;
+      const h = await op("home", [Date.now() + 61_000]);
+      expect(h.lights).toMatchObject({ state, devices: [] });
+      expect(h.nest.state).toBe("ok");
+      // A tap meets the same answer and says the same, never "unavailable".
+      const r = await call("POST", "/app/home/switch", { who: "display", json: { key: light.key, on: true } });
+      expect(JSON.parse(r.text).error.code).toBe(state);
+      const page = await call("GET", "/app/house");
+      expect(page.text).toContain(state === "lapsed" ? "Tuya&#39;s free plan has ended" : "used up this month&#39;s calls");
+      expect(page.text).not.toContain("Couldn&#39;t reach the lights");
+      const status = JSON.stringify(await op("setupStatus"));
+      noSecrets(status);
+    }
+  });
+
+  it("any other Tuya refusal still reads as 'couldn't reach'", async () => {
+    boot();
+    await seedConnected();
+    await home();
+    fake.tuyaFailCode = 28841105;
+    const h = await op("home", [Date.now() + 61_000]);
+    expect(h.lights).toMatchObject({ state: "unavailable", devices: [] });
+  });
+
   it("stops asking Tuya at the daily cap and shows the lights as busy", async () => {
     boot();
     await seedConnected();

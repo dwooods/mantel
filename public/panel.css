@@ -809,6 +809,8 @@ body.clean-show #clock, body.clean-show #date, body.clean-show #weather, body.cl
 .house-busy { border-color: var(--accent); }
 .house-failed { display: flex; flex-direction: column; align-items: flex-start; gap: 0.7em; }
 .empty.house-failed { align-items: center; justify-content: center; }
+.empty.wx-unplaced { flex-direction: column; gap: 0.7em; }
+.empty.wx-unplaced p { margin: 0; }
 
 /* One person's view (David, 2026-12-03): the row under the header on Calendar. One line, never wraps: with
    many people or long names each chip gives up width and its name ends in an ellipsis; the chip stays 48 px tall. */

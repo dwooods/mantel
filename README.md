@@ -867,6 +867,9 @@ One town, picked on the wall, that everything needing a location follows: the we
 lean of address search. Settings, Display, **Town** opens a sheet: type the town, **Search** (Open-Meteo's free
 geocoding, no key, asked by the Pi), pick it from up to 5, then **Save**. Nothing changes before Save; the weather
 is read again for the new town at once. Until a town is picked the Pi's `WEATHER_LAT` and `WEATHER_LON` stand in.
+With neither, the Weather screen says "Pick your town to see the weather." with a **Pick your town** button that
+opens the same sheet, instead of "Reading the weather..." forever (2026-12-14); `/api/weather` carries `placed`
+(true or false, never the point) so the page can tell the two apart.
 
 - Kept as `home: { name, lat, lon }` in the settings file, coordinates to 2 decimals (about 1 km): a town, never
   a house. `null` means the Pi's own point.
@@ -913,7 +916,10 @@ Access ID and secret (saved only after Tuya gives a token for them); and the day
   plan allows about 26,000 calls a month, so the Worker stops at 800 Tuya calls a day (UTC) and shows the lights as
   busy until the next day. Nest's Sandbox allows 5 lists a minute.
 - **Fail closed:** not set up shows nothing (no rail button); a refused refresh shows signed out and forgets the
-  Nest connection; a failed read shows that sentence and Try again, never the last values.
+  Nest connection; a failed read shows that sentence and Try again, never the last values. Tuya's own plan
+  answers get their own words instead of "Couldn't reach the lights" (2026-12-14): 28841002 (the cloud plan has
+  expired) says the free plan has ended and to renew it on the Tuya site; 28841004 (the plan's calls are used up)
+  says so. Both codes come from other projects' reports; neither has been seen on this wall.
 - **Hosts, fixed in code:** `nestservices.google.com` (the consent link), `oauth2.googleapis.com`,
   `smartdevicemanagement.googleapis.com`, `openapi.tuyaus.com` (Tuya's Western America data centre).
 - **Google's 7-day limit:** a Google app in Testing loses its sign-in every 7 days. Use a Personal-mode client
