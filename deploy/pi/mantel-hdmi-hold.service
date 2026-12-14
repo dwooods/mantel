@@ -1,0 +1,18 @@
+# Keeps the wall's monitor "plugged in" while it sleeps (deploy/pi/mantel-hdmi-hold.sh; docs/runbook.md, "The wall
+# flashes blue in sleep"). Root, because only root may write the port's status. Stopping it puts the port back to normal.
+[Unit]
+Description=Mantel HDMI hold (the monitor stays connected while the screen is off)
+
+[Service]
+# exec, not oneshot: waiting for a monitor must not hold up the boot.
+Type=exec
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/mantel-hdmi-hold hold
+ExecStop=/usr/local/sbin/mantel-hdmi-hold release
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+
+[Install]
+WantedBy=multi-user.target

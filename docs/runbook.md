@@ -364,6 +364,26 @@ If the log says `screen: asked on, still reads off` (or off, still reads on) whi
 To go back to the black page: `systemctl --user disable --now mantel-screen.service` (the page carries on without it).
 If the page stops asking for two minutes while the screen is off, the service turns the screen on by itself.
 
+### The wall flashes blue in sleep (the HDMI hold)
+Found 2026-12-14: about 8 seconds after the screen goes off, the monitor drops off HDMI and comes back within a second.
+The desktop takes it for a new screen and lights it, Mantel turns it off again, and so on every 10 seconds. The blue is
+probably the monitor's own "no signal" page. The log shows `screen: reads on (was off)` then `screen: off`, over and
+over, with `rpi-connect-wayvnc` crashing each time (`Selected output ... went away`): that crash is a result, not the
+cause. Why the monitor drops off is not known: the Pi's port, the cable and the monitor's input search are all possible.
+
+The fix keeps the port marked as connected. A small root service does it at every boot, for whichever HDMI port has the
+monitor. A deploy does not install or change it. Install or update it from the Mac, in the repo folder:
+```sh
+scp deploy/pi/mantel-hdmi-hold.sh deploy/pi/mantel-hdmi-hold.service pi:/tmp/
+ssh -t pi 'sudo install -m 755 /tmp/mantel-hdmi-hold.sh /usr/local/sbin/mantel-hdmi-hold && sudo install -m 644 /tmp/mantel-hdmi-hold.service /etc/systemd/system/ && sudo systemctl daemon-reload && sudo systemctl enable mantel-hdmi-hold.service && sudo systemctl restart mantel-hdmi-hold.service && rm /tmp/mantel-hdmi-hold.*'
+```
+- **Check:** `ssh pi 'journalctl -b -u mantel-hdmi-hold --no-pager'` shows `holding card1-HDMI-A-... as connected`. Then
+  tap Sleep: the wall stays dark for a minute, and a touch wakes it.
+- **The trade-off:** the Pi no longer notices the monitor being unplugged. After moving the cable, restart the Pi.
+- **`no monitor found on any HDMI port`:** the monitor was off or unplugged for the first minute after boot. Turn it on,
+  then `ssh -t pi 'sudo systemctl restart mantel-hdmi-hold'`.
+- **Off:** `ssh -t pi 'sudo systemctl disable --now mantel-hdmi-hold'` puts the port back to normal at once.
+
 ### The wall is white, or its page is gone (the browser watchdog)
 Found 2026-12-01: the wall page's renderer died and Chromium showed a white window for hours. The screen service
 notices that the page has stopped asking about the screen (it asks every few seconds, lit or dark) and, when a restart
