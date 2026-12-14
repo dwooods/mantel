@@ -6,7 +6,8 @@
  *   npm run demo:wall            then open http://127.0.0.1:8787/ in Chrome at 1920x1080
  *
  * What is real: the page, its rendering, timers, notes, the slideshow, themes, settings, and the screen service's
- * viewer bookkeeping (src/viewer.ts), so a music app can go "behind the wall". What is fake: the week, meals, weather,
+ * viewer bookkeeping (src/viewer.ts), so a music app can go "behind the wall", and the games and Today in history
+ * through their real classes (src/demo/games.ts). What is fake: the week, meals, weather,
  * House, texts, apps' windows (nothing opens) and the screen's power switch. It never reads the wall's config, never
  * calls Mantel's Worker, Skylight, Google, Nest, Tuya, Ring or a weather service, and keeps its files in a temporary
  * folder of its own.
@@ -41,6 +42,7 @@ import { Viewer, type ViewerProcess } from "../viewer.js";
 import type { WeatherSource } from "../weather.js";
 import type { WeekReading, WeekSource } from "../week.js";
 import * as F from "./fixtures.js";
+import { demoArcade, demoHistory, demoTrivia, demoWords } from "./games.js";
 import { writeDemoPhotos } from "./photos.js";
 
 const PUBLIC_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../public");
@@ -292,6 +294,11 @@ export async function startDemoWall(opts: DemoWallOptions): Promise<DemoWall> {
     mediaDir, host, port: opts.port, allowedHosts: [], settingsFile, measureDir: null, photoSeconds: 10, videoMaxSeconds: 60, rescanSeconds: 600, quiet: null,
     weather: null, week: null, uploadPort: null, usbRoot: null, linkSitesFile: null, appsFile, wifi: false,
   };
+  // Games and Today in history (src/demo/games.ts): the real classes, made-up data behind them.
+  const words = await demoWords(tmp, today);
+  const arcade = await demoArcade(tmp);
+  const trivia = demoTrivia(now);
+  const history = demoHistory(PUBLIC_DIR, now);
   const server = createServer(
     config, library, weather, week, settings, events, editor, meals, undefined, undefined,
     async () => ({ ok: true, results: [{ name: "Springfield, Illinois", lat: 39.8, lon: -89.65 }] }),
@@ -299,6 +306,10 @@ export async function startDemoWall(opts: DemoWallOptions): Promise<DemoWall> {
     { sites: () => [], youtube: () => apps.youtube, web: () => apps.web, youtubeAt: () => apps.youtubeAt },
     texts,
     room,
+    words,
+    { game: trivia.game, phoneQr: trivia.phoneQr },
+    arcade,
+    history,
   );
 
   // The demo's own routes go first; everything else is the real server.

@@ -13,6 +13,8 @@
 //   3b-wall-shows-phone-event   8-music-behind-calendar
 //   4-timer-from-meal (a jump cut over the minute's wait, marked by the countdown)
 //   phone stills (ONLY=phone): phone-calendar, phone-meals, phone-manage-wall-green / -amber / -red
+//   10-poll-vote-on-wall       12-trivia-with-phones      still-history-card, still-apps-games, still-polls-qr
+//   11-daily-word              13-lightkeeper
 import { spawn, execFileSync } from "node:child_process";
 import { mkdirSync, rmSync, existsSync } from "node:fs";
 import path from "node:path";
@@ -21,6 +23,8 @@ import puppeteer from "puppeteer-core";
 
 const repo = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const { startDemoWall, clockOffset } = await import(path.join(repo, "dist/demo/wall.js"));
+const { wordOfDay } = await import(path.join(repo, "dist/word-game.js"));
+const { ymd } = await import(path.join(repo, "dist/demo/fixtures.js"));
 const OUT = path.resolve(process.argv[2] || "demo-clips");
 const ONLY = process.env.ONLY ? new Set(process.env.ONLY.split(",")) : null;
 const want = (n) => !ONLY || ONLY.has(String(n));
@@ -52,6 +56,14 @@ function tapMarks() {
 async function wallPage() {
   const p = await browser.newPage();
   await p.setViewport({ width: 1920, height: 1080 });
+  // Recording only: the arcade game's module hands its game to the recorder, so the scripted player can aim at the
+  // comets (clip 13). Nothing else on the page changes.
+  await p.setRequestInterception(true);
+  p.on("request", async (req) => {
+    if (!req.url().endsWith("/sky-game.mjs")) return req.continue();
+    const body = await (await fetch(req.url())).text();
+    req.respond({ status: 200, contentType: "text/javascript; charset=utf-8", body: body.replace("export function step(g, ms) {", "export function step(g, ms) { globalThis.__skyGame = g;") });
+  });
   await p.evaluateOnNewDocument(tapMarks);
   await p.evaluateOnNewDocument(() => {
     window.__stuck = [];
@@ -236,6 +248,101 @@ let demo = await startDemoWall({ port: PORT, offsetMs: clockOffset({ DEMO_TIME: 
     await p.keyboard.press("ArrowRight"); await wait(3500);
     await finish(r, [[0.2, r.mark()]]);
     await p.mouse.click(960, 540); await wait(1500);
+  }
+  if (want(10)) { await wake(p); // 10. A poll voted on the wall: the last person votes, and the poll closes.
+    await tap(p, '#rail button[data-view="calendar"]', 1200);
+    const r = await record(p, "10-poll-vote-on-wall");
+    await wait(1500);
+    await tap(p, "[data-poll-open]", 2000);
+    await tap(p, '[data-poll-vote="0"]', 1500);
+    await tap(p, '[data-poll-name="3"]', 3500);
+    const close = await p.$('[data-poll="close"]');
+    if (close) await tap(p, close, 1500);
+    await finish(r, [[0.2, r.mark()]]);
+  }
+
+  if (want("stills")) { await wake(p); // The Apps tiles with the games, and the Polls tile's code.
+    await tap(p, '#rail button[data-view="apps"]', 1800);
+    await still(p, "still-apps-games");
+    const polls = await p.$('[data-polls-qr="open"]');
+    if (polls) { await tap(p, polls, 1800); await still(p, "still-polls-qr"); await tap(p, '[data-polls-qr="close"]', 800); }
+  }
+
+  if (want(11)) { await wake(p); // 11. Daily word: two guesses, then the word.
+    await tap(p, '#rail button[data-view="apps"]', 1200);
+    const r = await record(p, "11-daily-word");
+    await wait(1000);
+    await tap(p, '[data-apps-open="word"]', 1500);
+    await tap(p, '[data-word-player="Avery"]', 1500);
+    const today = ymd(new Date(Date.now() + clockOffset({ DEMO_TIME: "17:30" })));
+    const d = new Date(`${today}T12:00:00`);
+    const other = (n) => wordOfDay(ymd(new Date(d.getFullYear(), d.getMonth(), d.getDate() - 40 - n)));
+    for (const word of [other(1), other(2), wordOfDay(today)]) {
+      for (const c of word) await tap(p, `[data-word-key="${c}"]`, 160);
+      await tap(p, '[data-word-key="check"]', 2200);
+    }
+    await wait(2500);
+    await finish(r, [[0.2, r.mark()]]);
+    const back = await p.$("#phead [data-apps-back]");
+    if (back) await tap(p, back, 800);
+  }
+
+  if (want(12)) { await wake(p); // 12. Trivia: phones join, two questions play out with scores (the phones are the demo's).
+    await tap(p, '#rail button[data-view="apps"]', 1200);
+    const r = await record(p, "12-trivia-with-phones");
+    await wait(1000);
+    await tap(p, '[data-apps-open="trivia"]', 1500);
+    await tap(p, '[data-trivia-cat="mix"]', 600);
+    await tap(p, '[data-trivia-count="10"]', 600);
+    await tap(p, '[data-trivia-act="new"]', 7500);
+    await tap(p, '[data-trivia-act="start"]', 500);
+    // Two questions and their reveals; a key now and then keeps the screen from dozing.
+    for (let i = 0; i < 34; i++) { await wait(1000); if (i % 15 === 14) await p.keyboard.press("Shift"); }
+    await finish(r, [[0.2, r.mark()]]);
+    await p.keyboard.press("Shift"); await wait(1500); // on a slow machine the screen may have dozed by now
+    await tap(p, '[data-trivia-act="end"]', 600);
+    const yes = await p.$('[data-trivia-act="end-yes"]');
+    if (yes) await tap(p, yes, 800);
+    const back = await p.$("#phead [data-apps-back]");
+    if (back) await tap(p, back, 800);
+  }
+
+  if (want(13)) { await wake(p); // 13. Lightkeeper: a player taps shields over the falling comets.
+    await tap(p, '#rail button[data-view="apps"]', 1200);
+    const r = await record(p, "13-lightkeeper");
+    await wait(1000);
+    await tap(p, '[data-apps-open="sky"]', 1500);
+    await tap(p, '[data-sky-player="Avery"]', 1000);
+    await tap(p, '[data-sky-act="play"]', 1500);
+    const box = await (await p.$("#pview canvas")).boundingBox();
+    const aimed = new Set();
+    const until = Date.now() + 28_000;
+    while (Date.now() < until) {
+      // The lowest comet not yet aimed at, met a little below where it is now (a shield takes a moment to grow).
+      const c = await p.evaluate(() => {
+        const g = globalThis.__skyGame;
+        if (!g || g.phase !== "play") return null;
+        const list = g.comets.filter((x) => !x.dead && x.y > 60).sort((a, b) => b.y - a.y);
+        const x = list[0];
+        return x ? { key: `${Math.round(x.tx)}:${Math.round(x.vx * 10)}`, x: x.x + x.vx * 0.35, y: x.y + x.vy * 0.35, h: g.h, W: 1600 } : null;
+      });
+      if (c && !aimed.has(c.key) && c.y < c.h * 0.8) {
+        aimed.add(c.key);
+        await p.mouse.move(box.x + (c.x / c.W) * box.width, box.y + (c.y / c.h) * box.height);
+        await p.mouse.down(); await wait(60); await p.mouse.up();
+        await wait(250);
+      } else await wait(120);
+    }
+    await finish(r, [[0.2, r.mark()]]);
+    await p.keyboard.press("Escape"); await wait(600);
+  }
+
+  if (want("stills")) { await wake(p); // Today in history on the screensaver (the card at the top right), after a minute alone.
+    await tap(p, '#rail button[data-view="calendar"]', 1200);
+    for (let i = 0; i < 120 && !(await p.evaluate(() => { const h = document.getElementById("history"); return !!h && h.getClientRects().length > 0 && !h.hidden && h.textContent.trim() !== ""; })); i++) await wait(1000);
+    await wait(2500);
+    await still(p, "still-history-card");
+    await p.keyboard.press("Shift"); await wait(1500);
   }
   await p.close();
 
