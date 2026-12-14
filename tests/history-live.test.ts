@@ -24,6 +24,13 @@ describe("the family filter", () => {
       "The ship sank in the North Atlantic.",
       // Seen live 2026-12-14: a politics line that got past the first word list.
       "Arab–Israeli conflict: Israel's Knesset ratified the Golan Heights Law, extending Israeli law to the area.",
+      // Seen in the full list for Dec 15 (2026-12-14).
+      "The Second Optional Protocol, aiming at the abolition of capital punishment, was adopted by the UN.",
+      "The American Psychiatric Association votes 13–0 to remove homosexuality from its list of disorders.",
+      "Anarchist insurrection suppressed in Zaragoza, Spain.",
+      "The town council votes to rename the old harbour.",
+      "The last reactor at the Chernobyl plant was shut down.",
+      "The F-22 Raptor fighter jet entered service with the US Air Force.",
     ]) expect(familySafe(t), t).toBe(false);
   });
 
@@ -91,6 +98,14 @@ describe("reading the sources", () => {
       "https://api.wikimedia.org/feed/v1/wikipedia/en/onthisday/all/03/07",
       "https://today.zenquotes.io/api/3/7",
     ]);
+  });
+
+  it("shows only the editors' selected lines when at least three survive (fails if the full list were mixed in again)", () => {
+    const lines = fromWikipedia({
+      selected: [1901, 1911, 1969].map((year) => ({ year, text: `A selected first from the year ${year}.` })),
+      events: [{ year: 1850, text: "A full-list line that should not show today." }],
+    });
+    expect(lines.map((l) => l.y)).toEqual([1901, 1911, 1969]);
   });
 
   it("keeps one line per year, so one event told twice shows once (fails if both 1972 lines showed, as seen live 2026-12-14)", () => {

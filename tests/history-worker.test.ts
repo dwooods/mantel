@@ -130,10 +130,18 @@ describe("GET /app/history", () => {
 
   it("answers a kept day younger than a week without pulling, even when no pull was tried lately (fails if the store were ignored)", async () => {
     boot();
-    await op("room:historyPut", ["04-04", { lines: [{ y: 1968, t: "A kept line from this week's pull." }], source: "wikipedia", at: Date.now() - 6 * 24 * 3600 * 1000 }, 0]);
+    await op("room:historyPut", ["04-04", { lines: [{ y: 1968, t: "A kept line from this week's pull." }], source: "wikipedia", at: Date.now() - 6 * 24 * 3600 * 1000, v: 2 }, 0]);
     const r = await read("04-04");
     expect(r.body).toMatchObject({ stale: false, lines: [{ y: 1968, t: "A kept line from this week's pull." }] });
     expect(src.seen.length).toBe(0);
+  }, 60_000);
+
+  it("pulls again a day kept under an older filter, even when it is young (fails if a filter change waited a week to reach the wall)", async () => {
+    boot();
+    await op("room:historyPut", ["05-05", { lines: [{ y: 1968, t: "A line kept by the first filter." }], source: "wikipedia", at: Date.now() - 60_000 }, 0]);
+    const r = await read("05-05");
+    expect(src.seen.length).toBe(1);
+    expect(r.body.lines[0].y).toBe(1911);
   }, 60_000);
 
   it("refuses a reader with no Access token and a malformed day (fails if anyone on the internet could make the Worker pull)", async () => {
