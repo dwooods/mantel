@@ -294,7 +294,7 @@ describe("Apps > Polls (David, 2026-12-13)", () => {
   it("the tile shows only while Family polls is on, before Timer", () => {
     expect(names(R.renderAppsHome({ youtube: [], web: [] }) as string)).not.toContain("Polls");
     const on = R.renderAppsHome({ youtube: [], web: [] }, null, null, true) as string;
-    expect(names(on)).toEqual(["Daily word", "Trivia", "Polls", "Timer"]);
+    expect(names(on)).toEqual(["Daily word", "Trivia", "Sky shield", "Polls", "Timer"]);
     expect(on).toContain('data-polls-qr="open"');
   });
   it("the sheet: Close, the code only when it is the Pi's own shape, and where voting happens", () => {

@@ -7,6 +7,7 @@
  */
 import * as R from "/panel-render.mjs";
 import { startMeasuring } from "/measure.mjs";
+import * as Sky from "/sky-game.mjs";
 
 const $ = (id) => document.getElementById(id);
 const panel = $("panel");
@@ -60,6 +61,10 @@ const state = {
   // screen's picks, a button in flight, a note for a refused button, the End Game question, and whether Play Again
   // brought the setup back over a finished game.
   trivia: { read: null, qr: null, cat: "mix", count: 10, busy: false, note: null, confirmEnd: false, setup: false },
+  // Sky shield (the games thread, David 2026-12-14): which card is up ("pick" before a game, "play", "over"), who is
+  // playing, the best scores, whether the game is paused, the last game's result, and a note. The game itself is
+  // `sky.game` (public/sky-game.mjs), outside the state, as it changes every frame.
+  sky: { phase: "pick", player: null, board: null, paused: false, result: null, note: null },
   appsPage: 0,
   appsPer: 16,
   persistent: false,
@@ -1412,6 +1417,208 @@ async function checkWord() {
   if (state.view === "apps" && state.appsOpen === "word") draw();
 }
 
+// ---- Sky shield (the games thread, David 2026-12-14) ----
+// The rules and the drawing are public/sky-game.mjs; the page keeps one canvas while the game is open, runs it at
+// about 30 frames a second only while it is being played and seen, and stops drawing whenever the game is hidden,
+// the wall is asleep or on photos, or a ring, a timer's alarm, the Timers sheet or the viewer is on top. A game
+// stopped that way stays paused until a tap. High scores are kept by the Pi server (src/arcade-scores.ts).
+const SKY_FRAME_MS = 33;
+const sky = { game: null, preview: null, canvas: null, ctx: null, backdrop: null, size: "", h: 900, timer: 0, raf: 0, last: 0, card: null };
+
+function skyPick() {
+  return { phase: "pick", player: null, board: state.sky.board, paused: false, result: null, note: null };
+}
+
+function openSky() {
+  stopSky();
+  sky.game = null;
+  state.appsOpen = "sky";
+  state.sky = skyPick();
+  draw();
+  void loadSkyBoard();
+}
+
+/** Leaving ends the game (an unfinished game keeps no score) and forgets who was playing. */
+function leaveSky() {
+  stopSky();
+  sky.game = null;
+  sky.canvas = null;
+  state.sky = skyPick();
+}
+
+async function loadSkyBoard() {
+  let r = null;
+  try {
+    r = await getJson("/api/arcade?game=sky");
+  } catch {
+    r = null;
+  }
+  if (r && r.ok && Array.isArray(r.board)) state.sky.board = r.board;
+  if (state.view === "apps" && state.appsOpen === "sky") drawSky();
+}
+
+/** The game is on screen and nothing covers it. */
+function skyShowing() {
+  return state.view === "apps" && state.appsOpen === "sky" && state.mode === "panel" && !document.hidden && !state.ding && !state.timers.done.length && !state.timerSheet && !viewerUp();
+}
+
+/** Puts the canvas in the view once, and after that only the card over it changes. */
+function drawSky() {
+  let root = view.querySelector(".sky");
+  if (!root || !sky.canvas || !root.contains(sky.canvas)) {
+    view.innerHTML = R.renderSkyShell();
+    root = view.querySelector(".sky");
+    sky.canvas = root.querySelector("canvas");
+    sky.ctx = sky.canvas.getContext("2d");
+    sky.size = "";
+    sky.card = null;
+    sky.canvas.addEventListener("pointerdown", onSkyPointer);
+  }
+  fitSky();
+  skyCard();
+  paintSky();
+  runSky();
+}
+
+function skyCard() {
+  const root = view.querySelector(".sky");
+  if (!root) return;
+  const html = R.renderSkyCard(R.personChoices(state.reading.data), state.sky);
+  if (html === sky.card) return;
+  root.querySelector(".sky-card-layer").innerHTML = html;
+  sky.card = html;
+}
+
+/** Sizes the canvas to its box (device pixels) and paints the still backdrop again when that changes. */
+function fitSky() {
+  const r = sky.canvas.getBoundingClientRect();
+  if (r.width < 10 || r.height < 10) return;
+  const dpr = window.devicePixelRatio || 1;
+  const key = `${Math.round(r.width)}x${Math.round(r.height)}@${dpr}`;
+  if (key === sky.size) return;
+  sky.size = key;
+  sky.canvas.width = Math.round(r.width * dpr);
+  sky.canvas.height = Math.round(r.height * dpr);
+  sky.h = (Sky.W * r.height) / r.width;
+  sky.preview = Sky.newGame(sky.h, 1);
+  const h = sky.game ? sky.game.h : sky.preview.h;
+  const b = document.createElement("canvas");
+  b.width = sky.canvas.width;
+  b.height = sky.canvas.height;
+  const bctx = b.getContext("2d");
+  bctx.setTransform(b.width / Sky.W, 0, 0, b.height / h, 0, 0);
+  Sky.paintBackdrop(bctx, h);
+  sky.backdrop = b;
+}
+
+function paintSky() {
+  if (!sky.canvas || !sky.ctx) return;
+  const g = sky.game || sky.preview;
+  if (!g) return;
+  sky.ctx.setTransform(sky.canvas.width / Sky.W, 0, 0, sky.canvas.height / g.h, 0, 0);
+  Sky.drawSky(sky.ctx, g, sky.backdrop);
+  // What a check can read without the canvas's pixels.
+  const root = sky.canvas.parentElement;
+  if (root && sky.game) {
+    const d = root.dataset;
+    const put = (k, v) => { if (d[k] !== String(v)) d[k] = String(v); };
+    put("score", g.score); put("wave", g.wave); put("light", Math.floor(g.light)); put("shields", g.shields.length); put("houses", Sky.housesUp(g)); put("phase", g.phase);
+  }
+}
+
+function runSky() {
+  if (sky.timer || sky.raf || !sky.game || state.sky.phase !== "play" || state.sky.paused) return;
+  if (!skyShowing()) { pauseSky(); return; }
+  sky.last = performance.now();
+  sky.timer = setTimeout(nextSkyFrame, SKY_FRAME_MS);
+}
+function nextSkyFrame() {
+  sky.timer = 0;
+  sky.raf = requestAnimationFrame(skyFrame);
+}
+function stopSky() {
+  clearTimeout(sky.timer);
+  cancelAnimationFrame(sky.raf);
+  sky.timer = 0;
+  sky.raf = 0;
+}
+function pauseSky() {
+  stopSky();
+  if (!sky.game || state.sky.phase !== "play") return;
+  sky.game.paused = true;
+  state.sky.paused = true;
+  if (skyShowing()) skyCard();
+}
+
+function skyFrame(now) {
+  sky.raf = 0;
+  if (!sky.game || state.sky.phase !== "play" || state.sky.paused) return;
+  if (!skyShowing()) { pauseSky(); return; }
+  const t = typeof now === "number" ? now : performance.now();
+  Sky.step(sky.game, t - sky.last);
+  sky.last = t;
+  paintSky();
+  if (sky.game.phase === "over") { void skyOver(); return; }
+  sky.timer = setTimeout(nextSkyFrame, SKY_FRAME_MS);
+}
+
+function onSkyPointer(e) {
+  if (!e.isPrimary && e.pointerType === "mouse") return;
+  e.preventDefault();
+  if (!sky.game || state.sky.phase !== "play") return;
+  const r = sky.canvas.getBoundingClientRect();
+  const x = ((e.clientX - r.left) / r.width) * Sky.W;
+  const y = ((e.clientY - r.top) / r.height) * sky.game.h;
+  if (Sky.tap(sky.game, x, y) === "resumed") { resumeSky(); return; }
+  if (!sky.timer && !sky.raf) paintSky();
+}
+
+function resumeSky() {
+  if (!sky.game || state.sky.phase !== "play") return;
+  sky.game.paused = false;
+  state.sky.paused = false;
+  skyCard();
+  runSky();
+}
+
+function startSky() {
+  if (!state.sky.player) return;
+  stopSky();
+  if (!sky.canvas) { drawSky(); }
+  sky.game = Sky.newGame(sky.h);
+  // The backdrop was painted for the preview's height; the new game has the same.
+  state.sky = { ...state.sky, phase: "play", paused: false, result: null, note: null };
+  drawSky();
+}
+
+async function skyOver() {
+  const g = sky.game;
+  stopSky();
+  const player = state.sky.player;
+  state.sky = { ...state.sky, phase: "over", paused: false, result: { score: g.score, wave: g.wave, newBest: false, kept: false }, note: null };
+  skyCard();
+  const r = await postJson("/api/arcade/score", { game: "sky", player, score: g.score, wave: g.wave });
+  if (state.appsOpen !== "sky" || state.sky.phase !== "over" || state.sky.player !== player) return;
+  if (r && Array.isArray(r.board)) state.sky.board = r.board;
+  if (r && r.ok) state.sky.result = { ...state.sky.result, newBest: !!r.newBest, kept: !!r.kept };
+  else state.sky.note = "That score couldn't be saved.";
+  if (state.view === "apps" && state.appsOpen === "sky") skyCard();
+}
+
+function onSky(d) {
+  if (d.skyPlayer !== undefined) {
+    if (typeof d.skyPlayer === "string" && d.skyPlayer && state.sky.phase === "pick") { state.sky.player = d.skyPlayer; skyCard(); }
+    return;
+  }
+  const act = d.skyAct;
+  if (act === "play" || act === "again") startSky();
+  else if (act === "who") { stopSky(); sky.game = null; state.sky = { ...skyPick(), board: state.sky.board }; drawSky(); }
+  else if (act === "resume") resumeSky();
+}
+// The card says Paused once whatever covered the game has gone.
+setInterval(() => { if (state.appsOpen === "sky" && state.view === "apps" && skyShowing()) skyCard(); }, 1000);
+document.addEventListener("visibilitychange", () => { if (document.hidden) pauseSky(); });
+
 // ---- Family trivia (the games thread) ----
 // The Worker's family room runs the game (src/trivia.ts on the Pi passes it on). The screen reads it about once a
 // second while it is open and showing, and not at all otherwise: hidden, asleep, the screensaver, another screen, or
@@ -2100,7 +2307,7 @@ function draw() {
   if (picks) state.appsPage = Math.min(Math.max(state.appsPage, 0), appsPages - 1);
   // The Meals screen moves through weeks with the same bar (David, 2026-11-24).
   // Week or Month, left of the bar, on the calendar only (David, 2026-11-27).
-  const wordOpen = state.view === "apps" && (state.appsOpen === "word" || state.appsOpen === "trivia");
+  const wordOpen = state.view === "apps" && (state.appsOpen === "word" || state.appsOpen === "trivia" || state.appsOpen === "sky");
   $("pviews").innerHTML = state.view === "calendar" ? R.viewSwitch(calView()) : "";
   $("pweek").innerHTML = monthShown() ? R.monthBar(b.today, b.weekStart, state.monthOffset)
     : state.view === "calendar" || state.view === "meals" ? R.weekBar(b.today, b.weekStart, state.weekOffset, state.weekPick)
@@ -2152,6 +2359,7 @@ function draw() {
   }
   else if (state.view === "photos") { view.innerHTML = photosHtml(ph || photosState()); clearTheme(); }
   else if (state.view === "apps" && state.appsOpen === "word") { view.innerHTML = R.renderWord(R.personChoices(state.reading.data), state.word); clearTheme(); }
+  else if (state.view === "apps" && state.appsOpen === "sky") { drawSky(); clearTheme(); }
   else if (state.view === "apps" && state.appsOpen === "trivia") { view.innerHTML = R.renderTrivia(state.trivia, Date.now()); clearTheme(); }
   else if (state.view === "apps" && picks) { view.innerHTML = R.renderApps(picks, { page: state.appsPage, perPage: state.appsPer }); fitApps(); clearTheme(); }
   else if (state.view === "apps") { view.innerHTML = R.renderAppsHome(state.apps, state.viewer && state.viewer.hidden ? state.viewer.app : null, R.railTimerShown(state.timers) ? R.railTimerLabel(state.timers, Date.now()) : null, !!(state.settings && state.settings.polls)); clearTheme(); }
@@ -2215,7 +2423,7 @@ function tick() {
   // then the wall goes back as usual.
   const idleLimitMs = viewerUp() || state.ding || state.timers.done.length ? Infinity
     : state.view === "apps" && state.appsOpen === "trivia" && triviaLive() ? Math.max(state.settings.idleSeconds * 1000, TRIVIA_IDLE_MS)
-    : state.view === "apps" && (state.appsOpen === "word" || state.appsOpen === "trivia") ? Math.max(state.settings.idleSeconds * 1000, WORD_IDLE_MS)
+    : state.view === "apps" && (state.appsOpen === "word" || state.appsOpen === "trivia" || state.appsOpen === "sky") ? Math.max(state.settings.idleSeconds * 1000, WORD_IDLE_MS)
     : state.settings.idleSeconds * 1000;
   const next = R.nextMode({
     mode: state.mode, manualShow: state.manualShow, manualSleep: state.manualSleep, inWindow, wasInWindow: state.wasInWindow, idleMs, idleLimitMs,
@@ -2230,6 +2438,7 @@ function tick() {
     state.pollsQr = null;
     leaveWord();
     leaveTrivia();
+    leaveSky();
     state.timerSheet = null;
     state.gridDelete = null;
     state.person = null;
@@ -2422,7 +2631,7 @@ panel.addEventListener("click", (event) => {
   if (d.wifiOpen !== undefined) { openWifi(); return; }
   if (d.photosAddOpen !== undefined) { openPhotosAdd(); return; }
   if (state.view === "house" && Object.keys(d).some((k) => /^house[A-Z]/.test(k))) { onHouse(d); return; }
-  if (d.view) { if (!R.sectionShown(state.settings, d.view)) return; if (d.view !== state.view) state.settingsTab = "display"; state.view = d.view; state.photoPage = 0; state.weekOffset = 0; state.monthOffset = 0; state.calKeep = null; state.weekPick = null; state.wxDay = null; draw(); if (d.view === "photos") void refreshUploads(); if (d.view === "house") startHouse(); else stopHouse(); if (d.view === "apps") { state.appsPage = 0; state.appsOpen = null; void loadApps(); } return; }
+  if (d.view) { if (!R.sectionShown(state.settings, d.view)) return; if (state.appsOpen === "sky") leaveSky(); if (d.view !== state.view) state.settingsTab = "display"; state.view = d.view; state.photoPage = 0; state.weekOffset = 0; state.monthOffset = 0; state.calKeep = null; state.weekPick = null; state.wxDay = null; draw(); if (d.view === "photos") void refreshUploads(); if (d.view === "house") startHouse(); else stopHouse(); if (d.view === "apps") { state.appsPage = 0; state.appsOpen = null; void loadApps(); } return; }
   if (d.wxDay) { if (state.view === "weather") { state.wxDay = d.wxDay; draw(); } return; }
   // One person's calendar, or everyone's. Tapping the chosen person again keeps them (David, 2026-12-04: a double tap
   // went back to Everyone); Everyone, or leaving the wall alone, goes back.
@@ -2459,8 +2668,9 @@ panel.addEventListener("click", (event) => {
   if (d.appsPage !== undefined) { goAppsPage(Number(d.appsPage) === -1 ? -1 : 1); return; }
   if (d.youtube !== undefined) { openPick(Number(d.youtube), d.youtube); return; }
   if (d.pollsQr === "open") { void openPollsQr(); return; }
-  if (d.appsOpen !== undefined) { if (d.appsOpen === "youtube") { state.appsOpen = "youtube"; state.appsPage = 0; draw(); } else if (d.appsOpen === "word") openWord(); else if (d.appsOpen === "trivia") openTrivia(); return; }
-  if (d.appsBack !== undefined) { leaveWord(); leaveTrivia(); state.appsOpen = null; draw(); return; }
+  if (d.appsOpen !== undefined) { if (d.appsOpen === "youtube") { state.appsOpen = "youtube"; state.appsPage = 0; draw(); } else if (d.appsOpen === "word") openWord(); else if (d.appsOpen === "trivia") openTrivia(); else if (d.appsOpen === "sky") openSky(); return; }
+  if (d.appsBack !== undefined) { leaveWord(); leaveTrivia(); leaveSky(); state.appsOpen = null; draw(); return; }
+  if (d.skyAct !== undefined || d.skyPlayer !== undefined) { onSky(d); return; }
   if (d.triviaAct !== undefined) { void triviaAct(d.triviaAct); return; }
   if (d.triviaCat !== undefined) { if (R.TRIVIA_CATS.some(([k]) => k === d.triviaCat)) { state.trivia.cat = d.triviaCat; draw(); } return; }
   if (d.triviaCount !== undefined) { const n = Number(d.triviaCount); if (n === 10 || n === 20) { state.trivia.count = n; draw(); } return; }
@@ -3169,7 +3379,7 @@ document.addEventListener("keydown", (e) => {
   }
   // On Apps they turn the page too.
   if (!viewerUp() && state.mode === "panel" && state.view === "apps" && state.appsOpen && !e.ctrlKey && !e.metaKey && !e.altKey) {
-    if (e.key === "Escape") { e.preventDefault(); leaveWord(); leaveTrivia(); state.appsOpen = null; draw(); return; }
+    if (e.key === "Escape") { e.preventDefault(); leaveWord(); leaveTrivia(); leaveSky(); state.appsOpen = null; draw(); return; }
     // Daily word takes a real keyboard too (letters, Backspace, Enter), as its own pad does.
     if (state.appsOpen === "word") {
       if (/^[a-zA-Z]$/.test(e.key)) { e.preventDefault(); wordKey(e.key.toLowerCase()); return; }
