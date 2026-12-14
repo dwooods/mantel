@@ -210,9 +210,9 @@ describe("Timer is an Apps tile; the rail shows only a running countdown (David,
   });
   it("Apps always has the Timer tile, last, even while the list is read or with no apps file", () => {
     // Daily word and Trivia (2026-12-13) are the wall's other own apps, just before Timer.
-    expect(names(R.renderAppsHome(null))).toEqual(["Daily word", "Trivia", "Lightkeeper", "Timer"]);
-    expect(names(R.renderAppsHome({ youtube: [], web: [] }))).toEqual(["Daily word", "Trivia", "Lightkeeper", "Timer"]);
-    expect(names(R.renderAppsHome({ youtube: [], web: [{ title: "Plex", icon: "plex" }] }))).toEqual(["Plex", "Daily word", "Trivia", "Lightkeeper", "Timer"]);
+    expect(names(R.renderAppsHome(null))).toEqual(["Daily word", "Trivia", "Lightkeeper", "Hop home", "Timer"]);
+    expect(names(R.renderAppsHome({ youtube: [], web: [] }))).toEqual(["Daily word", "Trivia", "Lightkeeper", "Hop home", "Timer"]);
+    expect(names(R.renderAppsHome({ youtube: [], web: [{ title: "Plex", icon: "plex" }] }))).toEqual(["Plex", "Daily word", "Trivia", "Lightkeeper", "Hop home", "Timer"]);
     expect(R.renderAppsHome({ youtube: [], web: [] })).toContain('data-timers="open"');
   });
   it("the tile carries the countdown while one runs, and nothing extra otherwise", () => {
@@ -223,10 +223,10 @@ describe("Timer is an Apps tile; the rail shows only a running countdown (David,
     expect(running).toContain('<span class="app-playing-tag timer-tag">4:00</span>');
     expect(running).toContain('aria-label="Timer, 4:00 left"');
   });
-  it("the Timer, Daily word, Trivia and Lightkeeper tiles count toward the grid's size, so a fifth tile moves to rows of four", () => {
-    const one = { youtube: [], web: [{ title: "A" }] };
-    expect(R.renderAppsHome(one)).toContain("apps-some");
-    expect(R.renderAppsHome({ youtube: [], web: [] })).toContain("apps-few");
+  it("the Timer and the games' tiles count toward the grid's size: those five alone are rows of four, a ninth tile makes rows of five", () => {
+    expect(R.renderAppsHome({ youtube: [], web: [] })).toContain("apps-some");
+    expect(R.renderAppsHome({ youtube: [], web: [{ title: "A" }, { title: "B" }, { title: "C" }] })).toContain("apps-some");
+    expect(R.renderAppsHome({ youtube: [], web: [{ title: "A" }, { title: "B" }, { title: "C" }, { title: "D" }] })).toContain("apps-many");
   });
 });
 
