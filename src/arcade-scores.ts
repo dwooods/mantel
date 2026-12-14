@@ -1,5 +1,5 @@
 /**
- * High scores for the wall's arcade games (Sky shield first; David 2026-12-14). Each person's best score and the
+ * High scores for the wall's arcade games (Lightkeeper first; David 2026-12-14). Each person's best score and the
  * wave it reached, and how many games they have played, per game.
  *
  * Rules kept here:

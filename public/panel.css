@@ -1038,7 +1038,7 @@ body.clean-show #clock, body.clean-show #date, body.clean-show #weather, body.cl
 .tv-winner { margin: 0; font-size: clamp(2em, 9cqh, 4em); font-weight: 700; color: var(--accent); }
 /* The bottom-right holiday scene always shows (ux-standards section 2): the scores card ends above it. */
 #panel[data-theme] .tv-side { margin-bottom: 4.4em; }
-/* Sky shield (the games thread, David 2026-12-14): Mantel's own arcade game. One canvas fills the view; the cards
+/* Lightkeeper (the games thread, David 2026-12-14): Mantel's own arcade game. One canvas fills the view; the cards
    (who is playing, Paused, the result) sit over it in the middle. */
 .app-icon-sky { background: #1d2a55; color: #fff; }
 .app-icon-sky svg { width: 76%; height: 76%; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }

@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-// Sky shield on the real page (the games thread, David 2026-12-14). Runs the real server (dist/server.js) with a
+// Lightkeeper on the real page (the games thread, David 2026-12-14). Runs the real server (dist/server.js) with a
 // temporary settings file (so its arcade-scores.json is temporary too) and the real page in Chrome at 1920x1080, at
 // Small, Medium and Large, with /api/week faked (two made-up people), and REAL touch input (a touch screen context):
-//   - Apps has a Sky shield tile before Timer; it opens one step in, with the filled Close at the top right;
+//   - Apps has a Lightkeeper tile before Timer; it opens one step in, with the filled Close at the top right;
 //   - the card asks who is playing: the people and Guest, names escaped, Play off until a name is picked, every
 //     chip and button at least 48 px, the card inside the view; the canvas fills the view at device pixels;
 //   - a touch on the sky opens a shield and spends one light, which fills back up (the game is running); a touch
@@ -119,10 +119,10 @@ for (const size of ["small", "medium", "large"]) {
   const { p, ctx } = await open();
   await touch(p, '#rail [data-view="apps"]');
   const order = await p.evaluate(() => [...document.querySelectorAll("#pview .app-name")].map((n) => n.textContent));
-  check(order.filter((n) => n !== "Polls").slice(-2).join(",") === "Sky shield,Timer", `${size}: Apps has Sky shield before (Polls and) Timer (${order.join(", ")})`);
+  check(order.filter((n) => n !== "Polls").slice(-2).join(",") === "Lightkeeper,Timer", `${size}: Apps has Lightkeeper before (Polls and) Timer (${order.join(", ")})`);
   await touch(p, '[data-apps-open="sky"]');
   let s = await look(p);
-  check(s.open, `${size}: Sky shield opens one step in`);
+  check(s.open, `${size}: Lightkeeper opens one step in`);
   check(!!s.close && s.close.text === "Close" && s.close.filled && s.close.right > 1800 && s.close.h >= 48, `${size}: Close is filled, at the top right like the other apps, at least 48 px`);
   check(s.canvasFills && s.canvasPixels, `${size}: the canvas fills the view at device pixels (${JSON.stringify(s.canvasBox)})`);
   check(/Who's playing/.test(s.card) && s.playOff, `${size}: the card asks who is playing, and Play is off until a name is picked`);
