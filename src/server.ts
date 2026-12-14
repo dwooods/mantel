@@ -22,6 +22,7 @@ import { dismissedFileFor, WallTexts } from "./texts.js";
 import { roomDismissedFileFor, WallRoom } from "./room.js";
 import { WallTrivia } from "./trivia.js";
 import { WordGame, wordFileFor } from "./word-game.js";
+import { ArcadeScores, arcadeFileFor } from "./arcade-scores.js";
 import { cleanBatch, MeasureStore } from "./measure.js";
 import { WorkerEventWriter, type EventWriter } from "./events.js";
 import { SettingsStore, readsPaused } from "./settings.js";
@@ -40,6 +41,7 @@ const STATIC: Record<string, { file: string; mime: string }> = {
   "/panel.mjs": { file: "panel.mjs", mime: "text/javascript; charset=utf-8" },
   "/panel-render.mjs": { file: "panel-render.mjs", mime: "text/javascript; charset=utf-8" },
   "/measure.mjs": { file: "measure.mjs", mime: "text/javascript; charset=utf-8" },
+  "/sky-game.mjs": { file: "sky-game.mjs", mime: "text/javascript; charset=utf-8" },
   // The viewer's video page (David, 2026-12-02): holds YouTube's player in a frame (src/link-sites.ts viewerUrl).
   "/player.html": { file: "player.html", mime: "text/html; charset=utf-8" },
   // The one bundled font (Atkinson Hyperlegible, SIL OFL 1.1), so the Pi shows the designed face.
@@ -204,6 +206,7 @@ export function createServer(
   room?: Pick<WallRoom, "current" | "dismiss" | "poll" | "fresh" | "vote" | "restore" | "phoneUrl">,
   words?: Pick<WordGame, "view" | "guess" | "board">,
   trivia?: { game: Pick<WallTrivia, "current" | "act">; phoneQr: string | null },
+  arcade?: Pick<ArcadeScores, "board" | "record">,
 ): http.Server {
   // The phone's Polls page, as a code on the poll's sheet: the Worker's own host (personal config, never in the repo).
   const allowed = new Set([...LOOPBACK, ...config.allowedHosts]);
@@ -568,6 +571,39 @@ export function createServer(
       }
       const r = await words.guess(parsed.player, parsed.word);
       return json(200, { ...r, board: words.board() });
+    }
+
+    // The arcade games' high scores (src/arcade-scores.ts; Sky shield, David 2026-12-14): the page reads a game's board
+    // and sends a finished game's score. Guest plays but is never kept.
+    if (url.pathname === "/api/arcade" || url.pathname === "/api/arcade/score") {
+      const json = (status: number, body: unknown) => send(res, status, JSON.stringify(body), "application/json");
+      if (!arcade) {
+        req.resume();
+        return json(200, { ok: false, reason: "not_configured", board: [] });
+      }
+      if (url.pathname === "/api/arcade") {
+        if (req.method !== "GET") return send(res, 405, "Method not allowed");
+        return json(200, { ok: true, board: arcade.board(url.searchParams.get("game")) });
+      }
+      if (req.method !== "POST") {
+        req.resume();
+        return send(res, 405, "Method not allowed");
+      }
+      if (!sameOrigin(req) || !/^application\/json\b/i.test(req.headers["content-type"] ?? "")) {
+        req.resume();
+        return json(403, { ok: false, reason: "forbidden" });
+      }
+      const body = await readBody(req, 512);
+      if (body === null) return json(413, { ok: false, reason: "too_large" });
+      let parsed: Record<string, unknown> = {};
+      try {
+        const v: unknown = JSON.parse(body);
+        if (v && typeof v === "object") parsed = v as Record<string, unknown>;
+      } catch {
+        return json(400, { ok: false, reason: "invalid" });
+      }
+      const r = await arcade.record(parsed.game, parsed.player, parsed.score, parsed.wave);
+      return json(200, { ...r, board: arcade.board(parsed.game) });
     }
 
     if (url.pathname === "/api/control" || url.pathname === "/api/control/thermostat" || url.pathname === "/api/control/switch") {
@@ -967,6 +1003,8 @@ async function main() {
   room?.start(30_000);
   const words = new WordGame(wordFileFor(config.settingsFile));
   await words.load();
+  const arcade = new ArcadeScores(arcadeFileFor(config.settingsFile));
+  await arcade.load();
   // The phone's trivia page as a code on the lobby screen: the Worker's own host (personal config, never in the repo).
   const trivia = worker ? { game: new WallTrivia(worker), phoneQr: (() => {
         try {
@@ -975,7 +1013,7 @@ async function main() {
           return null;
         }
       })() } : undefined;
-  const server = createServer(config, library, weather, week, settings, events, editor, meals, measure, ownPlaces, undefined, undefined, undefined, usb, wifi, homeControl, links, texts, room, words, trivia);
+  const server = createServer(config, library, weather, week, settings, events, editor, meals, measure, ownPlaces, undefined, undefined, undefined, usb, wifi, homeControl, links, texts, room, words, trivia, arcade);
   setInterval(() => library.refresh().catch(() => undefined), config.rescanSeconds * 1000).unref();
   if (config.uploadPort) {
     const uploads = createUploadServer({

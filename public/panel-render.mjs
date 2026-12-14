@@ -1893,7 +1893,7 @@ export function renderAppsHome(apps, playing = null, timerLeft = null, polls = f
   });
   // The picks tile goes where the Pi's file places it among the others (first when it says nothing).
   const at = Number.isInteger(apps && apps.youtubeAt) ? Math.min(Math.max(apps.youtubeAt, 0), tiles.length) : 0;
-  const all = [...tiles.slice(0, at), yt, ...tiles.slice(at), wordTile(), triviaTile(), polls ? pollsTile() : "", timer].filter(Boolean);
+  const all = [...tiles.slice(0, at), yt, ...tiles.slice(at), wordTile(), triviaTile(), skyTile(), polls ? pollsTile() : "", timer].filter(Boolean);
   // Big tiles centred on the screen (David, 2026-12-03: "we have a lot of space"): one row up to 4 apps, then
   // smaller tiles in rows of 4 (5 to 8) or 5 (9 or more), so added apps never push a tile off the screen.
   const fit = all.length <= 4 ? "few" : all.length <= 8 ? "some" : "many";
@@ -2117,6 +2117,63 @@ export function renderTrivia(t, now) {
 /** The stopwatch drawn as the rail's Timer was, on the accent: Mantel's own app, so no service's mark. */
 const TIMER_ICON = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21a8 8 0 1 0 0-16 8 8 0 0 0 0 16ZM9.500 2.500h5M12 2.500V5M12 13V9M18.500 6.500 20 5"/></svg>`;
 
+// ---- Sky shield (the games thread, David 2026-12-14) ----
+// Mantel's own arcade game (public/sky-game.mjs has the rules and the drawing). The page keeps the canvas; these draw
+// the tile and the cards over it: who is playing before a game, "Paused" during one, and the result after.
+
+/** Sky shield's icon: a comet falling toward a shield over a roof, Mantel's own. */
+const SKY_ICON = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 3.5l7 7" class="tail"/><circle cx="12.2" cy="11.7" r="1.9" class="head"/><path d="M6.5 15.5a7 7 0 0 1 11 0" class="arc"/><path d="M8 21v-3.2l4-2.8 4 2.8V21z" class="roof"/></svg>`;
+
+export function skyTile() {
+  return `<button type="button" class="app-launch app-sky" data-apps-open="sky" aria-label="Sky shield"><span class="app-icon app-icon-sky">${SKY_ICON}</span><span class="app-name">Sky shield</span></button>`;
+}
+
+/** The game's frame: the canvas, and the card layer over it (renderSkyCard fills it). */
+export function renderSkyShell() {
+  return `<div class="sky"><canvas class="sky-canvas" aria-label="Sky shield: tap the sky to open a shield where a comet will fly into it"></canvas><div class="sky-card-layer"></div></div>`;
+}
+
+/** The best scores, best first. `board` is [{name, best, wave, played}] (family text, escaped). */
+export function skyBoard(board, player = null) {
+  const rows = (Array.isArray(board) ? board : []).slice(0, 8).map((r) =>
+    `<tr${r.name === player ? ` class="sky-me"` : ""}><th scope="row">${esc(r.name)}</th><td>${esc(Number(r.best).toLocaleString("en-US"))}</td><td>Wave ${esc(r.wave)}</td></tr>`).join("");
+  return rows
+    ? `<table class="sky-table"><thead><tr><th scope="col">Who</th><th scope="col">Best</th><th scope="col">Reached</th></tr></thead><tbody>${rows}</tbody></table>`
+    : `<p class="sky-none">No scores yet. Guest games aren't kept.</p>`;
+}
+
+/**
+ * The card over the game. `t` is the page's Sky shield state: { phase: "pick" | "play" | "over", player, board,
+ * paused, result: {score, wave, newBest, kept} | null, note }.
+ */
+export function renderSkyCard(people, t) {
+  const list = Array.isArray(people) ? people : [];
+  const player = t && typeof t.player === "string" ? t.player : null;
+  const chips = [...list.map((p) => ({ label: p.label, color: p.color })), { label: "Guest", color: null }]
+    .map((p) => {
+      const dot = p.color ? `<b class="pdot" style="--c:${p.color};--t:${inkOn(p.color)}" aria-hidden="true">${esc(initialOf(p.label))}</b>` : "";
+      return `<button type="button" class="chip chip-person" data-sky-player="${esc(p.label)}" aria-pressed="${player === p.label}">${dot}<span class="chip-name">${esc(p.label)}</span></button>`;
+    }).join("");
+  const note = t && t.note ? `<p class="sky-note">${esc(t.note)}</p>` : "";
+  if (!t || t.phase === "pick") {
+    return `<div class="sky-card"><h3 class="sky-title">Sky shield</h3>` +
+      `<p class="sky-how">Comets are falling on the town. Tap the sky to open a shield where a comet will fly into it. Each shield uses light from the tower; it fills back up.</p>` +
+      `<p class="sky-head">Who's playing?</p><div class="sky-who" role="group" aria-label="Who is playing">${chips}</div>` +
+      `<button type="button" class="btn btn-primary sky-go" data-sky-act="play"${player ? "" : " disabled"}>Play</button>${note}` +
+      skyBoard(t && t.board, player) + `</div>`;
+  }
+  if (t.phase === "play") {
+    return t.paused ? `<button type="button" class="sky-card sky-paused" data-sky-act="resume"><span class="sky-title">Paused</span><span class="sky-how">Tap to carry on.</span></button>` : "";
+  }
+  const r = t.result || { score: 0, wave: 1, newBest: false, kept: false };
+  const said = r.newBest && r.kept ? `A new best for ${player}!` : player === "Guest" ? "Guest games aren't kept." : "";
+  return `<div class="sky-card"><h3 class="sky-title">The town has gone dark</h3>` +
+    `<p class="sky-score"><b>${esc(Number(r.score).toLocaleString("en-US"))}</b> points, wave ${esc(r.wave)}</p>` +
+    (said ? `<p class="sky-best">${esc(said)}</p>` : "") +
+    `<div class="sky-acts"><button type="button" class="btn btn-primary" data-sky-act="again">Play Again</button><button type="button" class="btn" data-sky-act="who">Change Player</button></div>${note}` +
+    skyBoard(t.board, player) + `</div>`;
+}
+
 /**
  * The Timer tile: opens the Timers sheet. While a timer runs it carries the soonest time left, as the playing app
  * carries "Playing" (`timerLeft` is railTimerLabel's text then, otherwise null).
@@ -2129,7 +2186,7 @@ export function timerTile(timerLeft = null) {
 }
 
 /**
- * Close on every step inside Apps (Daily word, Trivia, YouTube's picks), top right (David, 2026-12-13: "the <Apps
+ * Close on every step inside Apps (Daily word, Trivia, Sky shield, YouTube's picks), top right (David, 2026-12-13: "the <Apps
  * seems to break that pattern"; "yes, same for all"). Every app in the viewer closes with a filled Close at the top
  * right, so these do the same; it goes back to the Apps tiles.
  */

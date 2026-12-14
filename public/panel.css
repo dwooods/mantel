@@ -1038,3 +1038,35 @@ body.clean-show #clock, body.clean-show #date, body.clean-show #weather, body.cl
 .tv-winner { margin: 0; font-size: clamp(2em, 9cqh, 4em); font-weight: 700; color: var(--accent); }
 /* The bottom-right holiday scene always shows (ux-standards section 2): the scores card ends above it. */
 #panel[data-theme] .tv-side { margin-bottom: 4.4em; }
+/* Sky shield (the games thread, David 2026-12-14): Mantel's own arcade game. One canvas fills the view; the cards
+   (who is playing, Paused, the result) sit over it in the middle. */
+.app-icon-sky { background: #1d2a55; color: #fff; }
+.app-icon-sky svg { width: 76%; height: 76%; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.app-icon-sky svg .head { fill: #ffd77a; stroke: #ffd77a; }
+.app-icon-sky svg .tail { stroke: #9fd4ff; stroke-width: 1.8; }
+.app-icon-sky svg .arc { stroke: #7ec4ff; stroke-width: 1.8; }
+.app-icon-sky svg .roof { fill: #ffd77a; stroke: #ffd77a; stroke-width: 1; }
+.sky { position: relative; height: 100%; min-height: 20em; border-radius: 0.8em; overflow: hidden; background: #0b1330; }
+.sky-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; user-select: none; -webkit-user-select: none; }
+.sky-card-layer { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: none; padding: 1em; }
+.sky-card { pointer-events: auto; width: min(36em, 92%); max-height: 100%; overflow: hidden; display: flex; flex-direction: column; gap: 0.7em; padding: 1.3em 1.6em; border-radius: 1em; background: var(--card); color: var(--ink); box-shadow: 0 0.6em 2em rgba(0, 0, 0, 0.35); text-align: left; }
+#panel .sky-paused { width: auto; align-items: center; border: 0; font: inherit; cursor: pointer; padding: 1.2em 2.4em; }
+.sky-title { margin: 0; font-size: 1.7em; font-weight: 700; }
+.sky-how { margin: 0; font-size: 1.1em; color: var(--soft); line-height: 1.35; }
+.sky-head { margin: 0.2em 0 0; font-weight: 700; }
+.sky-who { display: flex; flex-wrap: wrap; gap: 0.5em; }
+#panel .sky-who .chip { min-height: 48px; }
+#panel .sky-go { align-self: flex-start; min-height: 48px; min-width: 8em; }
+#panel .sky-go:disabled { opacity: 0.5; }
+.sky-acts { display: flex; gap: 0.7em; flex-wrap: wrap; }
+#panel .sky-acts .btn { min-height: 48px; }
+.sky-score { margin: 0; font-size: 1.3em; }
+.sky-score b { font-size: 1.6em; }
+.sky-best { margin: 0; font-weight: 700; color: var(--accent); font-size: 1.15em; }
+.sky-note { margin: 0; color: #9b2c2c; font-weight: 600; }
+.sky-none { margin: 0; color: var(--soft); }
+.sky-table { border-collapse: collapse; width: 100%; font-size: 1em; }
+.sky-table th, .sky-table td { padding: 0.25em 0.5em; text-align: left; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.sky-table th[scope="row"] { max-width: 12em; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+.sky-table thead th { color: var(--soft); font-weight: 600; font-size: 0.9em; }
+.sky-me th, .sky-me td { color: var(--accent); }
