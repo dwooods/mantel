@@ -75,6 +75,10 @@ describe("the Worker's jokes and quotes", () => {
   it("filters jokes and quote authors, and re-filters a kept day on read (fails if a kept bad line or a bad author showed)", () => {
     expect(cleanJoke("Why do cows wear bells? Their horns don't work.")).not.toBeNull();
     expect(cleanJoke("A joke that mentions the war.")).toBeNull();
+    // A quote that got through on the first real pull, 2026-12-14.
+    expect(cleanQuote("Satan fell by the force of gravity.", "G.K. Chesterton")).toBeNull();
+    expect(cleanJoke("Why is the devil always late? He is a slow walker.")).toBeNull();
+    expect(cleanJoke("What did one hello say to the other? Hello again!")).not.toBeNull();
     expect(cleanQuote("Fine words about learning to cook.", "Hitler")).toBeNull();
     expect(cleanQuote("Fine words about learning to cook.", "A".repeat(61))).toBeNull();
     const kept = readSmileDay({ date: "2026-12-14", at: 1, v: 1, jokes: ["A clean joke about a duck.", "A joke where everyone died."], quotes: [{ q: "A clean quote about a garden.", a: "B" }, { q: "War is the answer, they said.", a: "C" }] });
