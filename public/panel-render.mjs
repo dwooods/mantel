@@ -2174,24 +2174,24 @@ export function renderSkyCard(people, t) {
     skyBoard(t.board, player) + `</div>`;
 }
 
-// ---- Hop home (the games thread, David 2026-12-14; working name) ----
+// ---- Duck Dash (the games thread, David 2026-12-14; named by David) ----
 // Mantel's own lane-crossing game (public/hop-game.mjs has the rules and the drawing). Like Lightkeeper, the page keeps
 // the canvas and these draw the tile and the cards over it; the cards share Lightkeeper's look (the sky-card classes).
 
-/** Hop home's icon: a duckling's head over a road's dashes and a wave, Mantel's own. */
+/** Duck Dash's icon: a duckling's head over a road's dashes and a wave, Mantel's own. */
 const HOP_ICON = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 20h4M10 20h4M17.500 20h4" class="road"/><path d="M2.5 16.200c2-1.400 3.500-1.400 5.300 0s3.500 1.400 5.300 0 3.500-1.400 5.300 0" class="wave"/><circle cx="12" cy="8.200" r="4.600" class="body"/><path d="M15.800 8.600l3.600-.9-3.400 2.300z" class="beak"/><circle cx="13.600" cy="7" r=".9" class="eye"/></svg>`;
 
 export function hopTile() {
-  return `<button type="button" class="app-launch app-hop" data-apps-open="hop" aria-label="Hop home"><span class="app-icon app-icon-hop">${HOP_ICON}</span><span class="app-name">Hop home</span></button>`;
+  return `<button type="button" class="app-launch app-hop" data-apps-open="hop" aria-label="Duck Dash"><span class="app-icon app-icon-hop">${HOP_ICON}</span><span class="app-name">Duck Dash</span></button>`;
 }
 
 /** The game's frame: the canvas, and the card layer over it (renderHopCard fills it). */
 export function renderHopShell() {
-  return `<div class="hop"><canvas class="hop-canvas" aria-label="Hop home: tap above, below or beside the duckling to hop that way"></canvas><div class="sky-card-layer"></div></div>`;
+  return `<div class="hop"><canvas class="hop-canvas" aria-label="Duck Dash: tap above, below or beside the duckling to hop that way"></canvas><div class="sky-card-layer"></div></div>`;
 }
 
 /**
- * The card over Hop home. `t` is the page's Hop home state: { phase: "pick" | "play" | "over", player, board,
+ * The card over Duck Dash. `t` is the page's Duck Dash state: { phase: "pick" | "play" | "over", player, board,
  * paused, result: {score, level, newBest, kept} | null, note }.
  */
 export function renderHopCard(people, t) {
@@ -2204,7 +2204,7 @@ export function renderHopCard(people, t) {
     }).join("");
   const note = t && t.note ? `<p class="sky-note">${esc(t.note)}</p>` : "";
   if (!t || t.phase === "pick") {
-    return `<div class="sky-card"><h3 class="sky-title">Hop home</h3>` +
+    return `<div class="sky-card"><h3 class="sky-title">Duck Dash</h3>` +
       `<p class="sky-how">Help each duckling across the street and the creek to the nest. Tap above, below or beside it to hop that way. Ride the logs; the water and the traffic cost a life.</p>` +
       `<p class="sky-head">Who's playing?</p><div class="sky-who" role="group" aria-label="Who is playing">${chips}</div>` +
       `<button type="button" class="btn btn-primary sky-go" data-hop-act="play"${player ? "" : " disabled"}>Play</button>${note}` +
@@ -2234,7 +2234,7 @@ export function timerTile(timerLeft = null) {
 }
 
 /**
- * Close on every step inside Apps (Daily word, Trivia, Lightkeeper, Hop home, YouTube's picks), top right (David, 2026-12-13: "the <Apps
+ * Close on every step inside Apps (Daily word, Trivia, Lightkeeper, Duck Dash, YouTube's picks), top right (David, 2026-12-13: "the <Apps
  * seems to break that pattern"; "yes, same for all"). Every app in the viewer closes with a filled Close at the top
  * right, so these do the same; it goes back to the Apps tiles.
  */

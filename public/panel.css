@@ -1072,7 +1072,7 @@ body.clean-show #clock, body.clean-show #date, body.clean-show #weather, body.cl
 .sky-table th[scope="row"] { max-width: 12em; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
 .sky-table thead th { color: var(--soft); font-weight: 600; font-size: 0.9em; }
 .sky-me th, .sky-me td { color: var(--accent); }
-/* Hop home (the games thread, David 2026-12-14): the same frame as Lightkeeper, and its cards use the sky-card classes. */
+/* Duck Dash (the games thread, David 2026-12-14): the same frame as Lightkeeper, and its cards use the sky-card classes. */
 .app-icon-hop { background: #2f6f3a; color: #fff; }
 .app-icon-hop svg { width: 78%; height: 78%; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 .app-icon-hop svg .road { stroke: #e9edf2; stroke-width: 1.8; }

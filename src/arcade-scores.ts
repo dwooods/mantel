@@ -15,7 +15,7 @@ import { chmod, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { cleanPlayer, GUEST } from "./word-game.js";
 
-/** The games that keep scores: Lightkeeper and Hop home (the level reached is kept as its "wave"). */
+/** The games that keep scores: Lightkeeper and Duck Dash (the level reached is kept as its "wave"). */
 export const ARCADE_GAMES = ["sky", "hop"] as const;
 export type ArcadeGame = (typeof ARCADE_GAMES)[number];
 export const MAX_SCORE = 10_000_000;

@@ -210,9 +210,9 @@ describe("Timer is an Apps tile; the rail shows only a running countdown (David,
   });
   it("Apps always has the Timer tile, last, even while the list is read or with no apps file", () => {
     // Daily word and Trivia (2026-12-13) are the wall's other own apps, just before Timer.
-    expect(names(R.renderAppsHome(null))).toEqual(["Daily word", "Trivia", "Lightkeeper", "Hop home", "Timer"]);
-    expect(names(R.renderAppsHome({ youtube: [], web: [] }))).toEqual(["Daily word", "Trivia", "Lightkeeper", "Hop home", "Timer"]);
-    expect(names(R.renderAppsHome({ youtube: [], web: [{ title: "Plex", icon: "plex" }] }))).toEqual(["Plex", "Daily word", "Trivia", "Lightkeeper", "Hop home", "Timer"]);
+    expect(names(R.renderAppsHome(null))).toEqual(["Daily word", "Trivia", "Lightkeeper", "Duck Dash", "Timer"]);
+    expect(names(R.renderAppsHome({ youtube: [], web: [] }))).toEqual(["Daily word", "Trivia", "Lightkeeper", "Duck Dash", "Timer"]);
+    expect(names(R.renderAppsHome({ youtube: [], web: [{ title: "Plex", icon: "plex" }] }))).toEqual(["Plex", "Daily word", "Trivia", "Lightkeeper", "Duck Dash", "Timer"]);
     expect(R.renderAppsHome({ youtube: [], web: [] })).toContain('data-timers="open"');
   });
   it("the tile carries the countdown while one runs, and nothing extra otherwise", () => {
