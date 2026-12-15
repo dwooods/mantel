@@ -2630,6 +2630,8 @@ export function renderSettings(settings, status, tab) {
       row("Blur background", toggle("slideshow.blur", s.slideshow.blur, "Blur background")) +
       row("Seconds per photo", stepper("slideshow.seconds", s.slideshow.seconds, 5, 120, 5, String(s.slideshow.seconds))) +
       row("Today in history", toggle("history", s.history !== false, "Today in history")) +
+      row("Jokes", toggle("jokes", s.jokes !== false, "Jokes")) +
+      row("Quotes", toggle("quotes", s.quotes !== false, "Quotes")) +
       `</section></div>` +
       `<div class="set-col">` +
       `<section class="set-sections"><h2>Sections</h2>` +
@@ -5187,6 +5189,53 @@ export function renderHistory(line, credit) {
   if (!line) return "";
   const by = typeof credit === "string" && credit !== "" ? `<span class="hist-credit">${esc(credit)}</span>` : "";
   return `<span class="hist-when">On this day in ${esc(historyYear(line.y))}</span><span class="hist-text">${esc(line.t)}</span>${by}`;
+}
+
+// ----- Jokes and quotes on the history card (David, 2026-12-14: "swap between the daily facts, with jokes and quotes") -----
+
+/** "YYYY-MM-DD" for `now` in `timeZone` (the household's), or the runtime's own zone when that is missing or unknown. */
+export function dateKey(now, timeZone) {
+  const fmt = (tz) => new Intl.DateTimeFormat("en-US", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(now);
+  let parts;
+  try { parts = fmt(timeZone || undefined); } catch { parts = fmt(undefined); }
+  const get = (t) => (parts.find((p) => p.type === t) || {}).value;
+  return `${get("year")}-${get("month")}-${get("day")}`;
+}
+
+/** The server's /api/smiles answer as the page keeps it: non-empty jokes, and quotes with text (author may be ""). */
+export function readSmiles(body) {
+  const jokes = body && Array.isArray(body.jokes) ? body.jokes.filter((j) => typeof j === "string" && j.trim() !== "") : [];
+  const quotes = body && Array.isArray(body.quotes)
+    ? body.quotes.filter((x) => x && typeof x.q === "string" && x.q.trim() !== "").map((x) => ({ q: x.q, a: typeof x.a === "string" ? x.a : "" }))
+    : [];
+  return { jokes, quotes };
+}
+
+/**
+ * What the corner card shows at `now`: the kinds that have something (history, then joke, then quote) take turns,
+ * HISTORY_ROTATE_MS each, and each kind goes through its own items in order. `history` is the day's lines with their
+ * credits (historyDayLines). Null when there is nothing at all.
+ */
+export function pickCornerItem(history, jokes, quotes, now) {
+  const ok = (x) => x && Number.isInteger(x.y) && typeof x.t === "string" && x.t.trim() !== "";
+  const kinds = [];
+  const h = Array.isArray(history) ? history.filter(ok) : [];
+  if (h.length) kinds.push(["history", h]);
+  if (Array.isArray(jokes) && jokes.length) kinds.push(["joke", jokes]);
+  if (Array.isArray(quotes) && quotes.length) kinds.push(["quote", quotes]);
+  if (kinds.length === 0) return null;
+  const slot = Math.floor(now.getTime() / HISTORY_ROTATE_MS);
+  const [kind, items] = kinds[slot % kinds.length];
+  return { kind, item: items[Math.floor(slot / kinds.length) % items.length] };
+}
+
+/** The card's markup for a picked item, escaped (all of it is data, never markup). Empty for none. */
+export function renderCorner(picked) {
+  if (!picked) return "";
+  if (picked.kind === "history") return renderHistory(picked.item, picked.item.c);
+  if (picked.kind === "joke") return `<span class="hist-when">A joke for today</span><span class="hist-text">${esc(picked.item)}</span>`;
+  const by = picked.item.a ? `<span class="hist-credit">&mdash; ${esc(picked.item.a)}</span>` : "";
+  return `<span class="hist-when">Quote of the day</span><span class="hist-text">&ldquo;${esc(picked.item.q)}&rdquo;</span>${by}`;
 }
 
 // ---- Family polls (David, 2026-12-12; design approved the same day) ----

@@ -18,6 +18,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { ArcadeScores, ARCADE_GAMES } from "../arcade-scores.js";
 import { WallHistory } from "../history-live.js";
+import { WallSmiles } from "../smiles-live.js";
 import { qrSvg } from "../qr.js";
 import { WallTrivia } from "../trivia.js";
 import { WordGame, wordOfDay } from "../word-game.js";
@@ -235,6 +236,17 @@ export function demoHistory(publicDir: string, now: () => number): WallHistory {
     return new Response(JSON.stringify({ status: "ok", day, lines: snapshot.days[day] ?? [], credit: "Wikipedia, CC BY-SA 4.0" }), { status: 200, headers: { "Content-Type": "application/json" } });
   };
   return new WallHistory({ baseUrl: "https://family.example.com", clientId: "demo", clientSecret: "demo", fetchFn, now });
+}
+
+/** Jokes and quotes through the real WallSmiles: a few made-up, harmless ones (the demo never calls API Ninjas). */
+export function demoSmiles(now: () => number): WallSmiles {
+  const body = {
+    status: "ok",
+    jokes: ["Why did the scarecrow win an award? He was outstanding in his field.", "What do you call a sleeping dinosaur? A dino-snore."],
+    quotes: [{ q: "The best way to predict the future is to invent it.", a: "Alan Kay" }, { q: "Well begun is half done.", a: "Aristotle" }],
+  };
+  const fetchFn: typeof fetch = async () => new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
+  return new WallSmiles({ baseUrl: "https://family.example.com", clientId: "demo", clientSecret: "demo", fetchFn, now });
 }
 
 /** Daily word with a few made-up days behind it: streaks for two people, and nobody has played today yet. */

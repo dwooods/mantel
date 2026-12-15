@@ -20,6 +20,7 @@
 import { DurableObject } from "cloudflare:workers";
 import type { Env } from "./env";
 import type { HistDay } from "./history-lines";
+import type { SmileDay } from "./smiles-lines";
 import { BANK } from "./trivia-bank";
 import { loadExtra } from "./trivia-extra";
 import { advance, answer as answerTrivia, join as joinTrivia, newGame, SEEN_KEEP, start as startTrivia, triviaView, type Game, type TriviaOutcome, type TriviaView } from "./trivia";
@@ -71,6 +72,10 @@ const WHO = "who:";
 const H_DAY = "history:";
 const H_TRIED = "history-tried:";
 const HIST_DAY = /^(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
+/** Jokes and quotes (smiles.ts): only the newest day pulled, and when a pull was last tried and for which day. */
+const S_DAY = "smiles:day";
+const S_TRIED = "smiles:tried";
+const SMILE_DATE = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
 const HIDDEN = /[\u0000-\u001F\u007F-\u009F\u200B-\u200F\u2028\u2029\u202A-\u202E\u2066-\u2069]/g;
 
 /** One line of family-typed text, cleaned: hidden and direction characters dropped, spaces collapsed. Null when empty or too long. */
@@ -332,6 +337,19 @@ export class FamilyRoom extends DurableObject<Env> {
     if (!HIST_DAY.test(day)) return;
     this.#kv.put(H_TRIED + day, now);
     if (pulled) this.#kv.put(H_DAY + day, pulled);
+  }
+
+  /** Jokes and quotes (smiles.ts): the newest day kept, and when a pull was last tried and for which date. */
+  async smilesGet(): Promise<{ day: SmileDay | null; triedAt: number; triedFor: string | null }> {
+    const tried = this.#kv.get<{ at: number; date: string }>(S_TRIED);
+    return { day: this.#kv.get<SmileDay>(S_DAY) ?? null, triedAt: tried?.at ?? 0, triedFor: tried?.date ?? null };
+  }
+
+  /** Keep a pulled day in place of the last one (the caller has filtered it), or, for a failed pull, only the try. */
+  async smilesPut(date: string, pulled: SmileDay | null, now = Date.now()): Promise<void> {
+    if (!SMILE_DATE.test(date)) return;
+    this.#kv.put(S_TRIED, { at: now, date });
+    if (pulled) this.#kv.put(S_DAY, pulled);
   }
 }
 
