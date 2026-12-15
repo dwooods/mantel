@@ -14,7 +14,7 @@
 //   4-timer-from-meal (a jump cut over the minute's wait, marked by the countdown)
 //   phone stills (ONLY=phone): phone-calendar, phone-meals, phone-manage-wall-green / -amber / -red
 //   10-poll-vote-on-wall       12-trivia-with-phones      still-history-card, still-apps-games, still-polls-qr
-//   11-daily-word              13-lightkeeper
+//   11-daily-word              13-lightkeeper             14-duck-dash, still-duck-dash
 import { spawn, execFileSync } from "node:child_process";
 import { mkdirSync, rmSync, existsSync } from "node:fs";
 import path from "node:path";
@@ -56,13 +56,15 @@ function tapMarks() {
 async function wallPage() {
   const p = await browser.newPage();
   await p.setViewport({ width: 1920, height: 1080 });
-  // Recording only: the arcade game's module hands its game to the recorder, so the scripted player can aim at the
-  // comets (clip 13). Nothing else on the page changes.
+  // Recording only: the arcade games' modules hand their game to the recorder, so the scripted player can aim at
+  // the comets (clip 13) or read the traffic (clip 14). Nothing else on the page changes.
+  const hooks = { "/sky-game.mjs": "__skyGame", "/hop-game.mjs": "__hopGame" };
   await p.setRequestInterception(true);
   p.on("request", async (req) => {
-    if (!req.url().endsWith("/sky-game.mjs")) return req.continue();
+    const hook = Object.entries(hooks).find(([f]) => req.url().endsWith(f));
+    if (!hook) return req.continue();
     const body = await (await fetch(req.url())).text();
-    req.respond({ status: 200, contentType: "text/javascript; charset=utf-8", body: body.replace("export function step(g, ms) {", "export function step(g, ms) { globalThis.__skyGame = g;") });
+    req.respond({ status: 200, contentType: "text/javascript; charset=utf-8", body: body.replace("export function step(g, ms) {", `export function step(g, ms) { globalThis.${hook[1]} = g;`) });
   });
   await p.evaluateOnNewDocument(tapMarks);
   await p.evaluateOnNewDocument(() => {
@@ -333,6 +335,62 @@ let demo = await startDemoWall({ port: PORT, offsetMs: clockOffset({ DEMO_TIME: 
         await wait(250);
       } else await wait(120);
     }
+    await finish(r, [[0.2, r.mark()]]);
+    await p.keyboard.press("Escape"); await wait(600);
+  }
+
+  if (want(14)) { await wake(p); // 14. Duck Dash: a player crosses the street and the creek; one duckling falls in.
+    await tap(p, '#rail button[data-view="apps"]', 1200);
+    await tap(p, '[data-apps-open="hop"]', 1500);
+    const r = await record(p, "14-duck-dash");
+    await wait(1500);
+    await tap(p, '[data-hop-player="Avery"]', 1000);
+    await tap(p, '[data-hop-act="play"]', 1200);
+    let stillTaken = false;
+    const until = Date.now() + 30_000;
+    while (Date.now() < until) {
+      // A careful player: hop up only when the next row is clear for a second (or a log will be under the duckling);
+      // hop back or along a log when staying put would go wrong. The second duckling hops into the creek too early.
+      const move = await p.evaluate(() => {
+        const g = globalThis.__hopGame;
+        if (!g || g.phase !== "play" || g.duck.hopT > 0) return null;
+        const d = g.duck;
+        const lane = (row) => g.lanes.find((l) => l.row === row);
+        const at = (it, l, t) => it.x + l.dir * l.speed * t;
+        const roadClear = (row, x, h) => {
+          const l = lane(row);
+          if (!l || l.kind === "log") return true;
+          for (let t = 0; t <= h; t += 0.05) if (l.items.some((it) => x + 34 > at(it, l, t) && x - 34 < at(it, l, t) + it.len)) return false;
+          return true;
+        };
+        const logUnder = (row, x, t) => { const l = lane(row); return l.items.find((it) => x >= at(it, l, t) + 40 && x <= at(it, l, t) + it.len - 40); };
+        const isRiver = (row) => lane(row)?.kind === "log";
+        const oops = g.home === 1 && g.lives === 3;
+        const up = d.row - 1;
+        if (isRiver(up)) {
+          if (oops && d.row === 6) return { dir: "up", tap: [d.x, (up + 0.5) * g.h / 13] };
+          if (logUnder(up, d.x, 0.2)) return { dir: "up", tap: [d.x, (up + 0.5) * g.h / 13] };
+        } else if (roadClear(up, d.x, 1.0)) return { dir: "up", tap: [d.x, (up + 0.5) * g.h / 13] };
+        // On a log near an edge: step along it toward the middle.
+        if (isRiver(d.row) && (d.x < 260 || d.x > 1340)) {
+          const nx = d.x < 800 ? d.x + 100 : d.x - 100;
+          if (logUnder(d.row, nx, 0.2)) return { dir: "side", tap: [d.x < 800 ? d.x + 400 : d.x - 400, (d.row + 0.5) * g.h / 13] };
+        }
+        // Standing in the street with a car coming: step back.
+        if (!isRiver(d.row) && !roadClear(d.row, d.x, 0.45) && roadClear(d.row + 1, d.x, 0.6)) return { dir: "down", tap: [d.x, (d.row + 1.5) * g.h / 13] };
+        return { wait: true, h: g.h };
+      });
+      if (move && move.tap) {
+        const box = await (await p.$("#pview canvas")).boundingBox();
+        const h = await p.evaluate(() => globalThis.__hopGame.h);
+        await p.mouse.move(box.x + (move.tap[0] / 1600) * box.width, box.y + (move.tap[1] / h) * box.height);
+        await p.mouse.down(); await wait(50); await p.mouse.up();
+        await wait(200);
+        if (!stillTaken && (await p.evaluate(() => globalThis.__hopGame.duck.row <= 4 && globalThis.__hopGame.home >= 1))) { await still(p, "still-duck-dash"); stillTaken = true; }
+      } else await wait(60);
+    }
+    if (!stillTaken) await still(p, "still-duck-dash");
+    console.log("duck dash:", await p.evaluate(() => { const g = globalThis.__hopGame; return { score: g.score, home: g.home, lives: g.lives, level: g.level }; }));
     await finish(r, [[0.2, r.mark()]]);
     await p.keyboard.press("Escape"); await wait(600);
   }
