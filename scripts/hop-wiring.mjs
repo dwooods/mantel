@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-// Hop home on the real page (the games thread, David 2026-12-14). Runs the real server (dist/server.js) with a
+// Duck Dash on the real page (the games thread, David 2026-12-14). Runs the real server (dist/server.js) with a
 // temporary settings file (so its arcade-scores.json is temporary too) and the real page in Chrome at 1920x1080, at
 // Small, Medium and Large, with /api/week faked (two made-up people), and REAL touch input (a touch screen context):
-//   - Apps has a Hop home tile after Lightkeeper, before Timer; it opens one step in, with the filled Close at the
+//   - Apps has a Duck Dash tile after Lightkeeper, before Timer; it opens one step in, with the filled Close at the
 //     top right;
 //   - the card asks who is playing: the people and Guest, names escaped, Play off until a name is picked, every
 //     chip and button at least 48 px, the card inside the view; the canvas fills the view at device pixels;
@@ -123,13 +123,13 @@ for (const size of ["small", "medium", "large"]) {
   const { p, ctx } = await open();
   await touch(p, '#rail [data-view="apps"]');
   const order = await p.evaluate(() => [...document.querySelectorAll("#pview .app-name")].map((n) => n.textContent));
-  check(order.filter((n) => n !== "Polls").slice(-3).join(",") === "Lightkeeper,Hop home,Timer", `${size}: Apps has Hop home after Lightkeeper, before (Polls and) Timer (${order.join(", ")})`);
+  check(order.filter((n) => n !== "Polls").slice(-3).join(",") === "Lightkeeper,Duck Dash,Timer", `${size}: Apps has Duck Dash after Lightkeeper, before (Polls and) Timer (${order.join(", ")})`);
   const tilesFit = await p.evaluate(() => [...document.querySelectorAll("#pview .app-launch")].every((t) => { const b = t.getBoundingClientRect(); const v = document.getElementById("pview").getBoundingClientRect(); return b.bottom <= v.bottom + 1 && b.right <= v.right + 1; }));
   check(tilesFit, `${size}: every Apps tile is inside the view`);
   if (SHOTS) await p.screenshot({ path: path.join(SHOTS, `hop-${size}-apps.png`) });
   await touch(p, '[data-apps-open="hop"]');
   let s = await look(p);
-  check(s.open, `${size}: Hop home opens one step in`);
+  check(s.open, `${size}: Duck Dash opens one step in`);
   check(!!s.close && s.close.text === "Close" && s.close.filled && s.close.right > 1800 && s.close.h >= 48, `${size}: Close is filled, at the top right like the other apps, at least 48 px`);
   check(s.canvasFills && s.canvasPixels, `${size}: the canvas fills the view at device pixels (${JSON.stringify(s.canvasBox)})`);
   check(/Who's playing/.test(s.card) && s.playOff, `${size}: the card asks who is playing, and Play is off until a name is picked`);

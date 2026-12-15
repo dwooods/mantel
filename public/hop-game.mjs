@@ -1,4 +1,4 @@
-// Hop home (the games thread, David 2026-12-14; working name): Mantel's own lane-crossing game for the wall. A
+// Duck Dash (the games thread, David 2026-12-14; named by David): Mantel's own lane-crossing game for the wall. A
 // duckling has to get from the meadow at the bottom to the nest across the top: over a busy street, along a footpath,
 // then over a creek on drifting logs. A car, a splash or being carried off the edge costs a life; each trip has a
 // time limit. Five ducklings home clears the level, and the next one is quicker.

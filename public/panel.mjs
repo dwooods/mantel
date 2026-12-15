@@ -66,7 +66,7 @@ const state = {
   // playing, the best scores, whether the game is paused, the last game's result, and a note. The game itself is
   // `sky.game` (public/sky-game.mjs), outside the state, as it changes every frame.
   sky: { phase: "pick", player: null, board: null, paused: false, result: null, note: null },
-  // Hop home (the games thread, David 2026-12-14): the same cards as Lightkeeper; the game is `hop.game`.
+  // Duck Dash (the games thread, David 2026-12-14): the same cards as Lightkeeper; the game is `hop.game`.
   hop: { phase: "pick", player: null, board: null, paused: false, result: null, note: null },
   appsPage: 0,
   appsPer: 16,
@@ -1669,7 +1669,7 @@ function onSky(d) {
 setInterval(() => { if (state.appsOpen === "sky" && state.view === "apps" && skyShowing()) skyCard(); }, 1000);
 document.addEventListener("visibilitychange", () => { if (document.hidden) pauseSky(); });
 
-// ---- Hop home (the games thread, David 2026-12-14; working name) ----
+// ---- Duck Dash (the games thread, David 2026-12-14; named by David) ----
 // The rules and the drawing are public/hop-game.mjs. Kept as Lightkeeper is kept: one canvas while the game is open,
 // about 30 frames a second only while it is being played and seen, paused (until a tap) whenever the game is hidden,
 // the wall is asleep or on photos, or a ring, a timer's alarm, the Timers sheet or the viewer is on top. Scores go
@@ -2507,7 +2507,7 @@ function fitMonthToday(list, items, heights, room, gap, already) {
  * R.photoPages), so it hides only where even that cannot make room (a six-week Month at Large with a busy last day).
  */
 const THEME_CLEAR = ".evs li, .mlist li, .mbar, .mnum-n, .meals-line, .meal-list li, .day-head, .app-launch, .app-tile, .photo-tile, .house-card, .trivia button, .tv-ans, .tv-scores li, .tv-qr, .sky-canvas, .hop-canvas";
-// The games' canvases count as content, so a corner scene never sits on a game (Hop home, 2026-12-14).
+// The games' canvases count as content, so a corner scene never sits on a game (Duck Dash, 2026-12-14).
 // Screens that show the theme: Calendar and Meals (2026-11-28), Apps (David, 2026-12-03: "like on calendar"),
 // House and Photos (David, 2026-12-08: "House, Photos, should have themes as well"). Weather has its own touches.
 const THEME_VIEWS = ["calendar", "meals", "apps", "house", "photos"];
@@ -3643,7 +3643,7 @@ document.addEventListener("keydown", (e) => {
   // On Apps they turn the page too.
   if (!viewerUp() && state.mode === "panel" && state.view === "apps" && state.appsOpen && !e.ctrlKey && !e.metaKey && !e.altKey) {
     if (e.key === "Escape") { e.preventDefault(); leaveWord(); leaveTrivia(); leaveSky(); leaveHop(); state.appsOpen = null; draw(); return; }
-    // Hop home takes the arrow keys too.
+    // Duck Dash takes the arrow keys too.
     if (state.appsOpen === "hop" && HOP_KEYS[e.key]) { e.preventDefault(); hopKey(HOP_KEYS[e.key]); return; }
     // Daily word takes a real keyboard too (letters, Backspace, Enter), as its own pad does.
     if (state.appsOpen === "word") {

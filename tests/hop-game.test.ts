@@ -1,5 +1,5 @@
 /**
- * Hop home (the games thread, David 2026-12-14): the rules (public/hop-game.mjs), its key on the arcade board
+ * Duck Dash (the games thread, David 2026-12-14): the rules (public/hop-game.mjs), its key on the arcade board
  * (src/arcade-scores.ts), the Pi server's routes for it and the cards over the game. Properties: a hop moves one row
  * or one step and scores only a new furthest row; a tap hops toward it; a hop in the air waits for the landing; a
  * vehicle on the duckling's row costs a life, a clear row does not; on the creek a log carries the duckling and
@@ -247,7 +247,7 @@ describe("the rules", () => {
 });
 
 describe("the high scores", () => {
-  it("Hop home keeps its own board, apart from Lightkeeper's", async () => {
+  it("Duck Dash keeps its own board, apart from Lightkeeper's", async () => {
     const s = new ArcadeScores(null);
     expect(await s.record("hop", "Alex", 900, 2)).toEqual({ ok: true, kept: true, newBest: true });
     expect(s.board("hop")).toEqual([{ name: "Alex", best: 900, wave: 2, played: 1 }]);
@@ -287,7 +287,7 @@ describe("the wall's routes", () => {
   }
   const own = () => ({ "Content-Type": "application/json", Origin: `http://127.0.0.1:${port}`, Host: `127.0.0.1:${port}` });
 
-  it("a Hop home score is kept and comes back on its board", async () => {
+  it("a Duck Dash score is kept and comes back on its board", async () => {
     const r = await call("/api/arcade/score", "POST", JSON.stringify({ game: "hop", player: "Alex", score: 1450, wave: 3 }), own());
     expect(JSON.parse(r.body)).toMatchObject({ ok: true, kept: true, newBest: true });
     expect(JSON.parse((await call("/api/arcade?game=hop")).body)).toEqual({ ok: true, board: [{ name: "Alex", best: 1450, wave: 3, played: 1 }] });
@@ -301,7 +301,7 @@ describe("the wall's routes", () => {
 
 describe("the cards over the game", () => {
   const people = [{ label: "Person One", color: "#2f7d4f" }, { label: "<b>Two</b>", color: "#8a2f6b" }];
-  it("the tile opens Hop home", () => {
+  it("the tile opens Duck Dash", () => {
     expect(R.hopTile()).toContain('data-apps-open="hop"');
   });
   it("before a game: the people and Guest, Play off until one is picked, names escaped", () => {
