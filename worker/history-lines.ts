@@ -98,12 +98,18 @@ const WORDS = [
   "ratification", "legislation", "legislature", "parliament", "knesset", "congress", "senate", "government", "minister", "president", "treaty", "sovereignty",
   "territory", "territories", "border", "dispute", "ceasefire", "occupied",
   // adult
+  // bad language (David, 2026-12-14: "if there is any bad language, then those should be filtered out as well")
+  "damn", "damned", "dammit", "goddamn", "crap", "crappy", "ass", "asses", "arse", "bitch", "bitches", "bastard", "bastards", "piss", "pissed",
+  "dick", "dicks", "cock", "slut", "whore", "twat", "wanker", "bollocks", "prick", "douche", "jackass", "screw you", "sucks",
+  // the rude and slur words Daily word already refuses (src/word-lists.ts BLOCKED)
+  "bigot", "bimbo", "boner", "booby", "boobs", "booty", "chink", "cooch", "dildo", "faggy", "fagot", "faggot", "honky", "horny", "hussy", "kinky",
+  "moron", "nymph", "panty", "penis", "porno", "pussy", "queer", "semen", "shite", "sissy", "sperm", "squaw", "titty", "tits", "wench", "wussy",
   "controversial", "satan", "devil", "devils", "hell", "police", "assailant", "brawl", "baton", "hijab", "hijabs", "sex", "sexual", "sexuality", "homosexual", "homosexuality", "abortion", "psychiatric", "insurrection", "anarchist", "anarchists", "anarchy",
   "chernobyl", "fukushima", "hitler", "reich", "fuhrer", "führer", "abducted", "abduction", "abducts", "brigades", "seizure", "seizures",
   "korean war", "vietnam war", "cold war", "gulag", "kgb", "spy", "spies", "espionage", "radiation", "fighter", "bomber", "warplane", "jet fighter", "capital punishment", "death penalty", "electric chair", "porn", "nude", "naked", "alcohol", "prostitute", "prostitution",
 ];
 // Word starts: anything that begins with one of these.
-const STARTS = ["catastroph", "genocid", "massacr", "murderer", "terroris", "wehrmacht", "luftwaffe", "u-boat", "nuclear weap", "occupation", "militar", "concentration camp"];
+const STARTS = ["fuck", "shit", "motherf", "asshole", "bullshit", "dumbass", "catastroph", "genocid", "massacr", "murderer", "terroris", "wehrmacht", "luftwaffe", "u-boat", "nuclear weap", "occupation", "militar", "concentration camp"];
 const BLOCK = new RegExp(`\\b(?:(?:${WORDS.join("|")})\\b|(?:${STARTS.join("|")}))`, "i");
 
 export const HIDDEN = /[\u0000-\u001F\u007F-\u009F\u200B-\u200F\u2028\u2029\u202A-\u202E\u2066-\u2069]/g;

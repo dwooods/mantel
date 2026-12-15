@@ -79,6 +79,9 @@ describe("the Worker's jokes and quotes", () => {
     expect(cleanQuote("Satan fell by the force of gravity.", "G.K. Chesterton")).toBeNull();
     expect(cleanJoke("Why is the devil always late? He is a slow walker.")).toBeNull();
     expect(cleanJoke("What did one hello say to the other? Hello again!")).not.toBeNull();
+    // Bad language (David, 2026-12-14), including word forms.
+    for (const bad of ["Well, damn, that was close.", "What the fuck is this?", "This is bullshit, he said.", "He was a real bastard about it.", "Total shitshow at the zoo."]) expect(cleanJoke(bad)).toBeNull();
+    for (const ok of ["The class passed the assessment with ease.", "A cocktail of fruit juices for the picnic.", "Dickens wrote a Christmas story."]) expect(cleanJoke(ok)).not.toBeNull();
     expect(cleanQuote("Fine words about learning to cook.", "Hitler")).toBeNull();
     expect(cleanQuote("Fine words about learning to cook.", "A".repeat(61))).toBeNull();
     const kept = readSmileDay({ date: "2026-12-14", at: 1, v: 1, jokes: ["A clean joke about a duck.", "A joke where everyone died."], quotes: [{ q: "A clean quote about a garden.", a: "B" }, { q: "War is the answer, they said.", a: "C" }] });
