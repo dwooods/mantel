@@ -36,6 +36,7 @@ import { handleTextEmail, handleTexts } from "./texts";
 import { handleTextsPeople } from "./texts-people";
 import { handleRoom, handleRoomTrivia, handleRoomVote } from "./family-room";
 import { handleHistory } from "./history";
+import { handleSmiles } from "./smiles";
 import { handleTrivia } from "./trivia-page";
 import { handlePolls } from "./polls-page";
 import { handleWeek } from "./week";
@@ -111,6 +112,8 @@ export default {
     if (pathname === "/app/room") return handleRoom(request, env, writer);
     // Today in history (history.ts): the wall's screensaver card, pulled live and kept in the family room.
     if (pathname === "/app/history") return handleHistory(request, env, writer);
+    // Jokes and quotes (smiles.ts): they take turns with the history line on the same card.
+    if (pathname === "/app/smiles") return handleSmiles(request, env, writer);
     if (pathname === "/app/room/vote") return handleRoomVote(request, env, isDisplay(env, access.service));
     // Family trivia (trivia-page.ts): phones join and answer as a signed-in person; the wall's buttons use its own token.
     if (pathname === "/app/trivia" || pathname.startsWith("/app/trivia/")) return handleTrivia(request, env, pathname, access.user);

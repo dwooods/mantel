@@ -42,7 +42,7 @@ import { Viewer, type ViewerProcess } from "../viewer.js";
 import type { WeatherSource } from "../weather.js";
 import type { WeekReading, WeekSource } from "../week.js";
 import * as F from "./fixtures.js";
-import { demoArcade, demoHistory, demoTrivia, demoWords } from "./games.js";
+import { demoArcade, demoHistory, demoSmiles, demoTrivia, demoWords } from "./games.js";
 import { writeDemoPhotos } from "./photos.js";
 
 const PUBLIC_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../public");
@@ -299,6 +299,7 @@ export async function startDemoWall(opts: DemoWallOptions): Promise<DemoWall> {
   const arcade = await demoArcade(tmp);
   const trivia = demoTrivia(now);
   const history = demoHistory(PUBLIC_DIR, now);
+  const smiles = demoSmiles(now);
   const server = createServer(
     config, library, weather, week, settings, events, editor, meals, undefined, undefined,
     async () => ({ ok: true, results: [{ name: "Springfield, Illinois", lat: 39.8, lon: -89.65 }] }),
@@ -310,6 +311,7 @@ export async function startDemoWall(opts: DemoWallOptions): Promise<DemoWall> {
     { game: trivia.game, phoneQr: trivia.phoneQr },
     arcade,
     history,
+    smiles,
   );
 
   // The demo's own routes go first; everything else is the real server.

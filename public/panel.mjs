@@ -699,18 +699,44 @@ async function loadLiveHistory(key) {
   } catch { /* the snapshot shows; asked again later */ }
   history.asking = false;
 }
+// Jokes and quotes take turns with the history line on the same card (David, 2026-12-14). The page asks once a day,
+// and every 15 minutes while it has none (/api/smiles; src/smiles-live.ts).
+const smiles = { live: null, askedKey: null, askedAt: 0, asking: false };
+async function loadSmiles(key) {
+  smiles.asking = true;
+  smiles.askedKey = key;
+  smiles.askedAt = Date.now();
+  try {
+    const r = await fetch(`/api/smiles?date=${encodeURIComponent(key)}`, { cache: "no-store" });
+    if (r.ok) smiles.live = { key, ...R.readSmiles(await r.json()) };
+  } catch { /* asked again later */ }
+  smiles.asking = false;
+}
 function drawHistory() {
   const el = $("history");
   if (!el) return;
-  const on = !state.settings || state.settings.history !== false;
+  const s = state.settings;
+  const on = !s || s.history !== false;
+  const jokesOn = !s || s.jokes !== false;
+  const quotesOn = !s || s.quotes !== false;
   const now = new Date();
   const key = R.monthDayKey(now, zone());
   const live = history.live && history.live.key === key && history.live.lines.length > 0 ? history.live : null;
   if (on && !history.asking && R.historyAskDue(history.askedKey, history.askedAt, live !== null, key, now.getTime())) void loadLiveHistory(key).then(drawHistory);
   // The hand-read snapshot is read when there are no live lines, or too few to fill the day (2026-12-14).
   if (on && (!live || live.lines.length < R.HISTORY_MIN_LIVE) && !history.data && Date.now() - history.triedAt > 3600000) void loadHistory().then(drawHistory);
-  const line = on ? R.pickHistoryLine(R.historyDayLines(live, history.data, now, zone()), now) : null;
-  const html = line ? R.renderHistory(line, line.c) : "";
+  const date = R.dateKey(now, zone());
+  // Yesterday's jokes stay up until today's arrive.
+  const sm = smiles.live;
+  const smHas = sm !== null && sm.key === date && sm.jokes.length + sm.quotes.length > 0;
+  if ((jokesOn || quotesOn) && !smiles.asking && R.historyAskDue(smiles.askedKey, smiles.askedAt, smHas, date, now.getTime())) void loadSmiles(date).then(drawHistory);
+  const picked = R.pickCornerItem(
+    on ? R.historyDayLines(live, history.data, now, zone()) : [],
+    jokesOn && sm ? sm.jokes : [],
+    quotesOn && sm ? sm.quotes : [],
+    now,
+  );
+  const html = R.renderCorner(picked);
   if (el.innerHTML !== html) el.innerHTML = html;
   el.hidden = html === "";
 }

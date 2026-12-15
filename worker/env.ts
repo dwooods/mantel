@@ -50,6 +50,11 @@ export interface Env {
    * (npx wrangler secret put PLACES_API_KEY), never a var in a file. Unset: no address search.
    */
   PLACES_API_KEY?: string;
+  /**
+   * The household's API Ninjas key, for the jokes and quotes on the wall's corner card (smiles.ts; David, 2026-12-14).
+   * A Wrangler secret (npx wrangler secret put API_NINJAS_KEY), never a var in a file. Unset: no jokes or quotes.
+   */
+  API_NINJAS_KEY?: string;
   /** Where address search leans, "lat,lon" (personal config: wrangler.local.jsonc only). Unset: no lean. */
   PLACES_BIAS?: string;
   /** Searches allowed per day, 0 to 5000. Unset or anything else: 250. */
