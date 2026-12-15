@@ -98,7 +98,7 @@ const WORDS = [
   "ratification", "legislation", "legislature", "parliament", "knesset", "congress", "senate", "government", "minister", "president", "treaty", "sovereignty",
   "territory", "territories", "border", "dispute", "ceasefire", "occupied",
   // adult
-  "controversial", "police", "assailant", "brawl", "baton", "hijab", "hijabs", "sex", "sexual", "sexuality", "homosexual", "homosexuality", "abortion", "psychiatric", "insurrection", "anarchist", "anarchists", "anarchy",
+  "controversial", "satan", "devil", "devils", "hell", "police", "assailant", "brawl", "baton", "hijab", "hijabs", "sex", "sexual", "sexuality", "homosexual", "homosexuality", "abortion", "psychiatric", "insurrection", "anarchist", "anarchists", "anarchy",
   "chernobyl", "fukushima", "hitler", "reich", "fuhrer", "führer", "abducted", "abduction", "abducts", "brigades", "seizure", "seizures",
   "korean war", "vietnam war", "cold war", "gulag", "kgb", "spy", "spies", "espionage", "radiation", "fighter", "bomber", "warplane", "jet fighter", "capital punishment", "death penalty", "electric chair", "porn", "nude", "naked", "alcohol", "prostitute", "prostitution",
 ];
