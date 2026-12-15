@@ -144,12 +144,14 @@ nothing.
 
 Jokes and quotes take turns with the history line on the same card (2026-12-14): history, then a joke, then a quote,
 10 minutes each, skipping a kind that has nothing or is switched off (Settings > Display > Slideshow > Jokes, Quotes).
-They come from API Ninjas (dad jokes, and random quotes without the death, faith, love, relationships and fear
-categories) through the Worker's `GET /app/smiles?date=YYYY-MM-DD` (`worker/smiles.ts`, `worker/smiles-lines.ts`),
-which pulls once a day, 4 jokes and 4 quotes (8 calls, about 240 a month on the free plan's 3,000), runs each through
-the same keyword filter, and keeps only the newest day in the family room. It needs the household's own key as a
-Worker secret: `npx wrangler secret put API_NINJAS_KEY`. Without it, the card shows history alone. The Pi side is
-`src/smiles-live.ts`. API Ninjas' free plan is for personal use only.
+Jokes are a hand-picked list bundled with the page (`public/jokes/jokes.json`, about 300, each read by hand and
+also passed through the keyword filter by the tests), 4 a day in order, moving on each day (2026-12-14: API Ninjas'
+free dad jokes were not good enough). Quotes come from API Ninjas (random quotes without the death, faith, love,
+relationships and fear categories) through the Worker's `GET /app/smiles?date=YYYY-MM-DD` (`worker/smiles.ts`,
+`worker/smiles-lines.ts`), which pulls once a day, 4 quotes (4 calls, about 120 a month on the free plan's 3,000), runs
+each through the same keyword filter, and keeps only the newest day in the family room. It needs the household's own
+key as a Worker secret: `npx wrangler secret put API_NINJAS_KEY`. Without it, the card shows history and jokes. The Pi
+side is `src/smiles-live.ts`. API Ninjas' free plan is for personal use only.
 
 The feeds are not written for a family wall, so every line goes through a keyword filter first: no wars, violence,
 disasters, deaths, crime, religion or party politics. It errs towards dropping a line, but it is a keyword filter, not

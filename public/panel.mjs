@@ -699,9 +699,18 @@ async function loadLiveHistory(key) {
   } catch { /* the snapshot shows; asked again later */ }
   history.asking = false;
 }
-// Jokes and quotes take turns with the history line on the same card (David, 2026-12-14). The page asks once a day,
-// and every 15 minutes while it has none (/api/smiles; src/smiles-live.ts).
+// Jokes and quotes take turns with the history line on the same card (David, 2026-12-14). Quotes: the page asks once a
+// day, and every 15 minutes while it has none (/api/smiles; src/smiles-live.ts). Jokes: the bundled list below.
 const smiles = { live: null, askedKey: null, askedAt: 0, asking: false };
+// The jokes are a bundled, hand-picked list (David, 2026-12-14), read once; a failed read is tried again on the hour.
+const jokes = { data: null, triedAt: 0 };
+async function loadJokes() {
+  jokes.triedAt = Date.now();
+  try {
+    const r = await fetch("/jokes/jokes.json", { cache: "no-store" });
+    if (r.ok) jokes.data = await r.json();
+  } catch { /* no jokes this hour */ }
+}
 async function loadSmiles(key) {
   smiles.asking = true;
   smiles.askedKey = key;
@@ -728,11 +737,12 @@ function drawHistory() {
   const date = R.dateKey(now, zone());
   // Yesterday's jokes stay up until today's arrive.
   const sm = smiles.live;
-  const smHas = sm !== null && sm.key === date && sm.jokes.length + sm.quotes.length > 0;
-  if ((jokesOn || quotesOn) && !smiles.asking && R.historyAskDue(smiles.askedKey, smiles.askedAt, smHas, date, now.getTime())) void loadSmiles(date).then(drawHistory);
+  const smHas = sm !== null && sm.key === date && sm.quotes.length > 0;
+  if (quotesOn && !smiles.asking && R.historyAskDue(smiles.askedKey, smiles.askedAt, smHas, date, now.getTime())) void loadSmiles(date).then(drawHistory);
+  if (jokesOn && !jokes.data && Date.now() - jokes.triedAt > 3600000) void loadJokes().then(drawHistory);
   const picked = R.pickCornerItem(
     on ? R.historyDayLines(live, history.data, now, zone()) : [],
-    jokesOn && sm ? sm.jokes : [],
+    jokesOn ? R.jokesForDay(jokes.data, now, zone()) : [],
     quotesOn && sm ? sm.quotes : [],
     now,
   );

@@ -102,10 +102,10 @@ describe("GET /app/smiles", () => {
 
   it("answers the last kept day as stale when the key is refused, after one call, and not again within the retry time (fails if a bad key hammered the quota or blanked the card)", async () => {
     boot();
-    await op("room:smilesPut", ["2000-01-01", { date: "2000-01-01", jokes: ["An old but harmless joke about a goose."], quotes: [], at: 1, v: SMILE_VERSION }, 0]);
+    await op("room:smilesPut", ["2000-01-01", { date: "2000-01-01", jokes: [], quotes: [{ q: "An old but harmless quote about a goose.", a: "Anon" }], at: 1, v: SMILE_VERSION }, 0]);
     src.status = 401;
     const r = await read(today());
-    expect(r.body).toMatchObject({ status: "ok", stale: true, jokes: ["An old but harmless joke about a goose."] });
+    expect(r.body).toMatchObject({ status: "ok", stale: true, quotes: [{ q: "An old but harmless quote about a goose.", a: "Anon" }] });
     expect(src.seen).toHaveLength(1);
     await read(today());
     expect(src.seen).toHaveLength(1);
@@ -115,9 +115,9 @@ describe("GET /app/smiles", () => {
   it("answers today's kept day without a pull, even when no pull was tried lately (fails if the store were ignored)", async () => {
     boot();
     const d = today();
-    await op("room:smilesPut", [d, { date: d, jokes: ["A kept and harmless joke about a goose."], quotes: [], at: 1, v: SMILE_VERSION }, 0]);
+    await op("room:smilesPut", [d, { date: d, jokes: [], quotes: [{ q: "A kept and harmless quote about a goose.", a: "Anon" }], at: 1, v: SMILE_VERSION }, 0]);
     const r = await read(d);
-    expect(r.body).toMatchObject({ stale: false, jokes: ["A kept and harmless joke about a goose."] });
+    expect(r.body).toMatchObject({ stale: false, quotes: [{ q: "A kept and harmless quote about a goose.", a: "Anon" }] });
     expect(src.seen).toHaveLength(0);
   }, 60_000);
 

@@ -32,7 +32,11 @@ export interface SmileDay {
 
 /** Raise when the filter or the choice changes, so the kept day is pulled again. */
 export const SMILE_VERSION = 1;
-export const JOKE_CALLS = 4;
+/**
+ * No jokes are pulled (David, 2026-12-14: API Ninjas' free jokes were "not as good as i thought"; he chose a
+ * hand-picked list, public/jokes/jokes.json, read on the wall). Quotes only: 4 calls a day.
+ */
+export const JOKE_CALLS = 0;
 export const QUOTE_CALLS = 4;
 /** After a failed pull, the soonest the next one. */
 export const RETRY_MS = 15 * 60 * 1000;
