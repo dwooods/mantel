@@ -2,7 +2,9 @@
  * Jokes and quotes on the history card (David, 2026-12-14): the Worker's filter and pull (against a fake API Ninjas),
  * the Pi's cache of the Worker's answer, and the page's turn-taking and markup. Nothing real is read.
  */
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { familySafe } from "../worker/history-lines";
 import { cleanJoke, cleanQuote, dateKey, JOKE_CALLS, JOKES_URL, pullSmiles, QUOTE_CALLS, QUOTES_URL, readSmileDay, SMILE_VERSION } from "../worker/smiles-lines";
 import { ASK_MS, forSettings, RETRY_MS, WallSmiles } from "../src/smiles-live";
 // @ts-expect-error -- plain JS module
@@ -30,9 +32,9 @@ function fakeNinjas(opts: { jokes?: string[]; quotes?: { quote: string; author: 
 }
 
 describe("the Worker's jokes and quotes", () => {
-  it("keeps family-safe jokes and quotes, drops the rest and repeats (fails if the filter or dedupe were skipped)", async () => {
+  it("pulls quotes only, keeps the family-safe ones and drops repeats (fails if jokes were still pulled, or the filter or dedupe were skipped)", async () => {
     const f = fakeNinjas({
-      jokes: ["Why did the scarecrow win an award? He was outstanding in his field.", "A joke about a murder mystery.", "Why did the scarecrow win an award? He was outstanding in his field.", "I only know 25 letters of the alphabet. I don't know y."],
+      jokes: ["A joke that should never be asked for."],
       quotes: [
         { quote: "The best way to predict the future is to invent it.", author: "Alan Kay" },
         { quote: "Everyone dies alone in the end, my friend.", author: "Someone" },
@@ -44,11 +46,13 @@ describe("the Worker's jokes and quotes", () => {
     expect(r.outcome).toBe("ok");
     expect(r.day).toEqual({
       date: "2026-12-14",
-      jokes: ["Why did the scarecrow win an award? He was outstanding in his field.", "I only know 25 letters of the alphabet. I don't know y."],
+      jokes: [],
       quotes: [{ q: "The best way to predict the future is to invent it.", a: "Alan Kay" }, { q: "Simplicity is the ultimate sophistication, they say.", a: "" }],
       at: 5,
       v: SMILE_VERSION,
     });
+    expect(JOKE_CALLS).toBe(0);
+    expect(f.seen.some((x) => x.url.startsWith(JOKES_URL))).toBe(false);
   });
 
   it("spends exactly JOKE_CALLS + QUOTE_CALLS calls, only to API Ninjas, with the key in the header and no redirects (fails if a pull cost more of the monthly quota or the key went anywhere else)", async () => {
@@ -85,7 +89,7 @@ describe("the Worker's jokes and quotes", () => {
     expect(cleanQuote("Fine words about learning to cook.", "Hitler")).toBeNull();
     expect(cleanQuote("Fine words about learning to cook.", "A".repeat(61))).toBeNull();
     const kept = readSmileDay({ date: "2026-12-14", at: 1, v: 1, jokes: ["A clean joke about a duck.", "A joke where everyone died."], quotes: [{ q: "A clean quote about a garden.", a: "B" }, { q: "War is the answer, they said.", a: "C" }] });
-    expect(kept).toEqual({ date: "2026-12-14", at: 1, v: 1, jokes: ["A clean joke about a duck."], quotes: [{ q: "A clean quote about a garden.", a: "B" }] });
+    expect(kept).toEqual({ date: "2026-12-14", at: 1, v: 1, jokes: [], quotes: [{ q: "A clean quote about a garden.", a: "B" }] });
     expect(readSmileDay({ date: "nope", at: 1 })).toBeNull();
   });
 
@@ -155,6 +159,29 @@ describe("the Jokes and Quotes switches", () => {
     const day = { state: "ok" as const, jokes: ["J"], quotes: [{ q: "Q", a: "" }] };
     expect(forSettings(day, { jokes: false, quotes: true })).toEqual({ state: "ok", jokes: [], quotes: [{ q: "Q", a: "" }] });
     expect(forSettings(day, { jokes: true, quotes: false })).toEqual({ state: "ok", jokes: ["J"], quotes: [] });
+  });
+});
+
+describe("the bundled, hand-picked jokes", () => {
+  const data = JSON.parse(readFileSync("public/jokes/jokes.json", "utf8"));
+
+  it("are all family-safe, short, and different (fails if a joke slipped past the filter or was listed twice)", () => {
+    expect(data.jokes.length).toBeGreaterThanOrEqual(300);
+    for (const j of data.jokes) {
+      expect(familySafe(j), j).toBe(true);
+      expect(j.length).toBeLessThanOrEqual(200);
+    }
+    expect(new Set(data.jokes).size).toBe(data.jokes.length);
+  });
+
+  it("gives four a day, the next four the next day, by the household's date (fails if the same jokes showed every day or the day turned at UTC midnight)", () => {
+    const a = R.jokesForDay(data, new Date("2026-12-15T05:00:00Z"), "America/Los_Angeles");
+    const b = R.jokesForDay(data, new Date("2026-12-15T20:00:00Z"), "America/Los_Angeles");
+    expect(a).toHaveLength(R.JOKES_PER_DAY);
+    expect(new Set([...a, ...b]).size).toBe(2 * R.JOKES_PER_DAY);
+    expect(R.jokesForDay(data, new Date("2026-12-14T20:00:00Z"), "America/Los_Angeles")).toEqual(a);
+    expect(R.jokesForDay({ jokes: ["one", "two", "three"] }, new Date("2026-12-15T20:00:00Z"), "UTC")).toHaveLength(3);
+    expect(R.jokesForDay(null, new Date(), "UTC")).toEqual([]);
   });
 });
 

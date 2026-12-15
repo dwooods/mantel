@@ -58,6 +58,8 @@ const STATIC: Record<string, { file: string; mime: string }> = {
   // to family-friendly lines. Bundled, so nothing is read from the internet for it.
   "/history/on-this-day.json": { file: "history/on-this-day.json", mime: "application/json; charset=utf-8" },
   "/history/NOTICE.txt": { file: "history/NOTICE.txt", mime: "text/plain; charset=utf-8" },
+  // Hand-picked jokes for the same card (David, 2026-12-14: chose a read list over API Ninjas' free jokes).
+  "/jokes/jokes.json": { file: "jokes/jokes.json", mime: "application/json; charset=utf-8" },
 };
 
 /**

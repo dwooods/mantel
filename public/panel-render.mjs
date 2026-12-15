@@ -5202,6 +5202,22 @@ export function dateKey(now, timeZone) {
   return `${get("year")}-${get("month")}-${get("day")}`;
 }
 
+/** Jokes shown each day from the bundled, hand-picked list (public/jokes/jokes.json). */
+export const JOKES_PER_DAY = 4;
+
+/**
+ * The day's jokes from the bundled list: JOKES_PER_DAY in a row, moving on by that many each day (the household's
+ * day), wrapping round at the end. Empty when the file is missing or malformed.
+ */
+export function jokesForDay(data, now, timeZone) {
+  const list = data && Array.isArray(data.jokes) ? data.jokes.filter((j) => typeof j === "string" && j.trim() !== "") : [];
+  if (list.length === 0) return [];
+  const day = Math.floor(Date.parse(`${dateKey(now, timeZone)}T00:00:00Z`) / 86400000);
+  const n = Math.min(JOKES_PER_DAY, list.length);
+  const start = (((day * n) % list.length) + list.length) % list.length;
+  return Array.from({ length: n }, (_, i) => list[(start + i) % list.length]);
+}
+
 /** The server's /api/smiles answer as the page keeps it: non-empty jokes, and quotes with text (author may be ""). */
 export function readSmiles(body) {
   const jokes = body && Array.isArray(body.jokes) ? body.jokes.filter((j) => typeof j === "string" && j.trim() !== "") : [];
