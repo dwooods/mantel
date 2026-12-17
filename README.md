@@ -338,6 +338,31 @@ says whether it is working. Setup: docs/runbook.md, "Doorbell: set up" and "Door
   (every page sends one). A program on the Pi could fake a ring; it could only open the popup and take one picture.
   Two reports within 30 s are one ring.
 
+## With no internet
+
+What the wall does when the Pi's network is up but nothing past the router answers (the Worker, Skylight, the
+weather), as the code is today (2026-12-17):
+
+- **Calendar**: the last good week stays, marked with its time, for up to six hours (see The panel).
+- **Slideshow**: keeps playing from the Pi's own copy of the photos.
+- **Weather**: a reading older than three hours is dropped, so the weather hides.
+- **Daily word, Lightkeeper and Duck Dash**: run wholly on the Pi (the day's word comes from the wall's own date;
+  scores are kept in files on the Pi), so they carry on as normal.
+- **Dad jokes**: the hand-picked list ships with the wall (`public/jokes/jokes.json`), so they keep their turn on the
+  corner card.
+- **Quotes**: the last set that arrived stays, even yesterday's, and the Worker is asked again every 15 minutes.
+- **Today in history**: with no live lines for the day, the card falls back to the bundled, hand-read snapshot
+  (`public/history/on-this-day.json`).
+- **Countdowns**: the last list read stays, and the page counts it down on the wall's own clock and time zone.
+- **Polls**: the last copy stays on screen, but a vote is refused (votes go to the Worker).
+- **Trivia**: stops. The game lives in the Worker's family room; after 15 seconds without a read the wall shows the
+  trouble.
+- **Texts, House, the doorbell and the apps** stop, and the viewer says "No internet".
+- **Changes** to events and meals are refused, never queued to send later.
+
+The kept copies of quotes, history, countdowns and polls are held in the Pi server's memory, so a restart while
+offline clears them (history then shows the snapshot; quotes, countdowns and polls show nothing until a read works).
+
 ## Wi-Fi from the wall
 
 Settings > General > **Wi-Fi** changes the network the wall is on (David, 2026-11-29; built 2026-12-02). It is for a
