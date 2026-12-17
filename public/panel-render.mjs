@@ -2596,6 +2596,7 @@ export function renderSettings(settings, status, tab) {
       row("Shade weekends", toggle("calendar.shadeWeekends", s.calendar.shadeWeekends, "Shade weekends")) +
       // On Calendar, not General (2026-12-12): General is full at Large, and polls show on today's card.
       row("Family polls", toggle("polls", s.polls !== false, "Family polls"), "polls from the phones, on today and over the photos") +
+      row("Countdowns", toggle("countdowns", s.countdowns !== false, "Countdowns"), "countdowns from the phones, beside today and over the photos") +
       `</section>`,
     meals:
       `<section><h2>Meals on the calendar</h2>` +
@@ -5232,13 +5233,15 @@ export function readSmiles(body) {
  * HISTORY_ROTATE_MS each, and each kind goes through its own items in order. `history` is the day's lines with their
  * credits (historyDayLines). Null when there is nothing at all.
  */
-export function pickCornerItem(history, jokes, quotes, now) {
+export function pickCornerItem(history, jokes, quotes, now, countdowns = null) {
   const ok = (x) => x && Number.isInteger(x.y) && typeof x.t === "string" && x.t.trim() !== "";
   const kinds = [];
   const h = Array.isArray(history) ? history.filter(ok) : [];
   if (h.length) kinds.push(["history", h]);
   if (Array.isArray(jokes) && jokes.length) kinds.push(["joke", jokes]);
   if (Array.isArray(quotes) && quotes.length) kinds.push(["quote", quotes]);
+  // Countdowns take a turn too (2026-12-17): one item, the whole list, drawn by renderCountdownCorner.
+  if (countdowns && countdowns.html) kinds.push(["countdown", [countdowns.html]]);
   if (kinds.length === 0) return null;
   const slot = Math.floor(now.getTime() / HISTORY_ROTATE_MS);
   const [kind, items] = kinds[slot % kinds.length];
@@ -5249,6 +5252,7 @@ export function pickCornerItem(history, jokes, quotes, now) {
 export function renderCorner(picked) {
   if (!picked) return "";
   if (picked.kind === "history") return renderHistory(picked.item, picked.item.c);
+  if (picked.kind === "countdown") return picked.item;
   if (picked.kind === "joke") return `<span class="hist-when">A joke for today</span><span class="hist-text">${esc(picked.item)}</span>`;
   const by = picked.item.a ? `<span class="hist-credit">&mdash; ${esc(picked.item.a)}</span>` : "";
   return `<span class="hist-when">Quote of the day</span><span class="hist-text">&ldquo;${esc(picked.item.q)}&rdquo;</span>${by}`;
@@ -5359,4 +5363,173 @@ export function renderPollSheet(p, ui, now) {
     (p.open && names.length ? `<p class="sheet-note">Tap Vote by a choice, then your name. One vote each; vote again to change it.</p>` : "") +
     `</div></div>`
   );
+}
+
+// ---- Family countdowns (David, 2026-12-17: "build the countdown"; design in the doc "Family countdowns: UX and UI
+// changes") ----
+// Added on the phones (/app/countdowns). The wall shows the nearest beside today's date (one chip, never a row of its
+// own, so events and dinner never move), all of them on a sheet and on the screensaver's corner card, a ticking clock
+// in the last day, and on the day a dressed-up today and a short reveal. The look is one of five fixed ones; Plain
+// never celebrates. Names are family text: escaped here.
+
+export const COUNTDOWN_EMOJI = { christmas: "\u{1F384}", birthday: "\u{1F382}", trip: "\u2708\uFE0F", party: "\u{1F389}", plain: "\u{1F4C5}" };
+const CD_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
+const DAY_MS = 86400000;
+
+/** Minutes `timeZone` is ahead of UTC at `ms` (the runtime's own zone when it is missing or unknown). */
+function zoneAhead(ms, timeZone) {
+  const fmt = (tz) => new Intl.DateTimeFormat("en-US", { timeZone: tz, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" }).formatToParts(new Date(ms));
+  let parts;
+  try { parts = fmt(timeZone || undefined); } catch { parts = fmt(undefined); }
+  const n = (t) => Number((parts.find((p) => p.type === t) || {}).value);
+  const asUtc = Date.UTC(n("year"), n("month") - 1, n("day"), n("hour") % 24, n("minute"), n("second"));
+  return Math.round((asUtc - Math.floor(ms / 1000) * 1000) / 60000);
+}
+
+/** The instant a YYYY-MM-DD day starts (midnight) in `timeZone`, or NaN. */
+export function dayStartMs(date, timeZone) {
+  const m = CD_DATE.exec(typeof date === "string" ? date : "");
+  if (!m) return NaN;
+  const naive = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  let ms = naive - zoneAhead(naive, timeZone) * 60000;
+  ms = naive - zoneAhead(ms, timeZone) * 60000;
+  return ms;
+}
+
+/** Whole days from today (in `timeZone`) to the countdown's day: 0 on the day, 1 the day before. */
+export function countdownDays(c, now, timeZone) {
+  const a = CD_DATE.exec(dateKey(now, timeZone));
+  const b = CD_DATE.exec(c && typeof c.date === "string" ? c.date : "");
+  if (!a || !b) return NaN;
+  return Math.round((Date.UTC(+b[1], +b[2] - 1, +b[3]) - Date.UTC(+a[1], +a[2] - 1, +a[3])) / DAY_MS);
+}
+
+/** The countdowns still to come or today, nearest first, each with `days` left. */
+export function countdownsAhead(list, now, timeZone) {
+  return (Array.isArray(list) ? list : [])
+    .filter((c) => c && typeof c.name === "string" && COUNTDOWN_EMOJI[c.look])
+    .map((c) => ({ ...c, days: countdownDays(c, now, timeZone) }))
+    .filter((c) => Number.isInteger(c.days) && c.days >= 0)
+    .sort((a, b) => a.days - b.days);
+}
+
+/** "8 d 07:42:13" (with seconds) or "8 d 07:42"; under a day "07:42:13" or "14 h 20 m" (short). Never below zero. */
+export function clockText(msLeft, { seconds = true, short = false } = {}) {
+  const s = Math.max(0, Math.floor(msLeft / 1000));
+  const d = Math.floor(s / 86400);
+  const h = Math.floor((s % 86400) / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const sec = s % 60;
+  const two = (n) => String(n).padStart(2, "0");
+  if (short) return d > 0 ? `${d} d ${h} h` : `${h} h ${m} m`;
+  const hm = seconds ? `${two(h)}:${two(m)}:${two(sec)}` : `${two(h)}:${two(m)}`;
+  return d > 0 ? `${d} d ${hm}` : hm;
+}
+
+/** Time left to the start of the countdown's day, in ms (0 or less on the day). */
+export function countdownMsLeft(c, now, timeZone) {
+  return dayStartMs(c.date, timeZone) - now.getTime();
+}
+
+/** The words on a chip or line for one countdown: "8 days", "14 h 20 m" in the last day, "1 sleep!", "Today!". */
+export function countdownLeft(c, now, timeZone) {
+  if (c.days === 0) return "Today!";
+  if (c.days === 1) return c.unit === "sleeps" ? "1 sleep!" : clockText(countdownMsLeft(c, now, timeZone), { short: true });
+  return `${c.days} ${c.unit === "sleeps" ? "sleeps" : "days"}`;
+}
+
+/**
+ * Today's countdown chip (Week and Month): the nearest countdown, "+N" when there are more. `compact` is the short
+ * form beside the Poll chip ("🎄 8"). The eve is warm, the day names the occasion. A span inside the day's button.
+ */
+export function countdownChip(list, now, timeZone, compact = false, noMore = false) {
+  const all = countdownsAhead(list, now, timeZone);
+  if (all.length === 0) return "";
+  const c = all[0];
+  const more = all.length - 1;
+  const emoji = COUNTDOWN_EMOJI[c.look];
+  let words;
+  if (c.days === 0) words = compact ? "Today!" : `${c.name}!`;
+  else if (compact && c.days > 1) words = String(c.days);
+  else words = countdownLeft(c, now, timeZone);
+  const cls = c.days === 0 ? ` cd-today cd-${c.look}` : c.days === 1 ? " cd-eve" : "";
+  const plus = more > 0 && !compact && !noMore ? ` <span class="cd-more">+${more}</span>` : "";
+  const label = `Countdowns: ${c.name}, ${c.days === 0 ? "today" : countdownLeft(c, now, timeZone)}${more > 0 ? `, and ${more} more` : ""}`;
+  return `<span class="cd-chip${cls}" data-countdowns="open" role="button" aria-label="${esc(label)}"><span class="cd-emoji" aria-hidden="true">${emoji}</span> ${esc(words)}${plus}</span>`;
+}
+
+/** The look of a countdown that is today, for today's tile border, or null (none today, or only Plain). */
+export function countdownTodayLook(list, now, timeZone) {
+  const c = countdownsAhead(list, now, timeZone).find((x) => x.days === 0 && x.look !== "plain");
+  return c ? c.look : null;
+}
+
+/** "Fri, Dec 25" for a YYYY-MM-DD day. */
+function cdDay(date) {
+  const m = CD_DATE.exec(date);
+  if (!m) return "";
+  return new Intl.DateTimeFormat("en-US", { timeZone: "UTC", weekday: "short", month: "short", day: "numeric" }).format(new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], 12)));
+}
+
+/**
+ * The Countdowns sheet (a tap on the chip): the nearest as a big clock that ticks each second, the rest listed under
+ * it, and a code to the phones' page. Close only; it writes nothing.
+ */
+export function renderCountdownsSheet(list, now, timeZone, qr) {
+  const head = `<header class="sheet-head"><h2>Countdowns</h2><button type="button" class="btn" data-countdowns="close">Close</button></header>`;
+  const all = countdownsAhead(list, now, timeZone);
+  const top = all[0];
+  const big = top
+    ? `<div class="cd-big"><p class="cd-big-name"><span aria-hidden="true">${COUNTDOWN_EMOJI[top.look]}</span> ${esc(top.name)}</p><p class="cd-big-day">${esc(cdDay(top.date))}</p>` +
+      `<p class="cd-clock" role="timer">${top.days === 0 ? "Today!" : esc(clockText(countdownMsLeft(top, now, timeZone)))}</p></div>`
+    : `<p class="sheet-note">No countdowns yet.</p>`;
+  const rest = all.slice(1, 6);
+  const listHtml = rest.length
+    ? `<ul class="cd-list">${rest.map((c) => `<li><span class="cd-l-name"><span aria-hidden="true">${COUNTDOWN_EMOJI[c.look]}</span> ${esc(c.name)}</span><span class="cd-l-day">${esc(cdDay(c.date))}</span><span class="cd-l-left">${esc(countdownLeft(c, now, timeZone))}</span></li>`).join("")}${all.length > 6 ? `<li class="cd-l-more">+${all.length - 6} more</li>` : ""}</ul>`
+    : "";
+  const svg = safeQr(qr);
+  const code = svg ? `<div class="cd-qr"><div class="phone-qr">${svg}</div><p class="phone-steps">Point a phone's camera at the code to add or change a countdown.</p></div>` : "";
+  return `<div class="sheet sheet-small countdowns-sheet">${head}<div class="cd-body"><div class="cd-main">${big}${listHtml}</div>${code}</div></div>`;
+}
+
+/** The corner card's countdown turn: "Counting down", then up to four lines, the nearest with its clock. */
+export function renderCountdownCorner(list, now, timeZone) {
+  const all = countdownsAhead(list, now, timeZone);
+  if (all.length === 0) return "";
+  const line = (c, i) => {
+    const left = c.days === 0 ? "Today!" : i === 0 && c.days <= 99 ? clockText(countdownMsLeft(c, now, timeZone), { seconds: false }) : countdownLeft(c, now, timeZone);
+    return `<li><span aria-hidden="true">${COUNTDOWN_EMOJI[c.look]}</span> ${esc(c.name)} <span class="cd-c-left">\u00b7 ${esc(left)}</span></li>`;
+  };
+  const more = all.length > 4 ? `<li class="cd-c-more">+${all.length - 4} more</li>` : "";
+  return `<span class="hist-when">Counting down</span><ul class="cd-corner">${all.slice(0, 4).map(line).join("")}${more}</ul>`;
+}
+
+/** Hours of the day the reveal may show (local): never before 6 AM or from 8 PM. */
+export const REVEAL_FROM_HOUR = 6;
+export const REVEAL_UNTIL_HOUR = 20;
+/** How long the reveal stays unless tapped. */
+export const REVEAL_MS = 10000;
+
+/**
+ * The countdowns whose day is today, whose look celebrates (not Plain), and that this wall has not revealed yet
+ * (`shown` is a list of "date:id" keys kept on the wall), only between REVEAL_FROM_HOUR and REVEAL_UNTIL_HOUR.
+ */
+export function revealsDue(list, now, timeZone, shown) {
+  const hour = Math.floor(((now.getTime() + zoneAhead(now.getTime(), timeZone) * 60000) % DAY_MS + DAY_MS) % DAY_MS / 3600000);
+  if (hour < REVEAL_FROM_HOUR || hour >= REVEAL_UNTIL_HOUR) return [];
+  const seen = new Set(Array.isArray(shown) ? shown : []);
+  return countdownsAhead(list, now, timeZone).filter((c) => c.days === 0 && c.look !== "plain" && !seen.has(`${c.date}:${c.id}`));
+}
+
+/** The reveal's words: "It's Christmas!" for Christmas and Birthday looks, "Today: Trip to the lake!" otherwise. */
+export function revealWords(c) {
+  return c.look === "christmas" || c.look === "birthday" ? `It's ${c.name}!` : `Today: ${c.name}!`;
+}
+
+/** The full-screen reveal: the emoji, the words, and falling snow (Christmas) or confetti, drawn by CSS. A tap closes it. */
+export function renderReveal(c) {
+  const kind = c.look === "christmas" ? "snow" : "confetti";
+  const bits = Array.from({ length: 36 }, (_, i) => `<i style="--x:${(i * 37) % 100};--d:${(i * 53) % 40 / 10};--s:${0.6 + ((i * 29) % 10) / 10};--c:${i % 5}"></i>`).join("");
+  return `<div class="reveal reveal-${c.look}" data-reveal="close" role="dialog" aria-label="${esc(revealWords(c))}"><div class="reveal-fall reveal-${kind}" aria-hidden="true">${bits}</div>` +
+    `<div class="reveal-card"><span class="reveal-emoji" aria-hidden="true">${COUNTDOWN_EMOJI[c.look]}</span><p class="reveal-words">${esc(revealWords(c))}</p><p class="reveal-hint">Tap anywhere to close</p></div></div>`;
 }

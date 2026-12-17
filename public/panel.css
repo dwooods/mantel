@@ -1082,3 +1082,74 @@ body.clean-show #clock, body.clean-show #date, body.clean-show #weather, body.cl
 .app-icon-hop svg .eye { fill: #1d1f24; stroke: none; }
 .hop { position: relative; height: 100%; min-height: 20em; border-radius: 0.8em; overflow: hidden; background: #4f8f3a; }
 .hop-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; user-select: none; -webkit-user-select: none; }
+
+/* Family countdowns (David, 2026-12-17). The chip beside today's date: the Poll chip's shape, in white with the
+   accent's ink, so the two read as one family but the yellow Poll (which wants a vote) stands out. Never wraps; the
+   page drops it when it would make today's header grow. */
+.cd-chip { align-self: center; display: inline-flex; align-items: center; gap: 0.15em; padding: 0.15em 0.7em; min-height: 1.6em; border-radius: 999px;
+  background: #fff; color: var(--accent); border: 1px solid color-mix(in srgb, var(--accent) 45%, #fff); font-size: 0.8em; font-weight: 700;
+  white-space: nowrap; cursor: pointer; position: relative; font-variant-numeric: tabular-nums; }
+.cd-chip::before { content: ""; position: absolute; inset: -0.6em -0.4em; }
+.cd-chip .cd-more { font-weight: 600; color: var(--soft); }
+.mnum .cd-chip { font-size: 0.7em; margin-left: 0.3em; }
+.day-head .cd-chip, .mnum .cd-chip { margin-left: 0.3em; }
+/* The night before: warm, the House screen's amber (its only other use is "on" and "heating"). */
+.cd-chip.cd-eve { background: var(--warm-bg, #fff0d4); color: var(--warm-ink, #7a3d00); border-color: var(--warm-line, #b87510); font-size: 0.9em; }
+.mnum .cd-chip.cd-eve { font-size: 0.75em; }
+/* The day itself: the occasion's colour, white text. */
+.cd-chip.cd-today { color: #fff; border-color: transparent; background: var(--accent); }
+.cd-chip.cd-christmas { background: #1d6b38; }
+.cd-chip.cd-birthday { background: #b0336d; }
+.cd-chip.cd-trip { background: #1f5f9e; }
+.cd-chip.cd-party { background: #6a3f8a; }
+/* Today's tile on the day: the accent ring becomes the occasion's colour, the same thickness, so nothing inside moves.
+   Plain keeps the accent. */
+#panel button.day-today.cd-day-christmas, .mday-today.cd-day-christmas { border-color: #1d6b38; --cd: #1d6b38; }
+#panel button.day-today.cd-day-birthday, .mday-today.cd-day-birthday { border-color: #b0336d; --cd: #b0336d; }
+#panel button.day-today.cd-day-trip, .mday-today.cd-day-trip { border-color: #1f5f9e; --cd: #1f5f9e; }
+#panel button.day-today.cd-day-party, .mday-today.cd-day-party { border-color: #6a3f8a; --cd: #6a3f8a; }
+#panel button.day-today.cd-day { background: color-mix(in srgb, var(--cd) 12%, #fff); }
+.mday-today.cd-day { box-shadow: inset 0 0 0 0.18em var(--cd); }
+
+/* The Countdowns sheet: the nearest as a big clock, the rest listed, the code at the side. */
+.sheet.sheet-small.countdowns-sheet { width: min(52em, 94%); }
+.countdowns-sheet .cd-body { display: flex; gap: 2em; align-items: center; }
+.countdowns-sheet .cd-main { flex: 1 1 auto; min-width: 0; }
+.countdowns-sheet .cd-big { text-align: center; margin: 0.4em 0 0.8em; }
+.countdowns-sheet .cd-big p { margin: 0; }
+.countdowns-sheet .cd-big-name { font-size: 1.5em; font-weight: 700; }
+.countdowns-sheet .cd-big-day { color: var(--soft); }
+.countdowns-sheet .cd-clock { font-size: 3.2em; font-weight: 700; color: var(--accent); font-variant-numeric: tabular-nums; letter-spacing: 0.02em; line-height: 1.15; }
+.countdowns-sheet .cd-list { list-style: none; margin: 0; padding: 0; }
+.countdowns-sheet .cd-list li { display: flex; gap: 0.8em; align-items: baseline; padding: 0.45em 0; border-top: 1px solid var(--line, #d8dde5); }
+.countdowns-sheet .cd-l-name { flex: 1 1 auto; min-width: 0; font-weight: 700; overflow-wrap: anywhere; }
+.countdowns-sheet .cd-l-day { color: var(--soft); white-space: nowrap; }
+.countdowns-sheet .cd-l-left { white-space: nowrap; font-weight: 700; color: var(--accent); font-variant-numeric: tabular-nums; }
+.countdowns-sheet .cd-qr { flex: none; width: 12em; text-align: center; }
+.countdowns-sheet .cd-qr .phone-qr { width: 11em; height: 11em; margin: 0 auto 0.5em; }
+.countdowns-sheet .cd-qr .phone-steps { font-size: 0.95em; }
+
+/* The reveal on the day: over everything, a tap closes it. Snow or confetti fall behind the card. */
+#reveal { position: fixed; inset: 0; z-index: 1000; font-family: "Mantel", sans-serif; }
+#reveal .reveal { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; overflow: hidden; cursor: pointer;
+  background: radial-gradient(circle at 50% 45%, rgba(24, 30, 52, 0.94), rgba(8, 10, 18, 0.98)); animation: reveal-in 0.6s ease-out; }
+#reveal .reveal-card { position: relative; text-align: center; color: #fff; padding: 4vh 6vw; }
+#reveal .reveal-emoji { display: block; font-size: 22vh; line-height: 1; animation: reveal-pop 1.2s ease-out; }
+#reveal .reveal-words { margin: 3vh 0 0; font-size: 9vh; font-weight: 700; line-height: 1.1; max-width: 80vw; overflow-wrap: anywhere; text-shadow: 0 0.4vh 2vh rgba(0, 0, 0, 0.6); }
+#reveal .reveal-hint { margin: 3vh 0 0; font-size: 2.6vh; color: rgba(255, 255, 255, 0.7); }
+#reveal .reveal-christmas .reveal-words { color: #e8ffe9; }
+#reveal .reveal-fall { position: absolute; inset: 0; pointer-events: none; }
+#reveal .reveal-fall i { position: absolute; top: -6vh; left: calc(var(--x) * 1%); animation: reveal-fall calc(5s + var(--d) * 1s) linear calc(var(--d) * -1s) infinite; }
+#reveal .reveal-snow i { width: calc(var(--s) * 1.4vh); height: calc(var(--s) * 1.4vh); border-radius: 50%; background: #fff; opacity: 0.85; }
+#reveal .reveal-confetti i { width: calc(var(--s) * 1.2vh); height: calc(var(--s) * 2vh); border-radius: 0.2vh; }
+#reveal .reveal-confetti i[style*="--c:0"] { background: #ffd23f; }
+#reveal .reveal-confetti i[style*="--c:1"] { background: #ff5d8f; }
+#reveal .reveal-confetti i[style*="--c:2"] { background: #3fc1ff; }
+#reveal .reveal-confetti i[style*="--c:3"] { background: #7ee081; }
+#reveal .reveal-confetti i[style*="--c:4"] { background: #c08cff; }
+@keyframes reveal-fall { to { transform: translateY(115vh) rotate(540deg); } }
+@keyframes reveal-in { from { opacity: 0; } }
+@keyframes reveal-pop { 0% { transform: scale(0.3); } 60% { transform: scale(1.12); } 100% { transform: scale(1); } }
+@media (prefers-reduced-motion: reduce) { #reveal .reveal-fall { display: none; } #reveal .reveal, #reveal .reveal-emoji { animation: none; } }
+.cd-chip.cd-today .cd-more { color: rgba(255, 255, 255, 0.9); }
+.cd-chip.cd-eve .cd-more { color: var(--warm-ink, #7a3d00); }

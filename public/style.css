@@ -61,3 +61,8 @@ body { --u: 0.85vh; }
 /* Where the line came from (2026-12-14, live lines): CC BY-SA asks for credit. Small and quiet. */
 #history .hist-credit { display: block; margin-top: calc(0.7 * var(--u)); font-size: calc(1.6 * var(--u)); color: rgba(244, 245, 255, 0.6); }
 body.clean-show #history, body.mode-panel #history, body.mode-sleep #history { display: none; }
+/* Countdowns' turn on the corner card (2026-12-17): up to four lines, nearest first, the nearest ticking by the minute. */
+#history .cd-corner { list-style: none; margin: 0; padding: 0; }
+#history .cd-corner li { margin: calc(0.3 * var(--u)) 0; overflow-wrap: anywhere; }
+#history .cd-corner .cd-c-left { color: #ffd98a; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+#history .cd-corner .cd-c-more { color: rgba(244, 245, 255, 0.7); }

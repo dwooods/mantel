@@ -74,6 +74,8 @@ export interface Settings {
   texts: boolean;
   /** Family polls from the phones show as notes on Calendar and over the slideshow (David, 2026-12-12). Off reads nothing. */
   polls: boolean;
+  /** Family countdowns from the phones: a chip on today, a turn on the screensaver card, a reveal on the day (David, 2026-12-17). Off reads nothing. */
+  countdowns: boolean;
   /** The doorbell popup (src/ring.ts; David, 2026-12-06). Off: the wall does not ask about rings. */
   doorbell: boolean;
   /** A chime from the wall's speakers when the doorbell rings (David, 2026-12-07), separate from the popup. */
@@ -125,6 +127,7 @@ export const DEFAULTS: Settings = Object.freeze({
   sections: { meals: true, weather: true, photos: true, house: true, apps: true },
   texts: true,
   polls: true,
+  countdowns: true,
   doorbell: true,
   doorbellSound: true,
   timerSound: true,
@@ -225,6 +228,7 @@ const SCHEMA: Record<string, Check | Record<string, Check>> = {
   sections: { meals: bool, weather: bool, photos: bool, house: bool, apps: bool },
   texts: bool,
   polls: bool,
+  countdowns: bool,
   doorbell: bool,
   doorbellSound: bool,
   timerSound: bool,

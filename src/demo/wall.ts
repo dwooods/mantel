@@ -35,9 +35,11 @@ import { MediaLibrary } from "../media.js";
 import type { MealEditor, MealItem } from "../meal-edits.js";
 import { createScreenServer, ScreenService, type Power } from "../screen.js";
 import { createServer } from "../server.js";
+import { qrSvg } from "../qr.js";
 import { SettingsStore } from "../settings.js";
 import type { WallNote } from "../texts.js";
 import type { WallPoll } from "../room.js";
+import type { WallCountdown } from "../countdowns.js";
 import { Viewer, type ViewerProcess } from "../viewer.js";
 import type { WeatherSource } from "../weather.js";
 import type { WeekReading, WeekSource } from "../week.js";
@@ -287,6 +289,26 @@ export async function startDemoWall(opts: DemoWallOptions): Promise<DemoWall> {
     },
   };
 
+  // Countdowns (2026-12-17): made up, dated from the demo's own day, so DEMO_DATE=2026-12-24 shows Christmas Eve's clock
+  // and DEMO_DATE=2026-12-25 the day itself (its reveal and dressed-up tile).
+  const plus = (n: number) => F.ymd(new Date(now() + n * 86_400_000));
+  const countdowns = {
+    current: () => {
+      if (!settings.current().countdowns) return { state: "off" as const, countdowns: [] };
+      const t = today();
+      const xmas = `${t.slice(0, 4)}-12-25` >= t ? `${t.slice(0, 4)}-12-25` : `${Number(t.slice(0, 4)) + 1}-12-25`;
+      const list: WallCountdown[] = [
+        { id: "0c000001-aaaa-4bbb-8ccc-dddddddddddd", name: "Christmas", date: xmas, look: "christmas", unit: "sleeps" },
+        { id: "0c000002-aaaa-4bbb-8ccc-dddddddddddd", name: "Gran's birthday", date: plus(3), look: "birthday", unit: "days" },
+        { id: "0c000003-aaaa-4bbb-8ccc-dddddddddddd", name: "Trip to the lake", date: plus(20), look: "trip", unit: "sleeps" },
+        { id: "0c000004-aaaa-4bbb-8ccc-dddddddddddd", name: "Dentist", date: plus(40), look: "plain", unit: "days" },
+      ];
+      return { state: "ok" as const, countdowns: list.sort((a, b) => (a.date < b.date ? -1 : 1)) };
+    },
+    poll: async () => undefined,
+    phoneQr: () => qrSvg("https://family.example.com/app/countdowns"),
+  };
+
   const appsFile = path.join(tmp, "apps.json");
   writeFileSync(appsFile, F.APPS_FILE);
   const apps = parseApps(F.APPS_FILE);
@@ -312,6 +334,7 @@ export async function startDemoWall(opts: DemoWallOptions): Promise<DemoWall> {
     arcade,
     history,
     smiles,
+    countdowns,
   );
 
   // The demo's own routes go first; everything else is the real server.

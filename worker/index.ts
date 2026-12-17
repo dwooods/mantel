@@ -39,6 +39,7 @@ import { handleHistory } from "./history";
 import { handleSmiles } from "./smiles";
 import { handleTrivia } from "./trivia-page";
 import { handlePolls } from "./polls-page";
+import { handleCountdowns } from "./countdowns-page";
 import { handleWeek } from "./week";
 
 export { GoogleSession } from "./google";
@@ -109,6 +110,8 @@ export default {
     if (pathname === "/app/texts" || pathname.startsWith("/app/texts/")) return handleTexts(request, env, pathname, writer);
     // Family polls (polls-page.ts): a signed-in person only. The wall reads them, and later trivia, from /app/room.
     if (pathname === "/app/polls" || pathname.startsWith("/app/polls/")) return handlePolls(request, env, pathname, access.user);
+    // Family countdowns (countdowns-page.ts): a signed-in person only. The wall reads them from /app/room too.
+    if (pathname === "/app/countdowns" || pathname.startsWith("/app/countdowns/")) return handleCountdowns(request, env, pathname, access.user);
     if (pathname === "/app/room") return handleRoom(request, env, writer);
     // Today in history (history.ts): the wall's screensaver card, pulled live and kept in the family room.
     if (pathname === "/app/history") return handleHistory(request, env, writer);
