@@ -430,6 +430,9 @@ Turning it on and the first test at the wall: [docs/runbook.md](docs/runbook.md)
 
 ## Kiosk (Raspberry Pi OS)
 
+On an x86 PC (Debian 13 with labwc, beside Windows), the same code and deploy work; what differs is in
+`docs/linux-pc.md`.
+
 Checked on a Raspberry Pi 5 (Debian 13, labwc desktop) on 2026-11-14: a reboot with nobody touching the Pi came up
 showing the slideshow on the monitor. Photos only; video is not tested there.
 
