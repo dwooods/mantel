@@ -20,6 +20,7 @@ import { WorkerMealEditor, type MealEditor } from "./meal-edits.js";
 import { WorkerHome, type HomeControl } from "./home.js";
 import { dismissedFileFor, WallTexts } from "./texts.js";
 import { roomDismissedFileFor, WallRoom } from "./room.js";
+import { WallCountdowns } from "./countdowns.js";
 import { WallHistory } from "./history-live.js";
 import { forSettings, WallSmiles } from "./smiles-live.js";
 import { WallTrivia } from "./trivia.js";
@@ -214,6 +215,7 @@ export function createServer(
   arcade?: Pick<ArcadeScores, "board" | "record">,
   history?: Pick<WallHistory, "day">,
   smiles?: Pick<WallSmiles, "day">,
+  countdowns?: Pick<WallCountdowns, "current" | "poll" | "phoneQr">,
 ): http.Server {
   // The phone's Polls page, as a code on the poll's sheet: the Worker's own host (personal config, never in the repo).
   const allowed = new Set([...LOOPBACK, ...config.allowedHosts]);
@@ -253,6 +255,7 @@ export function createServer(
       // Texts turned on: read now, so a waiting text shows without the 30-second wait.
       if (r.settings.texts && !before.texts) void texts?.poll();
       if (r.settings.polls && !before.polls) void room?.poll();
+      if (r.settings.countdowns && !before.countdowns) void countdowns?.poll();
       return send(res, 200, JSON.stringify({ settings: r.settings, persistent: settings.persistent }), "application/json");
     }
 
@@ -491,6 +494,16 @@ export function createServer(
       if (!s.jokes && !s.quotes) return send(res, 200, JSON.stringify({ state: "off", jokes: [], quotes: [] }), "application/json");
       if (!smiles) return send(res, 200, JSON.stringify({ state: "not_configured", jokes: [], quotes: [] }), "application/json");
       return send(res, 200, JSON.stringify(forSettings(await smiles.day(url.searchParams.get("date")), s)), "application/json");
+    }
+
+    // Family countdowns (src/countdowns.ts; David, 2026-12-17): the cleaned list, and a code to the phones' page.
+    if (url.pathname === "/api/countdowns" || url.pathname === "/api/countdowns/qr") {
+      if (req.method !== "GET") return send(res, 405, "Method not allowed");
+      if (url.pathname === "/api/countdowns/qr") {
+        const qr = countdowns ? countdowns.phoneQr() : null;
+        return send(res, 200, JSON.stringify(countdowns ? { state: qr ? "ok" : "failed", qr } : { state: "not_configured", qr: null }), "application/json");
+      }
+      return send(res, 200, JSON.stringify(countdowns ? countdowns.current() : { state: "not_configured", countdowns: [] }), "application/json");
     }
 
     // Family polls (src/room.ts; David, 2026-12-12): the page reads the cleaned list, with ?fresh=1 while a poll's sheet
@@ -1027,6 +1040,8 @@ async function main() {
   texts?.start(30_000);
   const room = worker ? new WallRoom({ ...worker, dismissedFile: roomDismissedFileFor(config.settingsFile), enabled: () => settings.current().polls }) : undefined;
   room?.start(30_000);
+  const countdowns = worker ? new WallCountdowns({ ...worker, enabled: () => settings.current().countdowns }) : undefined;
+  countdowns?.start();
   const words = new WordGame(wordFileFor(config.settingsFile));
   await words.load();
   const arcade = new ArcadeScores(arcadeFileFor(config.settingsFile));
@@ -1041,7 +1056,7 @@ async function main() {
       })() } : undefined;
   const history = worker ? new WallHistory(worker) : undefined;
   const smiles = worker ? new WallSmiles(worker) : undefined;
-  const server = createServer(config, library, weather, week, settings, events, editor, meals, measure, ownPlaces, undefined, undefined, undefined, usb, wifi, homeControl, links, texts, room, words, trivia, arcade, history, smiles);
+  const server = createServer(config, library, weather, week, settings, events, editor, meals, measure, ownPlaces, undefined, undefined, undefined, usb, wifi, homeControl, links, texts, room, words, trivia, arcade, history, smiles, countdowns);
   setInterval(() => library.refresh().catch(() => undefined), config.rescanSeconds * 1000).unref();
   if (config.uploadPort) {
     const uploads = createUploadServer({

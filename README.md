@@ -1055,6 +1055,35 @@ checks against the poll's names before it calls the Worker). While the sheet is 
 back (`POST /api/room/restore`) and opens the newest. Settings > Calendar > Family polls Off stops the reads and
 shows nothing.
 
+### Family countdowns (2026-12-17)
+
+Anyone signed in on a phone adds a countdown ("Christmas", "Trip to the lake") and the wall counts down to it. Only what
+the family types in counts down; holidays and calendar birthdays never do by themselves. Nothing is written to Skylight.
+
+- **Stored** in the family room (`worker/family-room.ts`, the same `ROOM` Durable Object as polls and trivia) under one
+  key, `countdowns`. No new binding or secret. Rules in `worker/countdowns.ts`: a name up to 30 characters, a day from
+  today to two years ahead (the household's time zone), a look (Christmas, Birthday, Trip, Party, Plain: it gives the
+  emoji, and Plain never celebrates) and Days or Sleeps (the same number, the nights until the day). At most 12. A
+  countdown stays through its own day and is gone the day after.
+- **Phone page** (`worker/countdowns-page.ts`, a signed-in person only, no script): `GET /app/countdowns` is one page,
+  each countdown a card edited where it stands (Save, Delete), then an "Add a countdown" card. POSTs `add`, `save`,
+  `delete` (asks first) and `delete/commit`, same-origin, 303 back to the list. On More and in the sidebar's Family
+  group. The audit line never carries the name or the date.
+- **`GET /app/room?parts=countdowns`** (a signed-in person or the display's token): `{ status, countdowns: [{ id, name, date, look, unit }] }`, nearest first.
+
+**On the wall:** the Pi reads them every 5 minutes (`src/countdowns.ts`, cleaned field by field) and the page asks
+`GET /api/countdowns` every minute. The nearest shows as one chip beside today's date on Week and Month ("🎂 3 days
++2"), after the Poll chip when there is one and shortened there ("🎂 3"). The chip never makes today's header wrap:
+it is measured on the real layout and left off when even the short form does not fit (Week at Large text with a poll
+waiting). In the last day it turns amber and ticks hours and minutes ("✈️ 14 h 20 m"; a Sleeps countdown says "1
+sleep!"). On the day it names the occasion ("🎄 Christmas!") in the look's colour and today's tile border takes that
+colour. A tap opens the Countdowns sheet: the nearest as a big clock ticking each second (d hh:mm:ss), the rest
+listed, and a code to the phone page (`GET /api/countdowns/qr`). Over the slideshow they take a turn on the corner card
+with history, jokes and quotes. On the day, the first time the wall is awake between 6 AM and 8 PM, a full-screen
+reveal shows once per countdown ("It's Christmas!" with snow, confetti for the others; silent; a tap or 10 seconds
+closes it; never for Plain). Settings > Calendar > Countdowns Off stops the reads and shows none of it. The demo wall
+has four made-up countdowns (`DEMO_DATE=2026-12-24` shows Christmas Eve, `2026-12-25` the day and its reveal).
+
 `GOOGLE_SERVICE_ACCOUNT_KEY` is a Wrangler secret (command above), never a line in a file. With the calendar id, the key
 or the timezone missing or malformed, the Worker cannot reach `GoogleSession` at all and the week is Skylight only.
 

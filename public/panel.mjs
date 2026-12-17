@@ -448,6 +448,10 @@ async function loadPolls(fresh = false) {
 // "a poll button on the day tile", not the top bar). A tap brings them all back and opens the newest. The grid is
 // redrawn often, so the chip is put back after each draw.
 function drawPollChip() {
+  placePollChip();
+  drawCountdownChip();
+}
+function placePollChip() {
   const want = state.view === "calendar" && state.pollsHidden > 0 ? R.pollChip(state.pollsHidden) : "";
   for (const old of view.querySelectorAll(".poll-chip")) if (!want || !old.closest(".day-today, .mday-today")) old.remove();
   if (!want) return;
@@ -465,6 +469,112 @@ async function bringPollsBack() {
   await loadPolls(true);
   if (r && typeof r.id === "string" && state.polls.some((p) => p.id === r.id)) openPollSheet(r.id);
 }
+// Family countdowns (David, 2026-12-17). The Pi reads them from the Worker every five minutes; the page asks the Pi
+// every minute (a local read). One chip beside today's date; the sheet; the corner card's turn; the reveal on the day.
+state.countdowns = [];
+state.cdSheet = null;
+async function loadCountdowns() {
+  try {
+    const r = await getJson("/api/countdowns");
+    state.countdowns = r && Array.isArray(r.countdowns) ? r.countdowns : [];
+  } catch {
+    /* keep what is shown */
+  }
+  drawPollChip();
+  drawHistory();
+  checkReveal();
+  if (state.cdSheet) drawAdd();
+}
+function countdownsOn() {
+  return !state.settings || state.settings.countdowns !== false;
+}
+// The chip goes beside today's date, after the Poll chip when there is one, shortened there ("🎄 8"). It never makes
+// the header wrap or grow (David, 2026-12-17: events and dinner never move): measured on the real layout each draw,
+// and if even the short form does not fit, it is left off today for that draw (the corner card still has it).
+function drawCountdownChip() {
+  const now = new Date();
+  const list = countdownsOn() && state.view === "calendar" ? state.countdowns : [];
+  for (const old of view.querySelectorAll(".cd-chip")) old.remove();
+  const tile = view.querySelector(".day-today, .mday-today");
+  for (const t of view.querySelectorAll(".cd-day")) if (t !== tile || !list.length) t.classList.remove("cd-day", ...R_LOOKS.map((k) => `cd-day-${k}`));
+  if (!tile || !list.length) return;
+  const look = R.countdownTodayLook(list, now, zone());
+  for (const k of R_LOOKS) tile.classList.toggle(`cd-day-${k}`, look === k);
+  tile.classList.toggle("cd-day", look !== null);
+  const at = tile.querySelector(".day-num, .mnum-n");
+  if (!at) return;
+  const host = at.parentElement;
+  const after = host.querySelector(".poll-chip") || at;
+  const fits = () => host.getBoundingClientRect().height <= before + 1 && host.scrollWidth <= host.clientWidth + 1;
+  const before = host.getBoundingClientRect().height;
+  const poll = !!host.querySelector(".poll-chip");
+  const tries = poll ? [[true, true]] : [[false, false], [false, true], [true, true]];
+  for (const [compact, noMore] of tries) {
+    const html = R.countdownChip(list, now, zone(), compact, noMore);
+    if (!html) return;
+    after.insertAdjacentHTML("afterend", html);
+    if (fits()) return;
+    host.querySelector(".cd-chip").remove();
+  }
+}
+const R_LOOKS = ["christmas", "birthday", "trip", "party", "plain"];
+async function openCountdowns() {
+  const sh = { qr: null };
+  state.cdSheet = sh;
+  drawAdd();
+  let r = null;
+  try { r = await getJson("/api/countdowns/qr"); } catch { r = null; }
+  if (state.cdSheet !== sh) return;
+  sh.qr = r && r.state === "ok" && typeof r.qr === "string" ? r.qr : null;
+  drawAdd();
+}
+function closeCountdowns() {
+  state.cdSheet = null;
+  drawAdd();
+}
+// The sheet's big clock ticks each second while it is open.
+setInterval(() => {
+  if (!state.cdSheet || state.mode !== "panel") return;
+  const el = document.querySelector(".countdowns-sheet .cd-clock");
+  const top = R.countdownsAhead(state.countdowns, new Date(), zone())[0];
+  if (el && top && top.days > 0) el.textContent = R.clockText(R.countdownMsLeft(top, new Date(), zone()));
+}, 1000);
+// The reveal on the day (David, 2026-12-17): once per countdown per day, the first time the wall is awake between
+// 6 AM and 8 PM. Silent (it may be the first thing on in the morning). It waits for a ring or a timer going off.
+// Which ones were shown is kept on this wall, so a reload does not show it again.
+const REVEALED = "mantel.revealed";
+let revealUp = null;
+function revealedKeys() {
+  try { const v = JSON.parse(localStorage.getItem(REVEALED) || "[]"); return Array.isArray(v) ? v.slice(-40) : []; } catch { return []; }
+}
+function checkReveal() {
+  if (revealUp || !countdownsOn() || state.mode === "sleep" || document.hidden) return;
+  if (state.ding || state.timers.done.length) return;
+  const due = R.revealsDue(state.countdowns, new Date(), zone(), revealedKeys());
+  if (!due.length) return;
+  const c = due[0];
+  try { localStorage.setItem(REVEALED, JSON.stringify([...revealedKeys(), `${c.date}:${c.id}`])); } catch { /* shown again after a reload */ }
+  const box = document.createElement("div");
+  box.id = "reveal";
+  box.innerHTML = R.renderReveal(c);
+  document.body.appendChild(box);
+  revealUp = { box, timer: setTimeout(closeReveal, R.REVEAL_MS) };
+}
+function closeReveal() {
+  if (!revealUp) return;
+  clearTimeout(revealUp.timer);
+  revealUp.box.remove();
+  revealUp = null;
+  // A second countdown on the same day shows next.
+  setTimeout(checkReveal, 600);
+}
+// A tap only closes it: the touch never reaches what is under it (the close waits for the click, so nothing below gets it).
+for (const type of ["pointerdown", "pointerup", "touchstart"]) {
+  document.addEventListener(type, (e) => { if (revealUp && revealUp.box.contains(e.target)) e.stopPropagation(); }, true);
+}
+document.addEventListener("click", (e) => {
+  if (revealUp && revealUp.box.contains(e.target)) { e.preventDefault(); e.stopPropagation(); closeReveal(); }
+}, true);
 // The texts and the polls, as one list of notes.
 function allNotes() {
   return [...state.notes, ...R.pollNotes(state.polls, Date.now())];
@@ -740,11 +850,13 @@ function drawHistory() {
   const smHas = sm !== null && sm.key === date && sm.quotes.length > 0;
   if (quotesOn && !smiles.asking && R.historyAskDue(smiles.askedKey, smiles.askedAt, smHas, date, now.getTime())) void loadSmiles(date).then(drawHistory);
   if (jokesOn && !jokes.data && Date.now() - jokes.triedAt > 3600000) void loadJokes().then(drawHistory);
+  const cdHtml = countdownsOn() ? R.renderCountdownCorner(state.countdowns, now, zone()) : "";
   const picked = R.pickCornerItem(
     on ? R.historyDayLines(live, history.data, now, zone()) : [],
     jokesOn ? R.jokesForDay(jokes.data, now, zone()) : [],
     quotesOn && sm ? sm.quotes : [],
     now,
+    cdHtml ? { html: cdHtml } : null,
   );
   const html = R.renderCorner(picked);
   if (el.innerHTML !== html) el.innerHTML = html;
@@ -1049,6 +1161,7 @@ function drawAdd() {
   if (state.home) { sheet.hidden = false; sheet.innerHTML = R.renderHome(state.home); return; }
   if (state.calTime) { sheet.hidden = false; sheet.innerHTML = R.renderCalendarTime(state.calTime, state.settings && state.settings.sleep); return; }
   if (state.pollsQr) { sheet.hidden = false; sheet.innerHTML = R.renderPollsQr(state.pollsQr); return; }
+  if (state.cdSheet) { sheet.hidden = false; sheet.innerHTML = R.renderCountdownsSheet(state.countdowns, new Date(), zone(), state.cdSheet.qr); return; }
   if (state.phone) { sheet.hidden = false; sheet.innerHTML = R.renderPhoneUpload(state.phone); return; }
   if (state.usb) { sheet.hidden = false; sheet.innerHTML = R.renderUsbImport(state.usb); return; }
   if (state.photosAdd) { sheet.hidden = false; sheet.innerHTML = R.renderPhotosAdd({ phone: uploadOn, usb: usbOn }); return; }
@@ -2668,6 +2781,8 @@ function setMode(mode, fromId) {
   // A text waiting to be seen drops in as the panel or the photos come up.
   if (mode === "panel") stickOn(document.getElementById("todaynotes"));
   if (mode === "show") { stickOn($("notes")); stickOn($("notes-right")); }
+  // The day's countdown reveal waits for the wall to be awake (2026-12-17).
+  if (mode !== "sleep") setTimeout(checkReveal, 800);
   // The photos or a dark screen never sit under the viewer: leaving the panel closes it.
   // An app still playing drops behind the wall instead (David, 2026-12-07); the screen service decides which.
   if (mode !== "panel" && viewerUp()) awayViewer();
@@ -2703,10 +2818,11 @@ function tick() {
   state.wasInWindow = inWindow;
   // Left alone, the panel goes back to this week's calendar.
   // Week or Month stays as chosen (David, 2026-11-27); the month goes back to this one.
-  if (state.mode === "panel" && idleMs >= idleLimitMs && (state.view !== "calendar" || state.weekOffset !== 0 || state.monthOffset !== 0 || state.weekPick || state.add || state.day || state.meal || state.usb || state.phone || state.photosAdd || state.person || state.timerSheet || state.gridDelete || state.pollSheet || state.pollsQr)) {
+  if (state.mode === "panel" && idleMs >= idleLimitMs && (state.view !== "calendar" || state.weekOffset !== 0 || state.monthOffset !== 0 || state.weekPick || state.add || state.day || state.meal || state.usb || state.phone || state.photosAdd || state.person || state.timerSheet || state.gridDelete || state.pollSheet || state.pollsQr || state.cdSheet)) {
     state.weekPick = null;
     state.pollSheet = null;
     state.pollsQr = null;
+    state.cdSheet = null;
     leaveWord();
     leaveTrivia();
     leaveSky();
@@ -2836,6 +2952,8 @@ panel.addEventListener("click", (event) => {
     else if (t.dataset.pollName !== undefined) void votePoll(Number(t.dataset.pollName));
     return;
   }
+  // Today's countdown chip, like the Poll chip, sits inside the day's button.
+  if (event.target.closest("[data-countdowns=open]") && !state.add && !state.day && !state.meal && !state.cdSheet) { void openCountdowns(); return; }
   // Today's Poll chip sits inside the day's button, so it is found before the day itself.
   if (event.target.closest("[data-polls-back]") && !state.add && !state.day && !state.meal) { void bringPollsBack(); return; }
   // A poll's note on today opens its sheet (a drag that moved is swallowed above).
@@ -2857,6 +2975,11 @@ panel.addEventListener("click", (event) => {
   if (state.home) { if (t && panel.contains(t)) onHome(t.dataset); return; }
   // So does a calendar time's sheet (Settings > Display > Sleep, 2026-12-09).
   if (state.calTime) { if (t && panel.contains(t)) onCalendarTime(t.dataset); return; }
+  // So does the Countdowns sheet; its one button is Close.
+  if (state.cdSheet) {
+    if (t && panel.contains(t) && t.dataset.countdowns === "close") closeCountdowns();
+    return;
+  }
   // So does Apps > Polls' code sheet; its one button is Close.
   if (state.pollsQr) {
     if (t && panel.contains(t) && t.dataset.pollsQr === "close") closePollsQr();
@@ -3592,6 +3715,10 @@ document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") { e.preventDefault(); closePollsQr(); }
     return;
   }
+  if (state.cdSheet && state.mode === "panel") {
+    if (e.key === "Escape") { e.preventDefault(); closeCountdowns(); }
+    return;
+  }
   if (state.phone && state.mode === "panel") {
     if (e.key === "Escape") { e.preventDefault(); if (state.phone.back) backPhone(); else closePhone(); }
     return;
@@ -4218,11 +4345,15 @@ async function begin() {
     drawUpcoming();
     drawNotes();
     drawHistory();
+    drawPollChip();
+    checkReveal();
     setTimeout(onMinute, R.msToNextMinute(Date.now()));
   };
   setTimeout(onMinute, R.msToNextMinute(Date.now()));
   setInterval(loadSettings, 300000);
   void loadNotes();
+  void loadCountdowns();
+  setInterval(() => void loadCountdowns(), 60000);
   setInterval(loadNotes, 15000);
   void loadPolls();
   setInterval(() => void loadPolls(), 15000);

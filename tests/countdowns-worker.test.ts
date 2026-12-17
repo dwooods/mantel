@@ -1,0 +1,235 @@
+/**
+ * Family countdowns (2026-12-17) through the real Worker code in workerd: FamilyRoom, the /app/countdowns page and
+ * GET /app/room?parts=countdowns, with a fake Cloudflare Access. Nothing real is read or written.
+ *
+ * What matters: the wall reads them nearest first; a countdown stays through its own day and is gone the day after;
+ * dates outside today to two years ahead, unknown looks and long names are refused, keeping what was typed; at most
+ * twelve; a delete asks first; the display's token reads but never writes; family text is escaped and never logged.
+ */
+import { webcrypto } from "node:crypto";
+import type { Miniflare } from "miniflare";
+import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import { ACCESS_HOST, build, FakeSkylight, start, type Built } from "./helpers/workerd";
+
+const AUD = "test-audience-tag";
+const ORIGIN = "http://mantel.test";
+const DISPLAY_ID = "0123456789abcdef0123456789abcdef.access";
+const BASE = { SKYLIGHT_FRAME_ID: "1234567", SKYLIGHT_TIMEZONE: "America/Los_Angeles", ACCESS_TEAM_DOMAIN: ACCESS_HOST, ACCESS_AUD: AUD, DISPLAY_CLIENT_ID: DISPLAY_ID };
+const PEOPLE = {
+  data: [
+    { id: "31", type: "category", attributes: { label: "Mom", color: "#1f4fd1", linked_to_profile: true } },
+    { id: "32", type: "category", attributes: { label: "Gran", color: "#0b8f4a", linked_to_profile: true } },
+    { id: "33", type: "category", attributes: { label: "Alex", color: "#a0306f", linked_to_profile: true } },
+    { id: "36", type: "category", attributes: { label: "Family", color: "#444444", linked_to_profile: true } },
+  ],
+};
+
+let built: Built;
+let mf: Miniflare | undefined;
+let logs: string[];
+let keys: { privateKey: webcrypto.CryptoKey; jwk: Record<string, unknown> };
+const b64url = (data: Uint8Array | string): string => Buffer.from(data).toString("base64url");
+
+beforeAll(async () => {
+  built = build("tests/fixtures/wrangler.harness.jsonc");
+  const pair = await webcrypto.subtle.generateKey({ name: "RSASSA-PKCS1-v1_5", modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256" }, true, ["sign", "verify"]);
+  const jwk = (await webcrypto.subtle.exportKey("jwk", pair.publicKey)) as Record<string, unknown>;
+  keys = { privateKey: pair.privateKey, jwk: { ...jwk, kid: "test-key-1", alg: "RS256", use: "sig" } };
+}, 120_000);
+
+afterEach(async () => {
+  await mf?.dispose();
+  mf = undefined;
+});
+
+/** A person's Access user id, or the display. */
+type Who = string;
+const DISPLAY = "display";
+async function accessToken(who: Who): Promise<string> {
+  const now = Math.floor(Date.now() / 1000);
+  const header = b64url(JSON.stringify({ alg: "RS256", kid: "test-key-1", typ: "JWT" }));
+  const claims = who === DISPLAY ? { sub: "", common_name: DISPLAY_ID } : { sub: who };
+  const payload = b64url(JSON.stringify({ iss: `https://${ACCESS_HOST}`, aud: [AUD], exp: now + 300, iat: now, nbf: now - 5, ...claims }));
+  const sig = await webcrypto.subtle.sign("RSASSA-PKCS1-v1_5", keys.privateKey, new TextEncoder().encode(`${header}.${payload}`));
+  return `${header}.${payload}.${b64url(new Uint8Array(sig))}`;
+}
+
+async function boot(): Promise<void> {
+  const sky = new FakeSkylight();
+  sky.accessKeys = { keys: [keys.jwk] };
+  sky.categories = PEOPLE;
+  logs = [];
+  mf = start(built, { fake: sky, bindings: BASE, sessionClass: "TestSession", logs });
+  await op("seed", [sky.credential(60 * 60 * 1000)]);
+}
+
+async function op(name: string, args: unknown[] = []): Promise<any> {
+  const res = await mf!.dispatchFetch(`${ORIGIN}/__test`, { method: "POST", body: JSON.stringify({ op: name, args }) });
+  return ((await res.json()) as any).result;
+}
+
+async function get(path: string, who: Who = "sub-mom"): Promise<{ status: number; html: string; location: string | null }> {
+  const res = await mf!.dispatchFetch(`${ORIGIN}${path}`, { headers: { "Cf-Access-Jwt-Assertion": await accessToken(who) }, redirect: "manual" });
+  return { status: res.status, html: await res.text(), location: res.headers.get("Location") };
+}
+async function post(path: string, fields: Record<string, string | string[]>, who: Who = "sub-mom", origin = ORIGIN): Promise<{ status: number; html: string; location: string | null }> {
+  const body = new URLSearchParams();
+  for (const [k, v] of Object.entries(fields)) for (const x of Array.isArray(v) ? v : [v]) body.append(k, x);
+  const res = await mf!.dispatchFetch(`${ORIGIN}${path}`, {
+    method: "POST",
+    headers: { "Cf-Access-Jwt-Assertion": await accessToken(who), "Content-Type": "application/x-www-form-urlencoded", Origin: origin },
+    body: body.toString(),
+    redirect: "manual",
+  });
+  return { status: res.status, html: await res.text(), location: res.headers.get("Location") };
+}
+/** The wall's read, as the display. */
+async function room(who: Who = DISPLAY): Promise<any> {
+  const res = await mf!.dispatchFetch(`${ORIGIN}/app/room?parts=countdowns`, { headers: { "Cf-Access-Jwt-Assertion": await accessToken(who) } });
+  return { ...((await res.json()) as any), http: res.status };
+}
+
+/** A day `n` days from today in the wall's zone (the harness's SKYLIGHT_TIMEZONE). */
+function day(n: number): string {
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: BASE.SKYLIGHT_TIMEZONE, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+  return new Date(Date.parse(`${today}T12:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+}
+
+async function add(name: string, date: string, look = "christmas", unit = "days", who: Who = "sub-mom") {
+  return post("/app/countdowns/add", { name, date, look, unit }, who);
+}
+
+describe("adding and reading", () => {
+  it("adds one, answers 303 to the list, and the wall reads them nearest first with only the fields it shows", async () => {
+    await boot();
+    const r = await add("Trip to the lake", day(30), "trip", "sleeps");
+    expect(r.status, r.html).toBe(303);
+    expect(r.location).toBe("/app/countdowns?m=added");
+    await add("Christmas", day(8));
+    await add("Party", day(8), "party");
+    const w = await room();
+    expect(w.http).toBe(200);
+    expect(w.status).toBe("ok");
+    expect(w.countdowns.map((c: any) => c.name)).toEqual(["Christmas", "Party", "Trip to the lake"]);
+    expect(Object.keys(w.countdowns[0]).sort()).toEqual(["date", "id", "look", "name", "unit"]);
+    expect(w.countdowns[2]).toMatchObject({ date: day(30), look: "trip", unit: "sleeps" });
+    const page = await get("/app/countdowns?m=added");
+    expect(page.html).toContain("Countdown added. It is on the wall now.");
+    expect(page.html).toContain("8 days");
+    expect(page.html).toContain("30 sleeps");
+  });
+
+  it("today shows Today!, tomorrow Tomorrow! or 1 sleep!", async () => {
+    await boot();
+    await add("Now", day(0));
+    await add("Eve", day(1), "birthday", "sleeps");
+    await add("Eve2", day(1), "plain", "days");
+    const { html } = await get("/app/countdowns");
+    expect(html).toContain("Today!");
+    expect(html).toContain("1 sleep!");
+    expect(html).toContain("Tomorrow!");
+  });
+
+  it("refuses a past date, a date past two years, an unknown look, a missing or long name, keeping what was typed", async () => {
+    await boot();
+    for (const [fields, msg] of [
+      [{ name: "Past", date: day(-1), look: "plain", unit: "days" }, "Pick a date from today to two years ahead."],
+      [{ name: "Far", date: day(732), look: "plain", unit: "days" }, "Pick a date from today to two years ahead."],
+      [{ name: "Bad day", date: "2027-02-30", look: "plain", unit: "days" }, "Pick a date from today to two years ahead."],
+      [{ name: "Odd", date: day(3), look: "fireworks", unit: "days" }, "Pick a look and Days or Sleeps."],
+      [{ name: "Odd", date: day(3), look: "plain", unit: "weeks" }, "Pick a look and Days or Sleeps."],
+      [{ name: "   ", date: day(3), look: "plain", unit: "days" }, "Type a name, up to 30 letters."],
+      [{ name: "x".repeat(31), date: day(3), look: "plain", unit: "days" }, "Type a name, up to 30 letters."],
+    ] as const) {
+      const r = await post("/app/countdowns/add", fields);
+      expect(r.status, fields.name).toBe(400);
+      expect(r.html).toContain(msg);
+      expect(r.html).toContain(`value="${fields.date}"`);
+    }
+    expect((await add("Edge", day(731))).status).toBe(303);
+    expect((await room()).countdowns.map((c: any) => c.name)).toEqual(["Edge"]);
+  });
+
+  it("at most twelve", async () => {
+    await boot();
+    for (let i = 0; i < 12; i++) expect((await add(`C${i}`, day(i + 2))).status).toBe(303);
+    const r = await add("One more", day(40));
+    expect(r.location).toBe("/app/countdowns?m=too_many");
+    expect((await room()).countdowns).toHaveLength(12);
+    expect((await get("/app/countdowns")).html).not.toContain("Add Countdown");
+  });
+
+  it("a countdown stays through its own day and is gone the day after", async () => {
+    await boot();
+    await add("Today", day(0));
+    // Added three days ago for yesterday, straight into the room.
+    expect((await op("room:addCountdown", [{ name: "Gone", date: day(-1), look: "plain", unit: "days" }, day(-3)])).outcome).toBe("ok");
+    const names = (await room()).countdowns.map((c: any) => c.name);
+    expect(names).toContain("Today");
+    expect(names).not.toContain("Gone");
+  });
+});
+
+describe("changing and deleting", () => {
+  it("Save changes every field in place; a bad change keeps the old one and shows what was typed", async () => {
+    await boot();
+    await add("Xmas", day(8));
+    const id = (await room()).countdowns[0].id;
+    const r = await post("/app/countdowns/save", { id, name: "Christmas", date: day(9), look: "party", unit: "sleeps" });
+    expect(r.location).toBe("/app/countdowns?m=saved");
+    expect((await room()).countdowns[0]).toMatchObject({ id, name: "Christmas", date: day(9), look: "party", unit: "sleeps" });
+    const bad = await post("/app/countdowns/save", { id, name: "Christmas!", date: day(-3), look: "party", unit: "sleeps" });
+    expect(bad.status).toBe(400);
+    expect(bad.html).toContain("Christmas!");
+    expect((await room()).countdowns[0].name).toBe("Christmas");
+    expect((await post("/app/countdowns/save", { id: "nope", name: "A", date: day(2), look: "plain", unit: "days" })).location).toBe("/app/countdowns?m=not_found");
+  });
+
+  it("delete asks first, then removes it from the wall's read", async () => {
+    await boot();
+    await add("Christmas", day(8));
+    const id = (await room()).countdowns[0].id;
+    const ask = await post("/app/countdowns/delete", { id });
+    expect(ask.status).toBe(200);
+    expect(ask.html).toContain("Delete this countdown?");
+    expect(ask.html).toContain("Keep It");
+    expect((await room()).countdowns).toHaveLength(1);
+    expect((await post("/app/countdowns/delete/commit", { id })).location).toBe("/app/countdowns?m=deleted");
+    expect((await room()).countdowns).toHaveLength(0);
+  });
+});
+
+describe("rules", () => {
+  it("the display's token reads the room but cannot use the phone page", async () => {
+    await boot();
+    await add("Christmas", day(8));
+    expect((await get("/app/countdowns", DISPLAY)).status).toBe(403);
+    expect((await post("/app/countdowns/add", { name: "Sneaky", date: day(3), look: "plain", unit: "days" }, DISPLAY)).status).toBe(403);
+    const id = (await room()).countdowns[0].id;
+    expect((await post("/app/countdowns/delete/commit", { id }, DISPLAY)).status).toBe(403);
+    expect((await room()).countdowns.map((c: any) => c.name)).toEqual(["Christmas"]);
+  });
+
+  it("a POST from another origin is refused", async () => {
+    await boot();
+    expect((await post("/app/countdowns/add", { name: "X", date: day(3), look: "plain", unit: "days" }, "sub-mom", "https://evil.example")).status).toBe(403);
+    expect((await room()).countdowns).toHaveLength(0);
+  });
+
+  it("family text is escaped on the phone, hidden characters are dropped, and nothing typed reaches the logs", async () => {
+    await boot();
+    await add("<img src=x onerror=alert(1)>\u202e", day(4));
+    const { html } = await get("/app/countdowns");
+    expect(html).toContain("&lt;img src=x onerror=alert(1)&gt;");
+    expect(html).not.toContain("<img src=x");
+    expect((await room()).countdowns[0].name).not.toContain("\u202e");
+    expect(logs.join("\n")).toContain('"countdowns-write"');
+    expect(logs.join("\n")).not.toContain("onerror");
+  });
+
+  it("More and the sidebar lead to the page", async () => {
+    await boot();
+    expect((await get("/app/more")).html).toContain('href="/app/countdowns"');
+    expect((await get("/app/countdowns")).html).toContain('aria-current="page"');
+  });
+});

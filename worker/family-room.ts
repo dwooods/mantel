@@ -19,8 +19,10 @@
  */
 import { DurableObject } from "cloudflare:workers";
 import type { Env } from "./env";
+import { localDate } from "./google-events";
 import type { HistDay } from "./history-lines";
 import type { SmileDay } from "./smiles-lines";
+import { byDate, checkCountdown, MAX_COUNTDOWNS, wallCountdown, type Countdown, type CountdownCode } from "./countdowns";
 import { BANK } from "./trivia-bank";
 import { loadExtra } from "./trivia-extra";
 import { advance, answer as answerTrivia, join as joinTrivia, newGame, SEEN_KEEP, start as startTrivia, triviaView, type Game, type TriviaOutcome, type TriviaView } from "./trivia";
@@ -60,6 +62,8 @@ export interface Poll {
 export type RoomOutcome = "ok" | "not_found" | "closed" | "bad_input" | "too_many_open" | "no_name";
 
 const POLLS = "polls";
+/** Family countdowns (countdowns.ts), nearest first. */
+const COUNTDOWNS = "countdowns";
 const T_GAME = "trivia:game";
 const T_WINS = "trivia:wins";
 const T_SEEN = "trivia:seen";
@@ -326,6 +330,52 @@ export class FamilyRoom extends DurableObject<Env> {
     return "ok";
   }
 
+  /** Countdowns kept on `today` (YYYY-MM-DD, the wall's zone): one whose day has passed is forgotten. Writes back only on change. */
+  #countdowns(today: string): Countdown[] {
+    const all = this.#kv.get<Countdown[]>(COUNTDOWNS) ?? [];
+    const kept = all.filter((c) => c.date >= today);
+    if (kept.length !== all.length) this.#kv.put(COUNTDOWNS, kept);
+    return kept.sort(byDate);
+  }
+
+  /** Every countdown still to come or today, nearest first. */
+  async countdowns(today: string): Promise<Countdown[]> {
+    return this.#countdowns(today);
+  }
+
+  /** Add one. Anyone signed in may (everyone can do everything); a countdown carries no name, so no "who are you". */
+  async addCountdown(input: { name: unknown; date: unknown; look: unknown; unit: unknown }, today: string, now = Date.now()): Promise<{ outcome: RoomOutcome | CountdownCode | "too_many"; id?: string }> {
+    const checked = checkCountdown(input, today);
+    if (!checked.ok) return { outcome: checked.code };
+    const all = this.#countdowns(today);
+    if (all.length >= MAX_COUNTDOWNS) return { outcome: "too_many" };
+    const c: Countdown = { id: crypto.randomUUID(), ...checked.value, at: now };
+    all.push(c);
+    this.#kv.put(COUNTDOWNS, all.sort(byDate));
+    return { outcome: "ok", id: c.id };
+  }
+
+  /** Change one in place: every field is sent again, as the phone's card has them all. */
+  async editCountdown(id: unknown, input: { name: unknown; date: unknown; look: unknown; unit: unknown }, today: string): Promise<RoomOutcome | CountdownCode> {
+    const all = this.#countdowns(today);
+    const c = all.find((x) => x.id === id);
+    if (!c) return "not_found";
+    const checked = checkCountdown(input, today);
+    if (!checked.ok) return checked.code;
+    Object.assign(c, checked.value);
+    this.#kv.put(COUNTDOWNS, all.sort(byDate));
+    return "ok";
+  }
+
+  async deleteCountdown(id: unknown, today: string): Promise<RoomOutcome> {
+    const all = this.#countdowns(today);
+    const at = all.findIndex((x) => x.id === id);
+    if (at < 0) return "not_found";
+    all.splice(at, 1);
+    this.#kv.put(COUNTDOWNS, all);
+    return "ok";
+  }
+
   /** Today in history (history.ts): the day last pulled for this date, if any, and when a pull was last tried. */
   async historyGet(day: string): Promise<{ day: HistDay | null; triedAt: number }> {
     if (!HIST_DAY.test(day)) return { day: null, triedAt: 0 };
@@ -389,10 +439,21 @@ export function wallPoll(p: Poll): WallPoll {
   return { id: p.id, question: p.question, by: p.by, at: p.at, open, closesAt: closesAtOf(p), closedAt: p.closedAt, choices, voted: counts.reduce((a, b) => a + b, 0), max: p.of.length, names: [...p.of], of: p.of.length, winners: open ? [] : winners(p) };
 }
 
+/** Today in the wall's time zone (Skylight's, as the polls use), YYYY-MM-DD. */
+export function todayIn(env: Env, now = Date.now()): string {
+  let tz = env.SKYLIGHT_TIMEZONE ?? "UTC";
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: tz });
+  } catch {
+    tz = "UTC";
+  }
+  return localDate(now, tz);
+}
+
 const HEADERS: Record<string, string> = { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" };
 
 /**
- * GET /app/room?parts=polls: what the wall shows from the room, for a signed-in person or the display's token. One
+ * GET /app/room?parts=polls[,trivia][,countdowns]: what the wall shows from the room, for a signed-in person or the display's token. One
  * Durable Object call, nothing else, so the wall may read it often while a poll is open on screen. Unknown parts are
  * ignored, so the games thread can add `trivia` without breaking an older wall.
  */
@@ -406,6 +467,7 @@ export async function handleRoom(request: Request, env: Env, reader: string | nu
     const body: Record<string, unknown> = { status: "ok" };
     if (parts.has("polls")) body.polls = (await room.polls()).map(wallPoll);
     if (parts.has("trivia")) body.trivia = await room.trivia();
+    if (parts.has("countdowns")) body.countdowns = (await room.countdowns(todayIn(env))).map(wallCountdown);
     return new Response(JSON.stringify(body), { headers: HEADERS });
   } catch {
     return new Response(JSON.stringify({ status: "unavailable" }), { status: 503, headers: HEADERS });
