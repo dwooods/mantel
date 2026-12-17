@@ -152,6 +152,8 @@ Before you add anyone else to your Cloudflare *account* (not the family list), r
 
 ## 7. The Pi
 
+On a PC instead of a Pi (Debian beside Windows): [linux-pc.md](linux-pc.md) lists what differs from this section.
+
 Commands marked **Pi** run on the Pi (over SSH is fine unless it says the desktop). Commands marked **computer** run
 in your clone of the repo.
 
