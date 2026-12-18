@@ -49,7 +49,7 @@ const MESSAGES: Record<string, string> = {
   too_many: `There are already ${MAX_COUNTDOWNS} countdowns. Delete one first.`,
 };
 const STATUS: Record<string, number> = { person_required: 403, not_configured: 503, store_failed: 503, bad_origin: 403, too_large: 413, not_found: 404, bad_name: 400, bad_date: 400, bad_input: 400, bad_time: 400, bad_milestone: 400, too_many: 409 };
-const DONE: Record<string, string> = { added: "Countdown added. It is on the wall now.", saved: "Saved.", deleted: "Deleted." };
+const DONE: Record<string, string> = { added: "Countdown added. It shows on the wall within 5 minutes.", saved: "Saved. The wall shows it within 5 minutes.", deleted: "Deleted." };
 const errorBox = (code: string): string => `<p class="error">${escape(MESSAGES[code] ?? MESSAGES.store_failed!)}</p>`;
 
 /** "Fri, Dec 25" for a YYYY-MM-DD day (read as that calendar day, whatever the zone). */
