@@ -15,6 +15,8 @@
   var current = 0;
   var timer = null;
   var failures = 0;
+  // Whether the list was re-read since the last photo that loaded (see display's failure path).
+  var reread = false;
   // What has been shown, newest last, so a swipe can go back (David, 2026-11-29). `shownAt` is where the
   // screen is in it: the last entry while playing, earlier after swiping back.
   var history = [];
@@ -61,6 +63,15 @@
         queue = queue.filter(function (i) { return live[i.id]; }).concat(shuffle(fresh));
         return data.items.length;
       });
+  }
+
+  // Drops photos that are no longer in the list from the swipe history, after a re-read. Playing on then goes
+  // forward from the newest photo still there.
+  function prune() {
+    var live = {};
+    all.forEach(function (i) { live[i.id] = true; });
+    history = history.filter(function (i) { return live[i.id]; });
+    shownAt = history.length - 1;
   }
 
   function next() {
@@ -219,6 +230,7 @@
       if (mine !== gen) return; // a newer swipe owns the screen now
       if (!running) { target.textContent = ""; return; }
       failures = 0;
+      reread = false;
       say("");
       if (item.type === "image") cardTone(built.media); else document.body.classList.remove("glass-light");
       target.classList.add("visible");
@@ -245,9 +257,20 @@
       }
     }).catch(function () {
       if (mine !== gen) return; // replaced by a newer swipe before it failed
+      // The first miss re-reads the list (2026-12-18): the photo job had renamed 679 photos, and a list up to
+      // 10 minutes old kept asking for files that were gone until "Media files are not loading." showed. Photos
+      // that are gone leave the queue and the swipe history; only misses on a fresh list count towards the message.
+      if (!reread) {
+        reread = true;
+        failures = 0;
+        load().then(prune).catch(function () { /* the list could not be read: count the misses as before */ }).then(function () {
+          if (mine === gen) schedule(0);
+        });
+        return;
+      }
       // A broken file is skipped. If everything fails, back off and say so.
       failures++;
-      if (failures >= 5) { say("Media files are not loading."); failures = 0; schedule(30000); }
+      if (failures >= 5) { say("Media files are not loading."); failures = 0; reread = false; schedule(30000); }
       else schedule(500);
     });
   }
