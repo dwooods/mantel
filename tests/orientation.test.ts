@@ -1,7 +1,7 @@
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
-import { OrientationService, parseWlrRandr, TRANSFORM, type OutputControl, type OutputState } from "../src/orientation.js";
+import { applyMatrix, labwcTouch, OrientationService, parseWlrRandr, TOUCH_MATRIX, TRANSFORM, type OutputControl, type OutputState, type TouchControl } from "../src/orientation.js";
 import { createScreenServer, ScreenService, type Power, type ScreenSwitch } from "../src/screen.js";
 
 const SAMPLE = `HDMI-A-1 "Example Display (HDMI-A-1)"
@@ -187,11 +187,97 @@ describe("the /orientation route", () => {
   });
 });
 
+class FakeTouch implements TouchControl {
+  matrices: string[] = [];
+  fail = false;
+  async setMatrix(m: string): Promise<void> {
+    await new Promise((r) => setTimeout(r, 3));
+    if (this.fail) throw new Error("no rc.xml");
+    this.matrices.push(m);
+  }
+}
+
+describe("touch calibration", () => {
+  // Where the picture's own corners sit on the unturned panel (0..1), for each orientation. "left": the picture's
+  // top at the panel's left edge, so its top-left corner is at the panel's bottom-left (seen on the wall 2026-12-18).
+  const corners: Record<string, Array<[[number, number], [number, number]]>> = {
+    landscape: [[[0, 0], [0, 0]], [[1, 0], [1, 0]], [[0, 1], [0, 1]]],
+    left: [[[0, 1], [0, 0]], [[0, 0], [1, 0]], [[1, 1], [0, 1]]],
+    right: [[[1, 0], [0, 0]], [[1, 1], [1, 0]], [[0, 0], [0, 1]]],
+  };
+  for (const o of ["landscape", "left", "right"] as const) {
+    it(`a touch on the picture's corners lands on those corners (${o})`, () => {
+      for (const [panel, picture] of corners[o]!) {
+        const [u, v] = applyMatrix(TOUCH_MATRIX[o], panel[0], panel[1]);
+        expect([Math.abs(u - picture[0]) < 1e-9, Math.abs(v - picture[1]) < 1e-9]).toEqual([true, true]);
+      }
+    });
+  }
+
+  it("each turn sets the matching matrix once, and the minute check does not set it again", async () => {
+    const out = new FakeOutputs();
+    const touch = new FakeTouch();
+    const svc = new OrientationService({ control: out, touch });
+    await svc.request("left");
+    await svc.check();
+    await svc.request("right");
+    await svc.request("landscape");
+    expect(touch.matrices).toEqual([TOUCH_MATRIX.left, TOUCH_MATRIX.right, TOUCH_MATRIX.landscape]);
+  });
+
+  it("touch follows what the screen shows, not what was asked", async () => {
+    const out = new FakeOutputs();
+    out.ignore = true;
+    const touch = new FakeTouch();
+    const svc = new OrientationService({ control: out, touch });
+    await svc.request("left");
+    expect(touch.matrices).toEqual([TOUCH_MATRIX.landscape]);
+  });
+
+  it("a failed write is tried again at the next check", async () => {
+    const out = new FakeOutputs();
+    const touch = new FakeTouch();
+    touch.fail = true;
+    const lines: string[] = [];
+    const svc = new OrientationService({ control: out, touch, log: (l) => lines.push(l) });
+    await svc.request("left");
+    expect(lines.some((l) => l.includes("touch not turned"))).toBe(true);
+    touch.fail = false;
+    await svc.check();
+    expect(touch.matrices).toEqual([TOUCH_MATRIX.left]);
+  });
+
+  it("labwcTouch rewrites only the matrix, reloads labwc, and does nothing when it is already there", async () => {
+    const fs = await import("node:fs");
+    const os = await import("node:os");
+    const path = await import("node:path");
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "labwc-"));
+    const rc = path.join(dir, "rc.xml");
+    const original = fs.readFileSync(new URL("../deploy/pi/labwc-rc.xml", import.meta.url), "utf8");
+    fs.writeFileSync(rc, original);
+    const runs: string[] = [];
+    const t = labwcTouch(rc, async (cmd, args) => (runs.push([cmd, ...args].join(" ")), ""));
+    await t.setMatrix(TOUCH_MATRIX.left);
+    const after = fs.readFileSync(rc, "utf8");
+    expect(after).toContain(`<calibrationMatrix>${TOUCH_MATRIX.left}</calibrationMatrix>`);
+    expect(after.replace(TOUCH_MATRIX.left, TOUCH_MATRIX.landscape)).toBe(original);
+    expect(runs).toEqual(["pkill -HUP -x labwc"]);
+    await t.setMatrix(TOUCH_MATRIX.left);
+    expect(runs).toHaveLength(1);
+    fs.writeFileSync(rc, "<labwc_config/>");
+    await expect(t.setMatrix(TOUCH_MATRIX.right)).rejects.toThrow(/calibrationMatrix/);
+    expect(runs).toHaveLength(1);
+  });
+});
+
 describe("touch follows a turned screen (deploy/pi/labwc-rc.xml)", () => {
   it("maps every touch device to the screen's output, without mouse emulation (a swipe must still scroll)", async () => {
     const fs = await import("node:fs");
     const rc = fs.readFileSync(new URL("../deploy/pi/labwc-rc.xml", import.meta.url), "utf8");
     expect(rc).toMatch(/<touch deviceName="" mapToOutput="[A-Za-z0-9_-]+" \/>/);
+    // One touch calibration, landscape as installed; the screen service rewrites it on each turn.
+    expect(rc.match(/<calibrationMatrix>/g)).toHaveLength(1);
+    expect(rc).toMatch(/<device category="touch">\s*<calibrationMatrix>1 0 0 0 1 0<\/calibrationMatrix>/);
     const install = fs.readFileSync(new URL("../deploy/pi/labwc-install.sh", import.meta.url), "utf8");
     expect(install).toContain('s/mapToOutput=\\"[^\\"]*\\"/mapToOutput=\\"$out\\"/');
   });

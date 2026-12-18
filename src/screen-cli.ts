@@ -30,7 +30,7 @@ import { desktopMusic } from "./viewer-window.js";
 import { Viewer } from "./viewer.js";
 import { writeGuard } from "./viewer-guard.js";
 import { squeekboard } from "./os-keyboard.js";
-import { OrientationService, REASSERT_MS, wlrRandr } from "./orientation.js";
+import { OrientationService, REASSERT_MS, labwcTouch, wlrRandr } from "./orientation.js";
 
 function int(value: string | undefined, fallback: number, min: number, max: number, name: string): number {
   if (value === undefined || value === "") return fallback;
@@ -95,7 +95,9 @@ async function main() {
   });
   setInterval(() => void update.tick().catch(() => undefined), 60_000);
   // Portrait or landscape: the page asks; this puts it back every minute if something reset the output.
-  const orientation = new OrientationService({ control: wlrRandr(), log });
+  // labwc's settings for the desktop user (deploy/pi/labwc-rc.xml): the touch calibration lives there.
+  const labwcRc = path.join(process.env.XDG_CONFIG_HOME || path.join(os.homedir(), ".config"), "labwc", "rc.xml");
+  const orientation = new OrientationService({ control: wlrRandr(), touch: labwcTouch(labwcRc), log });
   setInterval(() => void orientation.check().catch(() => undefined), REASSERT_MS);
   createScreenServer(service, { origin, port, viewer, keyboard: squeekboard(), orientation }).listen(port, "127.0.0.1", () => {
     console.log(`screen: listening on 127.0.0.1:${port}; the screen reads ${service.status().power}`);

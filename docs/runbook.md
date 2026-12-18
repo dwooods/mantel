@@ -474,8 +474,10 @@ scp deploy/pi/labwc-rc.xml deploy/pi/labwc-install.sh pi:/tmp/
 ssh pi 'sh /tmp/labwc-install.sh'
 ```
 
-The same file maps touch to the screen's output (`<touch mapToOutput>`), so touch lands in the right place when the
-screen is turned to portrait (2026-12-18). `labwc-install.sh` reads the output's name with `wlr-randr` and writes it
+The same file maps touch to the screen's output (`<touch mapToOutput>`) and holds the touch calibration matrix
+(`<libinput><device category="touch">`). labwc never turns a touch with the screen, so the screen service rewrites that
+matrix and reloads labwc whenever the screen turns (2026-12-18); without the matrix element, a turned screen takes taps
+where landscape had them. `labwc-install.sh` reads the output's name with `wlr-randr` and writes it
 in, checks the XML, keeps the old file and reloads labwc. Undo:
 `ssh pi 'cp -a ~/.config/labwc/rc.xml.before-install ~/.config/labwc/rc.xml && pkill -HUP -x labwc'`. A rule applies
 when a window opens, so a running kiosk is never moved by a reload.

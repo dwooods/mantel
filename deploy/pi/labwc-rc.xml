@@ -18,11 +18,20 @@
 <labwc_config>
   <!--
     Portrait (David, 2026-12-18): touch follows the picture when the screen is turned (src/orientation.ts turns it).
-    Without mapToOutput a turned screen would take a touch at the wrong place. Empty deviceName: every touch device.
-    No mouse emulation (its default is off), so a swipe still scrolls. deploy/pi/labwc-install.sh writes the Pi's own output name here
+    mapToOutput keeps touches on the wall's screen; empty deviceName means every touch device. No mouse emulation
+    (its default is off), so a swipe still scrolls. deploy/pi/labwc-install.sh writes the Pi's own output name here
     when it installs this file; HDMI-A-1 is only the default.
+    mapToOutput does not turn a touch with the screen (labwc applies no output transform to touch; seen on the wall),
+    so the screen service rewrites the calibration matrix below on every turn and reloads labwc. Keep exactly one
+    calibrationMatrix element in this file. Landscape is 1 0 0 0 1 0. Category touch also covers the panel's
+    stylus (tablet) device, which has no mapToOutput of its own, so it turns the same way.
   -->
   <touch deviceName="" mapToOutput="HDMI-A-1" />
+  <libinput>
+    <device category="touch">
+      <calibrationMatrix>1 0 0 0 1 0</calibrationMatrix>
+    </device>
+  </libinput>
   <windowRules>
     <windowRule identifier="chrome-*" serverDecoration="no">
       <action name="MoveTo" x="0" y="120" />
