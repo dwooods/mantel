@@ -263,6 +263,12 @@ body.idle #panel button { cursor: none; }
 /* Display (2026-12-09): three set columns: Sleep; Screensaver and Slideshow; Sections and Text. */
 .set-body.set-three { columns: auto; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: 1em; align-items: start; }
 .set-three .seg { flex-wrap: wrap; }
+/* At Large the middle and right columns ran about 90 px past the screen (Slideshow grew History, Jokes and Quotes;
+   the right column grew Screen and text). Tighter rows and cards at Large only, so Display still fits unscrolled
+   (scripts/sheet-fit.mjs); every control stays at least 48 px tall. */
+#panel[data-text="large"] .set-three .set-row { min-height: 2.8em; }
+#panel[data-text="large"] .set-three section { padding: 0.55em 0.9em; margin-bottom: 0.7em; }
+#panel[data-text="large"] .set-three h2 { margin-bottom: 0.3em; }
 .set-col > section:last-child { margin-bottom: 0; }
 .set-above { margin-bottom: 0.4em; }
 .set-sleep h3 { margin-top: 0.6em; }
