@@ -30,6 +30,7 @@ import { desktopMusic } from "./viewer-window.js";
 import { Viewer } from "./viewer.js";
 import { writeGuard } from "./viewer-guard.js";
 import { squeekboard } from "./os-keyboard.js";
+import { OrientationService, REASSERT_MS, wlrRandr } from "./orientation.js";
 
 function int(value: string | undefined, fallback: number, min: number, max: number, name: string): number {
   if (value === undefined || value === "") return fallback;
@@ -93,7 +94,10 @@ async function main() {
     log,
   });
   setInterval(() => void update.tick().catch(() => undefined), 60_000);
-  createScreenServer(service, { origin, port, viewer, keyboard: squeekboard() }).listen(port, "127.0.0.1", () => {
+  // Portrait or landscape: the page asks; this puts it back every minute if something reset the output.
+  const orientation = new OrientationService({ control: wlrRandr(), log });
+  setInterval(() => void orientation.check().catch(() => undefined), REASSERT_MS);
+  createScreenServer(service, { origin, port, viewer, keyboard: squeekboard(), orientation }).listen(port, "127.0.0.1", () => {
     console.log(`screen: listening on 127.0.0.1:${port}; the screen reads ${service.status().power}`);
   });
 }

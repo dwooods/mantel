@@ -88,6 +88,12 @@ export interface Settings {
   jokes: boolean;
   /** A quote takes turns with the history line on the same card (David, 2026-12-14). */
   quotes: boolean;
+  /**
+   * Which way the screen stands on its mount (David, 2026-12-18): landscape, or portrait with the screen's top
+   * turned to the left or to the right. The page asks the screen service to turn the picture (src/orientation.ts);
+   * the layout follows the screen's real shape, not this value.
+   */
+  orientation: "landscape" | "left" | "right";
 }
 
 export interface Sections {
@@ -133,6 +139,7 @@ export const DEFAULTS: Settings = Object.freeze({
   timerSound: true,
   history: true,
   jokes: true,
+  orientation: "landscape",
   quotes: true,
 }) as Settings;
 
@@ -235,6 +242,7 @@ const SCHEMA: Record<string, Check | Record<string, Check>> = {
   history: bool,
   jokes: bool,
   quotes: bool,
+  orientation: oneOf("landscape", "left", "right"),
 };
 
 const own = (o: object, k: string): boolean => Object.prototype.hasOwnProperty.call(o, k);

@@ -470,11 +470,14 @@ window `chrome-<host>__-<profile>` and ignores `--class`. The kiosk runs with `-
 not reach it; `tests/viewer.test.ts` fails if either changes. Install, from the Mac in the repo (it keeps a backup):
 
 ```
-scp deploy/pi/labwc-rc.xml pi:/tmp/labwc-rc.xml
-ssh pi 'cp -a ~/.config/labwc/rc.xml ~/.config/labwc/rc.xml.before-viewer 2>/dev/null; python3 -c "import xml.etree.ElementTree as E; E.parse(\"/tmp/labwc-rc.xml\")" && mv /tmp/labwc-rc.xml ~/.config/labwc/rc.xml && pkill -HUP -x labwc && echo reloaded'
+scp deploy/pi/labwc-rc.xml deploy/pi/labwc-install.sh pi:/tmp/
+ssh pi 'sh /tmp/labwc-install.sh'
 ```
 
-Undo: `ssh pi 'cp -a ~/.config/labwc/rc.xml.before-viewer ~/.config/labwc/rc.xml && pkill -HUP -x labwc'`. A rule applies
+The same file maps touch to the screen's output (`<touch mapToOutput>`), so touch lands in the right place when the
+screen is turned to portrait (2026-12-18). `labwc-install.sh` reads the output's name with `wlr-randr` and writes it
+in, checks the XML, keeps the old file and reloads labwc. Undo:
+`ssh pi 'cp -a ~/.config/labwc/rc.xml.before-install ~/.config/labwc/rc.xml && pkill -HUP -x labwc'`. A rule applies
 when a window opens, so a running kiosk is never moved by a reload.
 
 Raspberry Pi OS runs `/usr/bin/autotouch` at each login. It copies `rc.xml` to `rc.bak` and pipes it through

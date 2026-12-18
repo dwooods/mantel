@@ -16,6 +16,13 @@
   taskbar entry is never seen. The Ring rule keeps skipTaskbar; labwc takes the first rule that sets a property.
 -->
 <labwc_config>
+  <!--
+    Portrait (David, 2026-12-18): touch follows the picture when the screen is turned (src/orientation.ts turns it).
+    Without mapToOutput a turned screen would take a touch at the wrong place. Empty deviceName: every touch device.
+    No mouse emulation (its default is off), so a swipe still scrolls. deploy/pi/labwc-install.sh writes the Pi's own output name here
+    when it installs this file; HDMI-A-1 is only the default.
+  -->
+  <touch deviceName="" mapToOutput="HDMI-A-1" />
   <windowRules>
     <windowRule identifier="chrome-*" serverDecoration="no">
       <action name="MoveTo" x="0" y="120" />

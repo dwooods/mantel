@@ -32,6 +32,7 @@ import http from "node:http";
 import path from "node:path";
 import type { Viewer } from "./viewer.js";
 import type { OsKeyboard } from "./os-keyboard.js";
+import { isOrientation, type OrientationService } from "./orientation.js";
 
 export type Power = "on" | "off" | "unknown";
 export type Target = "on" | "off";
@@ -389,6 +390,8 @@ export interface ScreenServerOptions {
   viewer?: Viewer;
   /** The Pi's own on-screen keyboard (src/os-keyboard.ts): Close puts it away. Absent: nothing to put away. */
   keyboard?: OsKeyboard;
+  /** Portrait or landscape (src/orientation.ts). Absent: the /orientation routes answer 404. */
+  orientation?: OrientationService;
 }
 
 export function createScreenServer(service: ScreenService, opts: ScreenServerOptions): http.Server {
@@ -470,6 +473,22 @@ export function createScreenServer(service: ScreenService, opts: ScreenServerOpt
         .duck(on === "1")
         .then((ok) => send(200, { quiet: ok && on === "1" }))
         .catch(() => send(500));
+      return;
+    }
+    // Portrait or landscape (David, 2026-12-18): the page asks on load and when Settings > Display changes.
+    if (url.pathname === "/orientation") {
+      req.resume();
+      const turn = opts.orientation;
+      if (!turn) return send(404);
+      if (req.method === "GET") return send(200, turn.status());
+      if (req.method !== "POST") return send(405);
+      if (origin !== opts.origin) return send(403);
+      const to = url.searchParams.get("to");
+      if (!isOrientation(to)) return send(400);
+      turn
+        .request(to)
+        .then((r) => send(r.ok ? 200 : 409, r.status))
+        .catch(() => send(500, turn.status()));
       return;
     }
     const act = /^\/screen\/(on|off)$/.exec(url.pathname);

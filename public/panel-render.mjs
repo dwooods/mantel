@@ -2638,7 +2638,12 @@ export function renderSettings(settings, status, tab) {
       `<section class="set-sections"><h2>Sections</h2>` +
       SECTIONS.map((x) => row(x.label, toggle(`sections.${x.key}`, sectionShown(s, x.key), x.label))).join("") +
       `<p class="set-hint">Off hides it all over the wall.</p></section>` +
-      `<section><h2>Text</h2>` +
+      // Which way the screen stands on its mount (David, 2026-12-18), both portrait ways as the mount turns either way.
+      // Here, not in its own section: the first column is full with the calendar times, the third has one row's room.
+      `<section class="set-screen"><h2>Screen and text</h2>` +
+      // Its label above it, as Screensaver's: beside it, the three do not fit at Large.
+      `<div class="set-label set-above">Which way the screen stands</div>` +
+      seg("orientation", ["left", "right"].includes(s.orientation) ? s.orientation : "landscape", [["landscape", "Landscape"], ["left", "Top left"], ["right", "Top right"]], "Which way the screen stands") +
       row("Text size", seg("textSize", s.textSize, [["small", "Small"], ["medium", "Medium"], ["large", "Large"]])) +
       row("Holiday themes", toggle("themes", s.themes !== false, "Holiday themes")) +
       `</section></div>`,
