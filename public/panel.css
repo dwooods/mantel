@@ -1230,3 +1230,54 @@ body.clean-show #clock, body.clean-show #date, body.clean-show #weather, body.cl
 @media (prefers-reduced-motion: reduce) { #reveal .reveal-fall { display: none; } #reveal .reveal, #reveal .reveal-emoji { animation: none; } }
 .cd-chip.cd-fill .cd-more { color: rgba(255, 255, 255, 0.9); }
 .cd-chip.cd-eve .cd-more { color: var(--warm-ink, #7a3d00); }
+
+/* ---- Portrait (David, 2026-12-18) ------------------------------------------------------------------------------
+   The screen turned on its mount (Settings > Display > Which way the screen stands; src/orientation.ts turns the
+   picture). Everything here follows the screen's real shape, not the setting, so a desktop window, the demo and a
+   future tilt sensor behave the same. Sizes are in vmin, so type and touch targets keep landscape's pixel sizes.
+   David's choices: a tab bar along the bottom instead of the side rail; Week as one tall list of the 7 days. */
+@media (orientation: portrait) {
+  /* The side rail becomes a tab bar along the bottom: all the width goes to the screen. */
+  #panel { flex-direction: column-reverse; }
+  #pmain { min-height: 0; }
+  #rail { width: auto; flex-direction: row; align-items: stretch; gap: 0.3em; padding: 0.4em 0.6em; border-right: 0; border-top: 1px solid var(--line); }
+  #rail button { flex: 1 1 0; min-width: 0; min-height: 4.2em; padding: 0.6em 0.1em; }
+  #rail button[data-view="settings"] { margin-top: 0; }
+  /* The rail's holiday art has no room in the bar; the corner scenes still show. */
+  #rail-theme { display: none; }
+
+  /* The header on two rows: the date, time and weather; then the view chips, the bar and + Add, right-aligned as in
+     landscape, so they sit in the same place on every screen (ux-standards section 2, portrait exception). */
+  #phead { flex-wrap: wrap; row-gap: 0.5em; }
+  #phead::after { content: ""; flex-basis: 100%; order: 3; }
+  #pdate, #ptime, #pweather { order: 1; }
+  #pviews, #pweek, #phead .btn-add { order: 4; }
+  #pviews { margin-left: auto; }
+
+  /* Week: one tall list of the 7 days, then Next week. Each day is a row: its name on the left, its events in the
+     middle, dinner on the right, so the events keep the row's whole height (the fit in panel.mjs measures it). */
+  /* A day that is over shrinks to its own (compact) rows, at most about four of them; the days still to come share the
+     rest. A flex column, not a grid: the rows' heights follow what each day holds. */
+  .week, .week.week-top-past { display: flex; flex-direction: column; gap: 0.45em; }
+  .week > .day { flex: 1 1 0; min-height: 0; }
+  .week > .day-past { flex: 0 1 auto; max-height: 7.2em; }
+  .week > .day { display: grid; grid-template-columns: 6.6em minmax(0, 1fr) minmax(0, 0.55fr); grid-template-rows: minmax(0, 1fr); column-gap: 0.8em; padding: 0.5em 0.7em; }
+  .week > .day > .day-head { margin: 0; align-content: start; }
+  .week > .day > .evs { height: 100%; }
+  .week > .day > .meals-line { margin-top: 0; align-self: start; padding: 0 0 0 0.7em; border-top: 0; border-left: 1px solid var(--line); }
+  #panel .week > button.day-other { grid-template-columns: 6.6em minmax(0, 1fr); }
+  .week > .day-other .evs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: min-content; column-gap: 0.5em; align-content: start; }
+
+  /* Meals: this week above next week, each the whole width. */
+  .meals { grid-template-columns: minmax(0, 1fr); }
+
+  /* Weather: the weather now above the hours, each the whole width; the hours' chart takes the height left. */
+  .weather { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto auto; grid-template-areas: "now" "hours" "days" "bottom"; }
+  .weather.has-alerts { grid-template-rows: auto auto minmax(0, 1fr) auto auto; grid-template-areas: "alerts" "now" "hours" "days" "bottom"; }
+
+  /* House: one thermostat to a row (two side by side do not fit 1080 px with both set points). */
+  .house-grid-thermostats { grid-template-columns: minmax(0, 1fr); }
+
+  /* The screensaver's Up next: wider, as the bands above and below a landscape photo are wide (style.css has the rest). */
+  #upnext { width: 50vw; }
+}
