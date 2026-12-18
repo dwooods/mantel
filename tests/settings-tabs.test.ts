@@ -73,10 +73,10 @@ describe("what each tab holds", () => {
     });
   }
 
-  it("Display shows Sleep first, then Screensaver, Slideshow, Sections and Text, in three set columns (David, 2026-12-09: 'make sleep primary')", () => {
+  it("Display shows Sleep first, then Screensaver, Slideshow, Sections, and Screen and text (2026-12-18), in three set columns (David, 2026-12-09: 'make sleep primary')", () => {
     const html = page("display");
     const heads = [...html.matchAll(/<h2>([^<]*)<\/h2>/g)].map((m) => m[1]);
-    expect(heads).toEqual(["Sleep", "Screensaver", "Slideshow", "Sections", "Text"]);
+    expect(heads).toEqual(["Sleep", "Screensaver", "Slideshow", "Sections", "Screen and text"]);
     expect(html).toContain('<div class="set-body set-three">');
     expect(html.match(/<div class="set-col">/g)?.length).toBe(3);
     for (const t of TABS) if (t !== "display") expect(page(t), t).toContain('<div class="set-body">');

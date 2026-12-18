@@ -31,6 +31,7 @@ const DEFAULTS = {
   textSize: "medium",
   themes: true,
   sections: { meals: true, weather: true, photos: true, house: true, apps: true },
+  orientation: "landscape",
 };
 const TEXT = { small: 1.75, medium: 2, large: 2.3 };
 
@@ -146,6 +147,8 @@ function applySettings() {
   // follow Settings > Display > Sections. The saved switches are kept in the file but no longer read.
   document.body.classList.remove("no-clock", "no-weather", "no-events");
   if (show) show.configure({ ...s.slideshow, textSize: s.textSize });
+  // After this module has run to its end (SCREEN is declared further down).
+  setTimeout(syncOrientation, 0);
   drawSections();
   drawUpcoming();
   drawHistory();
@@ -3666,6 +3669,25 @@ let screenReady = false;
 let screenAskedAt = 0;
 // The last switch the page asked for: {request, at, ok}. A failed one waits SCREEN_RETRY_MS to be re-sent.
 let screenLastAsk = null;
+
+// Portrait or landscape (David, 2026-12-18): the screen service turns the picture (src/orientation.ts). The layout
+// follows the screen's real shape through CSS, so this only asks; it does not change the page. Sent once per change;
+// the service puts it back by itself after a compositor restart. Service not installed: nothing turns, and nothing is said.
+let orientationSent = null;
+async function syncOrientation() {
+  const want = ["left", "right"].includes(state.settings.orientation) ? state.settings.orientation : "landscape";
+  if (want === orientationSent) return;
+  orientationSent = want;
+  try {
+    const r = await fetch(SCREEN + "/orientation?to=" + want, { method: "POST", cache: "no-store" });
+    if (r.status === 409 || r.status === 500) {
+      orientationSent = null;
+      toast("The screen did not turn. Try again in a moment.");
+    }
+  } catch {
+    // No screen service on this machine (a desktop browser, the demo): nothing to turn.
+  }
+}
 
 async function syncScreen() {
   if (screenBusy || !screenReady) return;

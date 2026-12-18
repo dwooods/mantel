@@ -34,6 +34,16 @@ describe("settings defaults", () => {
   });
 });
 
+describe("orientation (David, 2026-12-18)", () => {
+  it("starts landscape, and takes either portrait way", () => {
+    expect(DEFAULTS.orientation).toBe("landscape");
+    for (const o of ["left", "right", "landscape"] as const) {
+      const r = applyPatch(DEFAULTS, { orientation: o });
+      expect(r.ok && r.settings.orientation).toBe(o);
+    }
+  });
+});
+
 describe("settings changes", () => {
   it("merges a partial change and leaves the rest alone", () => {
     const r = applyPatch(DEFAULTS, { slideshow: { seconds: 20 }, textSize: "large" });
@@ -51,6 +61,7 @@ describe("settings changes", () => {
     ["a prototype key", JSON.parse('{"__proto__": {"x": 1}}')],
     ["a wrong type", { screensaver: { weather: "yes" } }],
     ["a value outside the choices", { textSize: "huge" }],
+    ["an orientation that is not one of the three", { orientation: "upside" }],
     ["seconds too low", { slideshow: { seconds: 1 } }],
     ["seconds not whole", { slideshow: { seconds: 10.5 } }],
     ["idle too long", { idleSeconds: 999999 }],
