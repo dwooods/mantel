@@ -77,6 +77,14 @@ The phone site runs on the real clock (`DEMO_DATE` is the wall's only).
     few seconds and answer each question within a few seconds; the question is revealed once all three have
     answered. The questions are ten written for the demo, not the real bank.
 13. **The arcade game.** Apps, the arcade tile, a name, Play. Best scores for three people are already on its board.
+15. **Countdowns.** Start with `DEMO_DATE=2026-12-23`: the chip beside today says "2 sleeps" to Christmas; tap it for
+    the sheet with the advent doors, then Close. `DEMO_DATE=2026-12-24 DEMO_TIME=19:30` shows the last day's hours and
+    minutes; `DEMO_DATE=2026-12-25 DEMO_TIME=08:00` shows the reveal on the first wake, then the day's dressed-up tile.
+    The four made-up countdowns are dated from the demo's day, so Gran's birthday is always three days off and the
+    lake trip (the one with milestones) is never the nearest. Left alone for a minute, the screensaver's corner card
+    gives countdowns a turn every 10 minutes of the clock.
+16. **A countdown added on a phone.** Phone site, More, Countdowns: add one, then Change for a time and up to three
+    milestones. The phone demo keeps its own list; the wall demo's four do not change.
 
 Today in history shows on the screensaver as on the wall, with the bundled snapshot's lines for the day standing in
 for the live pull (credited "Wikipedia, CC BY-SA 4.0").
@@ -96,7 +104,7 @@ node scripts/demo-record.mjs demo-clips
 
 It needs Chrome (`CHROME=...`, default `/usr/bin/google-chrome`) and ffmpeg. A whole run takes about 15 minutes
 (the timer clip waits its minute, then cuts it). `ONLY=4,7` records only those clips; `ONLY=stills` only the wall stills (including Apps with the games, the Polls code and the history card, which waits for the screensaver); `ONLY=phone` the phone stills (Calendar, Meals, and Manage with the Wall tile green, amber and red, the last two faked through `/demo/wall`).
-The holiday clips are December 25 and October 31.
+The holiday clips are December 25 and October 31. `ONLY=15` records the countdown clips (December 23 to 25, with the corner card still, which can take up to 5 minutes of waiting); `ONLY=16` the phone's. Clip 16 ends on the Save tap: the screencast takes no frame of a page that does not change after it loads, so add the `still-phone-countdowns` still as its last seconds.
 
 On the phone demo, <http://127.0.0.1:8789/demo/wall?state=warn> (or `bad`, or `ok` to go back) makes the wall's
 health reports say what a struggling wall would say: two calls in sixty timed out, or most failed. Manage's Wall tile then

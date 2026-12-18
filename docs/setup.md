@@ -253,16 +253,17 @@ in your clone of the repo.
 3. **Restart the browser if the page dies:**
    [The browser watchdog](runbook.md#the-wall-is-white-or-its-page-is-gone-the-browser-watchdog).
 4. **The window rule** (needed for Apps, links in meals and Ring alerts): **computer:**
-   `scp deploy/pi/labwc-rc.xml pi:/tmp/`, then **Pi**, as the desktop user:
-   `mkdir -p ~/.config/labwc && cp /tmp/labwc-rc.xml ~/.config/labwc/rc.xml && labwc --reconfigure`. Without it the viewer covers its own Close
-   bar and the Ring browser is not minimised. Keep the file's root element as it is, or swipes turn into mouse drags:
+   `scp deploy/pi/labwc-rc.xml deploy/pi/labwc-install.sh pi:/tmp/ && ssh pi 'sh /tmp/labwc-install.sh'`. It fills in
+   the screen's output name, keeps the old file and reloads labwc. Without it the viewer covers its own Close
+   bar, the Ring browser is not minimised, and a screen turned to portrait takes taps in the wrong places. Keep the file's root element as it is, or swipes turn into mouse drags:
    [The viewer's window rule](runbook.md#the-viewers-window-rule).
 5. **Keep the log across reboots** (recommended):
    [Keep the Pi's log](runbook.md#keep-the-pis-log-across-reboots).
 6. **Reboot. Pi:** `sudo reboot`. The wall should come up on its own, on the calendar or the slideshow.
 
 Things we did *not* change, so you don't need to either: screen blanking (Mantel turns the HDMI output off and on
-itself), display rotation and touch calibration (the screen is native landscape and touch worked as it came), and the
+itself), display rotation and touch calibration (the screen is native landscape and touch worked as it came; for
+portrait, Mantel turns both itself, see the Portrait row in [9. Optional features](#9-optional-features)), and the
 audio output (raise the Pi's master volume to 100% and set the level on the monitor; see
 [README, Apps](../README.md#apps-youtube-plex-and-music-optional), Volume). **Don't overclock:** we removed an
 overclock after the screen stopped waking from sleep.
@@ -350,6 +351,7 @@ Settings, Display, Sections.
 | Links in meals (recipes and cooking videos) | `/etc/mantel/link-sites.json` on the Pi and the window rule (7.4) | [README, Links in meals](../README.md#links-in-meals-optional) |
 | Ring doorbell popup | A Ring account, `ffmpeg` on the Pi, the window rule (7.4) | [Doorbell: set up](runbook.md#doorbell-set-up-the-ring-popup), then [ring alerts](runbook.md#doorbell-ring-alerts-the-ring-browser) |
 | Change Wi-Fi from the wall | `MANTEL_WIFI=on` and the polkit rule | [README, Wi-Fi from the wall](../README.md#wi-fi-from-the-wall) |
+| Portrait (a screen turned on its mount) | A mount that turns, the screen service and the window rule (7.4); then Settings, Display, "Which way the screen stands" | [Turning the screen to portrait](runbook.md#turning-the-screen-to-portrait). A switch, not a sensor |
 | Backup Wi-Fi | A second saved Wi-Fi network on the Pi | No Mantel setting: the OS picks between saved networks by their priority. It does not switch back to the main network by itself. See [The Pi's Wi-Fi profiles](runbook.md#the-pis-wi-fi-profiles-and-dns) |
 | Slow Wi-Fi watchdog | `MANTEL_WIFI=on` and its timer | [Slow Wi-Fi: the throughput watchdog](runbook.md#slow-wi-fi-the-throughput-watchdog) |
 

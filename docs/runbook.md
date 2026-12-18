@@ -324,6 +324,38 @@ empty password, or move `~/.local/share/keyrings` aside and log in again (it for
 The mount uses the NAS's address (reserved in the router). If it changes, the job reports `source unavailable` for
 good. Fix the address in `/etc/fstab`, then `sudo systemctl daemon-reload && sudo systemctl restart remote-fs.target`.
 
+### Turning the screen to portrait
+Settings > Display > Screen and text > "Which way the screen stands" has three choices: **Landscape**, **Top left**
+(portrait, the screen's top turned to the left) and **Top right** (its top turned to the right). Turn the screen on
+its mount first, then tap the choice. There is no sensor: the setting is the only thing that turns the picture.
+
+What happens: the page asks the screen service (`POST 127.0.0.1:8788/orientation?to=landscape|left|right`), which
+turns every enabled output with `wlr-randr --transform normal|90|270`, reads it back, and puts it back every minute
+if something reset it. labwc never turns a touch with the screen, so the service also rewrites the touch calibration
+matrix in `~/.config/labwc/rc.xml` and reloads labwc (see [The viewer's window rule](#the-viewers-window-rule)). The
+layout itself follows the screen's real shape through CSS, not the setting. Code: `src/orientation.ts`.
+
+Needs, once: a deploy that includes the screen service's `/orientation` route, then `labwc-install.sh` (the file
+must hold the `<calibrationMatrix>` element, or the picture turns and taps still land where landscape had them).
+Seen on the wall 2026-12-18: transform 90 is "Top left".
+
+Not laid out for portrait yet: Apps, the sheets, the games, the link viewer and the Ring popup (the
+viewer's window rule is a fixed 1920x960). Turn back to landscape for those.
+
+**Back to landscape when touch is wrong.** Taps land in the wrong place, so Settings cannot be reached. On the Pi
+(`ssh pi`), save the setting first, or the page turns the screen back on its next load:
+
+```sh
+curl -s -X PUT -H 'Origin: http://127.0.0.1:8787' -H 'Content-Type: application/json' -d '{"orientation":"landscape"}' http://127.0.0.1:8787/api/settings
+curl -s -X POST -H 'Origin: http://127.0.0.1:8787' 'http://127.0.0.1:8788/orientation?to=landscape'
+```
+
+**A tilt sensor (not built).** The picture, the touch and the layout would already follow a turn made through the
+screen service's route. What a sensor needs in code: a reader on the Pi that waits for the screen to be still for a
+second or two before asking, and saves the setting too; the page re-reading the setting (today it reads it only on
+load and remembers the last turn it asked for, so after a sensor's turn the Settings switch would show the old value
+and tapping it could do nothing); and an "Automatic" choice so the switch and the sensor do not fight.
+
 ### Screen off at night (the screen service)
 The wall turns the monitor off in sleep hours and from the Sleep button, through a small user service in the desktop
 session. Once, on the Pi, as the desktop user (not root), after a deploy that includes `dist/screen-cli.js`:
