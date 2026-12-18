@@ -25,6 +25,8 @@
     so the screen service rewrites the calibration matrix below on every turn and reloads labwc. Keep exactly one
     calibrationMatrix element in this file. Landscape is 1 0 0 0 1 0. Category touch also covers the panel's
     stylus (tablet) device, which has no mapToOutput of its own, so it turns the same way.
+    The same rewrite sets the viewer rule's ResizeTo below for the orientation (1080x1800 in portrait, so the viewer
+    fits the turned screen); landscape gives back this file as installed. Keep the chrome-* rule first.
   -->
   <touch deviceName="" mapToOutput="HDMI-A-1" />
   <libinput>

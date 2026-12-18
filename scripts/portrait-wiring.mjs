@@ -7,6 +7,8 @@
 //   - Week is one tall list: the seven days then Next week, one under another, the whole width, in date order, each
 //     day's list fitting its row and every day showing its dinner;
 //   - Calendar, Meals, Weather, House and Photos have nothing wider than the screen;
+//   - Apps, each game's first screen, Polls and Timers: nothing wider than the screen, every button above the tab bar,
+//     and Daily word's whole keyboard on screen;
 //   - at 1920x1080 the rail is still on the left (the portrait rules stay out of landscape).
 // Exit 0 only if every check holds.
 //
@@ -135,6 +137,32 @@ try {
         check(tiles && tiles.b <= railTop + 1, `${size} weather: the details end above the tab bar`);
       }
       if (SHOTS) await p.screenshot({ path: path.join(SHOTS, `${size}-${view}.png`) });
+    }
+
+    // Apps and what opens from it (2026-12-18, "do the rest"): the tiles, then each game's first screen and the Polls
+    // and Timers sheets: nothing wider than the screen, and every control above the tab bar. Daily word: the whole
+    // keyboard on screen (side by side with the board, it was cut off at the right).
+    await tap(p, '#rail button[data-view="apps"]', 1200);
+    const tiles = await p.$$eval(".app-launch", (bs) => bs.map((b) => b.textContent.trim()));
+    let over = await wide(p);
+    check(tiles.length >= 5 && over.length === 0, `${size} apps: ${tiles.length} tiles, nothing wider than the screen (${over.join(", ")})`);
+    if (SHOTS) await p.screenshot({ path: path.join(SHOTS, `${size}-apps.png`) });
+    for (const name of tiles.filter((t) => ["Daily word", "Trivia", "Lightkeeper", "Duck Dash", "Polls", "Timer"].includes(t))) {
+      await tap(p, '#rail button[data-view="apps"]', 900);
+      await p.evaluate((n) => [...document.querySelectorAll(".app-launch")].find((b) => b.textContent.trim() === n).click(), name);
+      await wait(1800);
+      over = await wide(p);
+      const railTop = (await rect(p, "#rail")).t;
+      const below = await p.evaluate((top) => [...document.querySelectorAll("#panel button, #sheet button")].filter((b) => { const r = b.getBoundingClientRect(); return r.width > 0 && b.closest("#rail") === null && (r.bottom > top + 1 || r.right > innerWidth + 1 || r.left < -1); }).map((b) => b.textContent.trim().slice(0, 12)).slice(0, 5), railTop);
+      check(over.length === 0 && below.length === 0, `${size} ${name}: nothing wider than the screen, every button above the tab bar (${[...over, ...below].join(", ")})`);
+      if (name === "Daily word") {
+        const keys = await p.$$eval(".word-key", (ks) => ks.map((k) => { const r = k.getBoundingClientRect(); return { r: r.right, w: r.width, h: r.height }; }));
+        check(keys.length >= 28 && keys.every((k) => k.r <= 1080 + 1 && k.w >= 48 && k.h >= 48), `${size} Daily word: the whole keyboard on screen, every key at least 48 px (${keys.length} keys)`);
+      }
+      if (SHOTS) await p.screenshot({ path: path.join(SHOTS, `${size}-app-${name.replace(/ /g, "-")}.png`) });
+      await p.keyboard.press("Escape");
+      await p.evaluate(() => { const c = [...document.querySelectorAll("#sheet button, #panel button")].find((b) => /^(Close|Back)$/.test(b.textContent.trim()) && b.getBoundingClientRect().width > 0); if (c) c.click(); });
+      await wait(700);
     }
   }
   await tap(p, '#rail button[data-view="settings"]');

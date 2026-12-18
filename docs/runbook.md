@@ -339,8 +339,9 @@ Needs, once: a deploy that includes the screen service's `/orientation` route, t
 must hold the `<calibrationMatrix>` element, or the picture turns and taps still land where landscape had them).
 Seen on the wall 2026-12-18: transform 90 is "Top left".
 
-Not laid out for portrait yet: Apps, the sheets, the games, the link viewer and the Ring popup (the
-viewer's window rule is a fixed 1920x960). Turn back to landscape for those.
+The link viewer's window: the same rewrite sets the `chrome-*` rule's `ResizeTo` to 1080x1800 in portrait (1920x960
+in landscape, as installed). labwc applies a window rule when a window opens, so a viewer open during a turn keeps
+its old size until it is closed and opened again. No reinstall is needed: the rule is already in the Pi's rc.xml.
 
 **Back to landscape when touch is wrong.** Taps land in the wrong place, so Settings cannot be reached. On the Pi
 (`ssh pi`), save the setting first, or the page turns the screen back on its next load:
