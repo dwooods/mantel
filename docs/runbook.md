@@ -152,7 +152,7 @@ authentication error, or a year has passed:
 How photos reach the frame: a person adds them in the Synology Photos app to the `Mantel` folder (Shared Space); the
 NAS task `mantel-frame sync` copies the image files into the shared folder `mantel-frame` every hour from 07:30 to
 22:30; the Pi reads `mantel-frame` over SMB as the account `mantel-pi` and keeps its own cache (see "The Pi photo
-frame"). The NAS is switched off from 23:00 to 07:00. The full setup is in [photo-job.md](photo-job.md).
+frame"). The NAS is switched off from 23:00 to 06:00 (power schedule since 2026-12-18; it was 07:00). The full setup is in [photo-job.md](photo-job.md).
 
 - **Add a person who may add photos:** Photos web, folder view, `Mantel` menu, Folder Permissions: Privacy "Private -
   Only invitees can access"; Invitee List: the person's account, role Manager if they should delete photos, Uploader
@@ -227,7 +227,7 @@ Work back along the path; each hop has its own check.
 1. **NAS mirror (runs at :30, 07:30 to 22:30):** run the Task Scheduler job `mantel-frame sync` by hand, then read the
    file as the Pi's account (a listing is not enough; see lesson 57).
 2. **Pi job:** `ssh PI 'sudo systemctl start mantel-photos.service; journalctl -u mantel-photos.service -n 6 --no-pager'`.
-   Exit 0 with `source unavailable` is the NAS being off (normal 23:00 to 07:00). Exit 2 means the share looked empty
+   Exit 0 with `source unavailable` is the NAS being off (normal 23:00 to 06:00). Exit 2 means the share looked empty
    while the cache has photos (usually the mount is down): check `ls /mnt/mantel-frame`; the cache is left alone.
    Exit 1 means one photo failed to convert; the old copy stays. Never `umount` the folder by hand (it kills the
    automount); stop the mount unit instead (photo-job.md).
@@ -844,7 +844,7 @@ thumbnails from the real photo job, a reboot. Still unchecked: adding an event w
 and it needs `DISPLAY_CLIENT_ID` on the Worker), sleep at night, touch (there is no touch screen yet), and the two
 kiosk flags that stop pinch-zoom and swipe-back.
 Screen blanking on the monitor; browser memory growth over hours (a nightly restart is the fix if it grows); the first
-run across the 23:00 to 07:00 NAS power-off; video; a hard power cut. The memory ceiling and restart plan are in
+run across the 23:00 to 06:00 NAS power-off; video; a hard power cut. The memory ceiling and restart plan are in
 `display-app-design.md` (Project doc) until built.
 
 ## Texts stop reaching the wall

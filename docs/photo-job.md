@@ -2,7 +2,7 @@
 
 The frame's photos live in a folder on the NAS. The Pi mounts that folder read-only and keeps a local cache of
 screen-sized JPEGs, which the screensaver serves. The NAS is optional: a home without one gets its photos from phones
-and USB sticks only (see "A home with no NAS"), and the cloud backup keeps an off-site copy of those either way. The cache is why the frame still works from 23:00 to 07:00 when
+and USB sticks only (see "A home with no NAS"), and the cloud backup keeps an off-site copy of those either way. The cache is why the frame still works from 23:00 to 06:00 when
 the NAS is off. Photos never pass through Cloudflare.
 
 Placeholders only in this file. The NAS address, account password and any family photo names stay out of the repo.
@@ -16,7 +16,7 @@ cache survived. The hourly timer is enabled.
 The screensaver shows the cache on the real monitor (a smooth crossfade, portrait photos centered on a blurred fill),
 and a reboot with nobody touching the Pi came back to the slideshow. One memory reading with the desktop browser
 running: 1339 MB used, 6722 MB available of 8062 MB.
-Not yet checked: a run unattended across the 23:00 to 07:00 NAS power-off, browser memory growth over hours, Live
+Not yet checked: a run unattended across the 23:00 to 06:00 NAS power-off, browser memory growth over hours, Live
 Photo clips, very large panoramas, and screen blanking.
 
 ## What the job does (`src/photo-sync.ts`)
@@ -142,7 +142,7 @@ Pi steps. Nothing here gives the Pi write access to the photo folder.
 
 NAS photos are safe: the Pi mirrors them again if its storage is lost. Phone uploads (`upload-…`) and USB imports
 (`usb-…`) exist only on the Pi, as the resized copies. Once an hour, in the same job, the Pi copies them to a share on
-the NAS. While the NAS is off (23:00 to 07:00) nothing is copied and the next run catches up.
+the NAS. While the NAS is off (23:00 to 06:00) nothing is copied and the next run catches up.
 
 1. **A share.** Create a shared folder `mantel-backup` (turn the Recycle Bin on, no encryption). Give `mantel-pi`
    Read/Write on it, and keep No Access on `photo`. Create an empty file `.mantel-backup` in it (the marker the job
