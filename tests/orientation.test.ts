@@ -1,7 +1,7 @@
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
-import { applyMatrix, labwcTouch, OrientationService, parseWlrRandr, TOUCH_MATRIX, TRANSFORM, type OutputControl, type OutputState, type TouchControl } from "../src/orientation.js";
+import { applyMatrix, labwcTouch, OrientationService, parseWlrRandr, TOUCH_MATRIX, TRANSFORM, VIEWER_SIZE, type Orientation, type OutputControl, type OutputState, type TouchControl } from "../src/orientation.js";
 import { createScreenServer, ScreenService, type Power, type ScreenSwitch } from "../src/screen.js";
 
 const SAMPLE = `HDMI-A-1 "Example Display (HDMI-A-1)"
@@ -190,10 +190,10 @@ describe("the /orientation route", () => {
 class FakeTouch implements TouchControl {
   matrices: string[] = [];
   fail = false;
-  async setMatrix(m: string): Promise<void> {
+  async turn(o: Orientation): Promise<void> {
     await new Promise((r) => setTimeout(r, 3));
     if (this.fail) throw new Error("no rc.xml");
-    this.matrices.push(m);
+    this.matrices.push(TOUCH_MATRIX[o]);
   }
 }
 
@@ -247,7 +247,7 @@ describe("touch calibration", () => {
     expect(touch.matrices).toEqual([TOUCH_MATRIX.left]);
   });
 
-  it("labwcTouch rewrites only the matrix, reloads labwc, and does nothing when it is already there", async () => {
+  it("labwcTouch rewrites only the matrix and the viewer's size, reloads labwc, and does nothing when they are already there", async () => {
     const fs = await import("node:fs");
     const os = await import("node:os");
     const path = await import("node:path");
@@ -257,16 +257,26 @@ describe("touch calibration", () => {
     fs.writeFileSync(rc, original);
     const runs: string[] = [];
     const t = labwcTouch(rc, async (cmd, args) => (runs.push([cmd, ...args].join(" ")), ""));
-    await t.setMatrix(TOUCH_MATRIX.left);
+    await t.turn("left");
     const after = fs.readFileSync(rc, "utf8");
     expect(after).toContain(`<calibrationMatrix>${TOUCH_MATRIX.left}</calibrationMatrix>`);
-    expect(after.replace(TOUCH_MATRIX.left, TOUCH_MATRIX.landscape)).toBe(original);
+    expect(after).toContain('<action name="ResizeTo" width="1080" height="1800" />');
+    expect(after.replace(TOUCH_MATRIX.left, TOUCH_MATRIX.landscape).replace('width="1080" height="1800"', 'width="1920" height="960"')).toBe(original);
     expect(runs).toEqual(["pkill -HUP -x labwc"]);
-    await t.setMatrix(TOUCH_MATRIX.left);
+    await t.turn("left");
     expect(runs).toHaveLength(1);
+    // Back to landscape gives back the installed file exactly.
+    await t.turn("landscape");
+    expect(fs.readFileSync(rc, "utf8")).toBe(original);
+    expect(runs).toHaveLength(2);
     fs.writeFileSync(rc, "<labwc_config/>");
-    await expect(t.setMatrix(TOUCH_MATRIX.right)).rejects.toThrow(/calibrationMatrix/);
-    expect(runs).toHaveLength(1);
+    await expect(t.turn("right")).rejects.toThrow(/calibrationMatrix/);
+    expect(runs).toHaveLength(2);
+  });
+
+  it("the viewer fits the turned screen under the 120 px Close bar", () => {
+    for (const o of ["left", "right"] as const) expect(VIEWER_SIZE[o]).toEqual({ width: 1080, height: 1920 - 120 });
+    expect(VIEWER_SIZE.landscape).toEqual({ width: 1920, height: 1080 - 120 });
   });
 });
 

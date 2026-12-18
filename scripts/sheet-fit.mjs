@@ -39,7 +39,9 @@ const { qrSvg } = await import(path.join(root, "..", "dist", "qr.js"));
 const phoneQr = qrSvg("http://192.168.250.250:65535");
 const browser = await puppeteer.launch({ executablePath: process.env.CHROME || "/usr/bin/google-chrome", args: ["--no-sandbox"] });
 const tab = await browser.newPage();
-await tab.setViewport({ width: 1920, height: 1080 });
+// SHEET_FIT_PORTRAIT=1 checks the same cases on a screen turned to portrait (David, 2026-12-18).
+const PORTRAIT = process.env.SHEET_FIT_PORTRAIT === "1";
+await tab.setViewport(PORTRAIT ? { width: 1080, height: 1920 } : { width: 1920, height: 1080 });
 await tab.goto(`http://127.0.0.1:${srv.address().port}/`, { waitUntil: "networkidle0" });
 const few = ["Alex", "Sam", "Jordan", "Riley"];
 const many = ["Alexandra", "Sam", "Jordan", "Riley", "Morgan", "Casey", "Taylor", "Jamie", "Avery", "Quinn", "Parker", "Rowan"];
@@ -470,7 +472,8 @@ for (const [size, ts] of [["small", 1.75], ["medium", 2], ["large", 2.3]]) for (
 
 // The doorbell (2026-12-06): the longest name the service passes (40 characters), the picture wide (16:9) and square
 // (some doorbells), waiting and none. On screen, never scrolling, Close at least 48 px, the title on one line, the
-// picture whole inside the sheet and at least half the screen tall, and the sheet the same size before and after.
+// picture whole inside the sheet and at least half the screen tall (in portrait: at least 90% of the sheet wide), and
+// the sheet the same size before and after.
 for (const [size, ts] of [["small", 1.75], ["medium", 2], ["large", 2.3]]) {
   const sizes = [];
   for (const which of ["waiting", "wide", "square", "none"]) {
@@ -496,11 +499,11 @@ for (const [size, ts] of [["small", 1.75], ["medium", 2], ["large", 2.3]]) {
       const lines = new Set([...range.getClientRects()].map((x) => Math.round(x.top))).size;
       return { top: Math.round(box.top), bottom: Math.round(box.bottom), w: Math.round(box.width), h: Math.round(box.height), over: s.scrollHeight - s.clientHeight, vh: innerHeight,
         whenRight: Math.round(when.right), boxRight: Math.round(box.right),
-        pic: { top: Math.round(pic.top), bottom: Math.round(pic.bottom), left: Math.round(pic.left), right: Math.round(pic.right), h: Math.round(pic.height) },
+        pic: { top: Math.round(pic.top), bottom: Math.round(pic.bottom), left: Math.round(pic.left), right: Math.round(pic.right), h: Math.round(pic.height), w: Math.round(pic.width) },
         closeH: Math.round(close.height), lines };
     }, { ts, which });
     sizes.push(`${r.w}x${r.h}`);
-    const picOk = r.pic.top >= r.top && r.pic.bottom <= r.bottom && r.pic.left >= 0 && r.pic.right <= r.boxRight && (which === "waiting" || which === "none" || r.pic.h >= r.vh / 2);
+    const picOk = r.pic.top >= r.top && r.pic.bottom <= r.bottom && r.pic.left >= 0 && r.pic.right <= r.boxRight && (which === "waiting" || which === "none" || (PORTRAIT ? r.pic.w >= r.w * 0.9 : r.pic.h >= r.vh / 2));
     const fits = r.top >= 0 && r.bottom <= r.vh && r.over <= 0 && r.closeH >= 48 && r.lines === 1 && r.whenRight <= r.boxRight && picOk;
     if (!fits) bad++;
     if (shots) await tab.screenshot({ path: path.join(shots, `doorbell-${size}-${which}.png`) });
@@ -516,12 +519,12 @@ for (const [size, ts] of [["small", 1.75], ["medium", 2], ["large", 2.3]]) {
 // family's schedule carried over: two on weekdays, two on weekends), with a clash line, rendered with the real rail and
 // header around it. Eight (the most) may scroll at Medium and Large.
 for (const [size, ts] of [["small", 1.75], ["medium", 2], ["large", 2.3]]) for (const times of [0, 2, 4]) {
-  const r = await tab.evaluate(async ({ ts, size, times }) => {
+  const r = await tab.evaluate(async ({ ts, size, times, portrait }) => {
     const R = await import("/panel-render.mjs");
     const panel = document.getElementById("panel");
     panel.style.setProperty("--ts", String(ts)); panel.dataset.text = size;
     const main = document.getElementById("pmain");
-    const rail = document.createElement("nav"); rail.id = "rail"; rail.style.height = "100%"; panel.insertBefore(rail, main);
+    const rail = document.createElement("nav"); rail.id = "rail"; if (!portrait) rail.style.height = "100%"; panel.insertBefore(rail, main);
     const all = [{ from: 360, to: 510, days: [1, 2, 3, 4, 5] }, { from: 960, to: 1140, days: [1, 2, 3, 4, 5] }, { from: 450, to: 600, days: [0, 6] }, { from: 1020, to: 1140, days: [0, 6] }];
     const s = { screensaver: { weather: true, clock: true, events: true, meals: true }, schedule: { times: all.slice(0, times) },
       sleep: { enabled: true, from: 1260, to: 390 }, idleSeconds: 300, slideshow: { order: "shuffle", fit: "fit", blur: true, seconds: 10 },
@@ -536,7 +539,7 @@ for (const [size, ts] of [["small", 1.75], ["medium", 2], ["large", 2.3]]) for (
     const out = { over: v.scrollHeight - v.clientHeight, bottom: Math.round(Math.max(...secs.map((r) => r.bottom))), right: Math.round(Math.max(...secs.map((r) => r.right))), vw: innerWidth, vh: innerHeight,
       sleepFirst: v.querySelector("section h2").textContent === "Sleep" };
     return out;
-  }, { ts, size, times });
+  }, { ts, size, times, portrait: PORTRAIT });
   const fits = r.over <= 0 && r.bottom <= r.vh && r.right <= r.vw && r.sleepFirst;
   if (!fits) bad++;
   if (shots) await tab.screenshot({ path: path.join(shots, `settings-display-${size}-${times}.png`) });
@@ -547,12 +550,12 @@ for (const [size, ts] of [["small", 1.75], ["medium", 2], ["large", 2.3]]) for (
 // Settings > General with the doorbell service installed and Wi-Fi (David, 2026-12-09: Alerts and sounds moved here, with
 // Home, Wi-Fi and Status): every row, Doorbell and Doorbell sound included, fits without scrolling at every size.
 for (const [size, ts] of [["small", 1.75], ["medium", 2], ["large", 2.3]]) {
-  const r = await tab.evaluate(async ({ ts, size }) => {
+  const r = await tab.evaluate(async ({ ts, size, portrait }) => {
     const R = await import("/panel-render.mjs");
     const panel = document.getElementById("panel");
     panel.style.setProperty("--ts", String(ts)); panel.dataset.text = size;
     const main = document.getElementById("pmain");
-    const rail = document.createElement("nav"); rail.id = "rail"; rail.style.height = "100%"; panel.insertBefore(rail, main);
+    const rail = document.createElement("nav"); rail.id = "rail"; if (!portrait) rail.style.height = "100%"; panel.insertBefore(rail, main);
     const s = { screensaver: { weather: true, clock: true, events: true, meals: true }, schedule: { times: [] },
       sleep: { enabled: true, from: 1200, to: 420 }, idleSeconds: 180, slideshow: { order: "shuffle", fit: "fit", blur: true, seconds: 10 },
       calendar: { weekStart: "sunday", dimPast: true, shadeWeekends: false, view: "week" }, calendarMeals: { breakfast: false, lunch: false, dinner: true, snack: false },
@@ -565,7 +568,7 @@ for (const [size, ts] of [["small", 1.75], ["medium", 2], ["large", 2.3]]) {
     const last = { bottom: Math.max(...[...v.querySelectorAll("section")].map((e) => e.getBoundingClientRect().bottom)) };
     const out = { over: v.scrollHeight - v.clientHeight, bottom: Math.round(last.bottom), vh: innerHeight, rows, sound: Boolean(v.querySelector('[data-set="doorbellSound"]')) };
     return out;
-  }, { ts, size });
+  }, { ts, size, portrait: PORTRAIT });
   const fits = r.over <= 0 && r.bottom <= r.vh && r.sound;
   if (!fits) bad++;
   if (shots) await tab.screenshot({ path: path.join(shots, `settings-general-${size}.png`) });

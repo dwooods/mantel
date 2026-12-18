@@ -16,6 +16,11 @@
  * also writes the matching libinput calibration matrix into labwc's rc.xml (`<libinput><device category="touch">`,
  * deploy/pi/labwc-rc.xml) and reloads labwc, which applies it to the devices already plugged in.
  *
+ * The link viewer's window (Chromium app windows, labwc's `chrome-*` window rule) is sized by that same rc.xml, at
+ * landscape's 1920x960 under the wall's 120 px Close bar. In portrait that window would run off the screen, so the
+ * same rewrite also sets the rule's size for the orientation (VIEWER_SIZE). labwc applies a window rule when a window
+ * opens, so a viewer already open keeps its size until it is closed and opened again.
+ *
  * A tilt sensor may come later (David, 2026-12-18): it would ask for the same three values through the same route.
  *
  * SEEN ON THE PI 2026-12-18 (David's photo): transform 90 puts the picture's top at the screen's left, as "left"
@@ -41,6 +46,16 @@ export const TOUCH_MATRIX: Record<Orientation, string> = {
   landscape: "1 0 0 0 1 0",
   left: "0 -1 1 1 0 0",
   right: "0 1 0 -1 0 1",
+};
+
+/**
+ * The link viewer's window size for each orientation: the whole width, and the height under the wall's 120 px Close
+ * bar (deploy/pi/labwc-rc.xml's MoveTo puts it 120 px down in both). The screen is 1920x1080, as in landscape.
+ */
+export const VIEWER_SIZE: Record<Orientation, { width: number; height: number }> = {
+  landscape: { width: 1920, height: 960 },
+  left: { width: 1080, height: 1800 },
+  right: { width: 1080, height: 1800 },
 };
 
 /** Where a touch at (x, y) on the unturned panel lands in the turned picture, by the matrix. Used by the tests. */
@@ -109,24 +124,30 @@ export function wlrRandr(run: Run = runFile): OutputControl {
   };
 }
 
-/** Sets the touch calibration. Faked in tests. */
+/** Turns the compositor's settings (touch calibration, the viewer's window size) to an orientation. Faked in tests. */
 export interface TouchControl {
-  setMatrix(matrix: string): Promise<void>;
+  turn(o: Orientation): Promise<void>;
 }
 
 const CAL = /<calibrationMatrix>[^<]*<\/calibrationMatrix>/;
+/** The ResizeTo of the viewer's rule (`chrome-*`, the first window rule). */
+const VIEWER = /(<windowRule identifier="chrome-\*"[^>]*>[\s\S]*?<action name="ResizeTo" )width="\d+" height="\d+"/;
 
 /**
- * Writes the matrix into labwc's rc.xml (the one `<calibrationMatrix>` element deploy/pi/labwc-rc.xml installs)
- * and reloads labwc. Nothing is written, and labwc is not reloaded, when the file already holds this matrix.
- * Throws when the file has no such element (labwc settings older than this fix: rerun deploy/pi/labwc-install.sh).
+ * Writes the orientation's touch matrix (the one `<calibrationMatrix>` element deploy/pi/labwc-rc.xml installs) and
+ * the viewer rule's size into labwc's rc.xml, then reloads labwc. Nothing is written, and labwc is not reloaded, when
+ * the file already holds both. Throws when the file has no matrix (labwc settings older than the touch fix: rerun
+ * deploy/pi/labwc-install.sh). A file without the viewer rule still gets its matrix.
  */
 export function labwcTouch(rcPath: string, run: Run = runFile): TouchControl {
   return {
-    async setMatrix(matrix) {
+    async turn(o) {
       const text = await readFile(rcPath, "utf8");
       if (!CAL.test(text)) throw new Error("no calibrationMatrix in " + rcPath);
-      const next = text.replace(CAL, `<calibrationMatrix>${matrix}</calibrationMatrix>`);
+      const { width, height } = VIEWER_SIZE[o];
+      const next = text
+        .replace(CAL, `<calibrationMatrix>${TOUCH_MATRIX[o]}</calibrationMatrix>`)
+        .replace(VIEWER, `$1width="${width}" height="${height}"`);
       if (next === text) return;
       const tmp = rcPath + ".mantel-tmp";
       await writeFile(tmp, next);
@@ -177,7 +198,7 @@ export class OrientationService {
     const now = this.actual;
     if (!touch || now === null || now === this.touchFor) return;
     try {
-      await touch.setMatrix(TOUCH_MATRIX[now]);
+      await touch.turn(now);
       this.touchFor = now;
     } catch (e) {
       log(`orientation: touch not turned (${e instanceof Error ? e.message : String(e)})`);
