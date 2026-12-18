@@ -496,11 +496,11 @@ function drawCountdownChip() {
   const list = countdownsOn() && state.view === "calendar" ? state.countdowns : [];
   for (const old of view.querySelectorAll(".cd-chip")) old.remove();
   const tile = view.querySelector(".day-today, .mday-today");
-  for (const t of view.querySelectorAll(".cd-day")) if (t !== tile || !list.length) t.classList.remove("cd-day", ...R_LOOKS.map((k) => `cd-day-${k}`));
+  for (const t of view.querySelectorAll(".cd-day")) if (t !== tile || !list.length) t.classList.remove("cd-day", ...R.COUNTDOWN_TONES.map((k) => `cd-day-${k}`));
   if (!tile || !list.length) return;
-  const look = R.countdownTodayLook(list, now, zone());
-  for (const k of R_LOOKS) tile.classList.toggle(`cd-day-${k}`, look === k);
-  tile.classList.toggle("cd-day", look !== null);
+  const tone = R.countdownTodayTone(list, now, zone());
+  for (const k of R.COUNTDOWN_TONES) tile.classList.toggle(`cd-day-${k}`, tone === k);
+  tile.classList.toggle("cd-day", tone !== null);
   const at = tile.querySelector(".day-num, .mnum-n");
   if (!at) return;
   const host = at.parentElement;
@@ -508,16 +508,30 @@ function drawCountdownChip() {
   const fits = () => host.getBoundingClientRect().height <= before + 1 && host.scrollWidth <= host.clientWidth + 1;
   const before = host.getBoundingClientRect().height;
   const poll = !!host.querySelector(".poll-chip");
-  const tries = poll ? [[true, true]] : [[false, false], [false, true], [true, true]];
-  for (const [compact, noMore] of tries) {
-    const html = R.countdownChip(list, now, zone(), compact, noMore);
+  // First choice (Week): the named chip on the "5 events" line, which is a line of its own with room to spare, so the
+  // name fits and the date line stays as it is. Then beside the date as before.
+  const count = host.querySelector(".day-count");
+  if (count) {
+    const html = R.countdownChip(list, now, zone(), false, false, true);
+    if (!html) return;
+    count.insertAdjacentHTML("beforeend", html);
+    if (fits()) return;
+    for (const noMore of [true]) {
+      count.querySelector(".cd-chip").remove();
+      count.insertAdjacentHTML("beforeend", R.countdownChip(list, now, zone(), false, noMore, true));
+      if (fits()) return;
+    }
+    count.querySelector(".cd-chip").remove();
+  }
+  const tries = poll ? [[true, true, false]] : [[false, false, true], [false, true, true], [false, false, false], [false, true, false], [true, true, false]];
+  for (const [compact, noMore, named] of tries) {
+    const html = R.countdownChip(list, now, zone(), compact, noMore, named);
     if (!html) return;
     after.insertAdjacentHTML("afterend", html);
     if (fits()) return;
     host.querySelector(".cd-chip").remove();
   }
 }
-const R_LOOKS = ["christmas", "birthday", "trip", "party", "plain"];
 async function openCountdowns() {
   const sh = { qr: null };
   state.cdSheet = sh;

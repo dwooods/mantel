@@ -6,6 +6,7 @@
  * dates outside today to two years ahead, unknown looks and long names are refused, keeping what was typed; at most
  * twelve; a delete asks first; the display's token reads but never writes; family text is escaped and never logged.
  */
+import { LOOK_TABLE } from "../worker/countdown-looks";
 import { webcrypto } from "node:crypto";
 import type { Miniflare } from "miniflare";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
@@ -119,6 +120,22 @@ describe("adding and reading", () => {
     expect(page.html).toContain("30 sleeps");
   });
 
+  it("the Icon is one dropdown of every look, grouped; a new look saves and the add form starts on Plain", async () => {
+    await boot();
+    const empty = await get("/app/countdowns");
+    expect(empty.html).toContain('<select name="look" required>');
+    expect(empty.html).not.toContain('type="radio" name="look"');
+    expect(empty.html.match(/<option value="/g)?.length).toBe(LOOK_TABLE.length);
+    expect(empty.html).toContain('<optgroup label="Holidays">');
+    expect(empty.html).toContain('<option value="plain" selected>');
+    expect((await add("4th of July", day(5), "july4")).status).toBe(303);
+    expect((await room()).countdowns[0]).toMatchObject({ look: "july4" });
+    const id = (await room()).countdowns[0].id;
+    expect((await get(`/app/countdowns/change?id=${id}`)).html).toContain('<option value="july4" selected>');
+    // The add form still starts on Plain once a countdown exists.
+    expect((await get("/app/countdowns")).html.split('action="/app/countdowns/add"')[1]).toContain('<option value="plain" selected>');
+  });
+
   it("today shows Today!, tomorrow Tomorrow! or 1 sleep!", async () => {
     await boot();
     await add("Now", day(0));
@@ -136,8 +153,8 @@ describe("adding and reading", () => {
       [{ name: "Past", date: day(-1), look: "plain", unit: "days" }, "Pick a date from today to two years ahead."],
       [{ name: "Far", date: day(732), look: "plain", unit: "days" }, "Pick a date from today to two years ahead."],
       [{ name: "Bad day", date: "2027-02-30", look: "plain", unit: "days" }, "Pick a date from today to two years ahead."],
-      [{ name: "Odd", date: day(3), look: "fireworks", unit: "days" }, "Pick a look and Days or Sleeps."],
-      [{ name: "Odd", date: day(3), look: "plain", unit: "weeks" }, "Pick a look and Days or Sleeps."],
+      [{ name: "Odd", date: day(3), look: "fireworks", unit: "days" }, "Pick an icon and Days or Sleeps."],
+      [{ name: "Odd", date: day(3), look: "plain", unit: "weeks" }, "Pick an icon and Days or Sleeps."],
       [{ name: "   ", date: day(3), look: "plain", unit: "days" }, "Type a name, up to 30 letters."],
       [{ name: "x".repeat(31), date: day(3), look: "plain", unit: "days" }, "Type a name, up to 30 letters."],
     ] as const) {
@@ -171,6 +188,25 @@ describe("adding and reading", () => {
 });
 
 describe("changing and deleting", () => {
+  it("the list shows rows with Change and no open form; Change opens that one with Save, Delete and Back", async () => {
+    await boot();
+    await add("Christmas", day(8));
+    const id = (await room()).countdowns[0].id;
+    const list = await get("/app/countdowns");
+    expect(list.html).toContain(`href="/app/countdowns/change?id=${id}">Change</a>`);
+    expect(list.html).not.toContain(">Save</button>");
+    expect(list.html).not.toContain('action="/app/countdowns/save"');
+    const ch = await get(`/app/countdowns/change?id=${id}`);
+    expect(ch.html).toContain('action="/app/countdowns/save"');
+    expect(ch.html).toContain('value="Christmas"');
+    expect(ch.html).toContain(">Save</button>");
+    expect(ch.html).toContain(">Delete</button>");
+    expect(ch.html.indexOf(">Back</a>")).toBeGreaterThan(ch.html.indexOf(">Delete</button>"));
+    expect(ch.html).not.toContain("Add a countdown");
+    const gone = await get("/app/countdowns/change?id=nope");
+    expect(gone.location ?? gone.html).toContain("not_found");
+  });
+
   it("Save changes every field in place; a bad change keeps the old one and shows what was typed", async () => {
     await boot();
     await add("Xmas", day(8));

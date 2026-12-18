@@ -6,8 +6,8 @@
  *
  * Rules kept here, so the room and the page agree:
  * - Only what the family types in counts down (no holidays or calendar birthdays by themselves).
- * - A countdown is a name, a day, a look and a unit. The look is one of five fixed ones and gives the emoji and how the
- *   day is celebrated: Plain never celebrates (a dentist countdown fires no confetti). Days and sleeps are the same
+ * - A countdown is a name, a day, a look and a unit. The look is one of a fixed list (LOOK_TABLE) and gives the emoji and
+ *   how the day is celebrated: Plain never celebrates (a dentist countdown fires no confetti). Days and sleeps are the same
  *   number, the nights until the day; only the word differs.
  * - The day is a calendar date in the wall's time zone, from today up to two years ahead. A countdown stays through its
  *   own day and is gone the day after.
@@ -15,13 +15,11 @@
  */
 import { cleanLine } from "./family-room";
 
-export const LOOKS = ["christmas", "birthday", "trip", "party", "plain"] as const;
-export type Look = (typeof LOOKS)[number];
+export { LOOK_TABLE, LOOKS, LOOK_EMOJI, LOOK_NAME, LOOK_GROUPS, type Look } from "./countdown-looks";
+import { LOOKS, type Look } from "./countdown-looks";
 export const UNITS = ["days", "sleeps"] as const;
 export type Unit = (typeof UNITS)[number];
 
-export const LOOK_EMOJI: Record<Look, string> = { christmas: "\u{1F384}", birthday: "\u{1F382}", trip: "\u2708\uFE0F", party: "\u{1F389}", plain: "\u{1F4C5}" };
-export const LOOK_NAME: Record<Look, string> = { christmas: "Christmas", birthday: "Birthday", trip: "Trip", party: "Party", plain: "Plain" };
 
 export const MAX_COUNTDOWN_NAME = 30;
 export const MAX_COUNTDOWNS = 12;

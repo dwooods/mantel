@@ -92,7 +92,9 @@ body.idle #panel button { cursor: none; }
 .day-num { font-size: 1.45em; }
 /* Today's date in the accent, like the month view's today pill: one marker for today (rubric tracker rows 5, 13). */
 .day-today .day-num { background: var(--accent); color: #fff; border-radius: 999px; min-width: 1.5em; text-align: center; padding: 0 0.25em; font-family: inherit; font-size: 1.1em; font-weight: 700; align-self: center; }
-.day-count { flex-basis: 100%; min-height: 1.25em; font-family: inherit; font-size: 0.8em; color: var(--soft); }
+.day-count { flex-basis: 100%; min-height: 1.25em; font-family: inherit; font-size: 0.8em; color: var(--soft); display: flex; align-items: center; min-width: 0; }
+/* The countdown on the "5 events" line: after the count, no taller than the line. */
+.day-count .cd-chip { margin-left: 0.6em; font-size: 1.05em; min-height: 0; padding: 0.05em 0.7em; line-height: 1.2; }
 .day-range { color: var(--soft); font-size: 0.8em; font-family: inherit; }
 #panel button.day-other { background: #e2e7ef; border: 1px dashed #c6cdd8; align-items: stretch; padding: 0.6em 0.7em; }
 #panel .day-other .day-name { font-size: 1.25em; }
@@ -1097,17 +1099,26 @@ body.clean-show #clock, body.clean-show #date, body.clean-show #weather, body.cl
 .cd-chip.cd-eve { background: var(--warm-bg, #fff0d4); color: var(--warm-ink, #7a3d00); border-color: var(--warm-line, #b87510); font-size: 0.9em; }
 .mnum .cd-chip.cd-eve { font-size: 0.75em; }
 /* The day itself: the occasion's colour, white text. */
-.cd-chip.cd-today { color: #fff; border-color: transparent; background: var(--accent); }
-.cd-chip.cd-christmas { background: #1d6b38; }
-.cd-chip.cd-birthday { background: #b0336d; }
-.cd-chip.cd-trip { background: #1f5f9e; }
-.cd-chip.cd-party { background: #6a3f8a; }
+.cd-chip.cd-fill { color: #fff; border-color: transparent; background: var(--accent); font-size: 0.85em; }
+.mnum .cd-chip.cd-fill { font-size: 0.72em; }
+.cd-chip.cd-tone-green { background: #1d6b38; }
+.cd-chip.cd-tone-pink { background: #b0336d; }
+.cd-chip.cd-tone-blue { background: #1f5f9e; }
+.cd-chip.cd-tone-purple { background: #6a3f8a; }
+.cd-chip.cd-tone-red { background: #a8231c; }
+.cd-chip.cd-tone-orange { background: #a64a0c; }
+.cd-chip.cd-tone-teal { background: #0e6464; }
+.cd-chip.cd-tone-gold { background: #7d5f00; }
 /* Today's tile on the day: the accent ring becomes the occasion's colour, the same thickness, so nothing inside moves.
    Plain keeps the accent. */
-#panel button.day-today.cd-day-christmas, .mday-today.cd-day-christmas { border-color: #1d6b38; --cd: #1d6b38; }
-#panel button.day-today.cd-day-birthday, .mday-today.cd-day-birthday { border-color: #b0336d; --cd: #b0336d; }
-#panel button.day-today.cd-day-trip, .mday-today.cd-day-trip { border-color: #1f5f9e; --cd: #1f5f9e; }
-#panel button.day-today.cd-day-party, .mday-today.cd-day-party { border-color: #6a3f8a; --cd: #6a3f8a; }
+#panel button.day-today.cd-day-green, .mday-today.cd-day-green { border-color: #1d6b38; --cd: #1d6b38; }
+#panel button.day-today.cd-day-pink, .mday-today.cd-day-pink { border-color: #b0336d; --cd: #b0336d; }
+#panel button.day-today.cd-day-blue, .mday-today.cd-day-blue { border-color: #1f5f9e; --cd: #1f5f9e; }
+#panel button.day-today.cd-day-purple, .mday-today.cd-day-purple { border-color: #6a3f8a; --cd: #6a3f8a; }
+#panel button.day-today.cd-day-red, .mday-today.cd-day-red { border-color: #a8231c; --cd: #a8231c; }
+#panel button.day-today.cd-day-orange, .mday-today.cd-day-orange { border-color: #a64a0c; --cd: #a64a0c; }
+#panel button.day-today.cd-day-teal, .mday-today.cd-day-teal { border-color: #0e6464; --cd: #0e6464; }
+#panel button.day-today.cd-day-gold, .mday-today.cd-day-gold { border-color: #7d5f00; --cd: #7d5f00; }
 #panel button.day-today.cd-day { background: color-mix(in srgb, var(--cd) 12%, #fff); }
 .mday-today.cd-day { box-shadow: inset 0 0 0 0.18em var(--cd); }
 
@@ -1137,7 +1148,7 @@ body.clean-show #clock, body.clean-show #date, body.clean-show #weather, body.cl
 #reveal .reveal-emoji { display: block; font-size: 22vh; line-height: 1; animation: reveal-pop 1.2s ease-out; }
 #reveal .reveal-words { margin: 3vh 0 0; font-size: 9vh; font-weight: 700; line-height: 1.1; max-width: 80vw; overflow-wrap: anywhere; text-shadow: 0 0.4vh 2vh rgba(0, 0, 0, 0.6); }
 #reveal .reveal-hint { margin: 3vh 0 0; font-size: 2.6vh; color: rgba(255, 255, 255, 0.7); }
-#reveal .reveal-christmas .reveal-words { color: #e8ffe9; }
+#reveal .reveal-tone-green .reveal-words { color: #e8ffe9; }
 #reveal .reveal-fall { position: absolute; inset: 0; pointer-events: none; }
 #reveal .reveal-fall i { position: absolute; top: -6vh; left: calc(var(--x) * 1%); animation: reveal-fall calc(5s + var(--d) * 1s) linear calc(var(--d) * -1s) infinite; }
 #reveal .reveal-snow i { width: calc(var(--s) * 1.4vh); height: calc(var(--s) * 1.4vh); border-radius: 50%; background: #fff; opacity: 0.85; }
@@ -1147,9 +1158,18 @@ body.clean-show #clock, body.clean-show #date, body.clean-show #weather, body.cl
 #reveal .reveal-confetti i[style*="--c:2"] { background: #3fc1ff; }
 #reveal .reveal-confetti i[style*="--c:3"] { background: #7ee081; }
 #reveal .reveal-confetti i[style*="--c:4"] { background: #c08cff; }
+#reveal .reveal-fireworks i { top: calc(var(--by) * 1%); left: calc(var(--bx) * 1%); width: 1vh; height: 1vh; border-radius: 50%; opacity: 0;
+  animation: reveal-spark 2.75s ease-out calc(var(--d) * 1s) infinite; }
+#reveal .reveal-fireworks i[style*="--c:0"] { background: #ffd23f; box-shadow: 0 0 1.2vh #ffd23f; }
+#reveal .reveal-fireworks i[style*="--c:1"] { background: #ff5d5d; box-shadow: 0 0 1.2vh #ff5d5d; }
+#reveal .reveal-fireworks i[style*="--c:2"] { background: #3fc1ff; box-shadow: 0 0 1.2vh #3fc1ff; }
+#reveal .reveal-fireworks i[style*="--c:3"] { background: #ffffff; box-shadow: 0 0 1.2vh #ffffff; }
+#reveal .reveal-fireworks i[style*="--c:4"] { background: #c08cff; box-shadow: 0 0 1.2vh #c08cff; }
+@keyframes reveal-spark { 0% { opacity: 1; transform: rotate(calc(var(--a) * 1deg)) translateX(0); } 45% { opacity: 1; }
+  70%, 100% { opacity: 0; transform: rotate(calc(var(--a) * 1deg)) translateX(16vh); } }
 @keyframes reveal-fall { to { transform: translateY(115vh) rotate(540deg); } }
 @keyframes reveal-in { from { opacity: 0; } }
 @keyframes reveal-pop { 0% { transform: scale(0.3); } 60% { transform: scale(1.12); } 100% { transform: scale(1); } }
 @media (prefers-reduced-motion: reduce) { #reveal .reveal-fall { display: none; } #reveal .reveal, #reveal .reveal-emoji { animation: none; } }
-.cd-chip.cd-today .cd-more { color: rgba(255, 255, 255, 0.9); }
+.cd-chip.cd-fill .cd-more { color: rgba(255, 255, 255, 0.9); }
 .cd-chip.cd-eve .cd-more { color: var(--warm-ink, #7a3d00); }
