@@ -5374,38 +5374,38 @@ export function renderPollSheet(p, ui, now) {
 
 /** Each look: its icon, the colour of the day (a tone class), the reveal's effect, and "It's X!" or "Today: X!". Same keys as worker/countdowns.ts. */
 export const COUNTDOWN_LOOKS = {
-  christmas: { emoji: "\u{1F384}", tone: "green", effect: "snow", its: true },
-  newyear: { emoji: "\u{1F942}", tone: "gold", effect: "fireworks", its: true },
-  july4: { emoji: "\u{1F386}", tone: "red", effect: "fireworks", its: true },
-  halloween: { emoji: "\u{1F383}", tone: "orange", effect: "confetti", its: true },
-  thanksgiving: { emoji: "\u{1F983}", tone: "orange", effect: "confetti", its: true },
-  easter: { emoji: "\u{1F423}", tone: "teal", effect: "confetti", its: true },
-  valentines: { emoji: "\u2764\uFE0F", tone: "pink", effect: "confetti", its: true },
-  stpatricks: { emoji: "\u2618\uFE0F", tone: "green", effect: "confetti", its: true },
-  hanukkah: { emoji: "\u{1F54E}", tone: "blue", effect: "snow", its: true },
-  lunarnewyear: { emoji: "\u{1F9E7}", tone: "red", effect: "fireworks", its: true },
-  diwali: { emoji: "\u{1FA94}", tone: "gold", effect: "fireworks", its: true },
-  birthday: { emoji: "\u{1F382}", tone: "pink", effect: "confetti", its: true },
-  graduation: { emoji: "\u{1F393}", tone: "blue", effect: "confetti", its: true },
-  baby: { emoji: "\u{1F476}", tone: "teal", effect: "confetti", its: false },
-  wedding: { emoji: "\u{1F48D}", tone: "purple", effect: "confetti", its: true },
-  anniversary: { emoji: "\u{1F495}", tone: "pink", effect: "confetti", its: true },
-  retirement: { emoji: "\u{1F305}", tone: "orange", effect: "confetti", its: false },
-  pet: { emoji: "\u{1F436}", tone: "teal", effect: "confetti", its: false },
-  moving: { emoji: "\u{1F4E6}", tone: "orange", effect: "confetti", its: false },
-  visitors: { emoji: "\u{1F9F3}", tone: "purple", effect: "confetti", its: false },
-  schoolstart: { emoji: "\u{1F392}", tone: "blue", effect: "confetti", its: false },
-  summer: { emoji: "\u{1F3D6}\uFE0F", tone: "gold", effect: "confetti", its: false },
-  trip: { emoji: "\u2708\uFE0F", tone: "blue", effect: "confetti", its: false },
-  vacation: { emoji: "\u{1F3DD}\uFE0F", tone: "teal", effect: "confetti", its: false },
-  camping: { emoji: "\u26FA", tone: "green", effect: "confetti", its: false },
-  ski: { emoji: "\u26F7\uFE0F", tone: "blue", effect: "snow", its: false },
-  themepark: { emoji: "\u{1F3A2}", tone: "purple", effect: "confetti", its: false },
-  show: { emoji: "\u{1F39F}\uFE0F", tone: "purple", effect: "confetti", its: false },
-  gameday: { emoji: "\u{1F3C8}", tone: "green", effect: "confetti", its: false },
-  party: { emoji: "\u{1F389}", tone: "purple", effect: "confetti", its: false },
-  celebration: { emoji: "\u{1F38A}", tone: "gold", effect: "confetti", its: false },
-  plain: { emoji: "\u{1F4C5}", tone: "none", effect: "none", its: false },
+  christmas: { emoji: "\u{1F384}", tone: "green", effect: "snow", its: true, cheer: "Merry Christmas!" },
+  newyear: { emoji: "\u{1F942}", tone: "gold", effect: "fireworks", its: true, cheer: "Happy New Year!" },
+  july4: { emoji: "\u{1F386}", tone: "red", effect: "fireworks", its: true, cheer: "Happy 4th of July!" },
+  halloween: { emoji: "\u{1F383}", tone: "orange", effect: "confetti", its: true, cheer: "Happy Halloween!" },
+  thanksgiving: { emoji: "\u{1F983}", tone: "orange", effect: "confetti", its: true, cheer: "Happy Thanksgiving!" },
+  easter: { emoji: "\u{1F423}", tone: "teal", effect: "confetti", its: true, cheer: "Happy Easter!" },
+  valentines: { emoji: "\u2764\uFE0F", tone: "pink", effect: "confetti", its: true, cheer: "Happy Valentine's Day!" },
+  stpatricks: { emoji: "\u2618\uFE0F", tone: "green", effect: "confetti", its: true, cheer: "Happy St. Patrick's Day!" },
+  hanukkah: { emoji: "\u{1F54E}", tone: "blue", effect: "snow", its: true, cheer: "Happy Hanukkah!" },
+  lunarnewyear: { emoji: "\u{1F9E7}", tone: "red", effect: "fireworks", its: true, cheer: "Happy Lunar New Year!" },
+  diwali: { emoji: "\u{1FA94}", tone: "gold", effect: "fireworks", its: true, cheer: "Happy Diwali!" },
+  birthday: { emoji: "\u{1F382}", tone: "pink", effect: "confetti", its: true, cheer: "Happy Birthday!" },
+  graduation: { emoji: "\u{1F393}", tone: "blue", effect: "confetti", its: true, cheer: "Congratulations!" },
+  baby: { emoji: "\u{1F476}", tone: "teal", effect: "confetti", its: false, cheer: "It's baby day!" },
+  wedding: { emoji: "\u{1F48D}", tone: "purple", effect: "confetti", its: true, cheer: "Wedding day!" },
+  anniversary: { emoji: "\u{1F495}", tone: "pink", effect: "confetti", its: true, cheer: "Happy Anniversary!" },
+  retirement: { emoji: "\u{1F305}", tone: "orange", effect: "confetti", its: false, cheer: "Happy retirement!" },
+  pet: { emoji: "\u{1F436}", tone: "teal", effect: "confetti", its: false, cheer: "New pet day!" },
+  moving: { emoji: "\u{1F4E6}", tone: "orange", effect: "confetti", its: false, cheer: "Moving day!" },
+  visitors: { emoji: "\u{1F9F3}", tone: "purple", effect: "confetti", its: false, cheer: "They're here!" },
+  schoolstart: { emoji: "\u{1F392}", tone: "blue", effect: "confetti", its: false, cheer: "First day of school!" },
+  summer: { emoji: "\u{1F3D6}\uFE0F", tone: "gold", effect: "confetti", its: false, cheer: "Summer break!" },
+  trip: { emoji: "\u2708\uFE0F", tone: "blue", effect: "confetti", its: false, cheer: "Wheels up!" },
+  vacation: { emoji: "\u{1F3DD}\uFE0F", tone: "teal", effect: "confetti", its: false, cheer: "Vacation time!" },
+  camping: { emoji: "\u26FA", tone: "green", effect: "confetti", its: false, cheer: "Camping time!" },
+  ski: { emoji: "\u26F7\uFE0F", tone: "blue", effect: "snow", its: false, cheer: "Hit the slopes!" },
+  themepark: { emoji: "\u{1F3A2}", tone: "purple", effect: "confetti", its: false, cheer: "Ride time!" },
+  show: { emoji: "\u{1F39F}\uFE0F", tone: "purple", effect: "confetti", its: false, cheer: "Showtime!" },
+  gameday: { emoji: "\u{1F3C8}", tone: "green", effect: "confetti", its: false, cheer: "Game day!" },
+  party: { emoji: "\u{1F389}", tone: "purple", effect: "confetti", its: false, cheer: "Party time!" },
+  celebration: { emoji: "\u{1F38A}", tone: "gold", effect: "confetti", its: false, cheer: "Let's celebrate!" },
+  plain: { emoji: "\u{1F4C5}", tone: "none", effect: "none", its: false, cheer: "Today!" },
 };
 export const COUNTDOWN_EMOJI = Object.fromEntries(Object.entries(COUNTDOWN_LOOKS).map(([k, v]) => [k, v.emoji]));
 /** The tones a day can take (panel.css has a class for each). */
@@ -5509,25 +5509,48 @@ function cdDay(date) {
   return new Intl.DateTimeFormat("en-US", { timeZone: "UTC", weekday: "short", month: "short", day: "numeric" }).format(new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], 12)));
 }
 
+/** Days, hours, minutes and seconds left, for the sheet's clock tiles. */
+export function clockParts(msLeft) {
+  const s = Math.max(0, Math.floor(msLeft / 1000));
+  const two = (n) => String(n).padStart(2, "0");
+  return { d: String(Math.floor(s / 86400)), h: two(Math.floor((s % 86400) / 3600)), m: two(Math.floor((s % 3600) / 60)), s: two(s % 60) };
+}
+
+/** "Friday, December 25" for a YYYY-MM-DD day. */
+function cdLongDay(date) {
+  const m = CD_DATE.exec(date);
+  if (!m) return "";
+  return new Intl.DateTimeFormat("en-US", { timeZone: "UTC", weekday: "long", month: "long", day: "numeric" }).format(new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], 12)));
+}
+
 /**
- * The Countdowns sheet (a tap on the chip): the nearest as a big clock that ticks each second, the rest listed under
- * it, and a code to the phones' page. Close only; it writes nothing.
+ * The Countdowns sheet (a tap on the chip; redone 2026-12-17 at David's word: "more exciting", "for kids and adults
+ * that are excited"): the nearest in its own colour, a big icon and name, and the time left as four bright tiles that
+ * tick each second. The rest as small chips, and a small code to the phones' page ("Add / Update"). It closes only by
+ * Close (not by Escape, not when the wall is left alone). It writes nothing.
  */
 export function renderCountdownsSheet(list, now, timeZone, qr) {
-  const head = `<header class="sheet-head"><h2>Countdowns</h2><button type="button" class="btn" data-countdowns="close">Close</button></header>`;
+  const close = `<button type="button" class="btn cd-close" data-countdowns="close">Close</button>`;
   const all = countdownsAhead(list, now, timeZone);
   const top = all[0];
-  const big = top
-    ? `<div class="cd-big"><p class="cd-big-name"><span aria-hidden="true">${COUNTDOWN_EMOJI[top.look]}</span> ${esc(top.name)}</p><p class="cd-big-day">${esc(cdDay(top.date))}</p>` +
-      `<p class="cd-clock" role="timer">${top.days === 0 ? "Today!" : esc(clockText(countdownMsLeft(top, now, timeZone)))}</p></div>`
-    : `<p class="sheet-note">No countdowns yet.</p>`;
+  const tone = top ? COUNTDOWN_LOOKS[top.look].tone : "none";
+  let hero;
+  if (!top) hero = `<div class="cd-hero"><p class="cd-hero-name">No countdowns yet</p></div>`;
+  else {
+    const p = clockParts(countdownMsLeft(top, now, timeZone));
+    const tile = (u, v, label) => `<span class="cd-tile cd-tile-${u}"><span class="cd-n" data-u="${u}">${v}</span><span class="cd-u">${label}</span></span>`;
+    const clock = top.days === 0
+      ? `<p class="cd-today-big">${esc(COUNTDOWN_LOOKS[top.look].cheer)}</p>`
+      : `<div class="cd-tiles" role="timer" aria-label="${esc(clockText(countdownMsLeft(top, now, timeZone)))}">${tile("d", p.d, top.unit === "sleeps" ? "sleeps" : "days")}${tile("h", p.h, "hours")}${tile("m", p.m, "mins")}${tile("s", p.s, "secs")}</div>`;
+    hero = `<div class="cd-hero"><span class="cd-hero-emoji" aria-hidden="true">${COUNTDOWN_EMOJI[top.look]}</span><p class="cd-hero-name">${esc(top.name)}</p><p class="cd-hero-day">${esc(cdLongDay(top.date))}</p>${clock}</div>`;
+  }
   const rest = all.slice(1, 6);
-  const listHtml = rest.length
-    ? `<ul class="cd-list">${rest.map((c) => `<li><span class="cd-l-name"><span aria-hidden="true">${COUNTDOWN_EMOJI[c.look]}</span> ${esc(c.name)}</span><span class="cd-l-day">${esc(cdDay(c.date))}</span><span class="cd-l-left">${esc(countdownLeft(c, now, timeZone))}</span></li>`).join("")}${all.length > 6 ? `<li class="cd-l-more">+${all.length - 6} more</li>` : ""}</ul>`
+  const more = rest.length
+    ? `<ul class="cd-more-list">${rest.map((c) => `<li class="cd-mini cd-tone-${COUNTDOWN_LOOKS[c.look].tone}"><span aria-hidden="true">${COUNTDOWN_EMOJI[c.look]}</span> ${esc(c.name)} <b>${esc(countdownLeft(c, now, timeZone))}</b></li>`).join("")}${all.length > 6 ? `<li class="cd-mini cd-tone-none">+${all.length - 6} more</li>` : ""}</ul>`
     : "";
   const svg = safeQr(qr);
-  const code = svg ? `<div class="cd-qr"><div class="phone-qr">${svg}</div><p class="phone-steps">Point a phone's camera at the code to add or change a countdown.</p></div>` : "";
-  return `<div class="sheet sheet-small countdowns-sheet">${head}<div class="cd-body"><div class="cd-main">${big}${listHtml}</div>${code}</div></div>`;
+  const code = svg ? `<div class="cd-qr"><div class="phone-qr">${svg}</div><p>Add / Update</p></div>` : "";
+  return `<div class="sheet sheet-small countdowns-sheet cd-sheet-tone-${tone}">${close}${hero}<div class="cd-foot">${more}${code}</div></div>`;
 }
 
 /** The corner card's countdown turn: "Counting down", then up to four lines, the nearest with its clock. */
@@ -5559,7 +5582,7 @@ export function revealsDue(list, now, timeZone, shown) {
   return countdownsAhead(list, now, timeZone).filter((c) => c.days === 0 && COUNTDOWN_LOOKS[c.look].effect !== "none" && !seen.has(`${c.date}:${c.id}`));
 }
 
-/** The reveal's words: "It's Christmas!" for holidays and the like, "Today: Trip to the lake!" otherwise. */
+/** The reveal's name line: "It's Christmas!" for holidays and the like, "Today: Trip to the lake!" otherwise. */
 export function revealWords(c) {
   return COUNTDOWN_LOOKS[c.look].its ? `It's ${c.name}!` : `Today: ${c.name}!`;
 }
@@ -5572,6 +5595,6 @@ export function renderReveal(c) {
     // Five bursts of 14 sparks, each burst at its own place and time.
     ? Array.from({ length: 70 }, (_, i) => { const b = Math.floor(i / 14); return `<i style="--bx:${[22, 70, 45, 82, 15][b]};--by:${[28, 22, 40, 55, 62][b]};--a:${(i % 14) * (360 / 14)};--d:${b * 0.55};--c:${b % 5}"></i>`; }).join("")
     : Array.from({ length: 36 }, (_, i) => `<i style="--x:${(i * 37) % 100};--d:${(i * 53) % 40 / 10};--s:${0.6 + ((i * 29) % 10) / 10};--c:${i % 5}"></i>`).join("");
-  return `<div class="reveal reveal-${c.look} reveal-tone-${look.tone}" data-reveal="close" role="dialog" aria-label="${esc(revealWords(c))}"><div class="reveal-fall reveal-${kind}" aria-hidden="true">${bits}</div>` +
-    `<div class="reveal-card"><span class="reveal-emoji" aria-hidden="true">${COUNTDOWN_EMOJI[c.look]}</span><p class="reveal-words">${esc(revealWords(c))}</p><p class="reveal-hint">Tap anywhere to close</p></div></div>`;
+  return `<div class="reveal reveal-${c.look} reveal-tone-${look.tone}" data-reveal="close" role="dialog" aria-label="${esc(`${look.cheer} ${revealWords(c)}`)}"><div class="reveal-fall reveal-${kind}" aria-hidden="true">${bits}</div>` +
+    `<div class="reveal-card"><span class="reveal-emoji" aria-hidden="true">${COUNTDOWN_EMOJI[c.look]}</span><p class="reveal-words">${esc(look.cheer)}</p><p class="reveal-name">${esc(revealWords(c))}</p><p class="reveal-hint">Tap anywhere to close</p></div></div>`;
 }

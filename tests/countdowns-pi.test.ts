@@ -167,10 +167,16 @@ describe("what the page draws", () => {
     }
   });
 
-  it("the sheet: the nearest as a big d hh:mm:ss clock, the rest listed, a code only when it is a real one", () => {
+  it("the sheet: the nearest in its colour with d/h/m/s tiles, no heading, the rest listed, a code only when it is a real one", () => {
     const html = R.renderCountdownsSheet([cd(2, { name: "Trip", date: "2027-01-10", look: "trip" }), cd(1, { name: "Christmas" })], NOW, TZ, "<svg onload=alert(1)>");
     // 9:40 AM on Dec 17 to midnight starting Dec 25: 7 days, 14 h 20 m (the chip says 8 days: calendar days, or sleeps).
-    expect(html).toContain("7 d 14:20:00");
+    expect(html).toContain('data-u="d">7<');
+    expect(html).toContain('data-u="h">14<');
+    expect(html).toContain('data-u="m">20<');
+    expect(html).toContain('data-u="s">00<');
+    expect(html).toContain("Friday, December 25");
+    expect(html).toContain("cd-sheet-tone-green");
+    expect(html).not.toContain(">Countdowns<");
     expect(html).toContain("Trip");
     expect(html).toContain("24 days");
     expect(html).not.toContain("onload");
@@ -202,6 +208,12 @@ describe("what the page draws", () => {
     expect(R.renderReveal({ ...xmas, look: "party" })).toContain("reveal-confetti");
     expect(R.renderReveal({ ...xmas, look: "july4" })).toContain("reveal-fireworks");
     expect(R.revealWords({ ...xmas, look: "july4", name: "4th of July" })).toBe("It's 4th of July!");
+    expect(R.renderReveal({ ...xmas, name: "Christmas" })).toContain(">Merry Christmas!<");
+    expect(R.renderReveal({ ...xmas, look: "trip", name: "Trip to the lake" })).toContain(">Wheels up!<");
+    for (const [k, l] of Object.entries(R.COUNTDOWN_LOOKS)) expect(typeof l.cheer === "string" && l.cheer.endsWith("!"), k).toBe(true);
+    const day = R.renderCountdownsSheet([cd(1, { date: "2026-12-17", name: "Christmas" })], NOW, TZ, null);
+    expect(day).toContain(">Merry Christmas!<");
+    expect(day).not.toContain("cd-tiles");
   });
 
   it("today's tile dresses up only for a look that celebrates", () => {

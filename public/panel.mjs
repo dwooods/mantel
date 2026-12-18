@@ -549,9 +549,17 @@ function closeCountdowns() {
 // The sheet's big clock ticks each second while it is open.
 setInterval(() => {
   if (!state.cdSheet || state.mode !== "panel") return;
-  const el = document.querySelector(".countdowns-sheet .cd-clock");
   const top = R.countdownsAhead(state.countdowns, new Date(), zone())[0];
-  if (el && top && top.days > 0) el.textContent = R.clockText(R.countdownMsLeft(top, new Date(), zone()));
+  if (!top || top.days === 0) return;
+  const p = R.clockParts(R.countdownMsLeft(top, new Date(), zone()));
+  // A number that changes flips in (a split-flap feel; reduced motion turns it off in CSS).
+  for (const el of document.querySelectorAll(".countdowns-sheet .cd-n[data-u]")) {
+    if (el.textContent === p[el.dataset.u]) continue;
+    el.textContent = p[el.dataset.u];
+    el.classList.remove("flip");
+    void el.offsetWidth;
+    el.classList.add("flip");
+  }
 }, 1000);
 // The reveal on the day (David, 2026-12-17): once per countdown per day, the first time the wall is awake between
 // 6 AM and 8 PM. Silent (it may be the first thing on in the morning). It waits for a ring or a timer going off.
@@ -2830,13 +2838,13 @@ function tick() {
     asleep: R.asleep(state.settings.sleep, now),
   });
   state.wasInWindow = inWindow;
-  // Left alone, the panel goes back to this week's calendar.
+  // Left alone, the panel goes back to this week's calendar. An open Countdowns sheet is left open (David,
+  // 2026-12-17: "do not auto close it"): the screensaver and sleep still come over it, and it is there after.
   // Week or Month stays as chosen (David, 2026-11-27); the month goes back to this one.
-  if (state.mode === "panel" && idleMs >= idleLimitMs && (state.view !== "calendar" || state.weekOffset !== 0 || state.monthOffset !== 0 || state.weekPick || state.add || state.day || state.meal || state.usb || state.phone || state.photosAdd || state.person || state.timerSheet || state.gridDelete || state.pollSheet || state.pollsQr || state.cdSheet)) {
+  if (state.mode === "panel" && idleMs >= idleLimitMs && (state.view !== "calendar" || state.weekOffset !== 0 || state.monthOffset !== 0 || state.weekPick || state.add || state.day || state.meal || state.usb || state.phone || state.photosAdd || state.person || state.timerSheet || state.gridDelete || state.pollSheet || state.pollsQr)) {
     state.weekPick = null;
     state.pollSheet = null;
     state.pollsQr = null;
-    state.cdSheet = null;
     leaveWord();
     leaveTrivia();
     leaveSky();
@@ -3729,10 +3737,8 @@ document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") { e.preventDefault(); closePollsQr(); }
     return;
   }
-  if (state.cdSheet && state.mode === "panel") {
-    if (e.key === "Escape") { e.preventDefault(); closeCountdowns(); }
-    return;
-  }
+  // The Countdowns sheet closes only by its Close button (David, 2026-12-17).
+  if (state.cdSheet && state.mode === "panel") return;
   if (state.phone && state.mode === "panel") {
     if (e.key === "Escape") { e.preventDefault(); if (state.phone.back) backPhone(); else closePhone(); }
     return;

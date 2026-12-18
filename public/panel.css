@@ -1122,23 +1122,49 @@ body.clean-show #clock, body.clean-show #date, body.clean-show #weather, body.cl
 #panel button.day-today.cd-day { background: color-mix(in srgb, var(--cd) 12%, #fff); }
 .mday-today.cd-day { box-shadow: inset 0 0 0 0.18em var(--cd); }
 
-/* The Countdowns sheet: the nearest as a big clock, the rest listed, the code at the side. */
-.sheet.sheet-small.countdowns-sheet { width: min(52em, 94%); }
-.countdowns-sheet .cd-body { display: flex; gap: 2em; align-items: center; }
-.countdowns-sheet .cd-main { flex: 1 1 auto; min-width: 0; }
-.countdowns-sheet .cd-big { text-align: center; margin: 0.4em 0 0.8em; }
-.countdowns-sheet .cd-big p { margin: 0; }
-.countdowns-sheet .cd-big-name { font-size: 1.5em; font-weight: 700; }
-.countdowns-sheet .cd-big-day { color: var(--soft); }
-.countdowns-sheet .cd-clock { font-size: 3.2em; font-weight: 700; color: var(--accent); font-variant-numeric: tabular-nums; letter-spacing: 0.02em; line-height: 1.15; }
-.countdowns-sheet .cd-list { list-style: none; margin: 0; padding: 0; }
-.countdowns-sheet .cd-list li { display: flex; gap: 0.8em; align-items: baseline; padding: 0.45em 0; border-top: 1px solid var(--line, #d8dde5); }
-.countdowns-sheet .cd-l-name { flex: 1 1 auto; min-width: 0; font-weight: 700; overflow-wrap: anywhere; }
-.countdowns-sheet .cd-l-day { color: var(--soft); white-space: nowrap; }
-.countdowns-sheet .cd-l-left { white-space: nowrap; font-weight: 700; color: var(--accent); font-variant-numeric: tabular-nums; }
-.countdowns-sheet .cd-qr { flex: none; width: 12em; text-align: center; }
-.countdowns-sheet .cd-qr .phone-qr { width: 11em; height: 11em; margin: 0 auto 0.5em; }
-.countdowns-sheet .cd-qr .phone-steps { font-size: 0.95em; }
+/* The Countdowns sheet (redone 2026-12-17, David: "more exciting", for excited kids and adults): the whole sheet in
+   the countdown's colour, a big bouncing icon and name, the time left as four bright tiles, the rest as small chips,
+   a small code. No heading; Close only. */
+.sheet.sheet-small.countdowns-sheet { width: min(60em, 94%); position: relative; color: #fff; border: none; overflow: hidden;
+  background: radial-gradient(circle at 50% 0%, color-mix(in srgb, var(--cdt) 70%, #fff) 0%, var(--cdt) 55%, color-mix(in srgb, var(--cdt) 75%, #000) 100%); }
+.countdowns-sheet.cd-sheet-tone-green { --cdt: #1d6b38; }
+.countdowns-sheet.cd-sheet-tone-pink { --cdt: #b0336d; }
+.countdowns-sheet.cd-sheet-tone-blue { --cdt: #1f5f9e; }
+.countdowns-sheet.cd-sheet-tone-purple { --cdt: #6a3f8a; }
+.countdowns-sheet.cd-sheet-tone-red { --cdt: #a8231c; }
+.countdowns-sheet.cd-sheet-tone-orange { --cdt: #a64a0c; }
+.countdowns-sheet.cd-sheet-tone-teal { --cdt: #0e6464; }
+.countdowns-sheet.cd-sheet-tone-gold { --cdt: #7d5f00; }
+.countdowns-sheet.cd-sheet-tone-none { --cdt: #2c5680; }
+.countdowns-sheet .cd-close { position: absolute; top: 0.8em; right: 0.8em; z-index: 1; }
+.countdowns-sheet .cd-hero { text-align: center; padding: 0.6em 1em 0.4em; }
+.countdowns-sheet .cd-hero p { margin: 0; }
+.countdowns-sheet .cd-hero-emoji { display: block; font-size: 6.5em; line-height: 1.1; animation: cd-bob 2.4s ease-in-out infinite; }
+.countdowns-sheet .cd-hero-name { font-size: 3em; font-weight: 800; line-height: 1.1; overflow-wrap: anywhere; text-shadow: 0 0.06em 0.2em rgba(0, 0, 0, 0.35); }
+.countdowns-sheet .cd-hero-day { font-size: 1.4em; font-weight: 600; opacity: 0.9; margin-top: 0.15em !important; }
+.countdowns-sheet .cd-tiles { display: flex; justify-content: center; gap: 0.6em; margin-top: 0.7em; }
+.countdowns-sheet .cd-tile { display: flex; flex-direction: column; align-items: center; min-width: 4.4em; padding: 0.35em 0.5em 0.4em; border-radius: 0.6em;
+  background: #fff; box-shadow: 0 0.25em 0 rgba(0, 0, 0, 0.18); font-variant-numeric: tabular-nums; }
+.countdowns-sheet .cd-n { font-size: 3.4em; font-weight: 800; line-height: 1; }
+.countdowns-sheet .cd-u { font-size: 0.95em; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: #5a6270; }
+.countdowns-sheet .cd-tile-d .cd-n { color: #d6336c; }
+.countdowns-sheet .cd-tile-h .cd-n { color: #e8590c; }
+.countdowns-sheet .cd-tile-m .cd-n { color: #2b8a3e; }
+.countdowns-sheet .cd-tile-s .cd-n { color: #1c7ed6; }
+.countdowns-sheet .cd-tile { perspective: 20em; }
+.countdowns-sheet .cd-n { display: inline-block; }
+.countdowns-sheet .cd-n.flip { animation: cd-flip 0.45s ease-out; }
+@keyframes cd-flip { 0% { transform: rotateX(-90deg); opacity: 0.3; } 60% { transform: rotateX(12deg); opacity: 1; } 100% { transform: rotateX(0); } }
+.countdowns-sheet .cd-today-big { font-size: 4.5em; font-weight: 800; margin-top: 0.1em !important; animation: cd-bob 1.6s ease-in-out infinite; }
+.countdowns-sheet .cd-foot { display: flex; align-items: flex-end; justify-content: space-between; gap: 1em; padding: 0.6em 0.2em 0.1em; }
+.countdowns-sheet .cd-more-list { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0.4em; flex: 1 1 auto; min-width: 0; }
+.countdowns-sheet .cd-mini { background: rgba(255, 255, 255, 0.95); color: var(--ink, #1f2430); border-radius: 999px; padding: 0.25em 0.8em; font-weight: 600; white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.countdowns-sheet .cd-mini b { color: var(--accent); }
+.countdowns-sheet .cd-qr { flex: none; text-align: center; margin-left: auto; }
+.countdowns-sheet .cd-qr .phone-qr { width: 5.5em; height: 5.5em; margin: 0 auto 0.25em; background: #fff; padding: 0.3em; border-radius: 0.4em; }
+.countdowns-sheet .cd-qr p { margin: 0; font-size: 0.9em; font-weight: 700; }
+@keyframes cd-bob { 0%, 100% { transform: translateY(0) rotate(-3deg); } 50% { transform: translateY(-0.08em) rotate(3deg); } }
+@media (prefers-reduced-motion: reduce) { .countdowns-sheet .cd-hero-emoji, .countdowns-sheet .cd-n.flip, .countdowns-sheet .cd-today-big { animation: none; } }
 
 /* The reveal on the day: over everything, a tap closes it. Snow or confetti fall behind the card. */
 #reveal { position: fixed; inset: 0; z-index: 1000; font-family: "Mantel", sans-serif; }
@@ -1147,6 +1173,7 @@ body.clean-show #clock, body.clean-show #date, body.clean-show #weather, body.cl
 #reveal .reveal-card { position: relative; text-align: center; color: #fff; padding: 4vh 6vw; }
 #reveal .reveal-emoji { display: block; font-size: 22vh; line-height: 1; animation: reveal-pop 1.2s ease-out; }
 #reveal .reveal-words { margin: 3vh 0 0; font-size: 9vh; font-weight: 700; line-height: 1.1; max-width: 80vw; overflow-wrap: anywhere; text-shadow: 0 0.4vh 2vh rgba(0, 0, 0, 0.6); }
+#reveal .reveal-name { margin: 1.5vh 0 0; font-size: 5vh; font-weight: 600; opacity: 0.92; max-width: 80vw; overflow-wrap: anywhere; }
 #reveal .reveal-hint { margin: 3vh 0 0; font-size: 2.6vh; color: rgba(255, 255, 255, 0.7); }
 #reveal .reveal-tone-green .reveal-words { color: #e8ffe9; }
 #reveal .reveal-fall { position: absolute; inset: 0; pointer-events: none; }
