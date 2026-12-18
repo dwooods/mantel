@@ -546,19 +546,29 @@ function closeCountdowns() {
   state.cdSheet = null;
   drawAdd();
 }
-// The sheet's big clock ticks each second while it is open.
+// The sheet's clock (the path design, 2026-12-18): checked each second while the sheet is open. When the stage
+// changes (a new day, the last day, the last hour, the moment itself) the sheet is drawn again; otherwise only a number
+// that changed is swapped, and it flips in (reduced motion turns the flip off in CSS). Far out, nothing changes until
+// midnight, so nothing moves.
 setInterval(() => {
   if (!state.cdSheet || state.mode !== "panel") return;
-  const top = R.countdownsAhead(state.countdowns, new Date(), zone())[0];
-  if (!top || top.days === 0) return;
-  const p = R.clockParts(R.countdownMsLeft(top, new Date(), zone()));
-  // A number that changes flips in (a split-flap feel; reduced motion turns it off in CSS).
-  for (const el of document.querySelectorAll(".countdowns-sheet .cd-n[data-u]")) {
-    if (el.textContent === p[el.dataset.u]) continue;
-    el.textContent = p[el.dataset.u];
-    el.classList.remove("flip");
-    void el.offsetWidth;
-    el.classList.add("flip");
+  const el = document.querySelector(".countdowns-sheet");
+  if (!el) return;
+  const now = new Date();
+  const top = R.countdownsAhead(state.countdowns, now, zone())[0];
+  const clock = top ? R.countdownClock(top, now, zone()) : null;
+  const key = top ? `${top.id}:${top.date}:${clock.stage}:${top.days}` : "none";
+  if (el.dataset.stage !== key) { drawAdd(); return; }
+  if (!clock) return;
+  for (const t of clock.tiles) {
+    const n = el.querySelector(`.cd-n[data-u="${t.u}"]`);
+    const l = el.querySelector(`.cd-u[data-l="${t.u}"]`);
+    if (l && l.textContent !== t.label) l.textContent = t.label;
+    if (!n || n.textContent === t.v) continue;
+    n.textContent = t.v;
+    n.classList.remove("flip");
+    void n.offsetWidth;
+    n.classList.add("flip");
   }
 }, 1000);
 // The reveal on the day (David, 2026-12-17): once per countdown per day, the first time the wall is awake between

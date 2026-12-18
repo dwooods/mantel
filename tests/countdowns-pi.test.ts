@@ -174,20 +174,120 @@ describe("what the page draws", () => {
     }
   });
 
-  it("the sheet: the nearest in its colour with d/h/m/s tiles, no heading, the rest listed, a code only when it is a real one", () => {
+  it("the sheet: the nearest in its colour, only the units that matter now, no heading, the rest listed, a code only when it is a real one", () => {
     const html = R.renderCountdownsSheet([cd(2, { name: "Trip", date: "2027-01-10", look: "trip" }), cd(1, { name: "Christmas" })], NOW, TZ, "<svg onload=alert(1)>");
-    // 9:40 AM on Dec 17 to midnight starting Dec 25: 7 days, 14 h 20 m (the chip says 8 days: calendar days, or sleeps).
-    expect(html).toContain('data-u="d">7<');
-    expect(html).toContain('data-u="h">14<');
-    expect(html).toContain('data-u="m">20<');
-    expect(html).toContain('data-u="s">00<');
+    // 8 days out the sheet says 8 days, the same number as the chip (calendar days), with no hours or seconds.
+    expect(html).toContain('data-u="d">8<');
+    expect(html).not.toContain('data-u="h"');
+    expect(html).not.toContain('data-u="s"');
     expect(html).toContain("Friday, December 25");
     expect(html).toContain("cd-sheet-tone-green");
+    expect(html).toContain('class="cd-words"');
     expect(html).not.toContain(">Countdowns<");
     expect(html).toContain("Trip");
     expect(html).toContain("24 days");
     expect(html).not.toContain("onload");
     expect(html).toContain('data-countdowns="close"');
+  });
+
+  it("the stages: months, then days, then hours and minutes in the last day, minutes and seconds in the last hour", () => {
+    const at = (iso: string, extra = {}) => {
+      const now = new Date(iso);
+      const c = { ...cd(1, extra), days: R.countdownDays(cd(1, extra), now, TZ) };
+      return R.countdownClock(c, now, TZ);
+    };
+    const far = at("2026-10-01T17:00:00Z");
+    expect(far.stage).toBe("months");
+    expect(far.tiles.map((t) => [t.v, t.label])).toEqual([["2", "months"], ["24", "days"]]);
+    expect(at("2026-12-17T17:40:00Z").tiles.map((t) => t.u)).toEqual(["d"]);
+    // 9:40 AM on Dec 24: 14 h 20 m to midnight.
+    const eve = at("2026-12-24T17:40:00Z");
+    expect(eve.stage).toBe("hours");
+    expect(eve.tiles.map((t) => t.v)).toEqual(["14", "20"]);
+    // 11:59:30 PM on Dec 24: the last hour, minutes and seconds.
+    const last = at("2026-12-25T07:59:30Z");
+    expect(last.stage).toBe("final");
+    expect(last.tiles.map((t) => [t.v, t.label])).toEqual([["0", "mins"], ["30", "secs"]]);
+    expect(at("2026-12-25T08:00:00Z").stage).toBe("day");
+    expect(at("2026-12-25T08:00:00Z").tiles).toEqual([]);
+    // Singular words at 1.
+    expect(at("2026-12-25T06:59:00Z").tiles.map((t) => t.label)).toEqual(["hour", "min"]);
+  });
+
+  it("a timed countdown counts to its time in the wall's zone, then says when it started", () => {
+    const c = cd(1, { time: "15:00" });
+    expect(new Date(R.countdownTargetMs(c, TZ)).toISOString()).toBe("2026-12-25T23:00:00.000Z");
+    const morning = new Date("2026-12-25T17:00:00Z"); // 9 AM on the day
+    const day = { ...c, days: R.countdownDays(c, morning, TZ) };
+    expect(day.days).toBe(0);
+    expect(R.countdownStage(day, morning, TZ)).toBe("hours");
+    expect(R.countdownClock(day, morning, TZ).tiles.map((t) => t.v)).toEqual(["6", "00"]);
+    expect(R.countdownLeft(day, morning, TZ)).toBe("Today, 3:00 PM");
+    expect(R.countdownWords(day, morning, TZ)).toBe("Later today!");
+    // One second before and at 3 PM.
+    expect(R.countdownStage(day, new Date("2026-12-25T22:59:59Z"), TZ)).toBe("final");
+    const at3 = new Date("2026-12-25T23:00:00Z");
+    expect(R.countdownStage(day, at3, TZ)).toBe("started");
+    expect(R.countdownWords(day, at3, TZ)).toBe("Started at 3:00 PM.");
+    expect(R.renderCountdownsSheet([c], at3, TZ, null)).toContain("Merry Christmas!");
+    // The day before, the clock runs to 3 PM tomorrow, not to midnight.
+    const before = new Date("2026-12-24T23:00:00Z");
+    expect(R.countdownClock({ ...c, days: 1 }, before, TZ).tiles.map((t) => t.v)).toEqual(["24", "00"]);
+  });
+
+  it("DST: a countdown across the spring-forward ends on the right minute, and a day is still a day", () => {
+    // Los Angeles springs forward at 2 AM on Sun Mar 14, 2027: midnight Mar 15 is 07:00Z (PDT), not 08:00Z.
+    expect(new Date(R.dayStartMs("2027-03-15", TZ)).toISOString()).toBe("2027-03-15T07:00:00.000Z");
+    expect(new Date(R.dayStartMs("2027-03-14", TZ)).toISOString()).toBe("2027-03-14T08:00:00.000Z");
+    const c = cd(1, { date: "2027-03-15", time: "09:00" });
+    expect(new Date(R.countdownTargetMs(c, TZ)).toISOString()).toBe("2027-03-15T16:00:00.000Z");
+    // Noon Mar 13 (PST) to 9 AM Mar 15 (PDT): 45 hours on the clock face, 44 real hours (one is skipped).
+    const noon = new Date("2027-03-13T20:00:00Z");
+    expect(R.countdownMsLeft(c, noon, TZ) / 3600000).toBe(44);
+    expect(R.countdownDays(c, noon, TZ)).toBe(2);
+    // Fall back (Nov 7, 2027): midnight Nov 8 is 08:00Z (PST).
+    expect(new Date(R.dayStartMs("2027-11-08", TZ)).toISOString()).toBe("2027-11-08T08:00:00.000Z");
+    // A time the spring-forward skips still gives an instant on that day.
+    const skipped = R.countdownTargetMs(cd(1, { date: "2027-03-14", time: "02:30" }), TZ);
+    expect(Number.isFinite(skipped)).toBe(true);
+    expect(R.dateKey(new Date(skipped), TZ)).toBe("2027-03-14");
+  });
+
+  it("the path: stones from the day it was added, a week a stone when long, milestones on their stone, advent in December", () => {
+    const p = R.countdownPath(cd(1, { look: "birthday", date: "2026-12-27", added: "2026-12-07" }), NOW, TZ)!;
+    expect(p.kind).toBe("days");
+    expect(p.total).toBe(20);
+    expect(p.done).toBe(10);
+    expect(p.stones).toHaveLength(19);
+    expect(p.stones.filter((s) => s.state === "done")).toHaveLength(10);
+    expect(p.stones.filter((s) => s.state === "now")).toHaveLength(1);
+    const long = R.countdownPath(cd(1, { look: "trip", date: "2027-06-17", added: "2026-12-01", milestones: [{ name: "Book hotel", date: "2027-02-01" }] }), NOW, TZ)!;
+    expect(long.kind).toBe("weeks");
+    expect(long.stones.length).toBeLessThanOrEqual(29);
+    expect(long.stones.filter((s) => s.ms === "Book hotel")).toHaveLength(1);
+    const advent = R.countdownPath(cd(1), NOW, TZ)!;
+    expect(advent.kind).toBe("advent");
+    expect(advent.stones.find((s) => s.state === "now")!.n).toBe(17);
+    expect(R.countdownPath(cd(1, { date: "2026-12-17" }), NOW, TZ)).toBeNull();
+    // No added day (an older countdown): still a path, nothing behind it.
+    expect(R.countdownPath(cd(1, { look: "trip", date: "2027-01-10" }), NOW, TZ)!.done).toBeGreaterThanOrEqual(0);
+    // Milestone names are family text: escaped on the sheet.
+    const html = R.renderCountdownsSheet([cd(1, { look: "trip", date: "2027-01-10", added: "2026-12-01", milestones: [{ name: "<b>x</b>", date: "2026-12-20" }] })], NOW, TZ, null);
+    expect(html).not.toContain("<b>x</b>");
+    expect(html).toContain("Next stop: <b>&lt;b&gt;x&lt;/b&gt;</b> in 3 days");
+  });
+
+  it("the words: one line by family and stage, steady through the day, a milestone today speaks first, at most one !", () => {
+    const c = cd(1, { look: "trip", date: "2027-01-10" });
+    const a = R.countdownWords(c, NOW, TZ);
+    expect(R.countdownWords(c, new Date(NOW.getTime() + 3600000), TZ)).toBe(a);
+    expect(R.countdownWords(cd(1, { look: "trip", date: "2027-01-10", milestones: [{ name: "Pack bags", date: "2026-12-17" }] }), NOW, TZ)).toBe("Today: Pack bags");
+    expect(R.countdownWords(cd(1, { date: "2026-12-17" }), NOW, TZ)).toBe("");
+    for (const look of Object.keys(R.COUNTDOWN_LOOKS)) for (const date of ["2027-06-01", "2027-01-20", "2026-12-25", "2026-12-18"]) {
+      const w = R.countdownWords(cd(1, { look, date }), NOW, TZ);
+      expect(w.length).toBeGreaterThan(0);
+      expect((w.match(/!/g) || []).length).toBeLessThanOrEqual(1);
+    }
   });
 
   it("the corner card takes a turn with history, jokes and quotes, and lists four then +N more", () => {
