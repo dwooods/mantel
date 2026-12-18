@@ -135,6 +135,11 @@ In the screensaver's top-right corner, a card with a line from this day in histo
 and a small credit for where it came from. The day's lines take turns every 10 minutes. The day follows the household's
 time zone, as the clock does. Settings > Display > Slideshow > Today in history turns it off.
 
+The card is glass (David, 2026-12-18): the photo shows through it, blurred. Like Mac glass it follows the photo: each
+time the photo changes the page measures the part under the card, and over a bright part the card is light glass with
+dark text, otherwise dark glass with white text, so the text keeps at least 4.5:1 over any photo. A video gets the dark
+glass. `scripts/glass-card-chrome.mjs` checks this in Chrome over every demo photo (not part of `npm test`).
+
 The lines are pulled live (2026-12-14) by Mantel's Worker, at `GET /app/history?day=MM-DD` (`worker/history.ts`, the
 sources and filter in `worker/history-lines.ts`). It tries, in order, Wikipedia's own "On this day" feed
 (`en.wikipedia.org/api/rest_v1/feed/onthisday`), then the same feed through Wikimedia's API gateway (`api.wikimedia.org`,

@@ -172,6 +172,41 @@
     advance(holdMs);
   }
 
+  // Glass corner card (David, 2026-12-18: "still seems pretty dark"): like Mac glass, it follows what is behind it.
+  // Over a bright part of the photo the card is light glass with dark text; over a dark part, dark glass with white
+  // text. The screen is redrawn small (the blurred margins too) and the area under the card measured once per photo.
+  var tone = document.createElement("canvas");
+  function lum(v) { v /= 255; return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }
+  function cardTone(media) {
+    var light = false;
+    try {
+      var W = 192, H = Math.max(1, Math.round(192 * innerHeight / innerWidth));
+      tone.width = W; tone.height = H;
+      var cx = tone.getContext("2d", { willReadFrequently: true });
+      cx.clearRect(0, 0, W, H);
+      var iw = media.naturalWidth, ih = media.naturalHeight;
+      if (!iw || !ih) throw new Error("no size");
+      var cover = Math.max(W / iw, H / ih), fit = look.fit === "fill" ? cover : Math.min(W / iw, H / ih);
+      if (look.blur && look.fit !== "fill") {
+        cx.filter = "brightness(0.55)";
+        cx.drawImage(media, (W - iw * cover * 1.1) / 2, (H - ih * cover * 1.1) / 2, iw * cover * 1.1, ih * cover * 1.1);
+        cx.filter = "none";
+      }
+      cx.drawImage(media, (W - iw * fit) / 2, (H - ih * fit) / 2, iw * fit, ih * fit);
+      var card = document.getElementById("history");
+      var r = card && !card.hidden && card.offsetWidth ? card.getBoundingClientRect()
+        : { left: innerWidth * 0.74, top: innerHeight * 0.04, width: innerWidth * 0.24, height: innerHeight * 0.2 };
+      var sx = W / innerWidth;
+      var x = Math.max(0, Math.floor(r.left * sx)), y = Math.max(0, Math.floor(r.top * sx));
+      var w = Math.max(1, Math.min(W - x, Math.ceil(r.width * sx))), h = Math.max(1, Math.min(H - y, Math.ceil(r.height * sx)));
+      var d = cx.getImageData(x, y, w, h).data, sum = 0, n = 0;
+      for (var i = 0; i < d.length; i += 4) { sum += 0.2126 * lum(d[i]) + 0.7152 * lum(d[i + 1]) + 0.0722 * lum(d[i + 2]); n++; }
+      // At or above this the dimmed dark glass can no longer keep white text near 4.5:1 (measured in Chrome).
+      light = n > 0 && sum / n >= 0.25;
+    } catch (e) { light = false; } // a video, or a picture the canvas cannot read: dark glass, as before
+    document.body.classList.toggle("glass-light", light);
+  }
+
   function display(item, holdMs) {
     clearTimeout(timer);
     var mine = ++gen;
@@ -185,6 +220,7 @@
       if (!running) { target.textContent = ""; return; }
       failures = 0;
       say("");
+      if (item.type === "image") cardTone(built.media); else document.body.classList.remove("glass-light");
       target.classList.add("visible");
       // Tell the panel which photo is on screen now (its Delete bar names this one, never one still loading).
       try { document.dispatchEvent(new CustomEvent("mantel-photo", { detail: { id: item.id } })); } catch (e) { /* an old browser: no bar */ }
