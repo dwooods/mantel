@@ -15,6 +15,8 @@
 //   phone stills (ONLY=phone): phone-calendar, phone-meals, phone-manage-wall-green / -amber / -red
 //   10-poll-vote-on-wall       12-trivia-with-phones      still-history-card, still-apps-games, still-polls-qr
 //   11-daily-word              13-lightkeeper             14-duck-dash, still-duck-dash
+//   15a-countdown-chip-and-sheet, 15b-countdown-christmas-eve, 15c-countdown-the-day (DEMO_DATE Dec 23-25),
+//   still-countdown-*; 16-phone-add-countdown, still-phone-countdown-change, still-phone-countdowns
 import { spawn, execFileSync } from "node:child_process";
 import { mkdirSync, rmSync, existsSync } from "node:fs";
 import path from "node:path";
@@ -138,7 +140,7 @@ function encode({ r, spans }) {
 const still = async (p, name) => { await p.screenshot({ path: path.join(OUT, `${name}.png`) }); made.push(`${name}.png`); console.log(`wrote ${name}.png`); };
 
 // The phone demo builds the Worker (half a minute): start it now.
-const phone = want("3") || want("phone") ? spawn(process.execPath, ["--experimental-strip-types", "--no-warnings", "scripts/demo-phone.ts"], { cwd: repo, env: { ...process.env, DEMO_PHONE_PORT: String(PHONE), DEMO_WALL_PORT: String(PORT) }, stdio: ["ignore", "pipe", "inherit"] }) : null;
+const phone = want("3") || want("phone") || want("16") ? spawn(process.execPath, ["--experimental-strip-types", "--no-warnings", "scripts/demo-phone.ts"], { cwd: repo, env: { ...process.env, DEMO_PHONE_PORT: String(PHONE), DEMO_WALL_PORT: String(PORT) }, stdio: ["ignore", "pipe", "inherit"] }) : null;
 const phoneUp = phone ? new Promise((resolve) => { let out = ""; phone.stdout.on("data", (c) => { out += c; if (out.includes("demo phone site")) resolve(true); }); phone.on("exit", () => resolve(false)); }) : Promise.resolve(false);
 
 // --- Today at 5:30 PM, dinner still to come ------------------------------------------------------------------
@@ -480,6 +482,51 @@ if (want("phone")) { // Phone stills: Calendar, Meals, and Manage with the Wall 
   await go("/demo/wall?state=ok");
   await q.close();
 }
+if (want("16")) { // 16. Adding a countdown on a phone, then Change: a time and a milestone (the wall's demo has its own list).
+  if (!(await phoneUp)) throw new Error("the phone demo did not start");
+  const q = await browser.newPage();
+  await q.setViewport({ width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: false });
+  await q.evaluateOnNewDocument(tapMarks);
+  await q.goto(`http://127.0.0.1:${PHONE}/demo/signin?as=Avery`, { waitUntil: "load" });
+  await q.goto(`http://127.0.0.1:${PHONE}/app/countdowns`, { waitUntil: "load" });
+  await wait(1000);
+  const day = (n) => { const d = new Date(Date.now() + n * 864e5); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+  const r = await record(q, "16-phone-add-countdown");
+  await wait(1200);
+  await tap(q, 'form[action$="/add"] input[name="name"]', 200);
+  await q.type('form[action$="/add"] input[name="name"]', "Trip to the lake", { delay: 100 });
+  await q.$eval('form[action$="/add"] input[name="date"]', (e, v) => { e.value = v; }, day(20));
+  await q.select('form[action$="/add"] select[name="look"]', "trip");
+  await wait(500);
+  const sleeps = await q.$('form[action$="/add"] input[name="unit"][value="sleeps"]');
+  await tap(q, await sleeps.evaluateHandle((x) => x.closest("label") || x), 700);
+  const addBtn = await q.$('form[action$="/add"] button[type="submit"]');
+  await addBtn.evaluate((b) => b.scrollIntoView({ block: "center" }));
+  await wait(500);
+  await Promise.all([q.waitForNavigation(), tap(q, addBtn, 0)]);
+  await wait(2200);
+  const change = await q.$('a[href*="/app/countdowns/change"]');
+  await change.evaluate((b) => b.scrollIntoView({ block: "center" }));
+  await wait(600);
+  await Promise.all([q.waitForNavigation(), tap(q, change, 0)]);
+  await wait(1500);
+  const m1 = await q.$('input[name="m1_name"]');
+  await m1.evaluate((b) => b.scrollIntoView({ block: "center" }));
+  await wait(600);
+  await tap(q, m1, 200);
+  await q.type('input[name="m1_name"]', "Book the cabin", { delay: 100 });
+  await q.$eval('input[name="m1_date"]', (e, v) => { e.value = v; }, day(5));
+  await wait(800);
+  await still(q, "still-phone-countdown-change");
+  const save = await q.$('form[action$="/save"] button[type="submit"]:not([formaction])');
+  await save.evaluate((b) => b.scrollIntoView({ block: "center" }));
+  await wait(500);
+  await Promise.all([q.waitForNavigation(), tap(q, save, 0)]);
+  await wait(2500);
+  await finish(r, [[0.2, r.mark()]]);
+  await still(q, "still-phone-countdowns");
+  await q.close();
+}
 phone?.kill("SIGTERM");
 await demo.close();
 
@@ -494,6 +541,85 @@ for (const [name, date] of [["9a-holiday-christmas", "2026-12-25"], ["9b-holiday
   await wait(3500);
   await tap(p, '#rail button[data-view="weather"]', 3500);
   await tap(p, '#rail button[data-view="calendar"]', 1500);
+  await finish(r, [[0.2, r.mark()]]);
+  await p.close();
+  await demo.close();
+}
+
+// --- 15. Countdowns: the chip, the sheet with its path, Christmas Eve, the day's reveal, the corner card ---------
+/** A wall page whose first wake is recorded (the reveal shows on the first wake of the day). */
+async function wallPageRaw() {
+  const p = await browser.newPage();
+  await p.setViewport({ width: 1920, height: 1080 });
+  await p.evaluateOnNewDocument(tapMarks);
+  return p;
+}
+if (want(15) || want("15a") || want("15corner")) {
+  // Dec 23: Christmas (2 sleeps, the advent doors) is the nearest; Gran's birthday, the lake trip and the dentist follow.
+  demo = await startDemoWall({ port: PORT, offsetMs: clockOffset({ DEMO_DATE: "2026-12-23", DEMO_TIME: "17:30" }) });
+  let p = await wallPage();
+  await tap(p, '#rail button[data-view="calendar"]', 400);
+  await tap(p, '[data-cal-view="week"]', 1500);
+  await wake(p);
+  if (want(15) || want("15a")) {
+    const r = await record(p, "15a-countdown-chip-and-sheet");
+    await wait(2500);
+    await tap(p, ".cd-chip", 7000);
+    await still(p, "still-countdown-sheet");
+    await tap(p, '[data-countdowns="close"]', 1500);
+    await finish(r, [[0.2, r.mark()]]);
+    await wait(1000);
+    await still(p, "still-countdown-chip");
+  }
+  await p.close();
+  await demo.close();
+  // The corner card takes its turn over the slideshow after a minute alone. Its kinds (history, joke, quote,
+  // countdowns) change every 10 minutes of the clock, so try the next 10 minutes until the countdowns' turn comes.
+  for (const t of ["17:30", "17:40", "17:50", "18:00"]) {
+    demo = await startDemoWall({ port: PORT, offsetMs: clockOffset({ DEMO_DATE: "2026-12-23", DEMO_TIME: t }) });
+    const q = await wallPage();
+    for (let i = 0; i < 90 && !(await q.evaluate(() => { const h = document.getElementById("history"); return !!h && !h.hidden && h.getClientRects().length > 0; })); i++) await wait(1000);
+    await wait(2500);
+    const got = await q.evaluate(() => !!document.querySelector("#history .cd-corner"));
+    if (got) await still(q, "still-countdown-corner");
+    await q.close();
+    await demo.close();
+    if (got) break;
+  }
+}
+if (want(15) || want("15b")) {
+  // Christmas Eve, 7:30 PM: the last day ticks hours, minutes and seconds.
+  demo = await startDemoWall({ port: PORT, offsetMs: clockOffset({ DEMO_DATE: "2026-12-24", DEMO_TIME: "19:30" }) });
+  const p = await wallPage();
+  await tap(p, '#rail button[data-view="calendar"]', 400);
+  await tap(p, '[data-cal-view="week"]', 1500);
+  await wake(p);
+  const r = await record(p, "15b-countdown-christmas-eve");
+  await wait(2000);
+  await tap(p, ".cd-chip", 6000);
+  await still(p, "still-countdown-eve-sheet");
+  await tap(p, '[data-countdowns="close"]', 1200);
+  await finish(r, [[0.2, r.mark()]]);
+  await p.close();
+  await demo.close();
+}
+if (want(15) || want("15c")) {
+  // Christmas morning, 8 AM: the first wake of the day brings the reveal, then the dressed-up day.
+  demo = await startDemoWall({ port: PORT, offsetMs: clockOffset({ DEMO_DATE: "2026-12-25", DEMO_TIME: "08:00" }) });
+  const p = await wallPageRaw();
+  await p.goto(`http://127.0.0.1:${PORT}/`, { waitUntil: "load" });
+  await wait(2500);
+  const r = await record(p, "15c-countdown-the-day");
+  await p.keyboard.press("Shift");
+  for (let i = 0; i < 40 && !(await p.$("#reveal")); i++) await wait(250);
+  await wait(3500);
+  await still(p, "still-countdown-reveal");
+  await wait(4000);
+  if (await p.$("#reveal")) await tap(p, "#reveal", 1200);
+  await tap(p, '#rail button[data-view="calendar"]', 400);
+  await tap(p, '[data-cal-view="week"]', 3000);
+  await still(p, "still-countdown-day-week");
+  await tap(p, ".cd-chip", 4000).catch(() => undefined);
   await finish(r, [[0.2, r.mark()]]);
   await p.close();
   await demo.close();
