@@ -564,12 +564,11 @@ if (want(15) || want("15a") || want("15corner")) {
   if (want(15) || want("15a")) {
     const r = await record(p, "15a-countdown-chip-and-sheet");
     await wait(2500);
+    await still(p, "still-countdown-chip");
     await tap(p, ".cd-chip", 7000);
     await still(p, "still-countdown-sheet");
     await tap(p, '[data-countdowns="close"]', 1500);
     await finish(r, [[0.2, r.mark()]]);
-    await wait(1000);
-    await still(p, "still-countdown-chip");
   }
   await p.close();
   await demo.close();
