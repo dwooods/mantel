@@ -344,55 +344,47 @@ const ON = { on: true, url: URL_, name: "raspberrypi.local:8789", qr: QR, wifi: 
 
 
 {
-  // Paging (David, 2026-11-30): many photos over several days, a measured view (jsdom has no layout, so the
-  // numbers are given), a bar in the header, swipe and arrow keys turn pages, and the bar is Photos-only.
+  // Endless scroll (David, 2026-12-18, replacing the pages of 2026-11-30): many photos over several days, a measured
+  // view (jsdom has no layout, so the numbers are given). The list starts with about two screens, grows when scrolled
+  // near its end, keeps its place as it grows, and starts at the top again on the next visit. No page bar, no swipe.
   const DAY = 86400e3;
   const many = [];
-  for (let d = 0; d < 6; d++) for (let k = 0; k < 14; k++) many.push({ id: `a${d}${String(k).padStart(2, "0")}`.padEnd(16, "0"), type: "image", source: "nas", at: Date.now() - (d * 3 + 1) * DAY - k * 1000 });
+  for (let d = 0; d < 10; d++) for (let k = 0; k < 14; k++) many.push({ id: `a${d}${String(k).padStart(2, "0")}`.padEnd(16, "0"), type: "image", source: "nas", at: Date.now() - (d * 3 + 1) * DAY - k * 1000 });
   many.reverse(); // the server lists oldest first
   const p = await load({ on: false }, 300, many);
   const v = p.$("#pview");
   v.style.fontSize = "16px";
   Object.defineProperty(v, "clientWidth", { get: () => 1000, configurable: true });
   Object.defineProperty(v, "clientHeight", { get: () => 420, configurable: true });
+  // The list's height: one 100 px row per 6 photos drawn (enough for "near the end" to mean something).
+  Object.defineProperty(v, "scrollHeight", { get: () => 100 * Math.ceil(p.window.document.querySelectorAll("[data-photo]").length / 6) + 60, configurable: true });
   await p.tap('#rail button[data-view="photos"]');
   const shown = () => [...p.window.document.querySelectorAll("[data-photo]")].map((e) => e.getAttribute("data-photo"));
-  check(!!p.$("#pweek .week-bar") && /Page 1 of \d+/.test(p.$("#pweek").textContent), "a page bar shows in the header when the photos need several pages");
   const first = shown();
-  check(first.length > 0 && first.length < many.length, "one page shows only what fits");
-  check(p.$('[data-photos-page="-1"]').disabled && !p.$('[data-photos-page="1"]').disabled, "on page 1 the newer arrow is off and the older one is on");
-  await p.tap('[data-photos-page="1"]');
-  check(/Page 2 of/.test(p.$("#pweek").textContent) && shown()[0] !== first[0], "the older arrow turns to the next page");
-  await p.key("ArrowLeft");
-  check(/Page 1 of/.test(p.$("#pweek").textContent), "ArrowLeft goes back a page");
-  await p.key("ArrowRight");
-  check(/Page 2 of/.test(p.$("#pweek").textContent), "ArrowRight goes on a page");
-  // The grid is measured again when the layout settles (the first draw can come before the font): a shorter view means more pages.
-  const before = Number(/of (\d+)/.exec(p.$("#pweek").textContent)[1]);
-  Object.defineProperty(v, "clientHeight", { get: () => 300, configurable: true });
-  p.box.resize();
-  await wait(60);
-  check(Number(/of (\d+)/.exec(p.$("#pweek").textContent)[1]) > before, "a layout change re-measures the grid and the page count follows");
-  Object.defineProperty(v, "clientHeight", { get: () => 420, configurable: true });
-  p.box.resize();
-  await wait(60);
-  check(Number(/of (\d+)/.exec(p.$("#pweek").textContent)[1]) === before, "and back again");
+  check(first.length >= 24 && first.length < many.length, `the list starts with part of the photos (${first.length} of ${many.length})`);
+  check(!/Page \d+ of/.test(p.$("#pweek").textContent) && !p.$("[data-photos-page]"), "no page bar in the header");
+  check(!!p.$("[data-photos-more]"), "a Loading more line at the foot while more are left");
+  const scrollTo = async (y) => { v.scrollTop = y; v.dispatchEvent(new p.window.Event("scroll")); await wait(60); };
+  await scrollTo(0);
+  check(shown().length === first.length, "scrolling near the top draws nothing more");
+  const nearEnd = v.scrollHeight - v.clientHeight - 10;
+  await scrollTo(nearEnd);
+  const second = shown();
+  check(second.length > first.length && JSON.stringify(second.slice(0, first.length)) === JSON.stringify(first), `near the end, more are added after the ones drawn (${first.length} -> ${second.length})`);
+  check(v.scrollTop === nearEnd, "the list keeps its place as it grows");
+  for (let i = 0; i < 20 && p.$("[data-photos-more]"); i++) await scrollTo(v.scrollHeight - v.clientHeight - 10);
+  check(shown().length === many.length && !p.$("[data-photos-more]"), "scrolled to the end, every photo is drawn and the Loading line is gone");
   const swipe = (dx) => {
     const mk = (type, x) => { const e = new p.window.Event(type, { bubbles: true }); e.isPrimary = true; e.clientX = x; e.clientY = 200; return e; };
     v.dispatchEvent(mk("pointerdown", 500));
     v.dispatchEvent(mk("pointerup", 500 + dx));
   };
+  const before = shown().join();
   swipe(-300); await wait(60);
-  check(/Page 3 of/.test(p.$("#pweek").textContent), "a swipe left turns to older photos");
-  swipe(300); await wait(60);
-  check(/Page 2 of/.test(p.$("#pweek").textContent), "a swipe right turns back");
-  const lastPage = Number(/of (\d+)/.exec(p.$("#pweek").textContent)[1]);
-  for (let i = 0; i < lastPage + 2; i++) await p.key("ArrowRight");
-  check(new RegExp(`Page ${lastPage} of`).test(p.$("#pweek").textContent) && p.$('[data-photos-page="1"]').disabled, "the last page stops at the end, the older arrow off");
+  check(shown().join() === before, "a sideways swipe does nothing on Photos");
   await p.tap('#rail button[data-view="calendar"]');
-  check(!/Page \d+ of/.test(p.$("#pweek").textContent), "the page bar is gone on other screens");
   await p.tap('#rail button[data-view="photos"]');
-  check(/Page 1 of/.test(p.$("#pweek").textContent), "coming back to Photos starts on page 1");
+  check(shown().length === first.length && v.scrollTop === 0, "coming back to Photos starts at the top with the first part");
   check(p.errors.length === 0, `no page errors (${p.errors.join("; ")})`);
   p.close();
 }

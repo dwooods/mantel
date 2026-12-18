@@ -366,30 +366,31 @@ describe("paging the grid (David, 2026-11-30: paged, never an endless scroll)", 
     expect(ids(R.renderPhotos(items, { measure: m(260), page: 1, now: NOW, tz: TZ }))).toEqual([9, 10]);
     expect(ids(R.renderPhotos(items, { measure: m(260), page: 9, now: NOW, tz: TZ }))).toEqual([9, 10]);
     expect(ids(R.renderPhotos(items, { measure: m(260), page: -3, now: NOW, tz: TZ }))).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
-    expect(R.photosPageCount(items, { measure: m(260), now: NOW, tz: TZ })).toBe(2);
-    expect(R.photosPageCount([], { measure: m(260) })).toBe(1);
   });
 });
 
-describe("the page bar in the header", () => {
-  it("shows only when there is more than one page", () => {
-    expect(R.photosBar(0, 1)).toBe("");
-    expect(R.photosBar(0, 0)).toBe("");
-    expect(R.photosBar(0, Number.NaN)).toBe("");
+describe("the long list (David, 2026-12-18: endless scroll instead of pages)", () => {
+  const m = (capacity: number) => ({ cols: 4, capacity, tileH: 100, headH: 20, gap: 10 });
+  const items = Array.from({ length: 30 }, (_, j) => at(j + 1, NOW - j * 1000));
+  const ids = (html: string) => [...html.matchAll(/data-photo="([0-9a-f]{16})"/g)].map((x) => parseInt(x[1], 16));
+  it("draws the newest `limit` photos, uncut by pages, then says more are coming", () => {
+    const html = R.renderPhotos(items, { measure: m(260), limit: 12, now: NOW, tz: TZ });
+    expect(ids(html)).toEqual(Array.from({ length: 12 }, (_, j) => j + 1));
+    expect(html).not.toContain("(continued)");
+    expect(html).toContain("data-photos-more");
   });
-
-  it("reads Page N of M, with an arrow each way and the end ones off", () => {
-    const mid = R.photosBar(1, 5);
-    expect(mid).toContain("Page 2 of 5");
-    expect(mid).toContain('data-photos-page="-1" aria-label="Newer photos">');
-    expect(mid).toContain('data-photos-page="1" aria-label="Older photos">');
-    expect(R.photosBar(0, 5)).toContain('data-photos-page="-1" aria-label="Newer photos" disabled');
-    expect(R.photosBar(4, 5)).toContain('data-photos-page="1" aria-label="Older photos" disabled');
-    expect(R.photosBar(99, 5)).toContain("Page 5 of 5"); // kept inside the pages there are
+  it("ends with room for the corner scene, and no Loading line, once everything is drawn", () => {
+    const html = R.renderPhotos(items, { measure: m(260), limit: 30, now: NOW, tz: TZ });
+    expect(ids(html)).toHaveLength(30);
+    expect(html).not.toContain("data-photos-more");
+    expect(html).toContain("photos-end");
+    expect(ids(R.renderPhotos(items, { measure: m(260), limit: 99, now: NOW, tz: TZ }))).toHaveLength(30);
   });
-
-  it("uses the calendar bar's look so it sits in the same place", () => {
-    expect(R.photosBar(0, 3)).toContain('class="week-bar"');
+  it("keeps no corner empty in the middle of the list", () => {
+    const corner = { h: 60, n: 2 };
+    const a = R.renderPhotos(items, { measure: { ...m(260), corner }, limit: 30, now: NOW, tz: TZ });
+    const b = R.renderPhotos(items, { measure: m(260), limit: 30, now: NOW, tz: TZ });
+    expect(a).toBe(b);
   });
 });
 

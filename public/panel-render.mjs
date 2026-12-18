@@ -1747,7 +1747,7 @@ export function photoPages(groups, m) {
 
 /**
  * The Photos screen: the photos of the current page under a heading for each day, newest first. Adding photos is the header's "+ Add" and
- * turning pages is the header's page bar (`photosBar`), never controls here. `items` are the slideshow's
+ * the list grows as it is scrolled (`view.limit`), with no controls here. `items` are the slideshow's
  * items in the order the grid shows (newest first); `view` is {page, measure, now, tz, weekStart}. Each tile says
  * where its photo came from for a screen reader.
  */
@@ -1757,8 +1757,26 @@ export function renderPhotos(items, view = {}) {
   // No line of text above the grid (David, 2026-11-30: "this text is not needed"): the grid says it all, and
   // each tile still tells a screen reader where its photo came from. Only an empty screen says anything.
   if (!count) return `<div class="photos-row"><p class="photos-note">No photos yet.</p></div>`;
-  const pages = photoPages(groups, view.measure);
-  const page = pages[Math.min(Math.max(Number.isInteger(view.page) ? view.page : 0, 0), pages.length - 1)];
+  // One long list that grows as it is scrolled (David, 2026-12-18: endless scroll instead of pages). `view.limit`
+  // photos are drawn, newest first, then a "Loading more" line while more are left; the wall adds more near the end.
+  const endless = Number.isInteger(view.limit) && view.limit > 0;
+  let shownGroups = groups;
+  let left = 0;
+  if (endless) {
+    let room = view.limit;
+    shownGroups = [];
+    for (const g of groups) {
+      if (room <= 0) break;
+      shownGroups.push(g.items.length <= room ? g : { ...g, items: g.items.slice(0, room) });
+      room -= g.items.length;
+    }
+    left = Math.max(0, count - view.limit);
+  }
+  // In the long list nothing is cut to the screen: no page ends, and no corner kept empty for the holiday scene (the
+  // list ends with room below the last row instead, so the scene never sits on it once scrolled to the end).
+  const measure = endless && view.measure ? { ...view.measure, capacity: Number.MAX_SAFE_INTEGER, corner: null } : view.measure;
+  const pages = photoPages(shownGroups, measure);
+  const page = pages[Math.min(Math.max(Number.isInteger(view.page) && !endless ? view.page : 0, 0), pages.length - 1)];
   const tile = (i) =>
     `<div class="photo-tile"><button type="button" data-photo="${i.id}" aria-label="${SOURCES[sourceKey(i.source)].label}"><img loading="lazy" decoding="async" alt="" src="/thumb/${i.id}"></button>` +
     // An X on every photo (David's card, 2026-12-07: the long press was hidden); it asks "Delete this photo?" first.
@@ -1780,29 +1798,8 @@ export function renderPhotos(items, view = {}) {
     k--;
     html += `<div class="photos-band" style="grid-template-columns:repeat(${cols},minmax(0,1fr))">${row}</div>`;
   }
+  if (endless) html += left > 0 ? `<p class="photos-more" data-photos-more>Loading more photos\u2026</p>` : `<div class="photos-end" aria-hidden="true"></div>`;
   return html;
-}
-
-/** How many pages the grid has for these items under this measure (1 when nothing is measured yet). */
-export function photosPageCount(items, view = {}) {
-  return Math.max(1, photoPages(photoGroups(items, view.now, view.tz, view.weekStart), view.measure).length);
-}
-
-/**
- * The page bar in the header, in the place the calendar's week bar has (ux-standards section 2): ‹ Page 2 of 5 ›.
- * Only when there is more than one page. The label is text, not a control: pages are turned by the arrows
- * and by swiping the grid.
- */
-export function photosBar(page, pages) {
-  if (!Number.isInteger(pages) || pages < 2) return "";
-  const at = Math.min(Math.max(Number.isInteger(page) ? page : 0, 0), pages - 1);
-  const back = at <= 0 ? " disabled" : "";
-  const fwd = at >= pages - 1 ? " disabled" : "";
-  return (
-    `<div class="week-bar"><div class="week-step"><button type="button" class="week-arrow" data-photos-page="-1" aria-label="Newer photos"${back}>&lsaquo;</button>` +
-    `<span class="week-range page-name" aria-live="polite">Page ${at + 1} of ${pages}</span>` +
-    `<button type="button" class="week-arrow" data-photos-page="1" aria-label="Older photos"${fwd}>&rsaquo;</button></div></div>`
-  );
 }
 
 /**

@@ -164,12 +164,13 @@ for (const size of ["small", "medium", "large"]) {
   await tap(p, '[data-cal-view="week"]'); await tap(p, '[data-week="1"]'); seen.weekAway = await header(p); await shot(p, `${size}-week-away`);
   await tap(p, '[data-week="1"]'); seen.weekAway2 = await header(p); // "Dec 13 – 19"
   await p.close();
-  const now = ["week", "meals", "photos", "month"];
+  // Photos has no bar since its list scrolls (David, 2026-12-18); it is still checked for + Add and overflow below.
+  const now = ["week", "meals", "month"];
   const away = ["monthAway", "weekAway", "weekAway2"];
   check(away.every((k) => seen[k].today), `${size}: Today shows while away (${away.filter((k) => !seen[k].today).join(", ") || "all"})`);
-  check(Object.values(seen).every((s) => s.step), `${size}: every screen has the bar`);
+  check(Object.entries(seen).every(([k, s]) => (k === "photos" ? !s.step : s.step)), `${size}: every screen has the bar, but Photos`);
   const same = (keys) => keys.every((k) => JSON.stringify(seen[k].step) === JSON.stringify(seen[keys[0]].step));
-  check(same(now), `${size}: the bar is in one place on Week, Meals, Photos and Month (${now.map((k) => `${k} ${seen[k].step}`).join("; ")})`);
+  check(same(now), `${size}: the bar is in one place on Week, Meals and Month (${now.map((k) => `${k} ${seen[k].step}`).join("; ")})`);
   if (size !== "large") check(same([...now, ...away]), `${size}: and stays there with Today showing (${away.map((k) => `${k} ${seen[k].step}`).join("; ")})`);
   check(Object.values(seen).every((s) => JSON.stringify(s.add) === JSON.stringify(seen.week.add)), `${size}: + Add in one place`);
   check(Object.values(seen).every((s) => !s.over), `${size}: the header never overflows or overlaps (${Object.keys(seen).filter((k) => seen[k].over).join(", ") || "none"})`);
