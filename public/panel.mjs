@@ -746,15 +746,21 @@ function placeTodayNotes() {
   const v = view.getBoundingClientRect();
   const c = card.getBoundingClientRect();
   const l = list.getBoundingClientRect();
-  const w = Math.round(Math.max(c.width * 0.8, 220));
+  // No wider than a landscape Week card's notes (about 340 px): in portrait today's card is the whole width (2026-12-18).
+  const w = Math.round(Math.max(Math.min(c.width * 0.8, 360), 220));
   const maxX = view.clientWidth - w - 6;
   const cardX = c.left - v.left + view.scrollLeft;
-  let x = Math.min(cardX + c.width * 0.42, maxX);
+  // A wide card (portrait's Week rows) takes the notes at its right end, over dinner, so its events still show.
+  const wide = c.width > 2.5 * w;
+  let x = Math.min(wide ? cardX + c.width - w * 0.92 : cardX + c.width * 0.42, maxX);
   // Today in the last column (Saturday on Month) leaves no room to hang right, and kept inside the calendar the notes
   // would cover the whole day; hang them past its left edge instead, so the right of the day still shows.
   const flip = x - cardX < c.width * 0.3;
   if (flip) x = cardX + c.width * 0.58 - w;
   let y = l.top - v.top + view.scrollTop;
+  // On a wide card the notes start under the day's dinner, which is never hidden (David, 2026-12-02).
+  const dinner = wide && card.querySelector(".meals-line");
+  if (dinner) y = Math.max(y, dinner.getBoundingClientRect().bottom - v.top + view.scrollTop + 6);
   const notes = [...layer.querySelectorAll(".snote")];
   notes.forEach((el, i) => {
     el.style.width = `${w}px`;

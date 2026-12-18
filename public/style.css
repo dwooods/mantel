@@ -24,7 +24,7 @@ body.idle { cursor: none; }
 }
 #message[hidden] { display: none; }
 /* The corner's size unit; the page sets it from the text-size setting. */
-body { --u: 0.85vh; }
+body { --u: 0.85vmin; }
 #info {
   position: fixed; left: 3vw; bottom: calc(4 * var(--u)); z-index: 1;
   color: #f4f5ff; text-shadow: 0 0 calc(1.4 * var(--u)) rgba(0, 0, 0, 0.9), 0 calc(0.2 * var(--u)) calc(0.5 * var(--u)) rgba(0, 0, 0, 0.75);
@@ -66,3 +66,10 @@ body.clean-show #history, body.mode-panel #history, body.mode-sleep #history { d
 #history .cd-corner li { margin: calc(0.3 * var(--u)) 0; overflow-wrap: anywhere; }
 #history .cd-corner .cd-c-left { color: #ffd98a; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
 #history .cd-corner .cd-c-more { color: rgba(244, 245, 255, 0.7); }
+
+/* Portrait (David, 2026-12-18): a landscape photo leaves wide bands above and below, not at the sides, so the corner
+   card and Up next (panel.css) may be wider; their sizes are in vmin, so the text is landscape's size. */
+@media (orientation: portrait) {
+  #history { width: 44vw; }
+  #topright { max-height: 46vh; }
+}

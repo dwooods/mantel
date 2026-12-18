@@ -280,6 +280,48 @@ copies the Photos grid uses. Pick one:
 Either way, install `deploy/pi/mantel-photos.service` and `mantel-photos.timer` and run the job once by hand before
 enabling the timer: [Check it on the Pi](photo-job.md#check-it-on-the-pi).
 
+#### Moving your photos from Skylight (optional, once)
+
+Mantel never shows Skylight's photos live. Instead you copy them out once with the `photos export` command of
+[`@davidwoods/skylight-mcp`](https://www.npmjs.com/package/@davidwoods/skylight-mcp) and add them to the wall like
+any other photos. The command is in skylight-mcp releases after 1.33.0 (not yet released on 2026-12-18). What to
+know first:
+
+- **You get Skylight's copies, not your originals.** Skylight keeps display copies, about 1200x1600 JPEG. That is
+  enough for a 1080p wall: in Fit, a portrait shows at about 810x1080 with a blurred fill at the sides and a 4:3
+  landscape at 1440x1080, both scaled down. Fill crops them instead, which enlarges a portrait about 1.6 times. Keep
+  your camera originals elsewhere; the export is a copy of what Skylight had, not an archive.
+- **The rotation is already applied.** The copies come upright, with no camera rotation tag, so there is nothing for
+  the wall to turn.
+- **Videos are skipped.** They come out as MP4, but the NAS copy takes only `.jpg`, `.jpeg` and `.heic`, and a USB
+  stick import takes only photos.
+- **Dates are when each photo was added to Skylight**, not when it was taken. Photos added in one batch share a day.
+- **The library is unofficial.** It reads Skylight the way Skylight's own web app does, and it may break when
+  Skylight changes. The command only reads; it signs in with your own Skylight account on your computer, and needs
+  no Mantel credential.
+
+Steps, on your computer (not the Pi):
+
+1. Export to a folder of its own, not into the photo album, so the export's `manifest.json`, `index.html` and videos
+   stay out of your Photos app:
+   ```sh
+   npx -y @davidwoods/skylight-mcp photos export --out ~/Pictures/skylight-export
+   ```
+   It is safe to run again: a re-run fetches only photos added since.
+2. Open `~/Pictures/skylight-export/index.html` and delete from `files/` anything you don't want on the wall.
+3. Date the files. The export writes every file with today's date, and the wall's Chronological order and the
+   Photos screen's days go by a file's date. In this repo:
+   ```sh
+   node scripts/skylight-photo-dates.mjs ~/Pictures/skylight-export
+   ```
+   Add `--dry-run` first to see the counts without changing anything. It changes only the files' dates.
+4. Copy the photos to the wall, keeping their dates:
+   - **A NAS:** copy `files/*.jpg` into the album folder (with a Finder copy, or `cp -p`, which keeps dates). The
+     hourly NAS copy and photo job bring them to the wall; the NAS copy keeps the dates.
+   - **No NAS:** put `files/*.jpg` on a USB stick and add them on the wall. A USB import is dated the day it is
+     added, so Chronological order follows the order you add them in.
+   Try three or four first, look at them on the wall, then add the rest.
+
 ## 8. The phone site
 
 Every phone uses the Worker's own site: `https://your-worker-host/app/`. There is nothing to install.

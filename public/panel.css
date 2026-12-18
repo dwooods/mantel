@@ -17,7 +17,7 @@ html { touch-action: manipulation; overscroll-behavior: none; -webkit-user-selec
   --now: #b3261e;
   font-family: "Mantel", sans-serif;
   position: fixed; inset: 0; z-index: 2; display: flex; background: var(--paper); color: var(--ink);
-  font-size: calc(var(--ts) * 1vh); line-height: 1.25; transition: filter 2s ease;
+  font-size: calc(var(--ts) * 1vmin); line-height: 1.25; transition: filter 2s ease;
 }
 #panel[hidden] { display: none; }
 body.mode-panel #stage, body.mode-panel #info { visibility: hidden; }
@@ -321,7 +321,7 @@ body.mode-sleep { background: #000; cursor: none; }
 #showui {
   --ts: 2; --ink: #23262d; --soft: #5b6270; --card: #ffffff; --accent: #2f5d8a;
   font-family: "Mantel", sans-serif; position: fixed; inset: 0; z-index: 4; color: var(--ink);
-  font-size: calc(var(--ts) * 1vh); line-height: 1.25; pointer-events: none;
+  font-size: calc(var(--ts) * 1vmin); line-height: 1.25; pointer-events: none;
 }
 #showui[hidden] { display: none; }
 #showui button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; -webkit-tap-highlight-color: transparent; }
@@ -1200,33 +1200,84 @@ body.clean-show #clock, body.clean-show #date, body.clean-show #weather, body.cl
 #reveal { position: fixed; inset: 0; z-index: 1000; font-family: "Mantel", sans-serif; }
 #reveal .reveal { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; overflow: hidden; cursor: pointer;
   background: radial-gradient(circle at 50% 45%, rgba(24, 30, 52, 0.94), rgba(8, 10, 18, 0.98)); animation: reveal-in 0.6s ease-out; }
-#reveal .reveal-card { position: relative; text-align: center; color: #fff; padding: 4vh 6vw; }
-#reveal .reveal-emoji { display: block; font-size: 22vh; line-height: 1; animation: reveal-pop 1.2s ease-out; }
-#reveal .reveal-words { margin: 3vh 0 0; font-size: 9vh; font-weight: 700; line-height: 1.1; max-width: 80vw; overflow-wrap: anywhere; text-shadow: 0 0.4vh 2vh rgba(0, 0, 0, 0.6); }
-#reveal .reveal-name { margin: 1.5vh 0 0; font-size: 5vh; font-weight: 600; opacity: 0.92; max-width: 80vw; overflow-wrap: anywhere; }
-#reveal .reveal-hint { margin: 3vh 0 0; font-size: 2.6vh; color: rgba(255, 255, 255, 0.7); }
+#reveal .reveal-card { position: relative; text-align: center; color: #fff; padding: 4vmin 6vw; }
+#reveal .reveal-emoji { display: block; font-size: 22vmin; line-height: 1; animation: reveal-pop 1.2s ease-out; }
+#reveal .reveal-words { margin: 3vmin 0 0; font-size: 9vmin; font-weight: 700; line-height: 1.1; max-width: 80vw; overflow-wrap: anywhere; text-shadow: 0 0.4vmin 2vmin rgba(0, 0, 0, 0.6); }
+#reveal .reveal-name { margin: 1.5vmin 0 0; font-size: 5vmin; font-weight: 600; opacity: 0.92; max-width: 80vw; overflow-wrap: anywhere; }
+#reveal .reveal-hint { margin: 3vmin 0 0; font-size: 2.6vmin; color: rgba(255, 255, 255, 0.7); }
 #reveal .reveal-tone-green .reveal-words { color: #e8ffe9; }
 #reveal .reveal-fall { position: absolute; inset: 0; pointer-events: none; }
 #reveal .reveal-fall i { position: absolute; top: -6vh; left: calc(var(--x) * 1%); animation: reveal-fall calc(5s + var(--d) * 1s) linear calc(var(--d) * -1s) infinite; }
-#reveal .reveal-snow i { width: calc(var(--s) * 1.4vh); height: calc(var(--s) * 1.4vh); border-radius: 50%; background: #fff; opacity: 0.85; }
-#reveal .reveal-confetti i { width: calc(var(--s) * 1.2vh); height: calc(var(--s) * 2vh); border-radius: 0.2vh; }
+#reveal .reveal-snow i { width: calc(var(--s) * 1.4vmin); height: calc(var(--s) * 1.4vmin); border-radius: 50%; background: #fff; opacity: 0.85; }
+#reveal .reveal-confetti i { width: calc(var(--s) * 1.2vmin); height: calc(var(--s) * 2vmin); border-radius: 0.2vmin; }
 #reveal .reveal-confetti i[style*="--c:0"] { background: #ffd23f; }
 #reveal .reveal-confetti i[style*="--c:1"] { background: #ff5d8f; }
 #reveal .reveal-confetti i[style*="--c:2"] { background: #3fc1ff; }
 #reveal .reveal-confetti i[style*="--c:3"] { background: #7ee081; }
 #reveal .reveal-confetti i[style*="--c:4"] { background: #c08cff; }
-#reveal .reveal-fireworks i { top: calc(var(--by) * 1%); left: calc(var(--bx) * 1%); width: 1vh; height: 1vh; border-radius: 50%; opacity: 0;
+#reveal .reveal-fireworks i { top: calc(var(--by) * 1%); left: calc(var(--bx) * 1%); width: 1vmin; height: 1vmin; border-radius: 50%; opacity: 0;
   animation: reveal-spark 2.75s ease-out calc(var(--d) * 1s) infinite; }
-#reveal .reveal-fireworks i[style*="--c:0"] { background: #ffd23f; box-shadow: 0 0 1.2vh #ffd23f; }
-#reveal .reveal-fireworks i[style*="--c:1"] { background: #ff5d5d; box-shadow: 0 0 1.2vh #ff5d5d; }
-#reveal .reveal-fireworks i[style*="--c:2"] { background: #3fc1ff; box-shadow: 0 0 1.2vh #3fc1ff; }
-#reveal .reveal-fireworks i[style*="--c:3"] { background: #ffffff; box-shadow: 0 0 1.2vh #ffffff; }
-#reveal .reveal-fireworks i[style*="--c:4"] { background: #c08cff; box-shadow: 0 0 1.2vh #c08cff; }
+#reveal .reveal-fireworks i[style*="--c:0"] { background: #ffd23f; box-shadow: 0 0 1.2vmin #ffd23f; }
+#reveal .reveal-fireworks i[style*="--c:1"] { background: #ff5d5d; box-shadow: 0 0 1.2vmin #ff5d5d; }
+#reveal .reveal-fireworks i[style*="--c:2"] { background: #3fc1ff; box-shadow: 0 0 1.2vmin #3fc1ff; }
+#reveal .reveal-fireworks i[style*="--c:3"] { background: #ffffff; box-shadow: 0 0 1.2vmin #ffffff; }
+#reveal .reveal-fireworks i[style*="--c:4"] { background: #c08cff; box-shadow: 0 0 1.2vmin #c08cff; }
 @keyframes reveal-spark { 0% { opacity: 1; transform: rotate(calc(var(--a) * 1deg)) translateX(0); } 45% { opacity: 1; }
-  70%, 100% { opacity: 0; transform: rotate(calc(var(--a) * 1deg)) translateX(16vh); } }
+  70%, 100% { opacity: 0; transform: rotate(calc(var(--a) * 1deg)) translateX(16vmin); } }
 @keyframes reveal-fall { to { transform: translateY(115vh) rotate(540deg); } }
 @keyframes reveal-in { from { opacity: 0; } }
 @keyframes reveal-pop { 0% { transform: scale(0.3); } 60% { transform: scale(1.12); } 100% { transform: scale(1); } }
 @media (prefers-reduced-motion: reduce) { #reveal .reveal-fall { display: none; } #reveal .reveal, #reveal .reveal-emoji { animation: none; } }
 .cd-chip.cd-fill .cd-more { color: rgba(255, 255, 255, 0.9); }
 .cd-chip.cd-eve .cd-more { color: var(--warm-ink, #7a3d00); }
+
+/* ---- Portrait (David, 2026-12-18) ------------------------------------------------------------------------------
+   The screen turned on its mount (Settings > Display > Which way the screen stands; src/orientation.ts turns the
+   picture). Everything here follows the screen's real shape, not the setting, so a desktop window, the demo and a
+   future tilt sensor behave the same. Sizes are in vmin, so type and touch targets keep landscape's pixel sizes.
+   David's choices: a tab bar along the bottom instead of the side rail; Week as one tall list of the 7 days. */
+@media (orientation: portrait) {
+  /* The side rail becomes a tab bar along the bottom: all the width goes to the screen. */
+  #panel { flex-direction: column-reverse; }
+  #pmain { min-height: 0; }
+  #rail { width: auto; flex-direction: row; align-items: stretch; gap: 0.3em; padding: 0.4em 0.6em; border-right: 0; border-top: 1px solid var(--line); }
+  #rail button { flex: 1 1 0; min-width: 0; min-height: 4.2em; padding: 0.6em 0.1em; }
+  #rail button[data-view="settings"] { margin-top: 0; }
+  /* The rail's holiday art has no room in the bar; the corner scenes still show. */
+  #rail-theme { display: none; }
+
+  /* The header on two rows: the date, time and weather; then the view chips, the bar and + Add, right-aligned as in
+     landscape, so they sit in the same place on every screen (ux-standards section 2, portrait exception). */
+  #phead { flex-wrap: wrap; row-gap: 0.5em; }
+  #phead::after { content: ""; flex-basis: 100%; order: 3; }
+  #pdate, #ptime, #pweather { order: 1; }
+  #pviews, #pweek, #phead .btn-add { order: 4; }
+  #pviews { margin-left: auto; }
+
+  /* Week: one tall list of the 7 days, then Next week. Each day is a row: its name on the left, its events in the
+     middle, dinner on the right, so the events keep the row's whole height (the fit in panel.mjs measures it). */
+  /* A day that is over shrinks to its own (compact) rows, at most about four of them; the days still to come share the
+     rest. A flex column, not a grid: the rows' heights follow what each day holds. */
+  .week, .week.week-top-past { display: flex; flex-direction: column; gap: 0.45em; }
+  .week > .day { flex: 1 1 0; min-height: 0; }
+  .week > .day-past { flex: 0 1 auto; max-height: 7.2em; }
+  .week > .day { display: grid; grid-template-columns: 6.6em minmax(0, 1fr) minmax(0, 0.55fr); grid-template-rows: minmax(0, 1fr); column-gap: 0.8em; padding: 0.5em 0.7em; }
+  .week > .day > .day-head { margin: 0; align-content: start; }
+  .week > .day > .evs { height: 100%; }
+  .week > .day > .meals-line { margin-top: 0; align-self: start; padding: 0 0 0 0.7em; border-top: 0; border-left: 1px solid var(--line); }
+  #panel .week > button.day-other { grid-template-columns: 6.6em minmax(0, 1fr); }
+  .week > .day-other .evs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: min-content; column-gap: 0.5em; align-content: start; }
+
+  /* Meals: this week above next week, each the whole width. */
+  .meals { grid-template-columns: minmax(0, 1fr); }
+
+  /* Weather: the weather now above the hours, each the whole width; the hours' chart takes the height left. */
+  .weather { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto auto; grid-template-areas: "now" "hours" "days" "bottom"; }
+  .weather.has-alerts { grid-template-rows: auto auto minmax(0, 1fr) auto auto; grid-template-areas: "alerts" "now" "hours" "days" "bottom"; }
+
+  /* House: one thermostat to a row (two side by side do not fit 1080 px with both set points). */
+  .house-grid-thermostats { grid-template-columns: minmax(0, 1fr); }
+
+  /* The screensaver's Up next: wider, as the bands above and below a landscape photo are wide (style.css has the rest). */
+  #upnext { width: 50vw; }
+}
