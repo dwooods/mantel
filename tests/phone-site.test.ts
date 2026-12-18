@@ -67,6 +67,20 @@ describe("no home page: /app/ opens Calendar (David, 2026-12-05: \"drop it\")", 
     expect(res.status).toBe(302);
     expect(res.headers.get("Location")).toBe("/app/calendar");
   });
+
+  it("sends the bare host and /app to Calendar too, but only with an Access token (David, 2026-12-17)", async () => {
+    await boot();
+    for (const path of ["/", "/app"]) {
+      const res = await mf!.dispatchFetch(`${ORIGIN}${path}`, { headers: { "Cf-Access-Jwt-Assertion": await accessToken() }, redirect: "manual" });
+      expect(res.status, path).toBe(302);
+      expect(res.headers.get("Location"), path).toBe("/app/calendar");
+      const bare = await mf!.dispatchFetch(`${ORIGIN}${path}`, { redirect: "manual" });
+      expect(bare.status, path).toBe(401);
+      expect(bare.headers.get("Location"), path).toBeNull();
+    }
+    const other = await mf!.dispatchFetch(`${ORIGIN}/apps`, { headers: { "Cf-Access-Jwt-Assertion": await accessToken() }, redirect: "manual" });
+    expect(other.status).toBe(404);
+  });
 });
 
 describe("what needs attention shows at the top of Calendar and Meals", () => {

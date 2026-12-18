@@ -104,6 +104,27 @@ never that data is exposed.
 4. Cloudflare recommends turning on "Strict service token authentication" (Access settings), so a bad token gets
    401/403 rather than a login redirect.
 
+### 7. Your own address for the phone app (optional)
+
+The `workers.dev` address is hard to remember. A subdomain of a domain whose DNS is on Cloudflare can serve the same
+Worker, for example `mantel.example.com`. No code or config change is needed: the Worker checks the Access token's
+issuer and application ID, not the hostname, and its same-origin checks compare against whichever address the request
+came in on. Do the steps in this order so the new address is never up without Access in front of it:
+
+1. Zero Trust, Access controls, Applications, **Edit** the existing application, Destinations, **Add public
+   hostname**: the subdomain and domain, path blank. Save. Do not make a new application: it would get a new AUD tag
+   and the Worker would refuse every request on that address.
+2. Workers & Pages, the Worker, **Domains**, Add, Custom domain: pick the domain and type the subdomain. Cloudflare
+   makes the DNS record and the certificate (a few minutes).
+3. Check it: in a private window the new address shows the Access sign-in first; signed in, `/app/calendar` loads and a
+   small change (add and delete a countdown) goes through. The bare address and `/app` open Calendar too.
+
+What changes: each phone signs in once on the new address (Access sessions are per hostname). The `workers.dev`
+address keeps working. The wall's QR codes (Trivia, Polls, Countdowns) follow the Pi's `MANTEL_WORKER_URL`, so they
+keep the old address until that line in `/etc/mantel-access.env` changes and the screensaver service restarts. If Nest
+is ever reconnected from the new address, Google's web client also needs that address's redirect URI
+(`https://<your-host>/app/setup/home/nest/done`).
+
 ## First real test of Google (read only)
 
 This first test reads. It proves the key, the share and the token exchange. (Done: Google reads work.)
