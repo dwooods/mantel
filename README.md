@@ -187,6 +187,8 @@ The phone's Manage page has a Photos tab that shows the cloud copy (photos store
 
 Needs ImageMagick with a HEIC decoder. Running on a real Pi 5 since 2026-11-14.
 
+Moving off Skylight (2026-12-18): Skylight keeps only display copies (about 1200x1600). Export them once with `skylight-mcp photos export`, date them with `scripts/skylight-photo-dates.mjs`, and add them to the NAS album or a USB stick. Mantel never reads Skylight's photos live. Steps and limits in [docs/setup.md](docs/setup.md#moving-your-photos-from-skylight-optional-once).
+
 ### Photos from a phone (optional, home network only)
 
 Anyone on the home Wi-Fi can add photos from a phone (David, 2026-11-29: no PIN, no sign-in). With `MANTEL_UPLOAD_PORT` set (8789 here), the Pi's server opens a second listener on every network address at that port, beside its own on 127.0.0.1. It serves the upload page (`public/upload.html`) at `/` and takes photos at `POST /upload`, and answers 404 to everything else: none of the wall's settings, calendar, media or other `/api/*` routes are reachable on it. Photos never pass through Cloudflare, and it never works away from home. The Photos screen's **+ Add > From a phone** shows a QR code of `http://<the Pi's address>:<port>`, drawn on the Pi by Mantel's own encoder (`src/qr.ts`; the Pi has no npm packages).
