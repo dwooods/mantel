@@ -1237,6 +1237,11 @@ body.clean-show #clock, body.clean-show #date, body.clean-show #weather, body.cl
    future tilt sensor behave the same. Sizes are in vmin, so type and touch targets keep landscape's pixel sizes.
    David's choices: a tab bar along the bottom instead of the side rail; Week as one tall list of the 7 days. */
 @media (orientation: portrait) {
+  /* Settings > Display in portrait (2026-12-18): three columns were too narrow, and Sections spilled over Slideshow's
+     Shuffle on the wall. Two balanced columns, the cards in reading order (Sleep, Screensaver, Slideshow, Sections,
+     Screen and text), as the other tabs flow theirs. */
+  .set-body.set-three { display: block; columns: 2; column-gap: 1em; }
+  .set-body.set-three > .set-col { display: contents; }
   /* The side rail becomes a tab bar along the bottom: all the width goes to the screen. */
   #panel { flex-direction: column-reverse; }
   #pmain { min-height: 0; }
@@ -1271,9 +1276,16 @@ body.clean-show #clock, body.clean-show #date, body.clean-show #weather, body.cl
   /* Meals: this week above next week, each the whole width. */
   .meals { grid-template-columns: minmax(0, 1fr); }
 
-  /* Weather: the weather now above the hours, each the whole width; the hours' chart takes the height left. */
-  .weather { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto auto; grid-template-areas: "now" "hours" "days" "bottom"; }
-  .weather.has-alerts { grid-template-rows: auto auto minmax(0, 1fr) auto auto; grid-template-areas: "alerts" "now" "hours" "days" "bottom"; }
+  /* Weather: the weather now, the hours, then the week as a tall list, each the whole width. The hours' chart keeps a
+     landscape-like height (David, 2026-12-18: given the height left it looked stretched); the week's seven rows take
+     what is left, one day to a row: name, icon, high and low, the range bar, the chance of rain. */
+  .weather { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr) auto; grid-template-areas: "now" "hours" "days" "bottom"; }
+  .weather.has-alerts { grid-template-rows: auto auto auto minmax(0, 1fr) auto; grid-template-areas: "alerts" "now" "hours" "days" "bottom"; }
+  .wx-chart { flex: none; height: 13em; }
+  .wx-days { grid-template-columns: minmax(0, 1fr); grid-auto-rows: minmax(0, 1fr); min-height: 0; gap: 0.35em; }
+  #panel .wx-day { display: grid; grid-template-columns: 9em 3em 7em minmax(0, 1fr) 4em; align-items: center; column-gap: 1em; padding: 0.2em 1em; min-height: 0; text-align: left; }
+  .wx-day .wx-bar { width: 100%; }
+  .wx-day .wx-rain { text-align: right; }
 
   /* House: one thermostat to a row (two side by side do not fit 1080 px with both set points). */
   .house-grid-thermostats { grid-template-columns: minmax(0, 1fr); }
