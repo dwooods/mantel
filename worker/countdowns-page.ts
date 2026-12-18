@@ -16,19 +16,19 @@
  *   does not add twice.
  * - The name is family text: cleaned in the room, escaped here.
  */
-import { LOOK_EMOJI, LOOK_GROUPS, LOOK_TABLE, LOOKS, MAX_AHEAD_DAYS, MAX_COUNTDOWN_NAME, MAX_COUNTDOWNS, daysBetween, leftText, type Countdown, type Unit } from "./countdowns";
+import { LOOK_EMOJI, LOOK_GROUPS, LOOK_TABLE, LOOKS, MAX_AHEAD_DAYS, MAX_MILESTONE_NAME, MAX_MILESTONES, MAX_COUNTDOWN_NAME, MAX_COUNTDOWNS, daysBetween, leftText, type Countdown, type Unit } from "./countdowns";
 import type { Env } from "./env";
 import { readBody, sameOrigin } from "./events";
 import { roomFor, todayIn } from "./family-room";
 import { escape, renderPage } from "./page-shell";
 
 const BASE = "/app/countdowns";
-const MAX_BODY = 2048;
+const MAX_BODY = 4096;
 
 export const COUNTDOWNS_STYLE =
   `.cd h2{margin:.6rem 0 .1rem}.cd .meta{color:var(--soft);font-size:.95rem;margin:0 0 .4rem;font-weight:700}` +
   `.cd .left{color:var(--accent)}.row2{display:flex;gap:.5rem;margin-top:.6rem}.row2 .btn{flex:1 1 0;min-height:2.9rem}` +
-  `input[type=text],input[type=date],select{width:100%;box-sizing:border-box;min-height:3rem;padding:0 .8rem;border:1px solid var(--line);border-radius:.6em;font:inherit;background:var(--card);color:var(--ink)}`;
+  `.ms-row{display:flex;gap:.5rem;margin-bottom:.5rem}.ms-row input[type=text]{flex:1 1 60%}.ms-row input[type=date]{flex:1 1 40%}.hint{display:block;color:var(--soft);font-size:.85rem;margin-top:.2rem}input[type=time],` + `input[type=text],input[type=date],select{width:100%;box-sizing:border-box;min-height:3rem;padding:0 .8rem;border:1px solid var(--line);border-radius:.6em;font:inherit;background:var(--card);color:var(--ink)}`;
 
 function page(status: number, body: string, heading = "Countdowns", title = "Countdowns"): Response {
   return renderPage(status, { title, heading, section: "countdowns", body, style: COUNTDOWNS_STYLE });
@@ -44,9 +44,11 @@ const MESSAGES: Record<string, string> = {
   bad_name: `Type a name, up to ${MAX_COUNTDOWN_NAME} letters.`,
   bad_date: "Pick a date from today to two years ahead.",
   bad_input: "Pick an icon and Days or Sleeps.",
+  bad_time: "Pick a time, or leave it blank for all day.",
+  bad_milestone: "Each milestone needs a name and a day from today to the day before.",
   too_many: `There are already ${MAX_COUNTDOWNS} countdowns. Delete one first.`,
 };
-const STATUS: Record<string, number> = { person_required: 403, not_configured: 503, store_failed: 503, bad_origin: 403, too_large: 413, not_found: 404, bad_name: 400, bad_date: 400, bad_input: 400, too_many: 409 };
+const STATUS: Record<string, number> = { person_required: 403, not_configured: 503, store_failed: 503, bad_origin: 403, too_large: 413, not_found: 404, bad_name: 400, bad_date: 400, bad_input: 400, bad_time: 400, bad_milestone: 400, too_many: 409 };
 const DONE: Record<string, string> = { added: "Countdown added. It is on the wall now.", saved: "Saved.", deleted: "Deleted." };
 const errorBox = (code: string): string => `<p class="error">${escape(MESSAGES[code] ?? MESSAGES.store_failed!)}</p>`;
 
@@ -68,6 +70,8 @@ interface Draft {
   date: string;
   look: string;
   unit: string;
+  time?: string;
+  milestones?: { name: string; date: string }[];
 }
 
 const hidden = (name: string, value: string): string => `<input type="hidden" name="${name}" value="${escape(value)}">`;
@@ -88,6 +92,20 @@ function fields(d: Draft, today: string): string {
   );
 }
 
+/** The change page's extras: an optional time and up to three milestones (David's brief, 2026-12-17). */
+function extraFields(d: Draft, today: string, date: string): string {
+  const ms = d.milestones ?? [];
+  const rows = Array.from({ length: MAX_MILESTONES }, (_, i) => {
+    const m = ms[i] ?? { name: "", date: "" };
+    return `<div class="ms-row"><input type="text" name="m${i + 1}_name" value="${escape(m.name)}" maxlength="${MAX_MILESTONE_NAME}" autocomplete="off" placeholder="Packing day" aria-label="Milestone ${i + 1} name">` +
+      `<input type="date" name="m${i + 1}_date" value="${escape(m.date)}" min="${today}"${/^\d{4}-\d{2}-\d{2}$/.test(date) ? ` max="${escape(date)}"` : ""} aria-label="Milestone ${i + 1} day"></div>`;
+  }).join("");
+  return (
+    `<label class="field"><span class="field-label">Time (optional)</span><input type="time" name="time" value="${escape(d.time ?? "")}"><span class="hint">Blank counts to the start of the day.</span></label>` +
+    `<fieldset class="field"><legend class="field-label">Milestones (optional)</legend>${rows}</fieldset>`
+  );
+}
+
 /** "Fri, Dec 25 · 8 days". */
 export function metaLine(c: { date: string; unit: Unit }, today: string): string {
   const left = leftText(daysBetween(today, c.date) ?? -1, c.unit);
@@ -104,12 +122,13 @@ function row(c: Countdown, today: string): string {
 
 /** One countdown's change page: its fields, Save and Delete, then Back. */
 function changeBody(c: Countdown, today: string, draft?: Draft, error?: string): string {
-  const d: Draft = draft ?? { name: c.name, date: c.date, look: c.look, unit: c.unit };
+  const d: Draft = draft ?? { name: c.name, date: c.date, look: c.look, unit: c.unit, time: c.time ?? "", milestones: c.milestones ?? [] };
   return (
     `<form method="post" action="${BASE}/save" class="card cd"><h2>${LOOK_EMOJI[c.look]} ${escape(c.name)}</h2><p class="meta">${metaLine(c, today)}</p>` +
     (error ? errorBox(error) : "") +
     hidden("id", c.id) +
     fields(d, today) +
+    extraFields(d, today, c.date) +
     `<div class="row2"><button type="submit" class="btn main">Save</button><button type="submit" class="btn main danger" formaction="${BASE}/delete" formnovalidate>Delete</button></div></form>` +
     `<a class="btn" href="${BASE}">Back</a>`
   );
@@ -144,7 +163,10 @@ function audit(action: string, outcome: string, user: string | null): void {
 }
 
 function draftOf(form: URLSearchParams): Draft {
-  return { name: form.get("name") ?? "", date: form.get("date") ?? "", look: form.get("look") ?? "", unit: form.get("unit") ?? "" };
+  const d: Draft = { name: form.get("name") ?? "", date: form.get("date") ?? "", look: form.get("look") ?? "", unit: form.get("unit") ?? "" };
+  if (form.has("time")) d.time = form.get("time") ?? "";
+  if (form.has("m1_name") || form.has("m1_date")) d.milestones = Array.from({ length: MAX_MILESTONES }, (_, i) => ({ name: form.get(`m${i + 1}_name`) ?? "", date: form.get(`m${i + 1}_date`) ?? "" }));
+  return d;
 }
 
 export async function handleCountdowns(request: Request, env: Env, pathname: string, user: string | null): Promise<Response> {

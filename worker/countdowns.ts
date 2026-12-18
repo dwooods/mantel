@@ -33,11 +33,24 @@ export interface Countdown {
   date: string;
   look: Look;
   unit: Unit;
-  /** When it was added (for a steady order between two on the same day). */
+  /** Optional time on the day, "HH:MM" (24 h) in the wall's zone; missing = all day (counted to the day's start). */
+  time?: string;
+  /** Optional checkpoints before the day (David's brief, 2026-12-17): "Packing day", "Christmas Eve". At most three. */
+  milestones?: Milestone[];
+  /** When it was added: a steady order between two on the same day, and where the wall's path starts. */
   at: number;
 }
 
-export type CountdownCode = "bad_name" | "bad_date" | "bad_input";
+export interface Milestone {
+  name: string;
+  date: string;
+}
+
+export const MAX_MILESTONES = 3;
+export const MAX_MILESTONE_NAME = 24;
+const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+export type CountdownCode = "bad_name" | "bad_date" | "bad_input" | "bad_time" | "bad_milestone";
 
 const DATE = /^(\d{4})-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
 
@@ -57,15 +70,43 @@ function dayNumber(date: string): number | null {
   return Math.round(ms / 86_400_000);
 }
 
+/** What the phone sends: the add form's four fields; the change page also sends a time and up to three milestones. */
+export interface CountdownInput {
+  name: unknown;
+  date: unknown;
+  look: unknown;
+  unit: unknown;
+  time?: unknown;
+  milestones?: { name: unknown; date: unknown }[];
+}
+
 /** A countdown's fields checked against `today` (YYYY-MM-DD, the wall's zone), or the reason they cannot be saved. */
-export function checkCountdown(input: { name: unknown; date: unknown; look: unknown; unit: unknown }, today: string): { ok: true; value: Omit<Countdown, "id" | "at"> } | { ok: false; code: CountdownCode } {
+export function checkCountdown(input: CountdownInput, today: string): { ok: true; value: Omit<Countdown, "id" | "at"> } | { ok: false; code: CountdownCode } {
   const name = cleanLine(input.name, MAX_COUNTDOWN_NAME);
   if (!name) return { ok: false, code: "bad_name" };
   if (typeof input.date !== "string") return { ok: false, code: "bad_date" };
   const ahead = daysBetween(today, input.date);
   if (ahead === null || ahead < 0 || ahead > MAX_AHEAD_DAYS) return { ok: false, code: "bad_date" };
   if (!LOOKS.includes(input.look as Look) || !UNITS.includes(input.unit as Unit)) return { ok: false, code: "bad_input" };
-  return { ok: true, value: { name, date: input.date, look: input.look as Look, unit: input.unit as Unit } };
+  const value: Omit<Countdown, "id" | "at"> = { name, date: input.date, look: input.look as Look, unit: input.unit as Unit };
+  if (input.time !== undefined && input.time !== "") {
+    if (typeof input.time !== "string" || !TIME.test(input.time)) return { ok: false, code: "bad_time" };
+    value.time = input.time;
+  }
+  const milestones: Milestone[] = [];
+  for (const m of input.milestones ?? []) {
+    const blankName = typeof m.name !== "string" || m.name.trim() === "";
+    const blankDate = typeof m.date !== "string" || m.date === "";
+    if (blankName && blankDate) continue;
+    const mName = cleanLine(m.name, MAX_MILESTONE_NAME);
+    const before = typeof m.date === "string" ? daysBetween(m.date, input.date) : null;
+    const fromToday = typeof m.date === "string" ? daysBetween(today, m.date) : null;
+    if (!mName || before === null || fromToday === null || before < 1 || fromToday < 0) return { ok: false, code: "bad_milestone" };
+    milestones.push({ name: mName, date: m.date as string });
+  }
+  if (milestones.length > MAX_MILESTONES) return { ok: false, code: "bad_milestone" };
+  if (milestones.length) value.milestones = milestones.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+  return { ok: true, value };
 }
 
 /** "Today!", "Tomorrow!" or "1 sleep!", "8 days" or "8 sleeps". Null for a day already gone. */
@@ -81,15 +122,22 @@ export function byDate(a: Countdown, b: Countdown): number {
   return a.date < b.date ? -1 : a.date > b.date ? 1 : a.at - b.at;
 }
 
-/** What the wall reads (GET /app/room?parts=countdowns): no add time, nothing but the fields it shows. */
+/** What the wall reads (GET /app/room?parts=countdowns): the fields it shows, and the day it was added (the path's start). */
 export interface WallCountdown {
   id: string;
   name: string;
   date: string;
   look: Look;
   unit: Unit;
+  time?: string;
+  milestones?: Milestone[];
+  /** YYYY-MM-DD in the wall's zone. */
+  added: string;
 }
 
-export function wallCountdown(c: Countdown): WallCountdown {
-  return { id: c.id, name: c.name, date: c.date, look: c.look, unit: c.unit };
+export function wallCountdown(c: Countdown, addedDay: string): WallCountdown {
+  const w: WallCountdown = { id: c.id, name: c.name, date: c.date, look: c.look, unit: c.unit, added: addedDay };
+  if (c.time) w.time = c.time;
+  if (c.milestones?.length) w.milestones = c.milestones.map((m) => ({ name: m.name, date: m.date }));
+  return w;
 }

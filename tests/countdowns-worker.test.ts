@@ -112,7 +112,7 @@ describe("adding and reading", () => {
     expect(w.http).toBe(200);
     expect(w.status).toBe("ok");
     expect(w.countdowns.map((c: any) => c.name)).toEqual(["Christmas", "Party", "Trip to the lake"]);
-    expect(Object.keys(w.countdowns[0]).sort()).toEqual(["date", "id", "look", "name", "unit"]);
+    expect(Object.keys(w.countdowns[0]).sort()).toEqual(["added", "date", "id", "look", "name", "unit"]);
     expect(w.countdowns[2]).toMatchObject({ date: day(30), look: "trip", unit: "sleeps" });
     const page = await get("/app/countdowns?m=added");
     expect(page.html).toContain("Countdown added. It is on the wall now.");
@@ -184,6 +184,47 @@ describe("adding and reading", () => {
     const names = (await room()).countdowns.map((c: any) => c.name);
     expect(names).toContain("Today");
     expect(names).not.toContain("Gone");
+  });
+});
+
+describe("time and milestones (change page)", () => {
+  it("saves an optional time and up to three milestones, sends them and the added day to the wall, and clears them when blanked", async () => {
+    await boot();
+    await add("Lake trip", day(20), "trip", "sleeps");
+    const id = (await room()).countdowns[0].id;
+    const ch = await get(`/app/countdowns/change?id=${id}`);
+    expect(ch.html).toContain('type="time" name="time"');
+    expect(ch.html.match(/name="m\d_name"/g)).toHaveLength(3);
+    const base = { id, name: "Lake trip", date: day(20), look: "trip", unit: "sleeps" };
+    const r = await post("/app/countdowns/save", { ...base, time: "07:40", m1_name: "Check-in", m1_date: day(19), m2_name: "Packing day", m2_date: day(18), m3_name: "", m3_date: "" });
+    expect(r.location, r.html).toBe("/app/countdowns?m=saved");
+    const w = (await room()).countdowns[0];
+    expect(w).toMatchObject({ time: "07:40", added: day(0), milestones: [{ name: "Packing day", date: day(18) }, { name: "Check-in", date: day(19) }] });
+    const again = await get(`/app/countdowns/change?id=${id}`);
+    expect(again.html).toContain('value="07:40"');
+    expect(again.html).toContain('value="Packing day"');
+    expect((await post("/app/countdowns/save", { ...base, time: "", m1_name: "", m1_date: "", m2_name: "", m2_date: "", m3_name: "", m3_date: "" })).location).toBe("/app/countdowns?m=saved");
+    const cleared = (await room()).countdowns[0];
+    expect(cleared.time).toBeUndefined();
+    expect(cleared.milestones).toBeUndefined();
+  });
+
+  it("refuses a bad time or a milestone with no name, on or after the day, or in the past, keeping what was typed", async () => {
+    await boot();
+    await add("Lake trip", day(20), "trip");
+    const id = (await room()).countdowns[0].id;
+    const base = { id, name: "Lake trip", date: day(20), look: "trip", unit: "days" };
+    for (const [extra, msg] of [
+      [{ time: "25:00" }, "Pick a time, or leave it blank for all day."],
+      [{ m1_name: "", m1_date: day(5) }, "Each milestone needs a name"],
+      [{ m1_name: "Same day", m1_date: day(20) }, "Each milestone needs a name"],
+      [{ m1_name: "Past", m1_date: day(-1) }, "Each milestone needs a name"],
+    ] as const) {
+      const r = await post("/app/countdowns/save", { ...base, ...extra });
+      expect(r.status, JSON.stringify(extra)).toBe(400);
+      expect(r.html).toContain(msg);
+    }
+    expect((await room()).countdowns[0].milestones).toBeUndefined();
   });
 });
 

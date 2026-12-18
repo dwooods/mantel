@@ -22,7 +22,7 @@ import type { Env } from "./env";
 import { localDate } from "./google-events";
 import type { HistDay } from "./history-lines";
 import type { SmileDay } from "./smiles-lines";
-import { byDate, checkCountdown, MAX_COUNTDOWNS, wallCountdown, type Countdown, type CountdownCode } from "./countdowns";
+import { byDate, checkCountdown, MAX_COUNTDOWNS, wallCountdown, type Countdown, type CountdownCode, type CountdownInput } from "./countdowns";
 import { BANK } from "./trivia-bank";
 import { loadExtra } from "./trivia-extra";
 import { advance, answer as answerTrivia, join as joinTrivia, newGame, SEEN_KEEP, start as startTrivia, triviaView, type Game, type TriviaOutcome, type TriviaView } from "./trivia";
@@ -344,7 +344,7 @@ export class FamilyRoom extends DurableObject<Env> {
   }
 
   /** Add one. Anyone signed in may (everyone can do everything); a countdown carries no name, so no "who are you". */
-  async addCountdown(input: { name: unknown; date: unknown; look: unknown; unit: unknown }, today: string, now = Date.now()): Promise<{ outcome: RoomOutcome | CountdownCode | "too_many"; id?: string }> {
+  async addCountdown(input: CountdownInput, today: string, now = Date.now()): Promise<{ outcome: RoomOutcome | CountdownCode | "too_many"; id?: string }> {
     const checked = checkCountdown(input, today);
     if (!checked.ok) return { outcome: checked.code };
     const all = this.#countdowns(today);
@@ -356,12 +356,15 @@ export class FamilyRoom extends DurableObject<Env> {
   }
 
   /** Change one in place: every field is sent again, as the phone's card has them all. */
-  async editCountdown(id: unknown, input: { name: unknown; date: unknown; look: unknown; unit: unknown }, today: string): Promise<RoomOutcome | CountdownCode> {
+  async editCountdown(id: unknown, input: CountdownInput, today: string): Promise<RoomOutcome | CountdownCode> {
     const all = this.#countdowns(today);
     const c = all.find((x) => x.id === id);
     if (!c) return "not_found";
     const checked = checkCountdown(input, today);
     if (!checked.ok) return checked.code;
+    // Every field is sent again; a time or milestones left out are cleared.
+    delete c.time;
+    delete c.milestones;
     Object.assign(c, checked.value);
     this.#kv.put(COUNTDOWNS, all.sort(byDate));
     return "ok";
@@ -467,7 +470,7 @@ export async function handleRoom(request: Request, env: Env, reader: string | nu
     const body: Record<string, unknown> = { status: "ok" };
     if (parts.has("polls")) body.polls = (await room.polls()).map(wallPoll);
     if (parts.has("trivia")) body.trivia = await room.trivia();
-    if (parts.has("countdowns")) body.countdowns = (await room.countdowns(todayIn(env))).map(wallCountdown);
+    if (parts.has("countdowns")) body.countdowns = (await room.countdowns(todayIn(env))).map((c) => wallCountdown(c, todayIn(env, c.at)));
     return new Response(JSON.stringify(body), { headers: HEADERS });
   } catch {
     return new Response(JSON.stringify({ status: "unavailable" }), { status: 503, headers: HEADERS });

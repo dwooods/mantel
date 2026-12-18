@@ -58,6 +58,13 @@ describe("the Pi's countdowns client", () => {
     expect(readCountdown(cd(1, { name: " \u202e " }))).toBeNull();
     expect(readCountdown(cd(1, { name: "Xmas\u202e\u0000 day" }))!.name).toBe("Xmas day");
     expect(readCountdown(cd(1, { name: "y".repeat(80) }))!.name).toHaveLength(30);
+    // The extras: good ones kept, a wrong one dropped on its own (the countdown stays).
+    const extra = readCountdown(cd(1, { time: "07:40", added: "2026-12-01", milestones: [{ name: "Eve\u202e", date: "2026-12-24" }, { name: "Late", date: "2026-12-25" }, "x"] }))!;
+    expect(extra).toMatchObject({ time: "07:40", added: "2026-12-01", milestones: [{ name: "Eve", date: "2026-12-24" }] });
+    const bad = readCountdown(cd(1, { time: "7:40pm", added: "2027-01-01", milestones: "nope" }))!;
+    expect(bad.time).toBeUndefined();
+    expect(bad.added).toBeUndefined();
+    expect(bad.milestones).toBeUndefined();
   });
 
   it("a failed read keeps the last good list; Off reads nothing and shows nothing", async () => {
