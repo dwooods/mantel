@@ -110,7 +110,8 @@ const state = {
   add: null,
   // The phone-upload sheet (Photos > + Add > From a phone), or null.
   // Which page of Photos is shown (0 is the newest).
-  photoPage: 0,
+  // How many photos the Photos list draws; it grows as the list is scrolled (David, 2026-12-18). 0 = not started.
+  photoLimit: 0,
   phone: null,
   // The USB picker (Photos > + Add > From a USB stick), or null.
   usb: null,
@@ -938,18 +939,23 @@ function photosMeasure(items, now) {
   // 2 px of room so a rounding error never makes the last row scroll.
   return { cols, capacity: h - 2, tileH, headH: 2 * em, gap, corner };
 }
-// The Photos screen's state: the items in grid order, the measure, the page (kept inside the pages there are)
-// and the page count. One place, so the header's bar and the grid always agree.
+// The Photos screen's state: the items in grid order and the measure. The list draws `state.photoLimit` photos and
+// grows by about two screens each time it is scrolled near its end (David, 2026-12-18: endless scroll, no pages).
 function photosState() {
   const items = show ? show.items() : [];
   const now = Date.now();
   const measure = photosMeasure(items, now);
-  const pages = R.photosPageCount(items, { now, measure, weekStart: state.settings.calendar.weekStart });
-  state.photoPage = Math.min(Math.max(state.photoPage, 0), pages - 1);
-  return { items, now, measure, pages };
+  if (!state.photoLimit) state.photoLimit = photosStep(measure);
+  return { items, now, measure };
+}
+// About two screens of photos (at least 24): what the list starts with and adds each time.
+function photosStep(m) {
+  if (!m) return 24;
+  const rows = Math.max(1, Math.ceil(m.capacity / (m.tileH + m.gap)));
+  return Math.max(24, 2 * rows * m.cols);
 }
 // The grid is measured from the real layout, so it is measured again when the layout settles: the first draw can run
-// before the wall's font has arrived (the Pi's Chrome showed "Page 1 of 7" where the real count was 5), and the window can resize.
+// before the wall's font has arrived, and the window can resize (or the screen turn).
 // Today's sticky stack is placed over today's card from the same real layout, so it moves with it: a draw while the
 // panel is hidden measures nothing, and the note font can arrive after the first draw.
 function remeasurePhotos() { if ((state.view === "photos" || (state.view === "calendar" && stackShown)) && state.mode === "panel") draw(); }
@@ -959,13 +965,16 @@ if (document.fonts) {
   if (document.fonts.ready && typeof document.fonts.ready.then === "function") document.fonts.ready.then(remeasurePhotos);
 }
 function photosHtml(ph) {
-  return R.renderPhotos(ph.items, { page: state.photoPage, measure: ph.measure, now: ph.now, weekStart: state.settings.calendar.weekStart });
+  return R.renderPhotos(ph.items, { limit: state.photoLimit, measure: ph.measure, now: ph.now, weekStart: state.settings.calendar.weekStart });
 }
-// Turn the page (the bar's arrows, a swipe, the arrow keys): +1 is older photos, -1 newer.
-function goPhotosPage(by) {
-  state.photoPage += by;
+// Near the end of the list (within a screen and a half), draw more. The draw keeps the scroll where it is.
+function morePhotos() {
+  if (state.view !== "photos" || state.mode !== "panel" || !view.querySelector("[data-photos-more]")) return;
+  if (view.scrollTop + view.clientHeight < view.scrollHeight - 1.5 * view.clientHeight) return;
+  state.photoLimit += photosStep(photosMeasure(show ? show.items() : [], Date.now()));
   draw();
 }
+view.addEventListener("scroll", morePhotos, { passive: true });
 
 // Photos from a phone (David, 2026-11-29): the Pi says whether its upload listener is on; the button shows
 // only when it is. The sheet reads the address each time it opens, so the code is never stale.
@@ -2724,7 +2733,7 @@ function draw() {
   const b = weekBasis();
   // The theme first: Photos' measure reads where the corner scene is (David, 2026-12-08).
   drawTheme(b.today);
-  // Photos is measured first: its page bar is in the header and its grid is cut into pages to fit.
+  // Photos is measured first, after the theme (its corner scene).
   const ph = state.view === "photos" && state.mode === "panel" ? photosState() : null;
   const picks = state.view === "apps" && state.appsOpen === "youtube" ? (state.apps ? state.apps.youtube : null) : null;
   const appsPages = picks ? R.appsPageCount(picks, state.appsPer) : 0;
@@ -2735,7 +2744,6 @@ function draw() {
   $("pviews").innerHTML = state.view === "calendar" ? R.viewSwitch(calView()) : "";
   $("pweek").innerHTML = monthShown() ? R.monthBar(b.today, b.weekStart, state.monthOffset)
     : state.view === "calendar" || state.view === "meals" ? R.weekBar(b.today, b.weekStart, state.weekOffset, state.weekPick)
-    : ph ? R.photosBar(state.photoPage, ph.pages)
     : picks ? R.appsBar(state.appsPage, appsPages) + R.gameClose()
     : wordOpen ? R.gameClose() : "";
   shortenMonthName();
@@ -2801,7 +2809,9 @@ function draw() {
     view.innerHTML = R.renderWeather(show && show.weather(), { placed: state.settings && state.settings.home ? true : show && show.placed ? show.placed() : null, selected: state.wxDay, nowHour: nowHour(), tz: zone(), theme: on ? R.themeFor(today) : null, scene: on ? R.holidayDay(today) : null });
   }
   else view.innerHTML = R.renderSettings(state.settings, { week: shownThisWeek(), photos: show ? show.items().length : 0, persistent: state.persistent, readingNow: readNow.busy === true, wifi: wifiInfo, doorbell: doorbellAnswer }, state.settingsTab);
-  view.scrollTop = state.view === "settings" ? keep : 0;
+  // Settings and the Photos list keep their place across a redraw (Photos redraws as it grows and as uploads arrive).
+  view.scrollTop = state.view === "settings" || state.view === "photos" ? keep : 0;
+  if (state.view === "photos") morePhotos(); // a list shorter than the screen fills it at once
 }
 
 function setMode(mode, fromId) {
@@ -3067,7 +3077,7 @@ panel.addEventListener("click", (event) => {
   if (d.wifiOpen !== undefined) { openWifi(); return; }
   if (d.photosAddOpen !== undefined) { openPhotosAdd(); return; }
   if (state.view === "house" && Object.keys(d).some((k) => /^house[A-Z]/.test(k))) { onHouse(d); return; }
-  if (d.view) { if (!R.sectionShown(state.settings, d.view)) return; if (state.appsOpen === "sky") leaveSky(); if (state.appsOpen === "hop") leaveHop(); if (d.view !== state.view) state.settingsTab = "display"; state.view = d.view; state.photoPage = 0; state.weekOffset = 0; state.monthOffset = 0; state.calKeep = null; state.weekPick = null; state.wxDay = null; draw(); if (d.view === "photos") void refreshUploads(); if (d.view === "house") startHouse(); else stopHouse(); if (d.view === "apps") { state.appsPage = 0; state.appsOpen = null; void loadApps(); } return; }
+  if (d.view) { if (!R.sectionShown(state.settings, d.view)) return; if (state.appsOpen === "sky") leaveSky(); if (state.appsOpen === "hop") leaveHop(); if (d.view !== state.view) state.settingsTab = "display"; state.view = d.view; state.photoLimit = 0; view.scrollTop = 0; state.weekOffset = 0; state.monthOffset = 0; state.calKeep = null; state.weekPick = null; state.wxDay = null; draw(); if (d.view === "photos") void refreshUploads(); if (d.view === "house") startHouse(); else stopHouse(); if (d.view === "apps") { state.appsPage = 0; state.appsOpen = null; void loadApps(); } return; }
   if (d.wxDay) { if (state.view === "weather") { state.wxDay = d.wxDay; draw(); } return; }
   // One person's calendar, or everyone's. Tapping the chosen person again keeps them (David, 2026-12-04: a double tap
   // went back to Everyone); Everyone, or leaving the wall alone, goes back.
@@ -3100,7 +3110,6 @@ panel.addEventListener("click", (event) => {
   if (d.weekMonth && state.weekPick) { state.weekPick = R.addMonths(state.weekPick, Number(d.weekMonth)); draw(); return; }
   if (d.weekTo !== undefined) { goWeek(R.clampWeek(Number(d.weekTo)) - state.weekOffset); return; }
   if (d.week) { goWeek(d.week === "today" ? "today" : Number(d.week)); return; }
-  if (d.photosPage !== undefined) { goPhotosPage(Number(d.photosPage) === -1 ? -1 : 1); return; }
   if (d.appsPage !== undefined) { goAppsPage(Number(d.appsPage) === -1 ? -1 : 1); return; }
   if (d.youtube !== undefined) { openPick(Number(d.youtube), d.youtube); return; }
   if (d.pollsQr === "open") { void openPollsQr(); return; }
@@ -3849,11 +3858,6 @@ document.addEventListener("keydown", (e) => {
     if (e.key === "ArrowLeft") { e.preventDefault(); goAppsPage(-1); return; }
     if (e.key === "ArrowRight") { e.preventDefault(); goAppsPage(1); return; }
   }
-  // And on Photos they turn the page.
-  if (!state.add && !state.phone && !state.photosAdd && !state.usb && state.mode === "panel" && state.view === "photos" && !e.ctrlKey && !e.metaKey && !e.altKey) {
-    if (e.key === "ArrowLeft") { e.preventDefault(); goPhotosPage(-1); return; }
-    if (e.key === "ArrowRight") { e.preventDefault(); goPhotosPage(1); return; }
-  }
   const add = state.add;
   if (!add || state.mode !== "panel" || e.ctrlKey || e.metaKey || e.altKey) return;
   // On the Repeats step a real keyboard types nothing; Escape is Back, one level.
@@ -3887,7 +3891,8 @@ document.addEventListener("keydown", (e) => {
 let swipeFrom = null;
 view.addEventListener("pointerdown", (e) => {
   if (e.target.closest(".snote")) { swipeFrom = null; return; } // a note drags; it never swipes the week
-  const here = (state.view === "calendar" && !state.add && !state.day && !state.meal) || (state.view === "photos" && !state.phone && !state.photosAdd && !state.usb) || (state.view === "apps" && state.appsOpen === "youtube");
+  // Photos scrolls up and down now (David, 2026-12-18), so a sideways swipe there does nothing.
+  const here = (state.view === "calendar" && !state.add && !state.day && !state.meal) || (state.view === "apps" && state.appsOpen === "youtube");
   swipeFrom = here && e.isPrimary ? { x: e.clientX, y: e.clientY } : null;
 });
 view.addEventListener("pointerup", (e) => {
@@ -3896,8 +3901,7 @@ view.addEventListener("pointerup", (e) => {
   swipeFrom = null;
   if (by === 0) return;
   state.swallowUntil = Date.now() + 400;
-  if (state.view === "photos") goPhotosPage(by);
-  else if (state.view === "apps") goAppsPage(by);
+  if (state.view === "apps") goAppsPage(by);
   else if (monthShown()) goMonth(by);
   else goWeek(by);
 });
