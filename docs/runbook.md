@@ -339,7 +339,7 @@ Needs, once: a deploy that includes the screen service's `/orientation` route, t
 must hold the `<calibrationMatrix>` element, or the picture turns and taps still land where landscape had them).
 Seen on the wall 2026-12-18: transform 90 is "Top left".
 
-Not laid out for portrait yet: Apps, Settings, the sheets, the games, the link viewer and the Ring popup (the
+Not laid out for portrait yet: Apps, the sheets, the games, the link viewer and the Ring popup (the
 viewer's window rule is a fixed 1920x960). Turn back to landscape for those.
 
 **Back to landscape when touch is wrong.** Taps land in the wrong place, so Settings cannot be reached. On the Pi
