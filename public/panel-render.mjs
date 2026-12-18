@@ -5423,22 +5423,39 @@ function zoneAhead(ms, timeZone) {
   return Math.round((asUtc - Math.floor(ms / 1000) * 1000) / 60000);
 }
 
-/** The instant a YYYY-MM-DD day starts (midnight) in `timeZone`, or NaN. */
-export function dayStartMs(date, timeZone) {
+const CD_TIME = /^([01]\d|2[0-3]):([0-5]\d)$/;
+
+/**
+ * The instant a wall-clock day and time happens in `timeZone`, or NaN. DST-safe: the offset is read at the instant
+ * itself, not at "now", so a countdown across a clock change still ends on the right minute. A time the spring-forward
+ * skips (2:30 AM) lands an hour off rather than failing.
+ */
+export function zonedMs(date, time, timeZone) {
   const m = CD_DATE.exec(typeof date === "string" ? date : "");
-  if (!m) return NaN;
-  const naive = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  const t = CD_TIME.exec(typeof time === "string" ? time : "");
+  if (!m || !t) return NaN;
+  const naive = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(t[1]), Number(t[2]));
   let ms = naive - zoneAhead(naive, timeZone) * 60000;
   ms = naive - zoneAhead(ms, timeZone) * 60000;
   return ms;
 }
 
+/** The instant a YYYY-MM-DD day starts (midnight) in `timeZone`, or NaN. */
+export function dayStartMs(date, timeZone) {
+  return zonedMs(date, "00:00", timeZone);
+}
+
+/** Whole calendar days from `a` to `b` (both YYYY-MM-DD), or NaN. */
+function cdDaysBetween(a, b) {
+  const x = CD_DATE.exec(a || "");
+  const y = CD_DATE.exec(b || "");
+  if (!x || !y) return NaN;
+  return Math.round((Date.UTC(+y[1], +y[2] - 1, +y[3]) - Date.UTC(+x[1], +x[2] - 1, +x[3])) / DAY_MS);
+}
+
 /** Whole days from today (in `timeZone`) to the countdown's day: 0 on the day, 1 the day before. */
 export function countdownDays(c, now, timeZone) {
-  const a = CD_DATE.exec(dateKey(now, timeZone));
-  const b = CD_DATE.exec(c && typeof c.date === "string" ? c.date : "");
-  if (!a || !b) return NaN;
-  return Math.round((Date.UTC(+b[1], +b[2] - 1, +b[3]) - Date.UTC(+a[1], +a[2] - 1, +a[3])) / DAY_MS);
+  return cdDaysBetween(dateKey(now, timeZone), c && typeof c.date === "string" ? c.date : "");
 }
 
 /** The countdowns still to come or today, nearest first, each with `days` left. */
@@ -5447,7 +5464,7 @@ export function countdownsAhead(list, now, timeZone) {
     .filter((c) => c && typeof c.name === "string" && COUNTDOWN_EMOJI[c.look])
     .map((c) => ({ ...c, days: countdownDays(c, now, timeZone) }))
     .filter((c) => Number.isInteger(c.days) && c.days >= 0)
-    .sort((a, b) => a.days - b.days);
+    .sort((a, b) => a.days - b.days || countdownTargetMs(a, timeZone) - countdownTargetMs(b, timeZone));
 }
 
 /** "8 d 07:42:13" (with seconds) or "8 d 07:42"; under a day "07:42:13" or "14 h 20 m" (short). Never below zero. */
@@ -5463,14 +5480,35 @@ export function clockText(msLeft, { seconds = true, short = false } = {}) {
   return d > 0 ? `${d} d ${hm}` : hm;
 }
 
-/** Time left to the start of the countdown's day, in ms (0 or less on the day). */
+/** The countdown's time ("HH:MM") when it has a good one, else null (all day). */
+function cdTime(c) {
+  return c && typeof c.time === "string" && CD_TIME.test(c.time) ? c.time : null;
+}
+
+/** "3:00 PM" for "15:00". */
+export function cdTimeWords(time) {
+  const t = CD_TIME.exec(time || "");
+  if (!t) return "";
+  const h = Number(t[1]);
+  return `${h % 12 === 0 ? 12 : h % 12}:${t[2]} ${h < 12 ? "AM" : "PM"}`;
+}
+
+/** When the countdown arrives: its time on its day in the wall's zone, or the start of its day when it is all day. */
+export function countdownTargetMs(c, timeZone) {
+  return zonedMs(c.date, cdTime(c) || "00:00", timeZone);
+}
+
+/** Time left until the countdown arrives, in ms (0 or less once it has). */
 export function countdownMsLeft(c, now, timeZone) {
-  return dayStartMs(c.date, timeZone) - now.getTime();
+  return countdownTargetMs(c, timeZone) - now.getTime();
 }
 
 /** The words on a chip or line for one countdown: "8 days", "14 h 20 m" in the last day, "1 sleep!", "Today!". */
 export function countdownLeft(c, now, timeZone) {
-  if (c.days === 0) return "Today!";
+  if (c.days === 0) {
+    const t = cdTime(c);
+    return t && countdownMsLeft(c, now, timeZone) > 0 ? `Today, ${cdTimeWords(t)}` : "Today!";
+  }
   if (c.days === 1) return c.unit === "sleeps" ? "1 sleep!" : clockText(countdownMsLeft(c, now, timeZone), { short: true });
   return `${c.days} ${c.unit === "sleeps" ? "sleeps" : "days"}`;
 }
@@ -5509,7 +5547,7 @@ function cdDay(date) {
   return new Intl.DateTimeFormat("en-US", { timeZone: "UTC", weekday: "short", month: "short", day: "numeric" }).format(new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], 12)));
 }
 
-/** Days, hours, minutes and seconds left, for the sheet's clock tiles. */
+/** Days, hours, minutes and seconds left (kept for callers that want all four). */
 export function clockParts(msLeft) {
   const s = Math.max(0, Math.floor(msLeft / 1000));
   const two = (n) => String(n).padStart(2, "0");
@@ -5523,11 +5561,212 @@ function cdLongDay(date) {
   return new Intl.DateTimeFormat("en-US", { timeZone: "UTC", weekday: "long", month: "long", day: "numeric" }).format(new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], 12)));
 }
 
+const CD_HOUR = 3600000;
+
 /**
- * The Countdowns sheet (a tap on the chip; redone 2026-12-17 at David's word: "more exciting", "for kids and adults
- * that are excited"): the nearest in its own colour, a big icon and name, and the time left as four bright tiles that
- * tick each second. The rest as small chips, and a small code to the phones' page ("Add / Update"). It closes only by
- * Close (not by Escape, not when the wall is left alone). It writes nothing.
+ * Where a countdown is in its wait (the "path" design, 2026-12-18): the sheet shows only the detail that matters.
+ * months (60+ days) → days (2-59) → hours (the last day: hours and minutes) → final (the last hour: minutes and
+ * seconds) → day (an all-day countdown on its day) or started (a timed one after its time). Days are calendar days in
+ * the wall's zone (the same number as the chip and the sleeps); hours and minutes count to the real instant.
+ */
+export function countdownStage(c, now, timeZone) {
+  const days = Number.isInteger(c.days) ? c.days : countdownDays(c, now, timeZone);
+  const left = countdownMsLeft(c, now, timeZone);
+  if (left > 0 && left <= CD_HOUR) return "final";
+  if (days >= 60) return "months";
+  if (days >= 2) return "days";
+  if (left > 0) return "hours";
+  return cdTime(c) ? "started" : "day";
+}
+
+/** Whole months and the days after them from today to the countdown's day ("2 months, 5 days"), by the calendar. */
+function cdMonthsDays(today, date) {
+  const a = CD_DATE.exec(today);
+  const b = CD_DATE.exec(date);
+  if (!a || !b) return { mo: 0, d: 0 };
+  let mo = (+b[1] - +a[1]) * 12 + (+b[2] - +a[2]);
+  const at = (k) => {
+    // Today's day of month k months on, held to the month's last day (Jan 31 + 1 month = Feb 28).
+    const y = +a[1] + Math.floor((+a[2] - 1 + k) / 12);
+    const mm = ((+a[2] - 1 + k) % 12 + 12) % 12;
+    const last = new Date(Date.UTC(y, mm + 1, 0)).getUTCDate();
+    return `${y}-${String(mm + 1).padStart(2, "0")}-${String(Math.min(+a[3], last)).padStart(2, "0")}`;
+  };
+  while (mo > 0 && cdDaysBetween(at(mo), date) < 0) mo -= 1;
+  return { mo, d: cdDaysBetween(at(mo), date) };
+}
+
+/**
+ * The sheet's clock for one countdown: its stage and the tiles to show, each {u, v, label}. The page re-draws the
+ * sheet when the stage changes and otherwise only swaps the numbers (they flip in).
+ */
+export function countdownClock(c, now, timeZone) {
+  const stage = countdownStage(c, now, timeZone);
+  const days = Number.isInteger(c.days) ? c.days : countdownDays(c, now, timeZone);
+  const left = Math.max(0, countdownMsLeft(c, now, timeZone));
+  const s = Math.floor(left / 1000);
+  const two = (n) => String(n).padStart(2, "0");
+  const one = (n, word) => `${word}${n === 1 ? "" : "s"}`;
+  const dayWord = c.unit === "sleeps" ? "sleep" : "day";
+  let tiles = [];
+  if (stage === "months") {
+    const { mo, d } = cdMonthsDays(dateKey(now, timeZone), c.date);
+    tiles = [{ u: "mo", v: String(mo), label: one(mo, "month") }, { u: "d", v: String(d), label: one(d, dayWord) }];
+  } else if (stage === "days") tiles = [{ u: "d", v: String(days), label: one(days, dayWord) }];
+  else if (stage === "hours") {
+    const h = Math.floor(s / 3600);
+    const m = Math.floor((s % 3600) / 60);
+    tiles = [{ u: "h", v: String(h), label: one(h, "hour") }, { u: "m", v: two(m), label: one(m, "min") }];
+  } else if (stage === "final") {
+    const m = Math.floor(s / 60);
+    tiles = [{ u: "m", v: String(m), label: one(m, "min") }, { u: "s", v: two(s % 60), label: one(s % 60, "sec") }];
+  }
+  return { stage, tiles };
+}
+
+/**
+ * The path: stepping stones from the day the countdown was added to its day, the ones behind filled, the next one
+ * glowing, milestones as bigger stones, the day itself as the look's icon. A day a stone up to 30 days, else a week
+ * a stone (at most 30 stones). Christmas in December is an advent row instead: 24 doors, one opening each morning.
+ * Returns {kind, stones, done, total} or null when there is nothing to draw (on the day, or no dates).
+ */
+export function countdownPath(c, now, timeZone) {
+  const today = dateKey(now, timeZone);
+  const days = cdDaysBetween(today, c.date);
+  if (!(days > 0)) return null;
+  const m = CD_DATE.exec(c.date);
+  if (c.look === "christmas" && m && m[2] === "12" && m[3] === "25" && days <= 24) {
+    const open = 25 - days;
+    const stones = Array.from({ length: 24 }, (_, i) => ({ n: i + 1, state: i + 1 < open ? "done" : i + 1 === open ? "now" : "ahead" }));
+    return { kind: "advent", stones, done: open, total: 24 };
+  }
+  let start = typeof c.added === "string" && CD_DATE.test(c.added) && cdDaysBetween(c.added, today) >= 0 ? c.added : null;
+  if (!start || cdDaysBetween(start, c.date) < 1) start = null;
+  // Older countdowns without an added day: start a month back, or today when it is further than that.
+  const total = start ? cdDaysBetween(start, c.date) : Math.max(days, 30);
+  const done = total - days;
+  const n = total <= 30 ? total : Math.min(30, Math.ceil(total / 7));
+  const at = (k) => Math.round((k * total) / n);
+  const stones = [];
+  let next = false;
+  for (let k = 1; k < n; k += 1) {
+    const o = at(k);
+    const state = o <= done ? "done" : next ? "ahead" : "now";
+    if (state === "now") next = true;
+    stones.push({ o, state });
+  }
+  // Milestones sit on the stone nearest their day (a stone of their own when the path has one per day).
+  for (const ms of Array.isArray(c.milestones) ? c.milestones : []) {
+    const o = cdDaysBetween(start || today, ms.date) + (start ? 0 : done);
+    if (!(o > 0 && o < total) || typeof ms.name !== "string") continue;
+    let best = null;
+    for (const st of stones) if (!st.ms && (best === null || Math.abs(st.o - o) < Math.abs(best.o - o))) best = st;
+    if (best) best.ms = ms.name;
+  }
+  return { kind: total <= 30 ? "days" : "weeks", stones, done, total };
+}
+
+function renderPath(c, path) {
+  if (!path) return "";
+  const goal = `<li class="cd-stone cd-goal" aria-hidden="true">${COUNTDOWN_EMOJI[c.look]}</li>`;
+  if (path.kind === "advent") {
+    return `<ol class="cd-path cd-advent" aria-hidden="true">${path.stones.map((s) => `<li class="cd-door cd-${s.state}">${s.n}</li>`).join("")}${goal}</ol>`;
+  }
+  const st = (s) => s.ms
+    ? `<li class="cd-stone cd-ms cd-${s.state}"><span class="cd-ms-name">${esc(s.ms)}</span></li>`
+    : `<li class="cd-stone cd-${s.state}"></li>`;
+  return `<ol class="cd-path cd-path-${path.kind}" aria-hidden="true">${path.stones.map(st).join("")}${goal}</ol>`;
+}
+
+/** Which family of words a look speaks in. */
+const CD_FAMILY = {
+  christmas: "xmas", hanukkah: "holiday", newyear: "holiday", july4: "holiday", halloween: "holiday", thanksgiving: "holiday", easter: "holiday",
+  valentines: "holiday", stpatricks: "holiday", lunarnewyear: "holiday", diwali: "holiday",
+  birthday: "party", anniversary: "party", party: "party", celebration: "party", show: "party", gameday: "party",
+  trip: "trip", vacation: "trip", camping: "trip", ski: "trip", themepark: "trip", summer: "trip", visitors: "trip",
+  graduation: "big", baby: "big", wedding: "big", retirement: "big", pet: "big", moving: "big", schoolstart: "big",
+  plain: "plain",
+};
+
+/**
+ * The line of words under the name, by family and how far along. Short, warm, at most one "!" (ux-standards: no
+ * shouting). Picked by the day so it changes each morning, not each draw. Family-safe by construction: no family
+ * text goes in except the countdown's own name, escaped by the caller.
+ */
+const CD_WORDS = {
+  far: {
+    xmas: ["Plenty of time to make a wish list.", "The elves are only warming up.", "A long way off, but it's coming."],
+    holiday: ["Mark the calendar.", "A long way off, but it's coming.", "Something to look forward to."],
+    party: ["Start thinking about the cake.", "Plenty of time to plan the fun.", "Something to look forward to."],
+    trip: ["Start dreaming about it.", "Plenty of time to plan.", "It's on the map."],
+    big: ["A big day ahead.", "Something to look forward to.", "Mark the calendar."],
+    plain: ["On the calendar.", "Coming up."],
+  },
+  weeks: {
+    xmas: ["Time to deck the halls.", "The lights are going up.", "Wish lists are due soon."],
+    holiday: ["Getting closer.", "Not long now.", "Time to start getting ready."],
+    party: ["The countdown is on.", "Getting closer.", "Time to plan the fun."],
+    trip: ["Time to start a packing list.", "Getting closer.", "Adventure is on the way."],
+    big: ["Getting closer.", "The big day is on its way.", "Not long now."],
+    plain: ["Getting closer.", "Coming up."],
+  },
+  soon: {
+    xmas: ["Santa is checking his list.", "Cookies, anyone?", "The tree is ready and waiting."],
+    holiday: ["Almost here.", "So close now.", "Get ready."],
+    party: ["Almost party time.", "So close now.", "Balloons at the ready."],
+    trip: ["Bags out yet?", "Almost time to go.", "So close now."],
+    big: ["Almost here.", "So close now.", "The big day is nearly here."],
+    plain: ["Almost here.", "Coming up soon."],
+  },
+  eve: {
+    xmas: ["Tomorrow is Christmas!", "Time to hang the stockings.", "One more sleep."],
+    holiday: ["Tomorrow's the day!", "One more sleep.", "Nearly there."],
+    party: ["Tomorrow's the day!", "One more sleep.", "Get the party hats ready."],
+    trip: ["Tomorrow's the day!", "Last night at home.", "Bags packed?"],
+    big: ["Tomorrow's the day!", "One more sleep.", "Nearly there."],
+    plain: ["Tomorrow."],
+  },
+  today: { xmas: ["Later today!"], holiday: ["Later today!"], party: ["Later today!"], trip: ["Later today!"], big: ["Later today!"], plain: ["Later today."] },
+  final: { xmas: ["Any minute now!"], holiday: ["Any minute now!"], party: ["Any minute now!"], trip: ["Any minute now!"], big: ["Any minute now!"], plain: ["Within the hour."] },
+};
+
+/** A small, steady number from a string, for picking a line. */
+function cdPick(list, key) {
+  let h = 0;
+  for (const ch of key) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return list[h % list.length];
+}
+
+/** The words line for the sheet, or "" on the day (the cheer says it). Milestones speak first when one is today. */
+export function countdownWords(c, now, timeZone) {
+  const stage = countdownStage(c, now, timeZone);
+  const today = dateKey(now, timeZone);
+  const days = cdDaysBetween(today, c.date);
+  if (stage === "day") return "";
+  if (stage === "started") return `Started at ${cdTimeWords(cdTime(c))}.`;
+  const ms = (Array.isArray(c.milestones) ? c.milestones : []).find((x) => x && x.date === today && typeof x.name === "string");
+  if (ms) return `Today: ${ms.name}`;
+  const fam = CD_FAMILY[c.look] || "plain";
+  const step = stage === "final" ? "final" : days === 0 ? "today" : days === 1 ? "eve" : days <= 14 ? "soon" : days <= 59 ? "weeks" : "far";
+  return cdPick(CD_WORDS[step][fam], `${today}:${c.id || c.name}`);
+}
+
+/** The next milestone ahead ({name, date, days}) or null. */
+export function countdownNextStop(c, now, timeZone) {
+  const today = dateKey(now, timeZone);
+  for (const ms of Array.isArray(c.milestones) ? c.milestones : []) {
+    const d = cdDaysBetween(today, ms && ms.date);
+    if (d > 0 && typeof ms.name === "string") return { name: ms.name, date: ms.date, days: d };
+  }
+  return null;
+}
+
+/**
+ * The Countdowns sheet (redone 2026-12-17 at David's word: "more exciting", "for kids and adults that are excited";
+ * the path, 2026-12-18): the nearest in its own colour, a big icon and name, a warm line of words, the time left in
+ * only the units that matter now (see countdownStage), and the path from the day it was added. The rest as small
+ * chips, and a small code to the phones' page ("Add / Update"). It closes only by Close. It writes nothing.
+ * `data-stage` lets the page know when to re-draw instead of only swapping numbers.
  */
 export function renderCountdownsSheet(list, now, timeZone, qr) {
   const close = `<button type="button" class="btn cd-close" data-countdowns="close">Close</button>`;
@@ -5535,14 +5774,23 @@ export function renderCountdownsSheet(list, now, timeZone, qr) {
   const top = all[0];
   const tone = top ? COUNTDOWN_LOOKS[top.look].tone : "none";
   let hero;
+  let stageKey = "none";
   if (!top) hero = `<div class="cd-hero"><p class="cd-hero-name">No countdowns yet</p></div>`;
   else {
-    const p = clockParts(countdownMsLeft(top, now, timeZone));
-    const tile = (u, v, label) => `<span class="cd-tile cd-tile-${u}"><span class="cd-n" data-u="${u}">${v}</span><span class="cd-u">${label}</span></span>`;
-    const clock = top.days === 0
+    const clock = countdownClock(top, now, timeZone);
+    stageKey = `${top.id}:${top.date}:${clock.stage}:${top.days}`;
+    const tile = (t) => `<span class="cd-tile cd-tile-${t.u}"><span class="cd-n" data-u="${t.u}">${t.v}</span><span class="cd-u" data-l="${t.u}">${t.label}</span></span>`;
+    const said = clock.tiles.map((t) => `${t.v} ${t.label}`).join(", ");
+    const body = clock.stage === "day" || clock.stage === "started"
       ? `<p class="cd-today-big">${esc(COUNTDOWN_LOOKS[top.look].cheer)}</p>`
-      : `<div class="cd-tiles" role="timer" aria-label="${esc(clockText(countdownMsLeft(top, now, timeZone)))}">${tile("d", p.d, top.unit === "sleeps" ? "sleeps" : "days")}${tile("h", p.h, "hours")}${tile("m", p.m, "mins")}${tile("s", p.s, "secs")}</div>`;
-    hero = `<div class="cd-hero"><span class="cd-hero-emoji" aria-hidden="true">${COUNTDOWN_EMOJI[top.look]}</span><p class="cd-hero-name">${esc(top.name)}</p><p class="cd-hero-day">${esc(cdLongDay(top.date))}</p>${clock}</div>`;
+      : `<div class="cd-tiles cd-tiles-${clock.stage}" role="img" aria-label="${esc(`${said} to go`)}">${clock.tiles.map(tile).join("")}</div>`;
+    const t = cdTime(top);
+    const when = `${cdLongDay(top.date)}${t ? ` \u00b7 ${cdTimeWords(t)}` : ""}`;
+    const words = countdownWords(top, now, timeZone);
+    const stop = countdownNextStop(top, now, timeZone);
+    const stopLine = stop ? `<p class="cd-stop">Next stop: <b>${esc(stop.name)}</b> in ${stop.days} ${stop.days === 1 ? "day" : "days"}</p>` : "";
+    hero = `<div class="cd-hero"><span class="cd-hero-emoji" aria-hidden="true">${COUNTDOWN_EMOJI[top.look]}</span><p class="cd-hero-name">${esc(top.name)}</p>` +
+      `<p class="cd-hero-day">${esc(when)}</p>${words ? `<p class="cd-words">${esc(words)}</p>` : ""}${body}${renderPath(top, countdownPath(top, now, timeZone))}${stopLine}</div>`;
   }
   const rest = all.slice(1, 6);
   const more = rest.length
@@ -5550,16 +5798,18 @@ export function renderCountdownsSheet(list, now, timeZone, qr) {
     : "";
   const svg = safeQr(qr);
   const code = svg ? `<div class="cd-qr"><div class="phone-qr">${svg}</div><p>Add / Update</p></div>` : "";
-  return `<div class="sheet sheet-small countdowns-sheet cd-sheet-tone-${tone}">${close}${hero}<div class="cd-foot">${more}${code}</div></div>`;
+  return `<div class="sheet sheet-small countdowns-sheet cd-sheet-tone-${tone}" data-stage="${esc(stageKey)}">${close}${hero}<div class="cd-foot">${more}${code}</div></div>`;
 }
 
-/** The corner card's countdown turn: "Counting down", then up to four lines, the nearest with its clock. */
+/** The corner card's countdown turn: "Counting down", then up to four lines, the nearest with its clock and a thin path bar. */
 export function renderCountdownCorner(list, now, timeZone) {
   const all = countdownsAhead(list, now, timeZone);
   if (all.length === 0) return "";
   const line = (c, i) => {
-    const left = c.days === 0 ? "Today!" : i === 0 && c.days <= 99 ? clockText(countdownMsLeft(c, now, timeZone), { seconds: false }) : countdownLeft(c, now, timeZone);
-    return `<li><span aria-hidden="true">${COUNTDOWN_EMOJI[c.look]}</span> ${esc(c.name)} <span class="cd-c-left">\u00b7 ${esc(left)}</span></li>`;
+    const left = c.days === 0 ? countdownLeft(c, now, timeZone) : i === 0 && c.days <= 99 ? clockText(countdownMsLeft(c, now, timeZone), { seconds: false }) : countdownLeft(c, now, timeZone);
+    const path = i === 0 ? countdownPath(c, now, timeZone) : null;
+    const bar = path ? `<span class="cd-c-bar" aria-hidden="true"><i style="width:${Math.round((100 * path.done) / path.total)}%"></i></span>` : "";
+    return `<li><span aria-hidden="true">${COUNTDOWN_EMOJI[c.look]}</span> ${esc(c.name)} <span class="cd-c-left">\u00b7 ${esc(left)}</span>${bar}</li>`;
   };
   const more = all.length > 4 ? `<li class="cd-c-more">+${all.length - 4} more</li>` : "";
   return `<span class="hist-when">Counting down</span><ul class="cd-corner">${all.slice(0, 4).map(line).join("")}${more}</ul>`;

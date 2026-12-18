@@ -298,9 +298,10 @@ export async function startDemoWall(opts: DemoWallOptions): Promise<DemoWall> {
       const t = today();
       const xmas = `${t.slice(0, 4)}-12-25` >= t ? `${t.slice(0, 4)}-12-25` : `${Number(t.slice(0, 4)) + 1}-12-25`;
       const list: WallCountdown[] = [
-        { id: "0c000001-aaaa-4bbb-8ccc-dddddddddddd", name: "Christmas", date: xmas, look: "christmas", unit: "sleeps" },
-        { id: "0c000002-aaaa-4bbb-8ccc-dddddddddddd", name: "Gran's birthday", date: plus(3), look: "birthday", unit: "days" },
-        { id: "0c000003-aaaa-4bbb-8ccc-dddddddddddd", name: "Trip to the lake", date: plus(20), look: "trip", unit: "sleeps" },
+        { id: "0c000001-aaaa-4bbb-8ccc-dddddddddddd", name: "Christmas", date: xmas, look: "christmas", unit: "sleeps", added: plus(-30) < xmas ? plus(-30) : xmas },
+        { id: "0c000002-aaaa-4bbb-8ccc-dddddddddddd", name: "Gran's birthday", date: plus(3), look: "birthday", unit: "days", time: "17:30", added: plus(-12) },
+        { id: "0c000003-aaaa-4bbb-8ccc-dddddddddddd", name: "Trip to the lake", date: plus(20), look: "trip", unit: "sleeps", added: plus(-6),
+          milestones: [{ name: "Book the cabin", date: plus(5) }, { name: "Pack bags", date: plus(18) }] },
         { id: "0c000004-aaaa-4bbb-8ccc-dddddddddddd", name: "Dentist", date: plus(40), look: "plain", unit: "days" },
       ];
       return { state: "ok" as const, countdowns: list.sort((a, b) => (a.date < b.date ? -1 : 1)) };
