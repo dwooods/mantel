@@ -1,7 +1,7 @@
 /**
  * Mantel's Worker entry.
  *
- * Routes: GET /app/ (redirects to /app/calendar); GET /app/week; GET /app/calendars (the add forms' calendar choices); POST /app/places (address search for Where); the Skylight sign-in page under /app/setup/skylight; the calendar
+ * Routes: GET /, /app and /app/ (redirect to /app/calendar); GET /app/week; GET /app/calendars (the add forms' calendar choices); POST /app/places (address search for Where); the Skylight sign-in page under /app/setup/skylight; the calendar
  * write routes under /app/events and the add-event page under /app/add (see events.ts); meal edit
  * and delete under /app/meals (see meals.ts); home control under /app/home and its setup page under /app/setup/home
  * (see home-routes.ts and home-setup.ts); GET /app/texts (texts to the wall, see texts.ts); family polls under /app/polls (polls-page.ts) and the wall's
@@ -55,7 +55,10 @@ function plain(status: number, body: string): Response {
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const { pathname } = new URL(request.url);
-    if (!pathname.startsWith("/app/")) return plain(404, "Not found");
+    // The bare host and /app open Calendar too (David, 2026-12-17: the short address should just work). Behind the
+    // same Access check as every page, so a caller without a token learns nothing from the redirect.
+    const home = pathname === "/" || pathname === "/app";
+    if (!home && !pathname.startsWith("/app/")) return plain(404, "Not found");
 
     const access = await requireAccess(request, env);
     if (!access.ok) {
@@ -68,7 +71,7 @@ export default {
     // The wall's last call, for Set up's status (setup-status.ts). At most one note a minute from this isolate.
     if (isDisplay(env, access.service)) await noteWall(env);
     // No home page (David, 2026-12-05: "drop it"): the site opens on Calendar.
-    if (pathname === "/app/") return new Response(null, { status: 302, headers: { Location: "/app/calendar", "Cache-Control": "no-store" } });
+    if (home || pathname === "/app/") return new Response(null, { status: 302, headers: { Location: "/app/calendar", "Cache-Control": "no-store" } });
     if (pathname === "/app/week") {
       if (request.method !== "GET") return plain(405, "Method not allowed");
       return handleWeek(request, env);

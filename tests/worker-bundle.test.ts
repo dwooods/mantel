@@ -32,13 +32,16 @@ describe("the real Worker build", () => {
   });
 
   it("starts in workerd and, with nothing configured, serves no data and calls nothing", async () => {
-    for (const path of ["/", "/__bundle-check", "/__test", "/setup"]) {
+    for (const path of ["/__bundle-check", "/__test", "/setup"]) {
       expect((await mf.dispatchFetch(`http://mantel.test${path}`)).status, path).toBe(404);
     }
-    // The config in the repo has no Access settings, so the data route refuses.
-    const res = await mf.dispatchFetch("http://mantel.test/app/week");
-    expect(res.status).toBe(503);
-    expect(await res.json()).toEqual({ error: "access_not_configured" });
+    // The config in the repo has no Access settings, so the data route refuses, and so does the bare host
+    // (it redirects to Calendar only after the Access check, David 2026-12-17).
+    for (const path of ["/app/week", "/"]) {
+      const res = await mf.dispatchFetch(`http://mantel.test${path}`, { redirect: "manual" });
+      expect(res.status, path).toBe(503);
+      expect(await res.json(), path).toEqual({ error: "access_not_configured" });
+    }
     expect(fake.seen).toEqual([]);
   });
 });
