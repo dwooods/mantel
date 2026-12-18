@@ -1,0 +1,126 @@
+#!/usr/bin/env node
+// Does the wall lay out for a screen turned to portrait (David, 2026-12-18)? Runs the demo wall (dist/demo/wall.js,
+// made-up household) and the real page in Chrome at 1080x1920, at Small, Medium and Large, and checks:
+//   - the side rail is a tab bar along the bottom, the whole width, every tab at least 48 px each way;
+//   - the header is two rows (date, time and weather; then the chips, the bar and + Add), nothing past the screen's
+//     edge, and the bar and + Add in the same place on Calendar (Week and Month) and Meals;
+//   - Week is one tall list: the seven days then Next week, one under another, the whole width, in date order, each
+//     day's list fitting its row and every day showing its dinner;
+//   - Calendar, Meals, Weather, House and Photos have nothing wider than the screen;
+//   - at 1920x1080 the rail is still on the left (the portrait rules stay out of landscape).
+// Exit 0 only if every check holds.
+//
+// Not part of `npm test` (it needs Chrome and a build). Run after changing the wall's layout:
+//   npm run build && npm i --no-save puppeteer-core && node scripts/portrait-wiring.mjs [shot-folder]
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+let puppeteer;
+try {
+  puppeteer = (await import("puppeteer-core")).default;
+} catch {
+  console.error("portrait-wiring: needs puppeteer-core (npm i --no-save puppeteer-core) and Chrome (CHROME=..., default /usr/bin/google-chrome)");
+  process.exit(2);
+}
+const repo = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
+const { startDemoWall, clockOffset } = await import(path.join(repo, "dist/demo/wall.js"));
+const CHROME = process.env.CHROME || "/usr/bin/google-chrome";
+const PORT = 8760 + Math.floor(Math.random() * 9);
+const SHOTS = process.argv[2] || null;
+if (SHOTS) fs.mkdirSync(SHOTS, { recursive: true });
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const failures = [];
+const check = (ok, what) => { if (!ok) failures.push(what); console.log(`${ok ? "ok  " : "FAIL"} ${what}`); };
+
+const demo = await startDemoWall({ port: PORT, offsetMs: clockOffset({ DEMO_TIME: "17:30" }), photoSize: { w: 960, h: 540 } });
+const browser = await puppeteer.launch({ executablePath: CHROME, args: ["--no-sandbox", "--no-proxy-server"] });
+const errors = [];
+const tap = async (p, sel, ms = 900) => { await p.click(sel); await wait(ms); };
+
+async function open(width, height) {
+  const p = await browser.newPage();
+  await p.setViewport({ width, height });
+  p.on("pageerror", (e) => errors.push(e.message));
+  await p.goto(`http://127.0.0.1:${PORT}/`, { waitUntil: "load" });
+  await wait(2000);
+  await p.keyboard.press("Shift"); // a key wakes the panel
+  await wait(1200);
+  return p;
+}
+
+const rect = (p, sel) => p.$eval(sel, (e) => { const r = e.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom, w: r.width, h: r.height }; }).catch(() => null);
+// Anything in the panel reaching past the screen's right edge, or a view scrolling sideways.
+const wide = (p) => p.evaluate(() => {
+  const W = innerWidth;
+  const out = [...document.querySelectorAll("#panel *")].filter((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.right > W + 1 && getComputedStyle(e).position !== "fixed"; }).map((e) => e.id || e.className || e.tagName);
+  const v = document.getElementById("pview");
+  if (v.scrollWidth > v.clientWidth + 1) out.push("#pview scrolls sideways");
+  return out.slice(0, 5);
+});
+
+try {
+  const p = await open(1080, 1920);
+  for (const size of ["small", "medium", "large"]) {
+    await tap(p, '#rail button[data-view="settings"]');
+    await tap(p, `[data-set="textSize"][data-value="${size}"]`);
+    // The tab bar.
+    const rail = await rect(p, "#rail");
+    check(rail && rail.b >= 1919 && rail.l <= 1 && rail.r >= 1079, `${size}: the tab bar runs along the bottom, the whole width (${JSON.stringify(rail)})`);
+    const tabs = await p.$$eval("#rail button", (bs) => bs.filter((b) => b.offsetParent).map((b) => { const r = b.getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height)]; }));
+    check(tabs.length >= 7 && tabs.every(([w, h]) => w >= 48 && h >= 48), `${size}: every tab is at least 48 px each way (${JSON.stringify(tabs)})`);
+
+    // The header and its controls, screen by screen.
+    const places = {};
+    for (const [name, view, chip] of [["week", "calendar", "week"], ["month", "calendar", "month"], ["meals", "meals", null]]) {
+      await tap(p, `#rail button[data-view="${view}"]`);
+      if (chip) await tap(p, `[data-cal-view="${chip}"]`);
+      const date = await rect(p, "#pdate");
+      const bar = await rect(p, "#pweek");
+      const add = await rect(p, "#addbtn");
+      check(date && bar && add && bar.t >= date.b - 2 && add.t >= date.b - 2, `${size} ${name}: the bar and + Add sit on the header's second row`);
+      places[name] = { bar: bar && Math.round(bar.l), add: add && Math.round(add.l) };
+      const over = await wide(p);
+      check(over.length === 0, `${size} ${name}: nothing wider than the screen (${over.join(", ")})`);
+      if (SHOTS) await p.screenshot({ path: path.join(SHOTS, `${size}-${name}.png`) });
+    }
+    const ps = Object.values(places);
+    check(ps.every((x) => x.bar === ps[0].bar && x.add === ps[0].add), `${size}: the bar and + Add in the same place on Week, Month and Meals (${JSON.stringify(places)})`);
+
+    // Week: one tall list.
+    await tap(p, '#rail button[data-view="calendar"]');
+    await tap(p, '[data-cal-view="week"]');
+    const rows = await p.$$eval("#pview .week > .day", (ds) => ds.map((d) => {
+      const r = d.getBoundingClientRect();
+      const l = d.querySelector(".evs");
+      return { t: r.top, b: r.bottom, l: r.left, w: r.width, other: d.classList.contains("day-other"), fits: !l || l.scrollHeight <= l.clientHeight + 1, dinner: d.classList.contains("day-other") || Boolean(d.querySelector(".meals-line, .dinner")) };
+    }));
+    check(rows.length === 8 && rows[7].other, `${size} week: seven days then Next week (${rows.length})`);
+    check(rows.every((r, i) => i === 0 || r.t >= rows[i - 1].b - 1), `${size} week: one under another, in order`);
+    check(rows.every((r) => Math.abs(r.l - rows[0].l) < 1 && Math.abs(r.w - rows[0].w) < 1 && r.w > 900), `${size} week: every row the whole width`);
+    check(rows.every((r) => r.fits), `${size} week: every day's list fits its row (${rows.map((r) => (r.fits ? "y" : "n")).join("")})`);
+    check(rows.every((r) => r.dinner), `${size} week: every day shows its dinner (${rows.map((r) => (r.dinner ? "y" : "n")).join("")})`);
+
+    for (const view of ["weather", "house", "photos"]) {
+      await tap(p, `#rail button[data-view="${view}"]`, 1200);
+      const over = await wide(p);
+      check(over.length === 0, `${size} ${view}: nothing wider than the screen (${over.join(", ")})`);
+      if (SHOTS) await p.screenshot({ path: path.join(SHOTS, `${size}-${view}.png`) });
+    }
+  }
+  await tap(p, '#rail button[data-view="settings"]');
+  await tap(p, '[data-set="textSize"][data-value="medium"]');
+  await p.close();
+
+  const l = await open(1920, 1080);
+  const rail = await rect(l, "#rail");
+  check(rail && rail.l <= 1 && rail.t <= 1 && rail.h >= 1079 && rail.w < 300, `landscape: the rail is still on the left (${JSON.stringify(rail)})`);
+  await l.close();
+  check(errors.length === 0, `no script error (${errors.slice(0, 3).join(" | ")})`);
+} finally {
+  await browser.close();
+  await demo.close();
+}
+if (failures.length) { console.log(`\nportrait-wiring: ${failures.length} check(s) failed`); process.exit(1); }
+console.log("\nportrait-wiring: every check holds");
+process.exit(0);
