@@ -24,7 +24,7 @@ body.idle { cursor: none; }
 }
 #message[hidden] { display: none; }
 /* The corner's size unit; the page sets it from the text-size setting. */
-body { --u: 0.85vh; }
+body { --u: 0.85vmin; }
 #info {
   position: fixed; left: 3vw; bottom: calc(4 * var(--u)); z-index: 1;
   color: #f4f5ff; text-shadow: 0 0 calc(1.4 * var(--u)) rgba(0, 0, 0, 0.9), 0 calc(0.2 * var(--u)) calc(0.5 * var(--u)) rgba(0, 0, 0, 0.75);

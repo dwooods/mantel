@@ -320,7 +320,7 @@
   // The corner's size unit follows the text-size setting.
   var UNITS = { small: 0.7, medium: 0.85, large: 1 };
   function applyLook() {
-    document.body.style.setProperty("--u", (UNITS[look.textSize] || UNITS.medium) + "vh");
+    document.body.style.setProperty("--u", (UNITS[look.textSize] || UNITS.medium) + "vmin");
     document.body.classList.toggle("fit-fill", look.fit === "fill");
   }
   function applyQuiet() {
