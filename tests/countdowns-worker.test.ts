@@ -115,7 +115,7 @@ describe("adding and reading", () => {
     expect(Object.keys(w.countdowns[0]).sort()).toEqual(["added", "date", "id", "look", "name", "unit"]);
     expect(w.countdowns[2]).toMatchObject({ date: day(30), look: "trip", unit: "sleeps" });
     const page = await get("/app/countdowns?m=added");
-    expect(page.html).toContain("Countdown added. It is on the wall now.");
+    expect(page.html).toContain("Countdown added. It shows on the wall within 5 minutes.");
     expect(page.html).toContain("8 days");
     expect(page.html).toContain("30 sleeps");
   });
@@ -207,6 +207,22 @@ describe("time and milestones (change page)", () => {
     const cleared = (await room()).countdowns[0];
     expect(cleared.time).toBeUndefined();
     expect(cleared.milestones).toBeUndefined();
+  });
+
+  it("milestone examples match the kind, the rule is said up front, and Delete sits apart from Save", async () => {
+    await boot();
+    await add("Christmas", day(8), "christmas");
+    await add("Lake trip", day(20), "trip");
+    const [xmas, trip] = (await room()).countdowns;
+    const a = (await get(`/app/countdowns/change?id=${xmas.id}`)).html;
+    expect(a).toContain('placeholder="Tree goes up"');
+    expect(a).toContain('placeholder="Wrap presents"');
+    expect(a).toContain("Up to 3 stops on the way, before the day.");
+    expect(a).not.toMatch(/Save<\/button><button[^>]*>Delete/);
+    expect(a).toContain('<div class="row-del">');
+    const b = (await get(`/app/countdowns/change?id=${trip.id}`)).html;
+    expect(b).toContain('placeholder="Pack bags"');
+    expect(b).not.toContain("Tree goes up");
   });
 
   it("refuses a bad time or a milestone with no name, on or after the day, or in the past, keeping what was typed", async () => {

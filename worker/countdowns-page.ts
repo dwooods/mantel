@@ -28,7 +28,7 @@ const MAX_BODY = 4096;
 export const COUNTDOWNS_STYLE =
   `.cd h2{margin:.6rem 0 .1rem}.cd .meta{color:var(--soft);font-size:.95rem;margin:0 0 .4rem;font-weight:700}` +
   `.cd .left{color:var(--accent)}.row2{display:flex;gap:.5rem;margin-top:.6rem}.row2 .btn{flex:1 1 0;min-height:2.9rem}` +
-  `.ms-row{display:flex;gap:.5rem;margin-bottom:.5rem}.ms-row input[type=text]{flex:1 1 60%}.ms-row input[type=date]{flex:1 1 40%}.hint{display:block;color:var(--soft);font-size:.85rem;margin-top:.2rem}input[type=time],` + `input[type=text],input[type=date],select{width:100%;box-sizing:border-box;min-height:3rem;padding:0 .8rem;border:1px solid var(--line);border-radius:.6em;font:inherit;background:var(--card);color:var(--ink)}`;
+  `.ms-row{display:flex;gap:.5rem;margin-bottom:.5rem}.ms-row input[type=text]{flex:1 1 60%}.ms-row input[type=date]{flex:1 1 40%}.ms-hint{margin:0 0 .5rem}.row-del{display:flex;justify-content:flex-end;margin-top:1.2rem}.row-del .btn{min-height:2.4rem;padding:0 1.2rem;font-size:.9rem}.hint{display:block;color:var(--soft);font-size:.85rem;margin-top:.2rem}input[type=time],` + `input[type=text],input[type=date],select{width:100%;box-sizing:border-box;min-height:3rem;padding:0 .8rem;border:1px solid var(--line);border-radius:.6em;font:inherit;background:var(--card);color:var(--ink)}`;
 
 function page(status: number, body: string, heading = "Countdowns", title = "Countdowns"): Response {
   return renderPage(status, { title, heading, section: "countdowns", body, style: COUNTDOWNS_STYLE });
@@ -49,7 +49,7 @@ const MESSAGES: Record<string, string> = {
   too_many: `There are already ${MAX_COUNTDOWNS} countdowns. Delete one first.`,
 };
 const STATUS: Record<string, number> = { person_required: 403, not_configured: 503, store_failed: 503, bad_origin: 403, too_large: 413, not_found: 404, bad_name: 400, bad_date: 400, bad_input: 400, bad_time: 400, bad_milestone: 400, too_many: 409 };
-const DONE: Record<string, string> = { added: "Countdown added. It is on the wall now.", saved: "Saved.", deleted: "Deleted." };
+const DONE: Record<string, string> = { added: "Countdown added. It shows on the wall within 5 minutes.", saved: "Saved. The wall shows it within 5 minutes.", deleted: "Deleted." };
 const errorBox = (code: string): string => `<p class="error">${escape(MESSAGES[code] ?? MESSAGES.store_failed!)}</p>`;
 
 /** "Fri, Dec 25" for a YYYY-MM-DD day (read as that calendar day, whatever the zone). */
@@ -92,17 +92,33 @@ function fields(d: Draft, today: string): string {
   );
 }
 
+/** Example milestones, one per row, matched to the countdown's kind (David 2026-12-17: "Packing day" three times read as filler). */
+const MS_EXAMPLES: Record<string, [string, string, string]> = {
+  christmas: ["Tree goes up", "Last day of school", "Wrap presents"],
+  birthday: ["Send invites", "Order the cake", "Wrap the present"],
+  Holidays: ["Plan the day", "Buy what we need", "Decorate"],
+  Family: ["Make a plan", "Get ready", "Last check"],
+  School: ["Buy supplies", "Pick an outfit", "Early night"],
+  Outings: ["Book it", "Make a packing list", "Pack bags"],
+  Other: ["First step", "Halfway", "Last check"],
+};
+function msExamples(look: string): [string, string, string] {
+  const l = LOOK_TABLE.find((x) => x.key === look);
+  return MS_EXAMPLES[look] ?? MS_EXAMPLES[l ? l.group : "Other"] ?? MS_EXAMPLES.Other!;
+}
+
 /** The change page's extras: an optional time and up to three milestones (David's brief, 2026-12-17). */
 function extraFields(d: Draft, today: string, date: string): string {
   const ms = d.milestones ?? [];
+  const ex = msExamples(d.look);
   const rows = Array.from({ length: MAX_MILESTONES }, (_, i) => {
     const m = ms[i] ?? { name: "", date: "" };
-    return `<div class="ms-row"><input type="text" name="m${i + 1}_name" value="${escape(m.name)}" maxlength="${MAX_MILESTONE_NAME}" autocomplete="off" placeholder="Packing day" aria-label="Milestone ${i + 1} name">` +
+    return `<div class="ms-row"><input type="text" name="m${i + 1}_name" value="${escape(m.name)}" maxlength="${MAX_MILESTONE_NAME}" autocomplete="off" placeholder="${escape(ex[i]!)}" aria-label="Milestone ${i + 1} name">` +
       `<input type="date" name="m${i + 1}_date" value="${escape(m.date)}" min="${today}"${/^\d{4}-\d{2}-\d{2}$/.test(date) ? ` max="${escape(date)}"` : ""} aria-label="Milestone ${i + 1} day"></div>`;
   }).join("");
   return (
     `<label class="field"><span class="field-label">Time (optional)</span><input type="time" name="time" value="${escape(d.time ?? "")}"><span class="hint">Blank counts to the start of the day.</span></label>` +
-    `<fieldset class="field"><legend class="field-label">Milestones (optional)</legend>${rows}</fieldset>`
+    `<fieldset class="field"><legend class="field-label">Milestones (optional)</legend><span class="hint ms-hint">Up to 3 stops on the way, before the day.</span>${rows}</fieldset>`
   );
 }
 
@@ -129,7 +145,9 @@ function changeBody(c: Countdown, today: string, draft?: Draft, error?: string):
     hidden("id", c.id) +
     fields(d, today) +
     extraFields(d, today, c.date) +
-    `<div class="row2"><button type="submit" class="btn main">Save</button><button type="submit" class="btn main danger" formaction="${BASE}/delete" formnovalidate>Delete</button></div></form>` +
+    // Save on its own; Delete smaller, below it (David 2026-12-17: side by side, a slip hits Delete). It still asks first.
+    `<div class="row2"><button type="submit" class="btn main">Save</button></div>` +
+    `<div class="row-del"><button type="submit" class="btn main danger" formaction="${BASE}/delete" formnovalidate>Delete</button></div></form>` +
     `<a class="btn" href="${BASE}">Back</a>`
   );
 }
