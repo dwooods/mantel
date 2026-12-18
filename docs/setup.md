@@ -320,6 +320,23 @@ Steps, on your computer (not the Pi), with a NAS:
 4. Run steps 1 and 2 again whenever you like: the export fetches only photos added to Skylight since, so it works
    as a sync while the family moves off Skylight.
 
+**Running it weekly on the NAS (optional; how ours runs since 2026-12-18).** Instead of re-running steps 1 and 2 from
+your computer, a Synology NAS can run them on a schedule:
+
+- A Portainer stack with a `node:22-alpine` container runs the same `photos export` (pinned version) into the album
+  and then the dating script, from a folder of its own on the NAS (for example `/volume1/skylight-sync`, holding the
+  script, its config and the run log).
+- DSM Task Scheduler runs that once a week as root (ours: Sundays at 09:00, inside the NAS's power-on hours). New
+  photos then reach the wall by the usual hourly copy.
+- The NAS has **its own Skylight sign-in**, made once with a separate sign-in stack. Never copy your computer's
+  sign-in to it: refresh tokens rotate, so two holders of one sign-in break each other. If Skylight signs the NAS
+  out, the weekly run fails; run the sign-in stack again.
+- Each run writes a small status file (`.skylight-export.json`) in the frame's sync folder (`mantel-frame`): when it ran, how many it
+  downloaded, kept and failed. Nothing on the wall reads it yet.
+
+These NAS scripts are not in this repo; the steps above are the whole of what they do. Check a first run by hand in
+Task Scheduler (Run) and its log: a re-run should say "0 downloaded, N already here, 0 failed".
+
 If you already copied photos into the album by hand, don't also export into it, or the wall shows each photo twice.
 
 **No NAS:** export to a folder of its own (leave out `--out` for `~/Pictures/skylight-export`), date it with the

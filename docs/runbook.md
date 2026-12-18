@@ -231,7 +231,16 @@ Work back along the path; each hop has its own check.
    while the cache has photos (usually the mount is down): check `ls /mnt/mantel-frame`; the cache is left alone.
    Exit 1 means one photo failed to convert; the old copy stays. Never `umount` the folder by hand (it kills the
    automount); stop the mount unit instead (photo-job.md).
-3. **Screen:** the page re-reads the list every 10 minutes, so allow that after the job has run.
+3. **Screen:** the page re-reads the list every 10 minutes, so allow that after the job has run for a new photo to
+   appear. A removed or renamed photo no longer waits for that: the first one that fails to load makes the page
+   re-read the list at once (2026-12-18). "Media files are not loading." means 5 more failed after that re-read: check
+   the Pi job and the cache.
+
+### Skylight photos stop arriving (the weekly NAS export)
+The NAS runs `photos export` once a week (docs/setup.md, "Running it weekly on the NAS"). Read
+`.skylight-export.json` in `mantel-frame` for the last run, or the run log in the export's own folder on the NAS. A
+failed sign-in means Skylight signed the NAS out: run the sign-in stack again in Portainer, then run the weekly task
+by hand (Task Scheduler, Run). Never copy the Mac's Skylight sign-in to the NAS.
 
 ### Turn the weather on, or change where it reads for
 This is also how you move the Pi: change the two numbers and the weather *and the clock's time zone* follow them (the

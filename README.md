@@ -152,7 +152,7 @@ nothing.
 
 Jokes and quotes take turns with the history line on the same card (2026-12-14): history, then a joke, then a quote,
 10 minutes each, skipping a kind that has nothing or is switched off (Settings > Display > Slideshow > Jokes, Quotes).
-Jokes are a hand-picked list bundled with the page (`public/jokes/jokes.json`, about 300, each read by hand and
+Jokes are a hand-picked list bundled with the page (`public/jokes/jokes.json`, about 890 since 471 more were added 2026-12-18, each read by hand and
 also passed through the keyword filter by the tests), 4 a day in order, moving on each day (2026-12-14: API Ninjas'
 free dad jokes were not good enough). Quotes come from API Ninjas (random quotes without the death, faith, love,
 relationships and fear categories) through the Worker's `GET /app/smiles?date=YYYY-MM-DD` (`worker/smiles.ts`,
@@ -570,6 +570,11 @@ Durable Objects:
   writes one Google calendar, the one made for Mantel. See "Google Calendar" below.
 
 ### The phone site (`/app/`)
+
+The phone site can have an address of its own on a domain you keep in Cloudflare (2026-12-17): a custom domain on
+the Worker, added as a second hostname on the same Access application, so the token and its audience do not change;
+the bare address and `/app` open the calendar. Point the Pi's `MANTEL_WORKER_URL` at it so the wall's QR codes use it.
+The `workers.dev` address keeps working. Steps in [docs/deploy.md](docs/deploy.md), step 7.
 
 The pages a person opens on a phone are one website (David, 2026-12-04): every page under `/app/` shares one frame
 (`worker/page-shell.ts`) and the wall's font and colours (`worker/page-style.ts`). There is no home page (David,
@@ -1100,24 +1105,36 @@ the family types in counts down; holidays and calendar birthdays never do by the
 
 - **Stored** in the family room (`worker/family-room.ts`, the same `ROOM` Durable Object as polls and trivia) under one
   key, `countdowns`. No new binding or secret. Rules in `worker/countdowns.ts`: a name up to 30 characters, a day from
-  today to two years ahead (the household's time zone), a look (Christmas, Birthday, Trip, Party, Plain: it gives the
-  emoji, and Plain never celebrates) and Days or Sleeps (the same number, the nights until the day). At most 12. A
-  countdown stays through its own day and is gone the day after.
-- **Phone page** (`worker/countdowns-page.ts`, a signed-in person only, no script): `GET /app/countdowns` is one page,
-  each countdown a card edited where it stands (Save, Delete), then an "Add a countdown" card. POSTs `add`, `save`,
-  `delete` (asks first) and `delete/commit`, same-origin, 303 back to the list. On More and in the sidebar's Family
+  today to two years ahead (the household's time zone), a look and Days or Sleeps (the same number, the nights until
+  the day). The look is one of 32 in a dropdown grouped Holidays, Family, School, Outings and Other
+  (`worker/countdown-looks.ts`, 2026-12-17; no free emoji): it gives the icon, the colour of the day and the reveal's
+  effect (snow, fireworks or confetti), and Plain never celebrates. Optional: a time on the day ("HH:MM"; without one
+  the count is to the day's start) and up to 3 milestones (a name up to 24 characters and a day before the countdown's
+  own; 2026-12-18). The room also keeps the day each was added, for the wall's path. At most 12. A countdown stays
+  through its own day and is gone the day after.
+- **Phone page** (`worker/countdowns-page.ts`, a signed-in person only, no script): `GET /app/countdowns` lists each
+  countdown as a row with its days left and **Change**, then an "Add a countdown" card (name, day, look, unit).
+  `GET /app/countdowns/change?id=` is one countdown's page: every field plus the time and milestones, Save, and Delete
+  at the bottom. POSTs `add`, `save`, `delete` (asks first) and `delete/commit`, same-origin, 303 back to the list. On More and in the sidebar's Family
   group. The audit line never carries the name or the date.
 - **`GET /app/room?parts=countdowns`** (a signed-in person or the display's token): `{ status, countdowns: [{ id, name, date, look, unit }] }`, nearest first.
 
 **On the wall:** the Pi reads them every 5 minutes (`src/countdowns.ts`, cleaned field by field) and the page asks
 `GET /api/countdowns` every minute. The nearest shows as one chip beside today's date on Week and Month ("🎂 3 days
-+2"), after the Poll chip when there is one and shortened there ("🎂 3"). The chip never makes today's header wrap:
++2"), after the Poll chip when there is one and shortened there ("🎂 3"). It is filled in the look's colour every day
+(2026-12-17: a white chip read as hidden) and names the countdown when it fits ("🎄 Christmas · 8 days"). The chip never makes today's header wrap:
 it is measured on the real layout and left off when even the short form does not fit (Week at Large text with a poll
 waiting). In the last day it turns amber and ticks hours and minutes ("✈️ 14 h 20 m"; a Sleeps countdown says "1
 sleep!"). On the day it names the occasion ("🎄 Christmas!") in the look's colour and today's tile border takes that
-colour. A tap opens the Countdowns sheet: the nearest as a big clock ticking each second (d hh:mm:ss), the rest
-listed, and a code to the phone page (`GET /api/countdowns/qr`). Over the slideshow they take a turn on the corner card
-with history, jokes and quotes. On the day, the first time the wall is awake between 6 AM and 8 PM, a full-screen
+colour. A tap opens the Countdowns sheet (the "path" design, 2026-12-18), in the nearest one's colour with its big
+icon and name, and closes only by Close. It shows the detail that matters for how far off it is: months (60 days or
+more), days, hours and minutes in the last day, minutes and seconds in the last hour (flip tiles), then the day itself.
+Under it a path of stepping stones runs from the day it was added to its day, the ones behind filled and the next one
+glowing, milestones as bigger stones (a stone a day up to 30 days, else a week a stone); Christmas in December is an
+advent row of 24 doors, one opening each morning. The rest are listed, with a small code to the phone page ("Add /
+Update", `GET /api/countdowns/qr`). Days are calendar days in the wall's zone, the same number as the chip. Over the
+slideshow they take a turn on the corner card with history, jokes and quotes: "Counting down", up to four in days, the
+nearest with a thin progress bar once a day of the wait has passed. On the day, the first time the wall is awake between 6 AM and 8 PM, a full-screen
 reveal shows once per countdown ("It's Christmas!" with snow, confetti for the others; silent; a tap or 10 seconds
 closes it; never for Plain). Settings > Calendar > Countdowns Off stops the reads and shows none of it. The demo wall
 has four made-up countdowns (`DEMO_DATE=2026-12-24` shows Christmas Eve, `2026-12-25` the day and its reveal).
