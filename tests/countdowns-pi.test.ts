@@ -12,7 +12,8 @@ import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { loadConfig } from "../src/config.js";
 import { MediaLibrary } from "../src/media.js";
-import { readCountdown, WallCountdowns } from "../src/countdowns.js";
+import { LOOKS as PI_LOOKS, readCountdown, WallCountdowns } from "../src/countdowns.js";
+import { LOOK_TABLE } from "../worker/countdown-looks.js";
 import { createServer } from "../src/server.js";
 import { applyPatch, DEFAULTS } from "../src/settings.js";
 // @ts-expect-error plain JS module shared with the browser
@@ -104,6 +105,30 @@ describe("the Pi's countdowns client", () => {
   });
 });
 
+describe("one list of looks", () => {
+  it("the Worker, the Pi server and the page know the same looks, with the same icons, and every tone has its CSS", async () => {
+    const keys = LOOK_TABLE.map((l) => l.key);
+    expect(new Set(keys).size).toBe(keys.length);
+    expect([...PI_LOOKS]).toEqual(keys);
+    expect(Object.keys(R.COUNTDOWN_LOOKS)).toEqual(keys);
+    for (const l of LOOK_TABLE) {
+      expect(R.COUNTDOWN_LOOKS[l.key].emoji).toBe(l.emoji);
+      expect(R.COUNTDOWN_LOOKS[l.key].tone).toBe(l.tone);
+      expect(R.COUNTDOWN_LOOKS[l.key].effect).toBe(l.effect);
+      expect(R.COUNTDOWN_LOOKS[l.key].its).toBe(l.its);
+      if (l.tone !== "none") expect(R.COUNTDOWN_TONES).toContain(l.tone);
+    }
+    // Plain is the only quiet one; the five first looks are still there (stored countdowns keep working).
+    expect(LOOK_TABLE.filter((l) => l.effect === "none").map((l) => l.key)).toEqual(["plain"]);
+    for (const k of ["christmas", "birthday", "trip", "party", "plain"]) expect(keys).toContain(k);
+    const css = await (await import("node:fs/promises")).readFile(new URL("../public/panel.css", import.meta.url), "utf8");
+    for (const t of R.COUNTDOWN_TONES) {
+      expect(css).toContain(`.cd-chip.cd-tone-${t} {`);
+      expect(css).toContain(`.cd-day-${t},`);
+    }
+  });
+});
+
 describe("what the page draws", () => {
   it("days left are counted in the wall's zone, so late evening is still today", () => {
     // 11:30 PM on Dec 24 in Los Angeles is already Dec 25 in UTC.
@@ -117,13 +142,17 @@ describe("what the page draws", () => {
     expect(R.countdownChip([cd(1)], NOW, TZ)).toContain("> 8 days<");
     expect(R.countdownChip([cd(1, { unit: "sleeps" })], NOW, TZ)).toContain("8 sleeps");
     expect(R.countdownChip([cd(1)], NOW, TZ, true)).toContain("> 8<");
+    const named = R.countdownChip([cd(1, { name: "Christmas" })], NOW, TZ, false, false, true);
+    expect(named).toContain("> Christmas \u00b7 8 days<");
+    expect(named).toContain("cd-fill cd-tone-green");
+    expect(R.countdownChip([cd(1, { look: "plain" })], NOW, TZ)).toContain("cd-fill cd-tone-none");
     const eve = R.countdownChip([cd(1, { date: "2026-12-18" })], NOW, TZ);
     expect(eve).toContain("cd-eve");
     expect(eve).toContain("14 h 20 m");
     expect(R.countdownChip([cd(1, { date: "2026-12-18", unit: "sleeps" })], NOW, TZ)).toContain("1 sleep!");
     const today = R.countdownChip([cd(1, { date: "2026-12-17", name: "Christmas" })], NOW, TZ);
     expect(today).toContain("Christmas!");
-    expect(today).toContain("cd-today cd-christmas");
+    expect(today).toContain("cd-fill cd-tone-green cd-today");
     const two = R.countdownChip([cd(2, { date: "2027-01-10" }), cd(1)], NOW, TZ);
     expect(two).toContain("8 days");
     expect(two).toContain("+1");
@@ -171,12 +200,15 @@ describe("what the page draws", () => {
     expect(R.revealWords({ ...xmas, look: "trip", name: "Trip to the lake" })).toBe("Today: Trip to the lake!");
     expect(R.renderReveal(xmas)).toContain("reveal-snow");
     expect(R.renderReveal({ ...xmas, look: "party" })).toContain("reveal-confetti");
+    expect(R.renderReveal({ ...xmas, look: "july4" })).toContain("reveal-fireworks");
+    expect(R.revealWords({ ...xmas, look: "july4", name: "4th of July" })).toBe("It's 4th of July!");
   });
 
   it("today's tile dresses up only for a look that celebrates", () => {
-    expect(R.countdownTodayLook([cd(1, { date: "2026-12-17", look: "birthday" })], NOW, TZ)).toBe("birthday");
-    expect(R.countdownTodayLook([cd(1, { date: "2026-12-17", look: "plain" })], NOW, TZ)).toBeNull();
-    expect(R.countdownTodayLook([cd(1)], NOW, TZ)).toBeNull();
+    expect(R.countdownTodayTone([cd(1, { date: "2026-12-17", look: "birthday" })], NOW, TZ)).toBe("pink");
+    expect(R.countdownTodayTone([cd(1, { date: "2026-12-17", look: "july4" })], NOW, TZ)).toBe("red");
+    expect(R.countdownTodayTone([cd(1, { date: "2026-12-17", look: "plain" })], NOW, TZ)).toBeNull();
+    expect(R.countdownTodayTone([cd(1)], NOW, TZ)).toBeNull();
   });
 
   it("Settings > Calendar has a Countdowns Off/On row", () => {

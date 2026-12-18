@@ -13,7 +13,7 @@
  */
 import { qrSvg } from "./qr.js";
 
-export const LOOKS = ["christmas", "birthday", "trip", "party", "plain"] as const;
+export const LOOKS = ["christmas", "newyear", "july4", "halloween", "thanksgiving", "easter", "valentines", "stpatricks", "hanukkah", "lunarnewyear", "diwali", "birthday", "graduation", "baby", "wedding", "anniversary", "retirement", "pet", "moving", "visitors", "schoolstart", "summer", "trip", "vacation", "camping", "ski", "themepark", "show", "gameday", "party", "celebration", "plain"] as const;
 export type Look = (typeof LOOKS)[number];
 export type Unit = "days" | "sleeps";
 

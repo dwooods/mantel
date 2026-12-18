@@ -16,7 +16,7 @@
  *   does not add twice.
  * - The name is family text: cleaned in the room, escaped here.
  */
-import { LOOK_EMOJI, LOOK_NAME, LOOKS, MAX_AHEAD_DAYS, MAX_COUNTDOWN_NAME, MAX_COUNTDOWNS, daysBetween, leftText, type Countdown, type Unit } from "./countdowns";
+import { LOOK_EMOJI, LOOK_GROUPS, LOOK_TABLE, LOOKS, MAX_AHEAD_DAYS, MAX_COUNTDOWN_NAME, MAX_COUNTDOWNS, daysBetween, leftText, type Countdown, type Unit } from "./countdowns";
 import type { Env } from "./env";
 import { readBody, sameOrigin } from "./events";
 import { roomFor, todayIn } from "./family-room";
@@ -28,7 +28,7 @@ const MAX_BODY = 2048;
 export const COUNTDOWNS_STYLE =
   `.cd h2{margin:.6rem 0 .1rem}.cd .meta{color:var(--soft);font-size:.95rem;margin:0 0 .4rem;font-weight:700}` +
   `.cd .left{color:var(--accent)}.row2{display:flex;gap:.5rem;margin-top:.6rem}.row2 .btn{flex:1 1 0;min-height:2.9rem}` +
-  `input[type=text],input[type=date]{width:100%;box-sizing:border-box;min-height:3rem;padding:0 .8rem;border:1px solid var(--line);border-radius:.6em;font:inherit;background:var(--card);color:var(--ink)}`;
+  `input[type=text],input[type=date],select{width:100%;box-sizing:border-box;min-height:3rem;padding:0 .8rem;border:1px solid var(--line);border-radius:.6em;font:inherit;background:var(--card);color:var(--ink)}`;
 
 function page(status: number, body: string, heading = "Countdowns", title = "Countdowns"): Response {
   return renderPage(status, { title, heading, section: "countdowns", body, style: COUNTDOWNS_STYLE });
@@ -43,7 +43,7 @@ const MESSAGES: Record<string, string> = {
   not_found: "That countdown is gone. Someone may have deleted it.",
   bad_name: `Type a name, up to ${MAX_COUNTDOWN_NAME} letters.`,
   bad_date: "Pick a date from today to two years ahead.",
-  bad_input: "Pick a look and Days or Sleeps.",
+  bad_input: "Pick an icon and Days or Sleeps.",
   too_many: `There are already ${MAX_COUNTDOWNS} countdowns. Delete one first.`,
 };
 const STATUS: Record<string, number> = { person_required: 403, not_configured: 503, store_failed: 503, bad_origin: 403, too_large: 413, not_found: 404, bad_name: 400, bad_date: 400, bad_input: 400, too_many: 409 };
@@ -72,16 +72,16 @@ interface Draft {
 
 const hidden = (name: string, value: string): string => `<input type="hidden" name="${name}" value="${escape(value)}">`;
 
-/** The fields every card has, in the add form's order: what, when, look, count (ux-standards section 6). */
+/** The fields every card has, in the add form's order: what, when, icon, count (ux-standards section 6). */
 function fields(d: Draft, today: string): string {
   const look = (LOOKS as readonly string[]).includes(d.look) ? d.look : "plain";
   const unit = d.unit === "sleeps" ? "sleeps" : "days";
   return (
     `<label class="field"><span class="field-label">Name</span><input type="text" name="name" value="${escape(d.name)}" maxlength="${MAX_COUNTDOWN_NAME}" autocomplete="off" required></label>` +
     `<label class="field"><span class="field-label">Date</span><input type="date" name="date" value="${escape(d.date)}" min="${today}" max="${lastDay(today)}" required></label>` +
-    `<fieldset class="field"><legend class="field-label">Look</legend><div class="chips">` +
-    LOOKS.map((k) => `<label class="chip"><input type="radio" name="look" value="${k}"${k === look ? " checked" : ""} required>${LOOK_EMOJI[k]} ${LOOK_NAME[k]}</label>`).join("") +
-    `</div></fieldset>` +
+    `<label class="field"><span class="field-label">Icon</span><select name="look" required>` +
+    LOOK_GROUPS.map((g) => `<optgroup label="${g}">` + LOOK_TABLE.filter((l) => l.group === g).map((l) => `<option value="${l.key}"${l.key === look ? " selected" : ""}>${l.emoji} ${escape(l.name)}</option>`).join("") + `</optgroup>`).join("") +
+    `</select></label>` +
     `<fieldset class="field"><legend class="field-label">Count</legend><div class="seg">` +
     (["days", "sleeps"] as const).map((u) => `<label class="seg-btn"><input type="radio" name="unit" value="${u}"${u === unit ? " checked" : ""} required>${u === "days" ? "Days" : "Sleeps"}</label>`).join("") +
     `</div></fieldset>`
@@ -94,14 +94,24 @@ export function metaLine(c: { date: string; unit: Unit }, today: string): string
   return `${escape(dayText(c.date))}${left ? ` · <span class="left">${escape(left)}</span>` : ""}`;
 }
 
-function card(c: Countdown, today: string, draft?: Draft, error?: string): string {
+/** A saved countdown on the list: what it is and how long is left, and Change (David, 2026-12-17: an open form with Save read as unsaved). */
+function row(c: Countdown, today: string): string {
+  return (
+    `<div class="card cd"><h2>${LOOK_EMOJI[c.look]} ${escape(c.name)}</h2><p class="meta">${metaLine(c, today)}</p>` +
+    `<div class="row2"><a class="btn main" href="${BASE}/change?id=${encodeURIComponent(c.id)}">Change</a></div></div>`
+  );
+}
+
+/** One countdown's change page: its fields, Save and Delete, then Back. */
+function changeBody(c: Countdown, today: string, draft?: Draft, error?: string): string {
   const d: Draft = draft ?? { name: c.name, date: c.date, look: c.look, unit: c.unit };
   return (
     `<form method="post" action="${BASE}/save" class="card cd"><h2>${LOOK_EMOJI[c.look]} ${escape(c.name)}</h2><p class="meta">${metaLine(c, today)}</p>` +
     (error ? errorBox(error) : "") +
     hidden("id", c.id) +
     fields(d, today) +
-    `<div class="row2"><button type="submit" class="btn main">Save</button><button type="submit" class="btn main danger" formaction="${BASE}/delete" formnovalidate>Delete</button></div></form>`
+    `<div class="row2"><button type="submit" class="btn main">Save</button><button type="submit" class="btn main danger" formaction="${BASE}/delete" formnovalidate>Delete</button></div></form>` +
+    `<a class="btn" href="${BASE}">Back</a>`
   );
 }
 
@@ -112,11 +122,11 @@ function addCard(today: string, draft?: Draft, error?: string): string {
 
 type Room = NonNullable<ReturnType<typeof roomFor>>;
 
-/** The page: a done or error line, the countdowns, then the add card. `edit` re-shows one card with what was typed. */
-function listBody(list: Countdown[], today: string, opts: { m?: string; edit?: { id: string; draft: Draft; error: string }; add?: { draft: Draft; error: string } } = {}): string {
+/** The page: a done or error line, the countdowns as rows, then the add card. */
+function listBody(list: Countdown[], today: string, opts: { m?: string; add?: { draft: Draft; error: string } } = {}): string {
   const m = opts.m ?? "";
   const top = DONE[m] ? `<p class="done" role="status">${escape(DONE[m]!)}</p>` : MESSAGES[m] ? errorBox(m) : "";
-  const cards = list.map((c) => (opts.edit && opts.edit.id === c.id ? card(c, today, opts.edit.draft, opts.edit.error) : card(c, today))).join("");
+  const cards = list.map((c) => row(c, today)).join("");
   const add = list.length < MAX_COUNTDOWNS ? addCard(today, opts.add?.draft, opts.add?.error) : `<p class="note">${escape(MESSAGES.too_many!)}</p>`;
   return (
     top +
@@ -143,9 +153,13 @@ export async function handleCountdowns(request: Request, env: Env, pathname: str
   const code = user === null ? "person_required" : room ? null : "not_configured";
   const today = todayIn(env);
   if (request.method === "GET") {
-    if (pathname !== BASE) return new Response("Not found", { status: 404, headers: { "Cache-Control": "no-store" } });
+    if (pathname !== BASE && pathname !== `${BASE}/change`) return new Response("Not found", { status: 404, headers: { "Cache-Control": "no-store" } });
     if (code) return page(STATUS[code] ?? 503, errorBox(code));
     try {
+      if (pathname === `${BASE}/change`) {
+        const c = (await room!.countdowns(today)).find((x) => x.id === url.searchParams.get("id"));
+        return c ? page(200, changeBody(c, today), "Change countdown", "Change countdown") : seeList("not_found");
+      }
       return page(200, listBody(await room!.countdowns(today), today, { m: url.searchParams.get("m") ?? "" }));
     } catch {
       return page(503, errorBox("store_failed"));
@@ -175,7 +189,9 @@ export async function handleCountdowns(request: Request, env: Env, pathname: str
         audit("save", outcome, user);
         if (outcome === "ok") return seeList("saved");
         if (outcome === "not_found") return seeList(outcome);
-        return page(STATUS[outcome] ?? 400, listBody(await r.countdowns(today), today, { edit: { id, draft, error: outcome } }));
+        const c = (await r.countdowns(today)).find((x) => x.id === id);
+        if (!c) return seeList("not_found");
+        return page(STATUS[outcome] ?? 400, changeBody(c, today, draft, outcome), "Change countdown", "Change countdown");
       }
       case `${BASE}/delete`: {
         const c = (await r.countdowns(today)).find((x) => x.id === id);
