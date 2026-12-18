@@ -64,6 +64,24 @@ try {
   for (const size of ["small", "medium", "large"]) {
     await tap(p, '#rail button[data-view="settings"]');
     await tap(p, `[data-set="textSize"][data-value="${size}"]`);
+    // Settings: every tab's controls can be tapped where they are drawn (on the wall, Sections covered Shuffle).
+    for (const tab of ["display", "calendar", "meals", "general"]) {
+      await tap(p, `[data-settings-tab="${tab}"]`, 600);
+      const hidden = await p.evaluate(() => [...document.querySelectorAll("#pview button, #pview [data-set]")].filter((b) => {
+        const r = b.getBoundingClientRect();
+        if (r.width === 0 || r.bottom < 0 || r.top > innerHeight - 1) return false;
+        const x = Math.min(r.left + r.width / 2, innerWidth - 1), y = r.top + r.height / 2;
+        if (y > document.getElementById("pview").getBoundingClientRect().bottom - 1) return false; // below the fold: scrolled to
+        if (b.disabled || getComputedStyle(b).pointerEvents === "none") return false; // off on purpose (Sleep's times when Sleep is off)
+        const hit = document.elementFromPoint(x, y);
+        return !(hit && (hit === b || b.contains(hit)));
+      }).map((b) => (b.dataset.set || "") + ":" + (b.textContent || "").trim().slice(0, 20)).slice(0, 6));
+      check(hidden.length === 0, `${size}: Settings ${tab}: every control can be tapped where it is drawn (${JSON.stringify(hidden)})`);
+      const w = await wide(p);
+      check(w.length === 0, `${size}: Settings ${tab}: nothing wider than the screen (${JSON.stringify(w)})`);
+      if (SHOTS && tab === "display") await p.screenshot({ path: path.join(SHOTS, `settings-${size}.png`) });
+    }
+    await tap(p, '[data-settings-tab="display"]', 600);
     // The tab bar.
     const rail = await rect(p, "#rail");
     check(rail && rail.b >= 1919 && rail.l <= 1 && rail.r >= 1079, `${size}: the tab bar runs along the bottom, the whole width (${JSON.stringify(rail)})`);
@@ -105,6 +123,17 @@ try {
       await tap(p, `#rail button[data-view="${view}"]`, 1200);
       const over = await wide(p);
       check(over.length === 0, `${size} ${view}: nothing wider than the screen (${over.join(", ")})`);
+      if (view === "weather") {
+        // Not stretched (David, 2026-12-18): the hours' chart keeps a landscape-like height, the week's seven days are
+        // one under another, each the whole width, and everything ends above the tab bar.
+        const chart = await rect(p, ".wx-chart");
+        check(chart && chart.h <= 400, `${size} weather: the hours' chart is not stretched (${chart && Math.round(chart.h)} px tall)`);
+        const days = await p.$$eval(".wx-day", (ds) => ds.map((d) => { const r = d.getBoundingClientRect(); return { t: r.top, b: r.bottom, w: r.width, h: r.height }; }));
+        const railTop = (await rect(p, "#rail")).t;
+        check(days.length === 7 && days.every((d, i) => d.w > 900 && d.h >= 48 && (i === 0 || d.t >= days[i - 1].b - 1)), `${size} weather: the week is seven full-width rows, one under another (${days.map((d) => Math.round(d.h)).join(",")})`);
+        const tiles = await rect(p, ".wx-tiles");
+        check(tiles && tiles.b <= railTop + 1, `${size} weather: the details end above the tab bar`);
+      }
       if (SHOTS) await p.screenshot({ path: path.join(SHOTS, `${size}-${view}.png`) });
     }
   }
