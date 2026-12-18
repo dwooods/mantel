@@ -290,6 +290,16 @@ describe("what the page draws", () => {
     }
   });
 
+  it("the corner card counts in days like the chip, and shows the bar only once a day of the wait has passed", () => {
+    const fresh = R.renderCountdownCorner([cd(1, { name: "Vacation", look: "party", date: "2026-12-22", added: "2026-12-17" })], NOW, TZ);
+    expect(fresh).toContain("5 days");
+    expect(fresh).not.toMatch(/\d d \d\d:\d\d/);
+    expect(fresh).not.toContain("cd-c-bar");
+    const older = R.renderCountdownCorner([cd(1, { look: "party", date: "2026-12-22", added: "2026-12-12" })], NOW, TZ);
+    expect(older).toContain('class="cd-c-bar"');
+    expect(older).toContain("width:50%");
+  });
+
   it("the corner card takes a turn with history, jokes and quotes, and lists four then +N more", () => {
     const list = [1, 2, 3, 4, 5].map((n) => cd(n, { date: `2027-01-0${n}` }));
     const html = R.renderCountdownCorner(list, NOW, TZ);

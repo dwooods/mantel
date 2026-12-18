@@ -5806,9 +5806,12 @@ export function renderCountdownCorner(list, now, timeZone) {
   const all = countdownsAhead(list, now, timeZone);
   if (all.length === 0) return "";
   const line = (c, i) => {
-    const left = c.days === 0 ? countdownLeft(c, now, timeZone) : i === 0 && c.days <= 99 ? clockText(countdownMsLeft(c, now, timeZone), { seconds: false }) : countdownLeft(c, now, timeZone);
+    // Days, like the chip (David 2026-12-17: "no need to time, this is basically measured in days"); the last day still
+    // says "14 h 20 m" or "1 sleep!" through countdownLeft.
+    const left = countdownLeft(c, now, timeZone);
     const path = i === 0 ? countdownPath(c, now, timeZone) : null;
-    const bar = path ? `<span class="cd-c-bar" aria-hidden="true"><i style="width:${Math.round((100 * path.done) / path.total)}%"></i></span>` : "";
+    // No bar until at least a day of the wait has passed: an empty bar read as broken (wall photo, 2026-12-17).
+    const bar = path && path.done > 0 ? `<span class="cd-c-bar" aria-hidden="true"><i style="width:${Math.round((100 * path.done) / path.total)}%"></i></span>` : "";
     return `<li><span aria-hidden="true">${COUNTDOWN_EMOJI[c.look]}</span> ${esc(c.name)} <span class="cd-c-left">\u00b7 ${esc(left)}</span>${bar}</li>`;
   };
   const more = all.length > 4 ? `<li class="cd-c-more">+${all.length - 4} more</li>` : "";

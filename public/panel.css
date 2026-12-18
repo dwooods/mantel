@@ -1190,8 +1190,8 @@ body.clean-show #clock, body.clean-show #date, body.clean-show #weather, body.cl
 .countdowns-sheet .cd-door.cd-now { background: #ffd43b; color: #1f2430; border-color: #fff; animation: cd-glow 1.8s ease-in-out infinite; }
 @keyframes cd-glow { 0%, 100% { box-shadow: 0 0 0 0.15em rgba(255, 212, 59, 0.35); } 50% { box-shadow: 0 0 0 0.35em rgba(255, 212, 59, 0.6); } }
 .countdowns-sheet .cd-stop { font-size: 1.15em; font-weight: 600; margin-top: 0.5em !important; opacity: 0.95; }
-.cd-corner .cd-c-bar { display: block; height: 0.3em; margin: 0.2em 0 0.1em 1.4em; border-radius: 999px; background: rgba(127, 127, 127, 0.25); overflow: hidden; }
-.cd-corner .cd-c-bar i { display: block; height: 100%; background: var(--accent); border-radius: inherit; }
+.cd-corner .cd-c-bar { display: block; height: 0.3em; margin: 0.2em 0 0.1em 1.4em; border-radius: 999px; background: rgba(255, 255, 255, 0.28); overflow: hidden; }
+.cd-corner .cd-c-bar i { display: block; height: 100%; background: #ffd43b; border-radius: inherit; }
 @media (prefers-reduced-motion: reduce) { .countdowns-sheet .cd-stone.cd-now, .countdowns-sheet .cd-door.cd-now, .countdowns-sheet .cd-tiles-final .cd-tile { animation: none; } }
 @keyframes cd-bob { 0%, 100% { transform: translateY(0) rotate(-3deg); } 50% { transform: translateY(-0.08em) rotate(3deg); } }
 @media (prefers-reduced-motion: reduce) { .countdowns-sheet .cd-hero-emoji, .countdowns-sheet .cd-n.flip, .countdowns-sheet .cd-today-big { animation: none; } }
