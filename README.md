@@ -189,7 +189,7 @@ The phone's Manage page has a Photos tab that shows the cloud copy (photos store
 
 Needs ImageMagick with a HEIC decoder. Running on a real Pi 5 since 2026-11-14.
 
-Moving off Skylight (2026-12-18): Skylight keeps only display copies (about 1200x1600). Export them once with `skylight-mcp photos export`, date them with `scripts/skylight-photo-dates.mjs`, and add them to the NAS album or a USB stick. Mantel never reads Skylight's photos live. Steps and limits in [docs/setup.md](docs/setup.md#moving-your-photos-from-skylight-optional-once).
+Bringing photos from Skylight (2026-12-18): Skylight keeps only display copies (about 1200x1600). Export them with `skylight-mcp photos export` (1.34.0) straight into the NAS album, date them with `scripts/skylight-photo-dates.mjs`, and re-run to pick up new ones. Mantel never reads Skylight's photos live. Steps and limits in [docs/setup.md](docs/setup.md#bring-your-existing-skylight-photos-optional).
 
 ### Photos from a phone (optional, home network only)
 
