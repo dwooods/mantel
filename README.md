@@ -942,6 +942,11 @@ Access project ID, then **Connect Nest** (Google's own consent page, back to `/a
 Access ID and secret (saved only after Tuya gives a token for them); and the day Tuya's free plan ends. Steps in
 `docs/runbook.md`, "Home control: set up".
 
+- **Tuya's free plan is a trial you extend by hand.** IoT Core's free tier ends on its date unless you apply to
+  extend it (Tuya site: Cloud, Cloud Services, IoT Core, My Subscriptions, Extend Trial Period; 6 months at a time),
+  and Tuya reviews each request before it applies. Apply weeks before the end date, not at the end; steps in the
+  runbook, "Extending Tuya's free plan".
+
 - **Keys:** typed on the setup page into password fields, POST bodies only, and kept only in the `HomeSession`
   Durable Object. Never in the repo, a Wrangler var or a log line; no route returns one. The screens see opaque
   keys and names, never a Google device name or a Tuya device id.

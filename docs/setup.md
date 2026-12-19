@@ -66,7 +66,7 @@ Make the required ones before step 4. The optional ones only matter for the feat
 | Google Voice + Gmail | Texts to the wall | Only for texts (US only) | [voice.google.com](https://voice.google.com/) |
 | Google Cloud project | Address search (Places API), Nest thermostats, and the optional Google Calendar write path | Only for those | [console.cloud.google.com](https://console.cloud.google.com/) |
 | Google Device Access | Nest thermostats. One-time registration fee | Only for Nest | [Register](https://developers.google.com/nest/device-access/registration) |
-| Tuya Developer (Tuya IoT Platform) | Smart Life lights and plugs. Free trial plan, renewable | Only for Smart Life | [Tuya Developer Platform](https://developer.tuya.com/en/) |
+| Tuya Developer (Tuya IoT Platform) | Smart Life lights and plugs. Free IoT Core trial that you extend by hand every 6 months; Tuya reviews each extension, so apply weeks early ([how](runbook.md#home-control-set-up-thermostats-and-lights), step 5) | Only for Smart Life | [Tuya Developer Platform](https://developer.tuya.com/en/) |
 | Ring | Doorbell popup on the wall | Only for a Ring doorbell | [ring.com](https://ring.com/) |
 | Cloudflare R2 | Off-site copy of photos added on the wall | Optional | [R2 get started](https://developers.cloudflare.com/r2/get-started/) |
 
@@ -365,7 +365,7 @@ Settings, Display, Sections.
 | Off-site photo copy | Cloudflare R2 bucket | [photo-job.md, Cloud backup](photo-job.md#cloud-backup-off-site-2026-12-06) |
 | Texts to the wall | A domain on Cloudflare, Google Voice, Gmail, [Email Routing](https://developers.cloudflare.com/email-routing/get-started/) | [texts.md](texts.md) |
 | Nest thermostats | Google Cloud project with the [Smart Device Management API](https://console.cloud.google.com/apis/library/smartdevicemanagement.googleapis.com), an [OAuth client](https://console.cloud.google.com/apis/credentials), [Device Access](https://developers.google.com/nest/device-access/get-started) project | [Home control: set up](runbook.md#home-control-set-up-thermostats-and-lights) |
-| Smart Life (Tuya) lights and plugs | A Tuya cloud project with your [Smart Life account linked](https://developer.tuya.com/en/docs/iot/link-devices?id=Ka471nu1sfmkl) | [Home control: set up](runbook.md#home-control-set-up-thermostats-and-lights). Americas data centre only today (see below) |
+| Smart Life (Tuya) lights and plugs | A Tuya cloud project with your [Smart Life account linked](https://developer.tuya.com/en/docs/iot/link-devices?id=Ka471nu1sfmkl) | [Home control: set up](runbook.md#home-control-set-up-thermostats-and-lights). Americas data centre only today (see below). The free plan is a trial: extend it well before it ends (step 5 there) |
 | Address search when adding an event | A Google Places API key | [Address search (Places)](#address-search-places) below. The only part of Mantel that can cost money |
 | Apps: Plex, YouTube, Spotify, Pandora | `/etc/mantel/apps.json` on the Pi, the window rule (7.4), and `wlrctl` for music behind the wall | [README, Apps](../README.md#apps-youtube-plex-and-music-optional) |
 | Links in meals (recipes and cooking videos) | `/etc/mantel/link-sites.json` on the Pi and the window rule (7.4) | [README, Links in meals](../README.md#links-in-meals-optional) |
