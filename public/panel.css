@@ -1339,3 +1339,9 @@ body.clean-show #clock, body.clean-show #date, body.clean-show #weather, body.cl
 #panel .playing-sheet .playing-row { display: flex; align-items: center; justify-content: space-between; gap: 1em; margin: 0.6em 0; }
 /* A music app with a running timer: the countdown and the volume take the row; "Showing ..." has no room left. */
 #panel #viewerbar:has(.viewer-vol):has(.viewer-timer:not([hidden])) .viewer-bar-text { display: none; }
+/* Volume and the Playing sheet at the wall (David's photos, 2026-12-20): the pale fill alone read as faint on white,
+   so the − / + get an accent ring, the sheet's plain buttons a soft one, and "Volume" reads as a row label. */
+#panel .vol-stepper button { background: var(--card); border: 0.12em solid var(--accent); font-weight: 700; }
+#panel .vol-stepper button:disabled { border-color: var(--line); }
+#panel .playing-sheet .btn:not(.btn-primary) { border: 0.12em solid #b9c9dc; }
+#panel .playing-sheet .playing-row > .field-label { font-size: 1em; font-weight: 600; color: var(--ink); }
