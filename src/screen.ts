@@ -33,6 +33,7 @@ import path from "node:path";
 import type { Viewer } from "./viewer.js";
 import type { OsKeyboard } from "./os-keyboard.js";
 import { isOrientation, type OrientationService } from "./orientation.js";
+import { isVolumeLevel, type VolumeService } from "./volume.js";
 
 export type Power = "on" | "off" | "unknown";
 export type Target = "on" | "off";
@@ -392,6 +393,8 @@ export interface ScreenServerOptions {
   keyboard?: OsKeyboard;
   /** Portrait or landscape (src/orientation.ts). Absent: the /orientation routes answer 404. */
   orientation?: OrientationService;
+  /** The wall's volume (src/volume.ts). Absent: the /volume routes answer 404. */
+  volume?: VolumeService;
 }
 
 export function createScreenServer(service: ScreenService, opts: ScreenServerOptions): http.Server {
@@ -473,6 +476,41 @@ export function createScreenServer(service: ScreenService, opts: ScreenServerOpt
         .duck(on === "1")
         .then((ok) => send(200, { quiet: ok && on === "1" }))
         .catch(() => send(500));
+      return;
+    }
+    // Pause and Play from the Playing sheet (David, 2026-12-20): a music app only. GET reads whether it is playing now.
+    if (url.pathname === "/viewer/play") {
+      req.resume();
+      if (!viewer) return send(404);
+      if (req.method === "GET") {
+        void viewer.soundNow().then((p) => send(200, { playing: p })).catch(() => send(500));
+        return;
+      }
+      if (req.method !== "POST") return send(405);
+      if (origin !== opts.origin) return send(403);
+      const to = url.searchParams.get("to");
+      if (to !== "play" && to !== "pause") return send(400);
+      void viewer
+        .play(to === "play")
+        .then((p) => (p === null ? send(409, { playing: null }) : send(200, { playing: p })))
+        .catch(() => send(500));
+      return;
+    }
+    // The wall's volume (David, 2026-12-20): the page asks on load and on every − or +; GET reads what is set.
+    if (url.pathname === "/volume") {
+      req.resume();
+      const vol = opts.volume;
+      if (!vol) return send(404);
+      if (req.method === "GET") return send(200, vol.status());
+      if (req.method !== "POST") return send(405);
+      if (origin !== opts.origin) return send(403);
+      const raw = url.searchParams.get("level");
+      const level = raw !== null && /^\d{1,3}$/.test(raw) ? Number(raw) : NaN;
+      if (!isVolumeLevel(level)) return send(400);
+      vol
+        .request(level)
+        .then((r) => send(r.ok ? 200 : 409, r.status))
+        .catch(() => send(500, vol.status()));
       return;
     }
     // Portrait or landscape (David, 2026-12-18): the page asks on load and when Settings > Display changes.

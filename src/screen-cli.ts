@@ -13,6 +13,8 @@
  *   MANTEL_VIEWER_IDLE_MINUTES      default 30: the link viewer closes after this long with no touch
  *   MANTEL_RING_PROFILE     default ~/.config/mantel-ring-browser: the ring.com window's profile, so a Chromium update can
  *                           restart that window too (src/browser-update.ts). The ring-alerts service reads the same variable.
+ *   MANTEL_VOLUME_SCOPE     where the wall's volume control acts (src/volume.ts): "wall" (default) sets the wall's sound
+ *                           output, so everything it plays follows; "music" sets only the music app's own sound.
  *   MANTEL_VIEWER_ADBLOCK   an unpacked ad blocker folder for the viewer only (deploy/pi/viewer-adblock.sh installs a
  *                           pinned, checksummed release). Unset or missing: the viewer runs without one.
  */
@@ -26,7 +28,8 @@ import { appsFile, loadApps } from "./apps.js";
 import { loadLinkSites } from "./link-sites.js";
 import { createScreenServer, rpiConnectShare, ScreenService, watchInputs, wlopmSwitch } from "./screen.js";
 import fs from "node:fs";
-import { desktopMusic } from "./viewer-window.js";
+import { desktopMusic, FULL } from "./viewer-window.js";
+import { isVolumeScope, REASSERT_VOLUME_MS, sinkTarget, VolumeService, type VolumeTarget } from "./volume.js";
 import { Viewer } from "./viewer.js";
 import { writeGuard } from "./viewer-guard.js";
 import { squeekboard } from "./os-keyboard.js";
@@ -61,7 +64,23 @@ async function main() {
   const extensions = () => (adblock && fs.existsSync(path.join(adblock, "manifest.json")) ? [guardDir, adblock] : [guardDir]);
   if (adblock && extensions().length === 1) log("viewer: the ad blocker folder has no manifest.json; the viewer runs without it");
   // Music behind the wall (David, 2026-12-07): an Apps web app still playing drops behind the wall instead of closing.
-  const viewer = new Viewer({ sites: () => sites, youtube: () => apps.youtube, web: () => apps.web, profileDir: path.join(os.homedir(), ".config", "mantel-viewer"), extensions, playerPage, idleMs, music: desktopMusic(log), log });
+  // The wall's volume (David, 2026-12-20). Scope "music": the level is the music app's own, and the door chime's dip
+  // comes back up to it rather than to full.
+  const scopeRaw = process.env.MANTEL_VOLUME_SCOPE || "wall";
+  if (!isVolumeScope(scopeRaw)) throw new Error('MANTEL_VOLUME_SCOPE must be "wall" or "music"');
+  let volume: VolumeService | null = null;
+  const music = desktopMusic(log, undefined, undefined, () => {
+    const want = scopeRaw === "music" && volume ? volume.status().want : null;
+    return want === null ? FULL : want / 100;
+  });
+  const viewer = new Viewer({ sites: () => sites, youtube: () => apps.youtube, web: () => apps.web, profileDir: path.join(os.homedir(), ".config", "mantel-viewer"), extensions, playerPage, idleMs, music, log });
+  const musicTarget: VolumeTarget = {
+    read: async () => { const pid = viewer.musicPid(); return pid === null ? null : music.streamLevel(pid); },
+    set: async (v) => { const pid = viewer.musicPid(); return pid !== null && music.setStreamLevel(pid, v); },
+    held: () => music.ducked(),
+  };
+  volume = new VolumeService({ scope: scopeRaw, target: scopeRaw === "music" ? musicTarget : sinkTarget(), log });
+  setInterval(() => void volume?.check().catch(() => undefined), REASSERT_VOLUME_MS);
   setInterval(() => void viewer.tick().catch(() => undefined), 15_000);
   const watch = watchInputs({ dir: inputs, onInput: () => { viewer.touched(); void service.touched(); }, log });
   await watch.scan();
@@ -99,7 +118,7 @@ async function main() {
   const labwcRc = path.join(process.env.XDG_CONFIG_HOME || path.join(os.homedir(), ".config"), "labwc", "rc.xml");
   const orientation = new OrientationService({ control: wlrRandr(), touch: labwcTouch(labwcRc), log });
   setInterval(() => void orientation.check().catch(() => undefined), REASSERT_MS);
-  createScreenServer(service, { origin, port, viewer, keyboard: squeekboard(), orientation }).listen(port, "127.0.0.1", () => {
+  createScreenServer(service, { origin, port, viewer, keyboard: squeekboard(), orientation, volume }).listen(port, "127.0.0.1", () => {
     console.log(`screen: listening on 127.0.0.1:${port}; the screen reads ${service.status().power}`);
   });
 }

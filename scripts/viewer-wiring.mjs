@@ -197,6 +197,11 @@ check("behind the wall: no Close bar over the wall", d3.querySelector("#viewerba
 check("...and the rail's Apps reads Playing, in the accent", railApps().textContent.trim() === "Playing" && railApps().classList.contains("apps-playing"), railApps().outerHTML.slice(0, 80));
 railApps().dispatchEvent(new dom3.window.MouseEvent("click", { bubbles: true }));
 await tick(200);
+// The rail's Playing opens the Playing sheet (David, 2026-12-20); its All apps goes on to Apps.
+const allApps = d3.querySelector('#sheet [data-playing="apps"]');
+check("...the rail's Playing opens the Playing sheet, with All apps", !!allApps && !d3.querySelector("#sheet").hidden, d3.querySelector("#sheet").innerHTML.slice(0, 200));
+allApps.dispatchEvent(new dom3.window.MouseEvent("click", { bubbles: true }));
+await tick(200);
 const tile = d3.querySelector("#pview [data-app-show]");
 check("...Apps marks the playing app's tile, which brings it back instead of opening it again", !!tile && tile.dataset.appShow === "0" && tile.textContent.includes("Playing") && !d3.querySelector("#pview [data-app]"), d3.querySelector("#pview") && d3.querySelector("#pview").innerHTML.slice(0, 200));
 const openedBefore = opened.length;

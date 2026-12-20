@@ -17,6 +17,8 @@ import type { Env } from "./env";
 import { readBody, sameOrigin } from "./events";
 import { homeFor, type HomeCode, type LightView, type ThermostatView } from "./home";
 import { escape, renderPage } from "./page-shell";
+import { sessionFor } from "./session";
+import { volumeCard, type WallVolume } from "./wall-volume";
 
 const BASE = "/app/house";
 const KEY = /^[0-9a-f]{16}$/;
@@ -42,6 +44,7 @@ const MESSAGES: Record<string, string> = {
   no_fan: "That thermostat has no fan control.",
   not_allowed: "Sign in on your own phone to change the house.",
   bad_request: "That didn't work. Try again.",
+  volume_failed: "Couldn't send that to the wall just now. Try again in a minute.",
 };
 
 const SECTION_WORDS = {
@@ -166,20 +169,43 @@ const back = (code: string | null): Response =>
 
 export async function handleHousePage(request: Request, env: Env, pathname: string, user: string | null): Promise<Response> {
   const route = pathname.slice(BASE.length);
-  if (route !== "" && route !== "/thermostat" && route !== "/switch") return new Response("Not found", { status: 404, headers: { "Cache-Control": "no-store" } });
+  if (route !== "" && route !== "/thermostat" && route !== "/switch" && route !== "/volume") return new Response("Not found", { status: 404, headers: { "Cache-Control": "no-store" } });
   const allowed = route === "" ? "GET" : "POST";
   if (request.method !== allowed) return new Response("Method not allowed", { status: 405, headers: { "Cache-Control": "no-store", Allow: allowed } });
   const home = homeFor(env);
 
+  // The wall's volume (wall-volume.ts): a step, stored for the wall to pick up. Same rules as a device tap.
+  if (route === "/volume") {
+    if (!user || !sameOrigin(request)) return back("not_allowed");
+    const text = await readBody(request);
+    if (text === null || !(request.headers.get("Content-Type") ?? "").startsWith("application/x-www-form-urlencoded")) return back("bad_request");
+    const stepRaw = new URLSearchParams(text).get("step");
+    if (stepRaw !== "up" && stepRaw !== "down") return back("bad_request");
+    const session = sessionFor(env);
+    let ok = false;
+    try {
+      if (session) { await session.stepWallVolume(stepRaw === "up" ? 1 : -1); ok = true; }
+    } catch {
+      ok = false;
+    }
+    console.log(JSON.stringify({ home: "volume", outcome: ok ? "ok" : "unavailable", writer: "person", via: "page" }));
+    return back(ok ? null : "volume_failed");
+  }
+
   if (route === "") {
     const code = new URL(request.url).searchParams.get("m");
-    const top = code && MESSAGES[code] ? `<p class="error">${escape(MESSAGES[code])}</p>` : "";
-    if (!home) return page(200, `${top}<p>Nothing is set up yet.</p><a class="btn main" href="/app/setup?tab=home">Set Up Home</a>`);
+    const top0 = code && MESSAGES[code] ? `<p class="error">${escape(MESSAGES[code])}</p>` : "";
+    // The wall's volume first: it is there whether or not any house device is set up.
+    const session = sessionFor(env);
+    const vol = session ? await (session.wallVolume() as Promise<WallVolume>).then((v) => `<h2 class="sec">The wall</h2>${volumeCard(v)}`).catch(() => "") : "";
+    const top = top0 + vol;
+    const none = `${top}${vol ? `<h2 class="sec">Heat and lights</h2>` : ""}<p>Nothing is set up yet.</p><a class="btn main" href="/app/setup?tab=home">Set Up Home</a>`;
+    if (!home) return page(200, none);
     let view;
     try {
       view = await home.home();
     } catch {
-      return page(503, `<p class="error">${escape(MESSAGES.unavailable!)}</p><a class="btn main" href="${BASE}">Try Again</a>`);
+      return page(503, `${vol}<p class="error">${escape(MESSAGES.unavailable!)}</p><a class="btn main" href="${BASE}">Try Again</a>`);
     }
     const parts: string[] = [];
     const nest = view.nest;
@@ -204,7 +230,7 @@ export async function handleHousePage(request: Request, env: Env, pathname: stri
             : `<p class="note">No lights or plugs found in Smart Life.</p>`;
       parts.push(`<h2 class="sec">Lights and plugs</h2>${body}`);
     }
-    if (!parts.length) return page(200, `${top}<p>Nothing is set up yet.</p><a class="btn main" href="/app/setup?tab=home">Set Up Home</a>`);
+    if (!parts.length) return page(200, none);
     return page(200, top + parts.join(""));
   }
 

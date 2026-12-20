@@ -554,7 +554,16 @@ ssh pi wpctl get-volume @DEFAULT_AUDIO_SINK@
 ssh pi wpctl set-volume @DEFAULT_AUDIO_SINK@ 1.0
 ```
 
-Leave it at 1.0 and set the loudness with the monitor's own buttons. Above 1.0 is software gain and loud scenes clip.
+Since 2026-12-20 Mantel sets this itself: the wall's volume setting (music bar, the Playing sheet, or Wall volume
+on the phone's House page) is the master volume, and the screen service puts it back every 10 seconds if anything
+moves it. So `get-volume` reads the family's level (0.50 for 50%), not 1.0. If the wall is quiet, raise the wall's
+volume first. Set the monitor's own level once, loud enough at 100%. Above 1.0 is software gain and loud scenes
+clip, so Mantel never goes above it. To limit the control to music only (videos, chimes and the doorbell stay at
+full), add `Environment=MANTEL_VOLUME_SCOPE=music` in a drop-in for the screen service and restart it:
+
+```
+ssh pi 'mkdir -p ~/.config/systemd/user/mantel-screen.service.d && printf "[Service]\nEnvironment=MANTEL_VOLUME_SCOPE=music\n" > ~/.config/systemd/user/mantel-screen.service.d/volume-scope.conf && systemctl --user daemon-reload && systemctl --user restart mantel-screen'
+```
 
 A new output appears whenever the monitor reconnects as a different device (a new cable or monitor: on 2026-12-12 an
 HDMI extension cable brought the 0.40 back). `deploy/pi/wireplumber-mantel-volume.conf` makes WirePlumber start every
