@@ -10,7 +10,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { createScreenServer, ScreenService, type Power, type ScreenSwitch, type Target } from "../src/screen.js";
 import { applyPatch, DEFAULTS } from "../src/settings.js";
 import { desktopMusic, mprisPlayers } from "../src/viewer-window.js";
-import { Viewer, type ViewerMusic, type ViewerProcess } from "../src/viewer.js";
+import { ASKED_TRUST_MS, Viewer, type ViewerMusic, type ViewerProcess } from "../src/viewer.js";
 import { isVolumeLevel, sinkTarget, VolumeService, type VolumeTarget } from "../src/volume.js";
 // @ts-expect-error: plain JS module
 import * as R from "../public/panel-render.mjs";
@@ -232,16 +232,33 @@ describe("Pause and Play on the viewer", () => {
   it("pauses a music app and reads back that it stopped", async () => {
     const m = make();
     m.viewer.openWeb(0);
-    expect(await m.viewer.play(false, 5)).toBe(false);
+    expect(await m.viewer.play(false)).toBe(false);
     expect(m.sent).toEqual(["100 pause"]);
-    expect(await m.viewer.play(true, 5)).toBe(true);
+    expect(await m.viewer.play(true)).toBe(true);
+  });
+
+  it("says Paused at once although the stream lingers, then trusts the stream again", async () => {
+    let now = 1_000_000;
+    const sound = { on: true };
+    const music: ViewerMusic = {
+      playing: async () => { await delay(3); return sound.on; },
+      hide: async () => true,
+      show: async () => true,
+      pause: async () => { await delay(3); return true; }, // Chromium keeps its stream: sound.on stays true
+    };
+    const viewer = new Viewer({ sites: () => [], web: () => WEB, profileDir: "/p", idleMs: 3_600_000, music, spawn: () => new FakeProc(100), kill: () => undefined, now: () => now });
+    viewer.openWeb(0);
+    expect(await viewer.play(false)).toBe(false);
+    expect(await viewer.soundNow()).toBe(false);
+    now += ASKED_TRUST_MS + 1;
+    expect(await viewer.soundNow()).toBe(true);
   });
 
   it("sends nothing for a video app or with nothing open", async () => {
     const m = make();
-    expect(await m.viewer.play(false, 5)).toBeNull();
+    expect(await m.viewer.play(false)).toBeNull();
     m.viewer.openWeb(1);
-    expect(await m.viewer.play(false, 5)).toBeNull();
+    expect(await m.viewer.play(false)).toBeNull();
     expect(m.sent).toEqual([]);
     expect(m.viewer.musicPid()).toBeNull();
   });

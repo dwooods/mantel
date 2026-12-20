@@ -128,6 +128,9 @@ export function viewerArgs(url: string, profileDir: string, extensions: readonly
   ];
 }
 
+/** How long the sheet's own Pause or Play is the answer to "is it playing?" (a paused Chromium's stream lingers). */
+export const ASKED_TRUST_MS = 15_000;
+
 const chromium = (url: string, profileDir: string, extensions: readonly string[], userAgent?: string): ViewerProcess => {
   const child: ChildProcess = nodeSpawn("chromium", viewerArgs(url, profileDir, extensions, userAgent), { detached: true, stdio: "ignore" });
   child.on("error", () => undefined);
@@ -149,6 +152,7 @@ export class Viewer {
   private heldSince = 0;
   /** When the viewer was last heard making sound (or was hidden, or brought back). */
   private lastSound = 0;
+  private asked: { proc: ViewerProcess; on: boolean; at: number } | null = null;
   private probing = false;
   /** The music is turned down for a ring; the timer turns it back up if the wall never says the ring ended. */
   private quietTimer: ReturnType<typeof setTimeout> | null = null;
@@ -333,15 +337,21 @@ export class Viewer {
   /** Whether the music app is making sound now (the Playing sheet's Pause or Play). False for anything else. */
   async soundNow(): Promise<boolean> {
     const proc = this.proc;
-    return proc ? this.isPlaying(proc) : false;
+    if (!proc) return false;
+    // Chromium keeps its audio stream open for a while after a pause, so for a short time after the sheet's own
+    // Pause or Play the answer is what was asked for, not the stream list (seen at the wall, 2026-12-20).
+    const asked = this.asked;
+    if (asked && asked.proc === proc && this.now() - asked.at < ASKED_TRUST_MS) return asked.on;
+    return this.isPlaying(proc);
   }
 
   /**
-   * Pause or Play from the Playing sheet (David, 2026-12-20). A music app only. Resolves whether it is making sound
-   * afterwards, read after `settleMs` (the player takes a moment to start or stop its stream); null when nothing was
-   * sent (no music app, no way to send it).
+   * Pause or Play from the Playing sheet (David, 2026-12-20). A music app only. Resolves the state asked for once
+   * the player has taken the command (MPRIS answers only when the call went through); null when nothing was sent
+   * (no music app, no way to send it). Not the stream list: a paused Chromium keeps its stream open for seconds,
+   * so a read-back said "still playing" and the sheet kept showing Pause.
    */
-  async play(on: boolean, settleMs = 800): Promise<boolean | null> {
+  async play(on: boolean): Promise<boolean | null> {
     const proc = this.proc;
     const pause = this.opts.music?.pause;
     if (!proc || !this.musicApp || proc.pid === undefined || !pause) return null;
@@ -350,8 +360,8 @@ export class Viewer {
     this.log(on ? "viewer: music played" : "viewer: music paused");
     // Touched: paused behind the wall, it still closes after the quiet time, counted from now.
     this.lastSound = this.now();
-    await new Promise((r) => setTimeout(r, settleMs));
-    return this.proc === proc ? this.isPlaying(proc) : null;
+    this.asked = { proc, on, at: this.now() };
+    return on;
   }
 
   /**
