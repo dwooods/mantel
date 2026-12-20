@@ -24,6 +24,7 @@ import { handleMorePage } from "./more-page";
 import { handleSetupStatus } from "./setup-status";
 import { handleWallHealth } from "./wall-health-route";
 import { sessionFor } from "./session";
+import { handleWallVolume } from "./wall-volume-route";
 import { handleAdd, handleAddEdit, handleCalendars, handleEvents, handlePlaces, DISPLAY, isDisplay } from "./events";
 import { handleHome } from "./home-routes";
 import { handlePhotoBackup } from "./photo-backup";
@@ -90,6 +91,8 @@ export default {
     // The off-site copy of the Pi's own photos: the wall's service token only (photo-backup.ts).
     // The wall's own health, once a minute, for Manage's Wall and Photos tiles (wall-health.ts). The display only.
     if (pathname === "/app/wall-health") return handleWallHealth(request, env, isDisplay(env, access.service));
+    // The wall's volume: a phone's ask, read by the wall every 10 seconds, and the wall's report (wall-volume.ts).
+    if (pathname === "/app/wall-volume") return handleWallVolume(request, env, isDisplay(env, access.service));
     if (pathname === "/app/photo-backup" || pathname.startsWith("/app/photo-backup/")) {
       return handlePhotoBackup(request, env, pathname, isDisplay(env, access.service));
     }

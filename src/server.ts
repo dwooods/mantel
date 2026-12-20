@@ -19,6 +19,7 @@ import { WorkerEventEditor, type EventEditor } from "./edits.js";
 import { WorkerMealEditor, type MealEditor } from "./meal-edits.js";
 import { WorkerHome, type HomeControl } from "./home.js";
 import { dismissedFileFor, WallTexts } from "./texts.js";
+import { WallVolumeLink } from "./wall-volume.js";
 import { roomDismissedFileFor, WallRoom } from "./room.js";
 import { WallCountdowns } from "./countdowns.js";
 import { WallHistory } from "./history-live.js";
@@ -216,6 +217,7 @@ export function createServer(
   history?: Pick<WallHistory, "day">,
   smiles?: Pick<WallSmiles, "day">,
   countdowns?: Pick<WallCountdowns, "current" | "poll" | "phoneQr">,
+  volumeLink?: Pick<WallVolumeLink, "report">,
 ): http.Server {
   // The phone's Polls page, as a code on the poll's sheet: the Worker's own host (personal config, never in the repo).
   const allowed = new Set([...LOOPBACK, ...config.allowedHosts]);
@@ -256,6 +258,8 @@ export function createServer(
       if (r.settings.texts && !before.texts) void texts?.poll();
       if (r.settings.polls && !before.polls) void room?.poll();
       if (r.settings.countdowns && !before.countdowns) void countdowns?.poll();
+      // The wall's volume changed on the wall: the phone's House page shows the wall's own level.
+      if (r.settings.volume !== before.volume) void volumeLink?.report();
       return send(res, 200, JSON.stringify({ settings: r.settings, persistent: settings.persistent }), "application/json");
     }
 
@@ -794,6 +798,10 @@ export function createServer(
     if (url.pathname === "/api/settings") {
       return send(res, 200, JSON.stringify({ settings: settings.current(), persistent: settings.persistent }), "application/json");
     }
+    // The wall's volume alone, read by the page every few seconds so a phone's change (src/wall-volume.ts) is heard.
+    if (url.pathname === "/api/volume") {
+      return send(res, 200, JSON.stringify({ level: settings.current().volume }), "application/json");
+    }
 
     const asset = STATIC[url.pathname];
     if (asset) {
@@ -1056,7 +1064,12 @@ async function main() {
       })() } : undefined;
   const history = worker ? new WallHistory(worker) : undefined;
   const smiles = worker ? new WallSmiles(worker) : undefined;
-  const server = createServer(config, library, weather, week, settings, events, editor, meals, measure, ownPlaces, undefined, undefined, undefined, usb, wifi, homeControl, links, texts, room, words, trivia, arcade, history, smiles, countdowns);
+  // The wall's volume from a phone (David, 2026-12-20): asked every 10 seconds, applied as the wall setting.
+  const volumeLink = worker
+    ? new WallVolumeLink({ ...worker, level: () => settings.current().volume, setLevel: async (level) => (await settings.update({ volume: level })).ok, log: (m) => console.log(m) })
+    : undefined;
+  volumeLink?.start();
+  const server = createServer(config, library, weather, week, settings, events, editor, meals, measure, ownPlaces, undefined, undefined, undefined, usb, wifi, homeControl, links, texts, room, words, trivia, arcade, history, smiles, countdowns, volumeLink);
   setInterval(() => library.refresh().catch(() => undefined), config.rescanSeconds * 1000).unref();
   if (config.uploadPort) {
     const uploads = createUploadServer({

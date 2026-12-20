@@ -607,6 +607,50 @@ for (const [size, ts] of [["small", 1.75], ["medium", 2], ["large", 2.3]]) for (
   console.log(`${fits ? "fits" : "FAIL"}  ${size.padEnd(6)} timers ${which.padEnd(5)}  sheet ${r.top}-${r.bottom} of ${r.vh}, over ${r.over}/${r.overX}, smallest button ${r.minH} px`);
 }
 
+// The volume (2026-12-20): the Playing sheet (playing, paused with its note, not yet known), with the longest app
+// name an apps file is likely to hold; and the music player's Close bar with the volume, Back to wall, a running
+// timer's countdown and Close all on one row. On screen, never scrolling, every button at least 48 px tall, and
+// nothing in the bar pushed past the screen's right edge.
+for (const [size, ts] of [["small", 1.75], ["medium", 2], ["large", 2.3]]) for (const which of ["playing", "paused", "unknown", "bar"]) {
+  const r = await tab.evaluate(async ({ ts, which }) => {
+    const R = await import("/panel-render.mjs");
+    document.getElementById("panel").style.setProperty("--ts", String(ts));
+    const host = document.getElementById("sheet");
+    const viewer = { status: "open", host: "Pandora Radio Thumbprint", music: true, hidden: true, app: 1 };
+    let s, box;
+    if (which === "bar") {
+      host.innerHTML = "";
+      let bar = document.getElementById("viewerbar");
+      if (!bar) { bar = document.createElement("div"); bar.id = "viewerbar"; document.getElementById("panel").append(bar); }
+      bar.hidden = false;
+      bar.innerHTML = R.renderViewerBar({ ...viewer, hidden: false }, 60);
+      const slot = bar.querySelector(".viewer-timer");
+      slot.hidden = false;
+      slot.innerHTML = R.renderViewerTimer({ running: [{ id: "a", minutes: 75, endsAt: Date.now() + 3_725_000, name: "Slow-roasted lemon garlic chicken" }] }, Date.now());
+      await document.fonts.ready;
+      s = bar;
+      box = { top: 0, bottom: bar.getBoundingClientRect().bottom, left: 0, right: innerWidth };
+    } else {
+      const bar = document.getElementById("viewerbar");
+      if (bar) bar.remove();
+      host.innerHTML = R.renderPlayingSheet(viewer, which === "paused" ? 10 : 100, { playing: which === "playing" ? true : which === "paused" ? false : null, busy: false });
+      await document.fonts.ready;
+      s = host.querySelector(".sheet");
+      box = s.getBoundingClientRect();
+    }
+    const btns = [...s.querySelectorAll("button")].filter((b) => !b.hidden).map((b) => b.getBoundingClientRect());
+    const minH = Math.round(Math.min(...btns.map((b) => b.height)));
+    const outside = btns.some((b) => b.right > box.right + 0.5 || b.left < box.left - 0.5);
+    const out = { top: Math.round(box.top), bottom: Math.round(box.bottom), over: s.scrollHeight - s.clientHeight, overX: s.scrollWidth - s.clientWidth, vh: innerHeight, minH, outside };
+    return out;
+  }, { ts, which });
+  const fits = r.top >= 0 && r.bottom <= r.vh && r.over <= 0 && r.overX <= 0 && r.minH >= 48 && !r.outside;
+  if (!fits) bad++;
+  if (shots) await tab.screenshot({ path: path.join(shots, `volume-${size}-${which}.png`) });
+  if (which === "bar") await tab.evaluate(() => document.getElementById("viewerbar").remove());
+  console.log(`${fits ? "fits" : "FAIL"}  ${size.padEnd(6)} volume ${which.padEnd(7)}  ${r.top}-${r.bottom} of ${r.vh}, over ${r.over}/${r.overX}, smallest button ${r.minH} px${r.outside ? ", a button off the edge" : ""}`);
+}
+
 await browser.close();
 srv.close();
 console.log(bad ? `sheet-fit: ${bad} case(s) do not fit` : "sheet-fit: every case fits");

@@ -13,6 +13,7 @@
  * Sign-in (beginLogin, completeLogin) uses the library's /setup entry. The pending login
  * and the credential are written to this object's storage by the library and never leave it.
  */
+import { EMPTY_VOLUME, stepFrom, withAsk, withReport, type WallVolume } from "./wall-volume";
 import type { StoredHealth } from "./wall-health";
 import { traceOn } from "./trace-window";
 import { DurableObject } from "cloudflare:workers";
@@ -53,6 +54,8 @@ const PLACES_NEAR_KEY = "places-near";
 /** When the display last called the Worker (epoch ms). A time only: nothing about the request is kept. */
 const WALL_SEEN_KEY = "wall-seen";
 const WALL_HEALTH_KEY = "wall-health";
+/** The wall's volume and a phone's newest ask for it (wall-volume.ts). */
+const WALL_VOLUME_KEY = "wall-volume";
 /**
  * One-use tickets for commit pages that run no script (calendar links, 2026-12-11). The preview page carries a
  * ticket; the first commit with it runs, a second one (a double tap, a slow page tapped again) waits for the first
@@ -1102,6 +1105,24 @@ export class SkylightSession extends DurableObject<Env> {
   /** The wall's last health report, or null if it has never sent one. */
   wallHealth(): StoredHealth | null {
     return this.ctx.storage.kv.get<StoredHealth>(WALL_HEALTH_KEY) ?? null;
+  }
+
+  /** The wall's volume as last reported, and a phone's newest ask (wall-volume.ts). */
+  wallVolume(): WallVolume {
+    return this.ctx.storage.kv.get<WallVolume>(WALL_VOLUME_KEY) ?? EMPTY_VOLUME;
+  }
+
+  /** A phone's − or + (the House page): one step from what the phone shows. Returns the new state. */
+  stepWallVolume(by: number, now = Date.now()): WallVolume {
+    const v = this.wallVolume();
+    const next = withAsk(v, stepFrom(v, by), now);
+    this.ctx.storage.kv.put(WALL_VOLUME_KEY, next);
+    return next;
+  }
+
+  /** The wall's report of its level and the newest ask it has seen. */
+  reportWallVolume(level: number, seen: number, now = Date.now()): void {
+    this.ctx.storage.kv.put(WALL_VOLUME_KEY, withReport(this.wallVolume(), level, seen, now));
   }
 
   /** Whether a sign-in is stored and when it expires. Never any token material. */

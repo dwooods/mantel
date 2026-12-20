@@ -1327,3 +1327,15 @@ body.clean-show #clock, body.clean-show #date, body.clean-show #weather, body.cl
   /* The screensaver's Up next: wider, as the bands above and below a landscape photo are wide (style.css has the rest). */
   #upnext { width: 50vw; }
 }
+
+/* The volume (David, 2026-12-20): − 60% + in the music bar and the Playing sheet. */
+#panel .vol-stepper .vol-value { display: inline-flex; align-items: center; gap: 0.3em; min-width: 4.2em; justify-content: center; font-weight: 700; font-variant-numeric: tabular-nums; }
+#panel .vol-stepper .vol-value svg { width: 1.1em; height: 1.1em; fill: none; stroke: var(--ink); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+#panel .vol-stepper .vol-value svg path:first-child { fill: var(--ink); }
+#panel .vol-stepper button:disabled { opacity: 0.45; cursor: default; }
+#panel #viewerbar .viewer-vol { flex: none; }
+#panel #viewerbar .viewer-vol button { width: 88px; height: 88px; font-size: 1.2em; }
+.sheet.playing-sheet { width: min(40em, 96%); }
+#panel .playing-sheet .playing-row { display: flex; align-items: center; justify-content: space-between; gap: 1em; margin: 0.6em 0; }
+/* A music app with a running timer: the countdown and the volume take the row; "Showing ..." has no room left. */
+#panel #viewerbar:has(.viewer-vol):has(.viewer-timer:not([hidden])) .viewer-bar-text { display: none; }

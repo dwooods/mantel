@@ -39,6 +39,8 @@ export interface ViewerMusic {
    * heard over the music). Optional: without it the music plays on at its own volume.
    */
   quiet?(pid: number, on: boolean): Promise<boolean>;
+  /** Pauses (`play` false) or plays the viewer's music (the Playing sheet, David 2026-12-20). Optional. */
+  pause?(pid: number, play: boolean): Promise<boolean>;
 }
 
 export interface ViewerOptions {
@@ -321,6 +323,35 @@ export class Viewer {
     }
     if (ok) this.log(on ? "viewer: music turned down for the door" : "viewer: music back up");
     return ok;
+  }
+
+  /** The browser's pid while a music app is open, for the volume control in scope "music"; else null. */
+  musicPid(): number | null {
+    return this.proc && this.musicApp && this.proc.pid !== undefined ? this.proc.pid : null;
+  }
+
+  /** Whether the music app is making sound now (the Playing sheet's Pause or Play). False for anything else. */
+  async soundNow(): Promise<boolean> {
+    const proc = this.proc;
+    return proc ? this.isPlaying(proc) : false;
+  }
+
+  /**
+   * Pause or Play from the Playing sheet (David, 2026-12-20). A music app only. Resolves whether it is making sound
+   * afterwards, read after `settleMs` (the player takes a moment to start or stop its stream); null when nothing was
+   * sent (no music app, no way to send it).
+   */
+  async play(on: boolean, settleMs = 800): Promise<boolean | null> {
+    const proc = this.proc;
+    const pause = this.opts.music?.pause;
+    if (!proc || !this.musicApp || proc.pid === undefined || !pause) return null;
+    const sent = await pause.call(this.opts.music, proc.pid, on).catch(() => false);
+    if (!sent || this.proc !== proc) return null;
+    this.log(on ? "viewer: music played" : "viewer: music paused");
+    // Touched: paused behind the wall, it still closes after the quiet time, counted from now.
+    this.lastSound = this.now();
+    await new Promise((r) => setTimeout(r, settleMs));
+    return this.proc === proc ? this.isPlaying(proc) : null;
   }
 
   /**

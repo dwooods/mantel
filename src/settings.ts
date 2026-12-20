@@ -94,6 +94,12 @@ export interface Settings {
    * the layout follows the screen's real shape, not this value.
    */
   orientation: "landscape" | "left" | "right";
+  /**
+   * The wall's volume in percent, 10 to 100 in steps of 10 (David, 2026-12-20: the music bar's and the Playing
+   * sheet's − and +). The page asks the screen service to set it (src/volume.ts), which acts on the wall's whole
+   * sound output or only on the music, by its MANTEL_VOLUME_SCOPE. 100 is full, as the wall played before.
+   */
+  volume: number;
 }
 
 export interface Sections {
@@ -141,6 +147,7 @@ export const DEFAULTS: Settings = Object.freeze({
   jokes: true,
   orientation: "landscape",
   quotes: true,
+  volume: 100,
 }) as Settings;
 
 type Check = (value: unknown) => boolean;
@@ -243,6 +250,7 @@ const SCHEMA: Record<string, Check | Record<string, Check>> = {
   jokes: bool,
   quotes: bool,
   orientation: oneOf("landscape", "left", "right"),
+  volume: (v) => whole(10, 100)(v) && (v as number) % 10 === 0,
 };
 
 const own = (o: object, k: string): boolean => Object.prototype.hasOwnProperty.call(o, k);

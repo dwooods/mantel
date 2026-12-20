@@ -32,6 +32,7 @@ const DEFAULTS = {
   themes: true,
   sections: { meals: true, weather: true, photos: true, house: true, apps: true },
   orientation: "landscape",
+  volume: 100,
 };
 const TEXT = { small: 1.75, medium: 2, large: 2.3 };
 
@@ -49,6 +50,8 @@ const state = {
   // sheet while open: { pick } (the minutes a new timer will run), or null.
   timers: { running: [], done: [] },
   timerSheet: null,
+  // The Playing sheet (David, 2026-12-20): {playing: true|false|null, busy} while open.
+  playingSheet: null,
   // The timer alarm while "Timer done" is up: {from, last} (R.timerRingDue).
   timerRing: null,
   // Apps > YouTube's picks (/api/apps; David, 2026-12-02): [{title, kind}], or null until read. The page, and
@@ -150,6 +153,7 @@ function applySettings() {
   if (show) show.configure({ ...s.slideshow, textSize: s.textSize });
   // After this module has run to its end (SCREEN is declared further down).
   setTimeout(syncOrientation, 0);
+  setTimeout(syncVolume, 0);
   drawSections();
   drawUpcoming();
   drawHistory();
@@ -1206,6 +1210,7 @@ function drawAdd() {
   if (state.ding) { sheet.hidden = false; sheet.innerHTML = R.renderDoorbell(state.ding, zone(), `${RING}/ding/${state.ding.id}.jpg`); return; }
   if (state.pollSheet) { sheet.hidden = false; sheet.innerHTML = R.renderPollSheet(state.polls.find((p) => p.id === state.pollSheet.id) || null, state.pollSheet, Date.now()); return; }
   if (state.timers.done.length) { sheet.hidden = false; sheet.innerHTML = R.renderTimerDone(state.timers); return; }
+  if (state.playingSheet) { sheet.hidden = false; sheet.innerHTML = R.renderPlayingSheet(state.viewer, volumeNow(), state.playingSheet); return; }
   if (state.timerSheet) { sheet.hidden = false; sheet.innerHTML = R.renderTimersSheet(state.timers, state.timerSheet.pick, Date.now(), state.timerSheet.name); return; }
   if (state.wifi) { sheet.hidden = false; sheet.innerHTML = R.renderWifi(state.wifi); return; }
   if (state.home) { sheet.hidden = false; sheet.innerHTML = R.renderHome(state.home); return; }
@@ -2879,6 +2884,7 @@ function tick() {
     leaveSky();
     leaveHop();
     state.timerSheet = null;
+    state.playingSheet = null;
     state.gridDelete = null;
     state.person = null;
     state.add = null;
@@ -2984,6 +2990,8 @@ panel.addEventListener("click", (event) => {
   if (event.target.closest("[data-viewer=close]")) { closeViewer(); return; }
   if (event.target.closest("[data-viewer=back]")) { void awayViewer("/viewer/back"); return; }
   if (event.target.closest("[data-viewer=timers]")) { void timersOverViewer(); return; }
+  const volTap = event.target.closest("[data-viewer=vol-down], [data-viewer=vol-up]");
+  if (volTap) { if (!volTap.disabled) setVolume(R.volumeStep(volumeNow(), volTap.dataset.viewer === "vol-up" ? 1 : -1)); return; }
   // A text's Dismiss, in the row under the header, works whatever screen is open.
   const dismiss = event.target.closest("[data-note-dismiss]");
   if (dismiss && !state.weekPick) { void dismissNote(dismiss.dataset.noteDismiss); return; }
@@ -3018,6 +3026,8 @@ panel.addEventListener("click", (event) => {
   // (David, 2026-12-08). Over any other sheet the timer is still on top, but a tap on it does nothing there: a
   // half-filled form under it is never thrown away. It still drags.
   if (t && t.id === "timerfloat") return;
+  // The Playing sheet (David, 2026-12-20) takes every tap while it is open.
+  if (state.playingSheet) { if (t && panel.contains(t)) onPlaying(t.dataset); return; }
   // The Timers sheet takes every tap while it is open.
   if (state.timerSheet) { if (t && panel.contains(t)) onTimer(t.dataset); return; }
   // The Wi-Fi sheet takes every tap while it is open.
@@ -3077,6 +3087,9 @@ panel.addEventListener("click", (event) => {
   if (d.wifiOpen !== undefined) { openWifi(); return; }
   if (d.photosAddOpen !== undefined) { openPhotosAdd(); return; }
   if (state.view === "house" && Object.keys(d).some((k) => /^house[A-Z]/.test(k))) { onHouse(d); return; }
+  // While music plays behind the wall the rail reads "Playing" (David, 2026-12-07); a tap opens the Playing sheet
+  // (David, 2026-12-20), which has All apps for the Apps screen.
+  if (d.view === "apps" && R.railAppsLabel(state.viewer) === "Playing") { openPlaying(); return; }
   if (d.view) { if (!R.sectionShown(state.settings, d.view)) return; if (state.appsOpen === "sky") leaveSky(); if (state.appsOpen === "hop") leaveHop(); if (d.view !== state.view) state.settingsTab = "display"; state.view = d.view; state.photoLimit = 0; view.scrollTop = 0; state.weekOffset = 0; state.monthOffset = 0; state.calKeep = null; state.weekPick = null; state.wxDay = null; draw(); if (d.view === "photos") void refreshUploads(); if (d.view === "house") startHouse(); else stopHouse(); if (d.view === "apps") { state.appsPage = 0; state.appsOpen = null; void loadApps(); } return; }
   if (d.wxDay) { if (state.view === "weather") { state.wxDay = d.wxDay; draw(); } return; }
   // One person's calendar, or everyone's. Tapping the chosen person again keeps them (David, 2026-12-04: a double tap
@@ -3698,6 +3711,120 @@ async function syncOrientation() {
   }
 }
 
+// The wall's volume (David, 2026-12-20; src/volume.ts). A wall setting, so it is kept across a reboot; the screen
+// service sets it and puts it back when something else changes it. A tap is heard at once (the screen service is
+// asked straight away) and saved a moment later, so quick taps make one save. Asked again every minute, so a screen
+// service that restarted (a deploy) has the level again without a reload.
+let volumeSent = null;
+let volumePending = null;
+let volumeSaveTimer = null;
+function volumeNow() {
+  return R.volumeLevel(volumePending !== null ? volumePending : state.settings.volume);
+}
+async function sendVolume(level) {
+  try {
+    const r = await fetch(SCREEN + "/volume?level=" + level, { method: "POST", cache: "no-store" });
+    if (r.status === 404) return true; // No volume control on this machine (an older screen service).
+    return r.ok;
+  } catch {
+    return true; // No screen service (a desktop browser, the demo): nothing to set.
+  }
+}
+async function syncVolume() {
+  const want = volumeNow();
+  if (want === volumeSent) return;
+  volumeSent = want;
+  if (!(await sendVolume(want)) && volumeSent === want) volumeSent = null;
+}
+setInterval(() => { volumeSent = null; void syncVolume(); }, 60_000);
+// A phone's change (the House page) arrives as the wall setting: read it every 3 seconds (this server only, on the Pi).
+async function readVolume() {
+  if (volumePending !== null) return;
+  try {
+    const r = await getJson("/api/volume");
+    const level = r && Number.isInteger(r.level) ? r.level : null;
+    if (level === null || volumePending !== null || level === state.settings.volume) return;
+    state.settings = { ...state.settings, volume: level };
+    drawViewer();
+    if (state.playingSheet) drawAdd();
+    void syncVolume();
+  } catch {
+    /* Keep what we have. */
+  }
+}
+setInterval(() => void readVolume(), 3_000);
+function setVolume(level) {
+  if (level === volumeNow()) return;
+  volumePending = level;
+  drawViewer();
+  if (state.playingSheet) drawAdd();
+  void syncVolume();
+  clearTimeout(volumeSaveTimer);
+  volumeSaveTimer = setTimeout(async () => {
+    const want = volumePending;
+    await save({ volume: want });
+    // A tap after this save began keeps its own pending level; otherwise the saved one is the level now.
+    if (volumePending === want) volumePending = null;
+    void syncVolume();
+  }, 700);
+}
+
+// The Playing sheet (David, 2026-12-20): what is playing behind the wall, its volume, Pause or Play, and the way back.
+function openPlaying() {
+  if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
+  const sheet = { playing: null, busy: false };
+  state.playingSheet = sheet;
+  drawAdd();
+  void (async () => {
+    try {
+      const r = await fetch(SCREEN + "/viewer/play", { cache: "no-store" });
+      const j = r.ok ? await r.json() : null;
+      if (state.playingSheet === sheet) { sheet.playing = j && typeof j.playing === "boolean" ? j.playing : null; drawAdd(); }
+    } catch {
+      /* Pause stays greyed */
+    }
+  })();
+}
+function closePlaying() {
+  state.playingSheet = null;
+  drawAdd();
+}
+async function onPlaying(d) {
+  const sheet = state.playingSheet;
+  if (!sheet) return;
+  if (d.playing === "close") { closePlaying(); return; }
+  if (d.playing === "vol-down" || d.playing === "vol-up") { setVolume(R.volumeStep(volumeNow(), d.playing === "vol-up" ? 1 : -1)); return; }
+  if (d.playing === "show") { closePlaying(); await showViewer(); return; }
+  if (d.playing === "apps") {
+    closePlaying();
+    if (state.appsOpen === "sky") leaveSky();
+    if (state.appsOpen === "hop") leaveHop();
+    if (state.view !== "apps") state.settingsTab = "display";
+    state.view = "apps"; state.appsPage = 0; state.appsOpen = null; state.weekPick = null; view.scrollTop = 0;
+    stopHouse();
+    draw();
+    void loadApps();
+    return;
+  }
+  if ((d.playing === "pause" || d.playing === "play") && !sheet.busy) {
+    sheet.busy = true;
+    drawAdd();
+    let playing = null;
+    try {
+      const r = await fetch(SCREEN + "/viewer/play?to=" + d.playing, { method: "POST", cache: "no-store" });
+      const j = r.ok ? await r.json() : null;
+      playing = j && typeof j.playing === "boolean" ? j.playing : null;
+    } catch {
+      playing = null;
+    }
+    if (state.playingSheet !== sheet) return;
+    sheet.busy = false;
+    if (playing === null) toast(d.playing === "pause" ? "The music did not pause. Try again in a moment." : "The music did not start. Try again in a moment.");
+    else sheet.playing = playing;
+    drawAdd();
+  }
+}
+
 async function syncScreen() {
   if (screenBusy || !screenReady) return;
   screenBusy = true;
@@ -4007,7 +4134,7 @@ function viewerUp() {
 /** The Close bar, or nothing; and while an app plays behind the wall, the rail's Apps word and its tile. */
 function drawViewer() {
   const bar = $("viewerbar");
-  bar.innerHTML = viewerUp() ? R.renderViewerBar(state.viewer) : "";
+  bar.innerHTML = viewerUp() ? R.renderViewerBar(state.viewer, volumeNow()) : "";
   bar.hidden = !viewerUp();
   drawViewerTimer();
   const apps = document.querySelector('#rail button[data-view="apps"]');
@@ -4015,6 +4142,8 @@ function drawViewer() {
   const label = R.railAppsLabel(state.viewer);
   if (span && span.textContent !== label) span.textContent = label;
   if (apps) apps.classList.toggle("apps-playing", label === "Playing");
+  // Music no longer playing behind the wall (closed, or brought back): its sheet has nothing to act on.
+  if (state.playingSheet && label !== "Playing") { state.playingSheet = null; drawAdd(); }
   const playing = state.viewer && state.viewer.hidden && !state.viewer.held ? state.viewer.app : null;
   const shown = document.querySelector("#pview [data-app-show]");
   const shownAt = shown ? Number(shown.dataset.appShow) : null;

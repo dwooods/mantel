@@ -9,7 +9,11 @@
  *   Chromium app window, kept minimised) is never touched. Each move is checked with `wlrctl toplevel find`.
  * - Turning the music down for the door chime and back up: `wpctl` (WirePlumber) on the viewer's own output
  *   streams, by their PipeWire ids, down to a quarter of what each had, then back up to full (David, 2026-12-08:
- *   "go back playing the music at high volume").
+ *   "go back playing the music at high volume"). In volume scope "music" (src/volume.ts) it comes back to the
+ *   family's level instead, and that level is set on the same streams (`streamLevel`, `setStreamLevel`).
+ * - Pause and Play from the wall's Playing sheet (David, 2026-12-20): MPRIS over the session bus (`dbus-send`).
+ *   Chromium registers each browser as org.mpris.MediaPlayer2.chromium.instance<pid>; only a name whose pid is the
+ *   viewer or descends from it is ever sent to, so the Ring window (another Chromium) is never paused.
  *
  * Chromium names an app window "chrome-" + host + "_" + path, with "/" as "_", + "-" + the profile folder's name,
  * which is "Default" with --user-data-dir (deploy/pi/labwc-rc.xml): https://open.spotify.com/ is
@@ -89,6 +93,16 @@ export const DUCK = 0.25;
 /** Where it comes back to: full (1.0 is PipeWire's 100%; more than that would distort). */
 export const FULL = 1;
 
+/** The Chromium players on the session bus, from `dbus-send ... ListNames --print-reply`: each name and its pid. */
+export function mprisPlayers(listNamesReply: string): { name: string; pid: number }[] {
+  const out: { name: string; pid: number }[] = [];
+  for (const m of listNamesReply.matchAll(/"(org\.mpris\.MediaPlayer2\.chromium\.instance(\d{1,9}))"/g)) {
+    const pid = Number(m[2]);
+    if (pid > 1) out.push({ name: m[1]!, pid });
+  }
+  return out;
+}
+
 /** The parent of `pid`, read from /proc; null when the process is gone. */
 export function parentOf(pid: number, read: (p: string) => string = (p) => fs.readFileSync(p, "utf8")): number | null {
   try {
@@ -122,8 +136,21 @@ const run: Run = (cmd, args) =>
     });
   });
 
-/** The desktop's sound and window control for the viewer. `runner` and `parent` are faked in tests. */
-export function desktopMusic(log: (line: string) => void = () => undefined, runner: Run = run, parent?: (pid: number) => number | null): ViewerMusic {
+/** What desktopMusic adds for the volume control (src/volume.ts, scope "music"). */
+export interface DesktopMusic extends ViewerMusic {
+  /** The volume of the viewer's first audio stream (1.0 full); null when it has none or it can't be read. */
+  streamLevel(pid: number): Promise<number | null>;
+  /** Sets every audio stream of the viewer to `v`. False when there was none, or a set failed. */
+  setStreamLevel(pid: number, v: number): Promise<boolean>;
+  /** True while the chime's dip holds the music down. */
+  ducked(): boolean;
+}
+
+/**
+ * The desktop's sound and window control for the viewer. `runner` and `parent` are faked in tests. `restoreTo` is
+ * where the music comes back to after the chime's dip: full (scope "wall"), or the family's level (scope "music").
+ */
+export function desktopMusic(log: (line: string) => void = () => undefined, runner: Run = run, parent?: (pid: number) => number | null, restoreTo: () => number = () => FULL): DesktopMusic {
   let warned = false;
   /** Each turned-down stream's volume before the chime, by PipeWire id (the dip is a quarter of it). */
   const before = new Map<number, number>();
@@ -140,7 +167,36 @@ export function desktopMusic(log: (line: string) => void = () => undefined, runn
     const want = action === "minimize" ? "state:minimized" : "state:unminimized";
     return (await runner("wlrctl", ["toplevel", "find", `app_id:${id}`, want])).code === 0;
   };
+  const mine = async (pid: number) => {
+    const r = await runner("pw-dump", []);
+    return r.code === 0 ? outputStreams(r.stdout).filter((s) => descendsFrom(s.pid, pid, parent)) : null;
+  };
   return {
+    ducked: () => before.size > 0,
+    async streamLevel(pid) {
+      const streams = await mine(pid);
+      if (!streams || !streams.length) return null;
+      return readVolume((await runner("wpctl", ["get-volume", String(streams[0]!.id)])).stdout);
+    },
+    async setStreamLevel(pid, v) {
+      const streams = await mine(pid);
+      if (!streams || !streams.length) return false;
+      let all = true;
+      for (const s of streams) if ((await runner("wpctl", ["set-volume", String(s.id), v.toFixed(2)])).code !== 0) all = false;
+      return all;
+    },
+    async pause(pid, play) {
+      const r = await runner("dbus-send", ["--session", "--print-reply", "--dest=org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus.ListNames"]);
+      if (r.code === -1) { log("viewer: dbus-send is not available; Pause does nothing"); return false; }
+      if (r.code !== 0) return false;
+      const players = mprisPlayers(r.stdout).filter((p) => descendsFrom(p.pid, pid, parent));
+      let any = false;
+      for (const p of players) {
+        const sent = await runner("dbus-send", ["--session", "--type=method_call", `--dest=${p.name}`, "/org/mpris/MediaPlayer2", `org.mpris.MediaPlayer2.Player.${play ? "Play" : "Pause"}`]);
+        if (sent.code === 0) any = true;
+      }
+      return any;
+    },
     async playing(pid) {
       const r = await runner("pw-dump", []);
       if (r.code !== 0) { if (r.code === -1) missing("pw-dump"); return false; }
@@ -170,7 +226,7 @@ export function desktopMusic(log: (line: string) => void = () => undefined, runn
       let all = true;
       for (const s of mine) {
         if (!before.has(s.id)) continue;
-        if ((await runner("wpctl", ["set-volume", String(s.id), FULL.toFixed(3)])).code !== 0) all = false;
+        if ((await runner("wpctl", ["set-volume", String(s.id), restoreTo().toFixed(3)])).code !== 0) all = false;
       }
       before.clear();
       return all;

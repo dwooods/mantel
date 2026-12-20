@@ -3869,12 +3869,66 @@ export function linkedText(text, sites, field) {
  * A music app open (`v.music`) also gets Back to wall (David, 2026-12-07): the player drops behind the wall and
  * keeps playing; its tile on Apps brings it back. Close still stops it. Video apps and links never get it.
  */
-export function renderViewerBar(v) {
+export function renderViewerBar(v, volume) {
   if (!v) return "";
   const host = v.host ? esc(v.host) : "the site";
   const text = v.status === "failed" ? `Couldn't open ${host}. Try again in a moment.` : v.status === "opening" ? `Opening ${host}...` : `Showing ${host}`;
-  const back = v.status === "open" && v.music === true ? `<button type="button" class="btn viewer-back" data-viewer="back">Back to wall</button>` : "";
-  return `<div class="viewer-bar-text" aria-live="polite">${text}</div><button type="button" class="viewer-timer" data-viewer="timers" hidden></button>${back}<button type="button" class="btn btn-primary viewer-close" data-viewer="close">Close</button>`;
+  const music = v.status === "open" && v.music === true;
+  const back = music ? `<button type="button" class="btn viewer-back" data-viewer="back">Back to wall</button>` : "";
+  // The volume (David, 2026-12-20): music apps only, where the app's own control is small and far from the bar.
+  const vol = music ? volumeStepper(volume, "viewer-vol", "data-viewer") : "";
+  return `<div class="viewer-bar-text" aria-live="polite">${text}</div><button type="button" class="viewer-timer" data-viewer="timers" hidden></button>${vol}${back}<button type="button" class="btn btn-primary viewer-close" data-viewer="close">Close</button>`;
+}
+
+/** The volume's range and step (src/volume.ts has the same): 10 to 100 percent, 10 a tap. Never 0. */
+export const VOLUME_MIN = 10;
+export const VOLUME_MAX = 100;
+export const VOLUME_STEP = 10;
+
+/** A saved level the wall can use, else full (100, as the wall played before there was a control). */
+export function volumeLevel(v) {
+  return Number.isInteger(v) && v >= VOLUME_MIN && v <= VOLUME_MAX && v % VOLUME_STEP === 0 ? v : VOLUME_MAX;
+}
+
+/** One − or + from `level`, kept inside 10 to 100. */
+export function volumeStep(level, by) {
+  return Math.min(VOLUME_MAX, Math.max(VOLUME_MIN, volumeLevel(level) + (by > 0 ? VOLUME_STEP : -VOLUME_STEP)));
+}
+
+const SPEAKER_ICON = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M15.5 9a4.5 4.5 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11"/></svg>`;
+
+/**
+ * − level + for the volume, as every number on the wall is a stepper (ux-standards 6). `attr` is the tap's data
+ * attribute ("data-viewer" in the bar, "data-playing" in the sheet); the ends are disabled, not hidden, so nothing
+ * moves under the finger.
+ */
+function volumeStepper(volume, cls, attr) {
+  const level = volumeLevel(volume);
+  const off = (on) => (on ? " disabled" : "");
+  return `<div class="stepper vol-stepper ${cls}" role="group" aria-label="Volume">` +
+    `<button type="button" ${attr}="vol-down" aria-label="Quieter"${off(level <= VOLUME_MIN)}>&minus;</button>` +
+    `<span class="step-value vol-value">${SPEAKER_ICON}<span class="vol-num">${level}%</span></span>` +
+    `<button type="button" ${attr}="vol-up" aria-label="Louder"${off(level >= VOLUME_MAX)}>+</button></div>`;
+}
+
+/**
+ * The Playing sheet (David, 2026-12-20): the rail's "Playing" opens it while a music app plays on behind the wall.
+ * The volume, Pause or Play, the app's own page, and the way to the other apps. `p` is {playing: true|false|null,
+ * busy}: null until the screen service has said, when Pause/Play waits. The app's name is the Pi's apps file's title.
+ */
+export function renderPlayingSheet(viewer, volume, p) {
+  if (!viewer) return "";
+  const name = esc(viewer.host || "Music");
+  const head = `<header class="sheet-head"><h2>${name}</h2><button type="button" class="btn" data-playing="close">Close</button></header>`;
+  const playing = p && typeof p.playing === "boolean" ? p.playing : null;
+  const busy = Boolean(p && p.busy);
+  const toggle = playing === null
+    ? `<button type="button" class="btn" disabled>Pause</button>`
+    : `<button type="button" class="btn" data-playing="${playing ? "pause" : "play"}"${busy ? " disabled" : ""}>${playing ? "Pause" : "Play"}</button>`;
+  const vol = `<div class="playing-row"><span class="field-label">Volume</span>${volumeStepper(volume, "playing-vol", "data-playing")}</div>`;
+  const note = playing === false ? `<p class="sheet-note">Paused. ${name} closes after 10 minutes paused.</p>` : "";
+  const acts = `<div class="sheet-actions">${toggle}<button type="button" class="btn" data-playing="apps">All apps</button><button type="button" class="btn btn-primary" data-playing="show">Open ${name}</button></div>`;
+  return `<div class="sheet playing-sheet" role="dialog" aria-label="${name}">${head}${vol}${note}${acts}</div>`;
 }
 
 /**

@@ -271,6 +271,9 @@ try {
     await p.reload();
     await p.waitForTimeout(800);
     await tap(p, '#rail button[data-view="apps"]');
+    // The rail's Playing opens the Playing sheet (David, 2026-12-20); its All apps goes on to Apps.
+    await p.waitForSelector('#sheet [data-playing="apps"]', { timeout: 5000 }).catch(() => {});
+    await tap(p, '#sheet [data-playing="apps"]');
     await p.waitForFunction(() => document.querySelector("#pview [data-app-show]"), null, { timeout: 5000 }).catch(() => {});
     const pl = await look(p);
     const playing = await p.evaluate(() => {
