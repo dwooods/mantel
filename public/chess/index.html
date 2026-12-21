@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <title>Chess</title>
+  <link rel="stylesheet" href="/chess/chess.css">
+  <script type="importmap">{ "imports": { "three": "/chess/vendor/three.module.js" } }</script>
+</head>
+<body>
+  <canvas id="board" aria-label="The chess board. Tap a piece, then the square to move it to, or drag it there."></canvas>
+  <header id="top"><h1 id="title"></h1><button type="button" class="btn btn-primary" id="close">Close</button></header>
+  <div id="screen"></div>
+  <div id="banner" hidden></div>
+  <div id="toast" hidden role="status"></div>
+  <div id="loading">Setting up the board...</div>
+  <script type="module" src="/chess/main.mjs"></script>
+</body>
+</html>

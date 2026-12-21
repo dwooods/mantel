@@ -1,0 +1,177 @@
+/* Chess on the wall (David, 2026-12-20). The board is 3D (a canvas filling the page); everything round it uses the
+   wall's own look (ux-standards): Atkinson Hyperlegible, the accent blue for the main action and chosen chips,
+   white cards, 48 px or bigger touch targets, sizes in em so the wall's text size scales them (--ts from the wall). */
+@font-face { font-family: "Mantel"; src: url("/fonts/atkinson-hyperlegible-latin-400-normal.woff2") format("woff2"); font-weight: 400; font-display: block; }
+@font-face { font-family: "Mantel"; src: url("/fonts/atkinson-hyperlegible-latin-700-normal.woff2") format("woff2"); font-weight: 700; font-display: block; }
+
+:root {
+  --ts: 2;
+  --ink: #23262d; --soft: #5b6270; --line: #dfe3ea; --paper: #eceef2; --card: #ffffff; --accent: #2f5d8a;
+  --danger: #b3261e; --wood: #1e1712;
+  --side: 20em;
+}
+html { touch-action: none; overscroll-behavior: none; -webkit-user-select: none; user-select: none; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: var(--wood); }
+body { font-family: "Mantel", sans-serif; font-size: calc(var(--ts) * 1vmin); line-height: 1.25; color: var(--ink); }
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+[hidden] { display: none !important; }
+
+#board { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+
+/* The bar along the top: what is open on the left, Close at the right (as every game on Apps). */
+#top { position: fixed; left: 0; right: 0; top: 0; display: flex; align-items: center; gap: 0.8em; padding: 0.9em 1.2em 0; pointer-events: none; z-index: 3; }
+#top > * { pointer-events: auto; }
+#title { margin: 0; font-size: 1.9em; font-weight: 400; color: #f4ead8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 1; text-shadow: 0 0.06em 0.3em rgba(0, 0, 0, 0.6); }
+#title small { font-size: 0.62em; color: #d9c7aa; margin-left: 0.6em; }
+
+.btn { padding: 0.6em 1.3em; min-height: 2.8em; border-radius: 0.7em; background: #e6edf5; color: var(--accent); font-weight: 700; white-space: nowrap; display: inline-flex; align-items: center; justify-content: center; gap: 0.4em; }
+.btn-primary { background: var(--accent); color: #fff; }
+.btn-danger { background: var(--danger); color: #fff; }
+.btn[disabled] { background: #fff; color: #6b7280; box-shadow: inset 0 0 0 0.1em var(--line); cursor: default; }
+.btn-primary[disabled] { background: #fff; color: #4b5563; box-shadow: inset 0 0 0 0.12em #9aa3b2; }
+#close { min-width: 7em; }
+.btn:focus { outline: none; }
+.btn:focus-visible, .chip:focus-visible, .seg-btn:focus-visible { outline: 0.15em solid var(--accent); outline-offset: 0.12em; }
+
+/* ---- Sheets: Home, New game, Saved games, Players, Settings, and the dialogs ---- */
+#screen { position: fixed; inset: 0; pointer-events: none; }
+#screen > * { pointer-events: auto; }
+.veil { position: fixed; inset: 0; background: rgba(18, 12, 8, 0.55); display: flex; align-items: center; justify-content: center; padding: 4.6em 1.2em 1.2em; }
+.sheet { background: var(--card); border-radius: 1em; box-shadow: 0 0.6em 2em rgba(0, 0, 0, 0.35); padding: 1.1em 1.4em 1.2em; width: min(64em, 100%); max-height: 100%; display: flex; flex-direction: column; gap: 0.8em; overflow: hidden; }
+.sheet-small { width: min(40em, 100%); }
+.sheet-head { display: flex; align-items: center; gap: 0.8em; }
+.sheet-head h2 { margin: 0; font-size: 1.5em; flex: 1; min-width: 0; }
+.sheet-note { margin: 0; color: var(--soft); }
+.sheet-actions { display: flex; justify-content: flex-end; gap: 0.8em; margin-top: 0.2em; }
+.sheet-actions .left { margin-right: auto; }
+.row-label { margin: 0.2em 0 0; font-weight: 700; color: var(--soft); font-size: 0.95em; }
+
+/* Home: five big tiles. */
+.home { display: flex; flex-direction: column; align-items: center; gap: 1.4em; }
+.home h2 { margin: 0; color: #f4ead8; font-size: 3em; font-weight: 700; letter-spacing: 0.02em; text-shadow: 0 0.06em 0.4em rgba(0, 0, 0, 0.7); }
+.home-tiles { display: grid; grid-template-columns: repeat(5, 11.5em); gap: 1em; }
+.tile { background: rgba(255, 255, 255, 0.96); border-radius: 1em; min-height: 10em; padding: 1em 0.8em; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.6em; box-shadow: 0 0.4em 1.4em rgba(0, 0, 0, 0.35); font-weight: 700; font-size: 1.1em; text-align: center; }
+.tile svg { width: 3.2em; height: 3.2em; fill: none; stroke: var(--accent); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.tile.tile-main { background: var(--accent); color: #fff; }
+.tile.tile-main svg { stroke: #fff; }
+.tile[disabled] { opacity: 1; color: #5b6270; background: rgba(255, 255, 255, 0.82); cursor: default; }
+.tile small { font-weight: 400; font-size: 0.8em; color: inherit; opacity: 0.9; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Choosing: the joined control for one of a few words, chips for people (ux-standards section 6). */
+.seg { display: flex; width: max-content; max-width: 100%; border: 1px solid var(--line); border-radius: 0.7em; overflow: hidden; flex: none; background: var(--card); }
+.seg-btn { padding: 0.55em 1.1em; min-height: 2.6em; color: var(--ink); background: var(--card); font-weight: 700; white-space: nowrap; }
+.seg-btn + .seg-btn { border-left: 1px solid var(--line); }
+.seg-btn[aria-pressed="true"] { background: var(--accent); color: #fff; }
+.chips { display: flex; flex-wrap: wrap; gap: 0.6em; }
+.chip { display: inline-flex; align-items: center; gap: 0.45em; padding: 0.4em 1em 0.4em 0.45em; min-height: 2.6em; border-radius: 999px; border: 1px solid var(--line); background: #fff; color: var(--ink); font-weight: 600; max-width: 16em; }
+.chip span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chip[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
+.chip[disabled] { opacity: 0.45; cursor: default; }
+.avatar { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 1.9em; height: 1.9em; border-radius: 50%; background: var(--c, #6b7280); color: var(--t, #fff); font-weight: 700; font-size: 0.95em; }
+.avatar svg { width: 1.2em; height: 1.2em; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.avatar-big { width: 2.6em; height: 2.6em; font-size: 1.2em; }
+
+.setup-grid { display: grid; grid-template-columns: 9em 1fr; gap: 0.9em 1em; align-items: center; }
+.setup-grid > .row-label { margin: 0; }
+.level-note { color: var(--soft); margin: 0; min-height: 1.3em; }
+.pos-note { color: var(--soft); margin: 0; }
+
+/* Lists: Saved games, Players. Paged, never scrolling. */
+.list { display: flex; flex-direction: column; gap: 0.6em; }
+.item { display: flex; align-items: center; gap: 0.9em; padding: 0.7em 0.9em; border: 1px solid var(--line); border-radius: 0.8em; min-height: 4em; }
+.item-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 0.15em; }
+.item-text b { font-size: 1.1em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.item-text span { color: var(--soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.item .acts { display: flex; gap: 0.5em; flex: none; }
+.pager { display: flex; align-items: center; gap: 0.6em; }
+.pager .btn { min-width: 3.4em; padding: 0.6em 0.8em; }
+.pager span { min-width: 7em; text-align: center; color: var(--soft); }
+.empty { color: var(--soft); padding: 1.4em 0; text-align: center; font-size: 1.1em; }
+.section-title { margin: 0.3em 0 0; font-size: 1.15em; }
+
+.set-rows { display: grid; grid-template-columns: 1fr 1fr; gap: 0.7em 2em; }
+.set-row { display: flex; align-items: center; justify-content: space-between; gap: 1em; min-height: 3em; border-bottom: 1px solid var(--line); padding-bottom: 0.5em; }
+.set-row b { font-size: 1.05em; }
+
+/* Typing (rename, a guest's name, a position to load): the field, then the wall-style keyboard. */
+.field { border: 0.12em solid var(--accent); border-radius: 0.7em; padding: 0.55em 0.8em; min-height: 2.6em; font-size: 1.15em; overflow: hidden; white-space: pre-wrap; word-break: break-all; max-height: 7.5em; }
+.field .caret { display: inline-block; width: 0.08em; height: 1.1em; background: var(--accent); vertical-align: -0.15em; animation: blink 1s steps(1) infinite; }
+.field .placeholder { color: var(--soft); }
+@keyframes blink { 50% { opacity: 0; } }
+.kb { display: flex; flex-direction: column; gap: 0.35em; }
+.kb-row { display: flex; gap: 0.35em; justify-content: center; }
+.key { min-width: 3.2em; min-height: 2.8em; border-radius: 0.55em; background: #eef1f5; font-weight: 700; font-size: 1.05em; }
+.key-wide { min-width: 6em; }
+.key-space { min-width: 18em; }
+.key[aria-pressed="true"] { background: var(--accent); color: #fff; }
+
+/* Export: the game's text, in a box that can be read on the wall. */
+.export { font-family: ui-monospace, monospace; font-size: 0.95em; background: #f5f6f8; border-radius: 0.6em; padding: 0.7em 0.9em; white-space: pre-wrap; word-break: break-word; max-height: 14em; overflow: auto; scrollbar-width: none; -webkit-user-select: text; user-select: text; }
+.export::-webkit-scrollbar { display: none; }
+
+/* Promotion: four pieces to choose from, drawn by the same 3D renderer as the board. */
+.promo { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.8em; }
+.promo button { border: 1px solid var(--line); border-radius: 0.9em; padding: 0.6em; display: flex; flex-direction: column; align-items: center; gap: 0.3em; font-weight: 700; min-height: 8em; background: #f7f3ec; }
+.promo img { width: 6em; height: 6em; }
+
+/* ---- The game: players on the left, moves and controls on the right, the board between. ---- */
+.side { position: fixed; top: 5em; bottom: 1.2em; width: var(--side); display: flex; flex-direction: column; gap: 0.8em; }
+/* The column between the cards is the board's, for touches too (#screen > * would make it catch them). */
+#screen > .side, .side > .spacer { pointer-events: none; }
+.side > * { pointer-events: auto; }
+.side-left { left: 1.2em; }
+.side-right { right: 1.2em; }
+.card { background: rgba(255, 255, 255, 0.97); border-radius: 0.9em; padding: 0.8em 0.9em; box-shadow: 0 0.3em 1.2em rgba(0, 0, 0, 0.3); }
+.player { display: flex; flex-direction: column; gap: 0.5em; border: 0.18em solid transparent; }
+.player.to-move { border-color: var(--accent); }
+.player-head { display: flex; align-items: center; gap: 0.6em; min-width: 0; }
+.player-name { display: flex; flex-direction: column; min-width: 0; }
+.player-name b { font-size: 1.2em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.player-name span { color: var(--soft); font-size: 0.95em; }
+.player-state { min-height: 1.4em; font-weight: 700; color: var(--accent); display: flex; align-items: center; gap: 0.4em; }
+.player-state.check { color: var(--danger); }
+.player-state.idle { color: var(--soft); font-weight: 400; }
+.dots::after { content: ""; animation: dots 1.2s steps(4) infinite; }
+@keyframes dots { 0% { content: ""; } 25% { content: "."; } 50% { content: ".."; } 75% { content: "..."; } }
+.taken { display: flex; flex-wrap: wrap; align-items: center; gap: 0 0.05em; min-height: 2.4em; }
+.taken img { width: 1.9em; height: 1.9em; margin-right: -0.55em; }
+.taken .plus { margin-left: 0.9em; font-weight: 700; color: var(--soft); }
+.side-left .spacer { flex: 1; }
+.status-card { text-align: center; font-weight: 700; font-size: 1.1em; }
+.status-card.over { background: var(--accent); color: #fff; }
+
+.moves { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 0.5em; }
+.moves h3 { margin: 0; font-size: 1.1em; display: flex; align-items: center; justify-content: space-between; }
+.move-rows { display: grid; grid-template-columns: 2.4em 1fr 1fr; gap: 0.15em 0.3em; align-content: start; flex: 1; min-height: 0; overflow: hidden; }
+.move-rows .n { color: var(--soft); padding: 0.35em 0; text-align: right; }
+.mv { text-align: left; padding: 0.35em 0.5em; border-radius: 0.45em; font-weight: 600; min-height: 2.2em; }
+.mv.now { background: var(--accent); color: #fff; }
+.mv.last { box-shadow: inset 0 0 0 0.12em var(--accent); }
+.review { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.4em; }
+.review .btn, .controls .btn { padding: 0.5em 0.4em; min-height: 2.7em; }
+.controls { display: grid; grid-template-columns: 1fr 1fr; gap: 0.45em; }
+.controls .btn svg { width: 1.2em; height: 1.2em; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+
+/* The banner over the board: check, a game's end, looking back. */
+#banner { position: fixed; left: 50%; top: 5.4em; transform: translateX(-50%); background: rgba(255, 255, 255, 0.97); border-radius: 0.9em; padding: 0.7em 1.2em; box-shadow: 0 0.4em 1.4em rgba(0, 0, 0, 0.35); display: flex; align-items: center; gap: 1em; font-weight: 700; font-size: 1.15em; max-width: calc(100% - 2 * var(--side) - 5em); }
+#banner.over { background: var(--accent); color: #fff; }
+#banner.over .btn { background: #fff; color: var(--accent); }
+#banner.check { color: var(--danger); }
+#banner .btn { font-size: 0.87em; }
+
+#toast { position: fixed; left: 50%; bottom: 1.6em; transform: translateX(-50%); background: #23262d; color: #fff; border-radius: 0.7em; padding: 0.7em 1.2em; font-weight: 700; box-shadow: 0 0.3em 1em rgba(0, 0, 0, 0.4); }
+#loading { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; color: #f4ead8; font-size: 1.6em; background: var(--wood); }
+
+/* ---- A screen standing on end (the wall's Portrait setting, 2026-12-18) ----
+   The panels become two bands of equal height, above and below the board, so the board stays centred and as wide
+   as the screen: the player at the far side and the moves on top, the near player and the controls below. The
+   banner carries "Looking back" and the ending, so the status card is not needed here. */
+@media (orientation: portrait) {
+  :root { --band: 17.6em; }
+  .side { width: calc(50% - 1.8em); }
+  .side-left > .player, .side-right > .card { height: var(--band); flex: none; box-sizing: border-box; }
+  .side-left .status-card { display: none; }
+  .side-right > .card:last-child { margin-top: auto; }
+  .moves { flex: none; }
+  #banner { top: calc(5.4em + var(--band)); max-width: calc(100% - 2.4em); }
+}

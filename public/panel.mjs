@@ -1877,6 +1877,66 @@ function leaveHop() {
   state.hop = hopPick();
 }
 
+// ---- Chess (David 2026-12-20, thread "Build a 3D chess game for the wall") ----
+// Chess is its own page (/chess/, a Three.js board) shown in a frame over the main area, the header included, so
+// its own filled Close sits where every game's Close sits. The frame is told the wall's people (Skylight's names and
+// colours; never stored by chess), the text size and the volume. Touches inside the frame never reach the wall, so the
+// page sends a "touch" at most every 2 s to keep the wall from going idle. Every move is saved on the Pi as it is
+// made, so taking the frame away (idle, the rail) loses nothing.
+const CHESS_IDLE_MS = 20 * 60_000;
+const chess = { frame: null };
+
+function openChess() {
+  state.appsOpen = "chess";
+  draw();
+}
+
+function chessShown() {
+  return state.view === "apps" && state.appsOpen === "chess";
+}
+
+/** Puts the frame up while chess is the screen, and takes it away otherwise. Called on every draw. */
+function placeChess() {
+  if (!chessShown()) {
+    if (chess.frame) leaveChess();
+    return;
+  }
+  if (chess.frame && chess.frame.isConnected) return;
+  const f = document.createElement("iframe");
+  f.className = "chess-frame";
+  f.title = "Chess";
+  f.src = "/chess/";
+  f.addEventListener("load", sendChessInit);
+  $("pmain").appendChild(f);
+  chess.frame = f;
+}
+
+function sendChessInit() {
+  const w = chess.frame && chess.frame.contentWindow;
+  if (!w) return;
+  const ts = TEXT[state.settings.textSize] || TEXT.medium;
+  w.postMessage({ type: "mantel-chess-init", people: R.personChoices(state.reading.data), ts, volume: volumeNow() / 100 }, location.origin);
+}
+
+function leaveChess() {
+  if (chess.frame) chess.frame.remove();
+  chess.frame = null;
+}
+
+window.addEventListener("message", (e) => {
+  if (e.origin !== location.origin || !chess.frame || e.source !== chess.frame.contentWindow) return;
+  const m = e.data;
+  if (!m || m.type !== "mantel-chess") return;
+  if (m.act === "touch") state.lastInput = Date.now();
+  else if (m.act === "ready") sendChessInit();
+  else if (m.act === "close") {
+    state.lastInput = Date.now();
+    leaveChess();
+    if (chessShown()) state.appsOpen = null;
+    draw();
+  }
+});
+
 async function loadHopBoard() {
   let r = null;
   try {
@@ -2731,6 +2791,7 @@ function shortenMonthName() {
 }
 
 function draw() {
+  placeChess();
   // The header's weather repeats the Weather screen's own "now" card there, so it is left out on that screen
   // (David, 2026-12-03: "seems redundant"); the date and time stay.
   $("pweather").hidden = state.view === "weather";
@@ -2798,6 +2859,7 @@ function draw() {
   else if (state.view === "apps" && state.appsOpen === "word") { view.innerHTML = R.renderWord(R.personChoices(state.reading.data), state.word); clearTheme(); }
   else if (state.view === "apps" && state.appsOpen === "sky") { drawSky(); clearTheme(); }
   else if (state.view === "apps" && state.appsOpen === "hop") { drawHop(); clearTheme(); }
+  else if (state.view === "apps" && state.appsOpen === "chess") { view.innerHTML = ""; clearTheme(); }
   else if (state.view === "apps" && state.appsOpen === "trivia") { view.innerHTML = R.renderTrivia(state.trivia, Date.now()); clearTheme(); }
   else if (state.view === "apps" && picks) { view.innerHTML = R.renderApps(picks, { page: state.appsPage, perPage: state.appsPer }); fitApps(); clearTheme(); }
   else if (state.view === "apps") { view.innerHTML = R.renderAppsHome(state.apps, state.viewer && state.viewer.hidden ? state.viewer.app : null, R.railTimerShown(state.timers) ? R.railTimerLabel(state.timers, Date.now()) : null, !!(state.settings && state.settings.polls)); clearTheme(); }
@@ -2866,6 +2928,7 @@ function tick() {
   const idleLimitMs = viewerUp() || state.ding || state.timers.done.length ? Infinity
     : state.view === "apps" && state.appsOpen === "trivia" && triviaLive() ? Math.max(state.settings.idleSeconds * 1000, TRIVIA_IDLE_MS)
     : state.view === "apps" && (state.appsOpen === "word" || state.appsOpen === "trivia" || state.appsOpen === "sky" || state.appsOpen === "hop") ? Math.max(state.settings.idleSeconds * 1000, WORD_IDLE_MS)
+    : chessShown() ? Math.max(state.settings.idleSeconds * 1000, CHESS_IDLE_MS)
     : state.settings.idleSeconds * 1000;
   const next = R.nextMode({
     mode: state.mode, manualShow: state.manualShow, manualSleep: state.manualSleep, inWindow, wasInWindow: state.wasInWindow, idleMs, idleLimitMs,
@@ -2883,6 +2946,7 @@ function tick() {
     leaveTrivia();
     leaveSky();
     leaveHop();
+    if (state.appsOpen === "chess") state.appsOpen = null;
     state.timerSheet = null;
     state.playingSheet = null;
     state.gridDelete = null;
@@ -3126,7 +3190,7 @@ panel.addEventListener("click", (event) => {
   if (d.appsPage !== undefined) { goAppsPage(Number(d.appsPage) === -1 ? -1 : 1); return; }
   if (d.youtube !== undefined) { openPick(Number(d.youtube), d.youtube); return; }
   if (d.pollsQr === "open") { void openPollsQr(); return; }
-  if (d.appsOpen !== undefined) { if (d.appsOpen === "youtube") { state.appsOpen = "youtube"; state.appsPage = 0; draw(); } else if (d.appsOpen === "word") openWord(); else if (d.appsOpen === "trivia") openTrivia(); else if (d.appsOpen === "sky") openSky(); else if (d.appsOpen === "hop") openHop(); return; }
+  if (d.appsOpen !== undefined) { if (d.appsOpen === "youtube") { state.appsOpen = "youtube"; state.appsPage = 0; draw(); } else if (d.appsOpen === "word") openWord(); else if (d.appsOpen === "trivia") openTrivia(); else if (d.appsOpen === "sky") openSky(); else if (d.appsOpen === "hop") openHop(); else if (d.appsOpen === "chess") openChess(); return; }
   if (d.appsBack !== undefined) { leaveWord(); leaveTrivia(); leaveSky(); leaveHop(); state.appsOpen = null; draw(); return; }
   if (d.skyAct !== undefined || d.skyPlayer !== undefined) { onSky(d); return; }
   if (d.hopAct !== undefined || d.hopPlayer !== undefined) { onHop(d); return; }

@@ -119,7 +119,7 @@ for (const size of ["small", "medium", "large"]) {
   const { p, ctx } = await open();
   await touch(p, '#rail [data-view="apps"]');
   const order = await p.evaluate(() => [...document.querySelectorAll("#pview .app-name")].map((n) => n.textContent));
-  check(order.filter((n) => n !== "Polls").slice(-3).join(",") === "Lightkeeper,Duck Dash,Timer", `${size}: Apps has Lightkeeper and Duck Dash before (Polls and) Timer (${order.join(", ")})`);
+  check(order.filter((n) => n !== "Polls").slice(-4).join(",") === "Lightkeeper,Duck Dash,Chess,Timer", `${size}: Apps has Lightkeeper and Duck Dash before Chess, (Polls and) Timer (${order.join(", ")})`);
   await touch(p, '[data-apps-open="sky"]');
   let s = await look(p);
   check(s.open, `${size}: Lightkeeper opens one step in`);

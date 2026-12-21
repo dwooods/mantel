@@ -1890,7 +1890,7 @@ export function renderAppsHome(apps, playing = null, timerLeft = null, polls = f
   });
   // The picks tile goes where the Pi's file places it among the others (first when it says nothing).
   const at = Number.isInteger(apps && apps.youtubeAt) ? Math.min(Math.max(apps.youtubeAt, 0), tiles.length) : 0;
-  const all = [...tiles.slice(0, at), yt, ...tiles.slice(at), wordTile(), triviaTile(), skyTile(), hopTile(), polls ? pollsTile() : "", timer].filter(Boolean);
+  const all = [...tiles.slice(0, at), yt, ...tiles.slice(at), wordTile(), triviaTile(), skyTile(), hopTile(), chessTile(), polls ? pollsTile() : "", timer].filter(Boolean);
   // Big tiles centred on the screen (David, 2026-12-03: "we have a lot of space"): one row up to 4 apps, then
   // smaller tiles in rows of 4 (5 to 8) or 5 (9 or more), so added apps never push a tile off the screen.
   const fit = all.length <= 4 ? "few" : all.length <= 8 ? "some" : "many";
@@ -2180,6 +2180,16 @@ const HOP_ICON = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 20h4
 
 export function hopTile() {
   return `<button type="button" class="app-launch app-hop" data-apps-open="hop" aria-label="Duck Dash"><span class="app-icon app-icon-hop">${HOP_ICON}</span><span class="app-name">Duck Dash</span></button>`;
+}
+
+// ---- Chess (David 2026-12-20) ----
+// Chess is its own page (public/chess/), shown by the wall in a frame; Apps only needs its tile.
+
+/** Chess's icon: a knight's head in profile on a square, Mantel's own drawing. */
+const CHESS_ICON = `<svg viewBox="0 0 24 24" aria-hidden="true"><path class="knight" d="M7.500 20.500h10M8.500 20.500c.3-2.600 1.400-4.400 3.300-5.900-1.300-.3-2.600.1-3.700.9-.9-.8-1-1.900-.3-2.800l3.600-4.500.1-2.200 1.500 1.300c3.200.5 5 3.300 5 7.300v5.900"/><circle class="eye" cx="13.300" cy="9.300" r=".8"/></svg>`;
+
+export function chessTile() {
+  return `<button type="button" class="app-launch app-chess" data-apps-open="chess" aria-label="Chess"><span class="app-icon app-icon-chess">${CHESS_ICON}</span><span class="app-name">Chess</span></button>`;
 }
 
 /** The game's frame: the canvas, and the card layer over it (renderHopCard fills it). */

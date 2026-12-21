@@ -147,7 +147,7 @@ try {
     let over = await wide(p);
     check(tiles.length >= 5 && over.length === 0, `${size} apps: ${tiles.length} tiles, nothing wider than the screen (${over.join(", ")})`);
     if (SHOTS) await p.screenshot({ path: path.join(SHOTS, `${size}-apps.png`) });
-    for (const name of tiles.filter((t) => ["Daily word", "Trivia", "Lightkeeper", "Duck Dash", "Polls", "Timer"].includes(t))) {
+    for (const name of tiles.filter((t) => ["Daily word", "Trivia", "Lightkeeper", "Duck Dash", "Chess", "Polls", "Timer"].includes(t))) {
       await tap(p, '#rail button[data-view="apps"]', 900);
       await p.evaluate((n) => [...document.querySelectorAll(".app-launch")].find((b) => b.textContent.trim() === n).click(), name);
       await wait(1800);
