@@ -4314,7 +4314,13 @@ function viewerGone() {
 function closeViewer() {
   const was = state.viewer;
   viewerGone();
-  if (was && was.status !== "failed") fetch(SCREEN + "/viewer/close", { method: "POST", cache: "no-store" }).catch(() => undefined);
+  if (!was || was.status === "failed") return;
+  // Music kept on behind a recipe (David, 2026-12-20) is still there once the page has gone: the wall picks it up
+  // again, so Apps shows Playing and the Playing sheet reaches it.
+  fetch(SCREEN + "/viewer/close", { method: "POST", cache: "no-store" })
+    .then((r) => (r.ok ? r.json() : null))
+    .then((j) => { if (j && j.open === true) void findOpenViewer(); })
+    .catch(() => undefined);
 }
 
 /**

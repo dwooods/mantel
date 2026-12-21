@@ -68,6 +68,8 @@ let kbAsks = 0;
 let hidden = false;
 let shows = 0;
 let backs = 0;
+// A recipe over music kept playing behind the wall (David, 2026-12-20): Close ends the page, the music is still there.
+let pageOver = false;
 const reply = (body, status = 200) => ({ ok: status < 400, status, json: async () => body });
 const fakeFetch = async (url, init = {}) => {
   const u = String(url);
@@ -79,6 +81,8 @@ const fakeFetch = async (url, init = {}) => {
     viewerOpen = true;
     return reply({ open: true, host: "example.org" });
   }
+  if (u === "http://127.0.0.1:8788/viewer/close" && pageOver) { closes++; pageOver = false; hidden = true; return reply({ open: true, host: "Spotify", hidden: true, app: 0, music: true }); }
+  if (u === "http://127.0.0.1:8788/viewer" && pageOver) return reply({ open: true, host: "example.org", hidden: false, app: null, music: false });
   if (u === "http://127.0.0.1:8788/viewer/close") { closes++; viewerOpen = false; return reply({ open: false, host: null }); }
   if (u.startsWith("http://127.0.0.1:8788/viewer/keyboard")) { kbAsks++; return reply({ visible: true }); }
   if (u === "http://127.0.0.1:8788/viewer/show") { shows++; hidden = false; return reply({ open: viewerOpen, host: "Spotify", hidden: false, app: 0, music: true }); }
@@ -222,6 +226,14 @@ const closesBefore = closes;
 backBtn.dispatchEvent(new dom3.window.MouseEvent("click", { bubbles: true }));
 await tick(100);
 check("...Back to wall asks the service to send it behind, never to close it; the bar goes and the rail reads Playing", backs === 1 && closes === closesBefore && d3.querySelector("#viewerbar").hidden && railApps().textContent.trim() === "Playing", `backs ${backs}, closes ${closes - closesBefore}`);
+// A recipe opened over the music: the service keeps the music behind it; Close on the recipe brings back Playing.
+hidden = false;
+pageOver = true;
+await tick(3400);
+check("a recipe over the music shows its own Close bar", !d3.querySelector("#viewerbar").hidden && d3.querySelector("#viewerbar").textContent.includes("example.org"), d3.querySelector("#viewerbar").textContent);
+d3.querySelector('#viewerbar [data-viewer="close"]').dispatchEvent(new dom3.window.MouseEvent("click", { bubbles: true }));
+await tick(300);
+check("...Close on the recipe: the bar goes and the rail reads Playing again (the music is still behind the wall)", d3.querySelector("#viewerbar").hidden && railApps().textContent.trim() === "Playing", railApps().textContent.trim());
 viewerOpen = false;
 await tick(3400);
 check("...and once it closes (silent), the rail reads Apps", railApps().textContent.trim() === "Apps");

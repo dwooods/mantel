@@ -7,7 +7,11 @@
  * profile, and closes it again. The wall page shows a Close bar along the bottom while it is open.
  *
  * - Only an https link on the allowlist (src/link-sites.ts, the same file the server reads) opens.
- * - One window at a time: a new link closes the old window first.
+ * - One window at a time: a new link closes the old window first. The exception (David, 2026-12-20: opening a
+ *   recipe stopped the music): a music app stays playing behind the wall while a link's page (not a video) is open
+ *   over it, and is back behind the wall when the page closes. The page opens in a second profile
+ *   (`linkProfileDir`), so it is a browser of its own: with the music's profile Chromium would hand the address to the
+ *   music's browser and the page could not be closed on its own.
  * - The window closes itself after `idleMs` with no touch on the screen (the screen service sees every
  *   touch, in either window), and when the screen goes off (sleep).
  * - Leaving the allowed sites, new tabs and windows, downloads and full screen are stopped by the viewer's
@@ -51,6 +55,8 @@ export interface ViewerOptions {
   web?: () => readonly WebApp[];
   /** The viewer's own Chromium profile folder (never the kiosk's). */
   profileDir: string;
+  /** The profile a link's page (a recipe, a Google Doc) opens in, apart from the apps'. Default `profileDir` + "-links". */
+  linkProfileDir?: string;
   /** How long with no touch before the window closes itself (while it makes no sound). */
   idleMs: number;
   /** Music behind the wall. Absent: an app window closes after `idleMs` like any other. */
@@ -138,8 +144,19 @@ const chromium = (url: string, profileDir: string, extensions: readonly string[]
   return child;
 };
 
+/** A music app kept playing behind the wall while a link's page is open over it. */
+interface Parked {
+  proc: ViewerProcess;
+  url: string;
+  host: string;
+  app: number | null;
+  lastSound: number;
+}
+
 export class Viewer {
   private proc: ViewerProcess | null = null;
+  /** The music app behind the wall while a link's page is shown (David, 2026-12-20); null otherwise. */
+  private parked: Parked | null = null;
   private host: string | null = null;
   private url: string | null = null;
   private app: number | null = null;
@@ -182,9 +199,11 @@ export class Viewer {
     const m = typeof link === "string" ? matchLink(link, this.opts.sites()) : null;
     const target = m ? viewerUrl(m.url, this.opts.playerPage) : null;
     if (!m || !target) return { ok: false, reason: "not_allowed" };
-    const r = this.launch(target, m.url.hostname.replace(/^www\./, ""));
-    // A YouTube link opens in the wall's player page: a video, which never waits behind the wall.
-    if (r.ok) this.page = !target.startsWith(this.opts.playerPage ?? PLAYER_PAGE);
+    // A YouTube link opens in the wall's player page: a video, which never waits behind the wall, and whose sound
+    // must not play over the music, so the music closes as before. A page (a recipe) keeps the music on.
+    const page = !target.startsWith(this.opts.playerPage ?? PLAYER_PAGE);
+    const r = this.launch(target, m.url.hostname.replace(/^www\./, ""), undefined, null, false, page);
+    if (r.ok) this.page = page;
     return r;
   }
 
@@ -207,12 +226,17 @@ export class Viewer {
     return this.launch(app.url, app.title, app.chromebook ? CHROMEBOOK_UA : undefined, n as number, app.music === true);
   }
 
-  private launch(target: string, host: string, userAgent?: string, app: number | null = null, music = false): { ok: true } | { ok: false; reason: "failed" } {
-    this.close("another link");
+  private launch(target: string, host: string, userAgent?: string, app: number | null = null, music = false, page = false): { ok: true } | { ok: false; reason: "failed" } {
+    const profile = page ? (this.opts.linkProfileDir ?? `${this.opts.profileDir}-links`) : this.opts.profileDir;
+    if (page && this.proc && this.musicApp && this.opts.music) this.park();
+    else if (page) this.end(this.proc, "another link");
+    else this.close("another link");
+    this.proc = null;
     let proc: ViewerProcess;
     try {
-      proc = this.spawnFn(target, this.opts.profileDir, this.opts.extensions?.() ?? [], userAgent);
+      proc = this.spawnFn(target, profile, this.opts.extensions?.() ?? [], userAgent);
     } catch {
+      this.unpark();
       return { ok: false, reason: "failed" };
     }
     this.proc = proc;
@@ -230,6 +254,10 @@ export class Viewer {
       if (this.proc === proc) {
         this.proc = null;
         this.log("viewer: closed");
+        this.unpark();
+      } else if (this.parked?.proc === proc) {
+        this.parked = null;
+        this.log("viewer: the music behind the page closed");
       }
     });
     // The host only: the log has no need of the path.
@@ -237,11 +265,63 @@ export class Viewer {
     return { ok: true };
   }
 
-  /** Closes the window, if one is open. */
+  /** Closes every viewer window: the one shown and any music behind it (the screen going off). */
   close(why: string): void {
-    const proc = this.proc;
-    if (!proc) return;
+    const parked = this.parked;
+    this.parked = null;
+    if (parked) this.end(parked.proc, `${why}, the music behind the page`);
+    this.closeShown(why);
+  }
+
+  /**
+   * Closes the window shown (Close tapped, nobody touched it): a music app kept behind a link's page goes on playing
+   * behind the wall, as it was before the page opened.
+   */
+  closeShown(why: string): void {
+    const had = this.proc !== null;
+    this.dropShown(why);
+    if (had) this.unpark();
+  }
+
+  /**
+   * The music app shown or behind the wall steps aside for a link's page: behind the wall (if it was not already)
+   * and still playing. If it will not go behind the wall it closes, so it never covers the page.
+   */
+  private park(): void {
+    const proc = this.proc!;
+    const url = this.url!;
+    const wasHidden = this.hidden;
+    this.parked = { proc, url, host: this.host ?? "", app: this.app, lastSound: this.lastSound || this.now() };
     this.proc = null;
+    this.reset();
+    this.log("viewer: music stays on behind the page");
+    if (wasHidden || !this.opts.music) return;
+    void this.opts.music.hide(url).catch(() => false).then((ok) => {
+      if (!ok && this.parked?.proc === proc) {
+        this.parked = null;
+        this.end(proc, "it would not go behind the page");
+      }
+    });
+  }
+
+  /** The music kept behind a page is the viewer again, behind the wall, once the page has gone. */
+  private unpark(): void {
+    const p = this.parked;
+    if (!p || this.proc) return;
+    this.parked = null;
+    this.proc = p.proc;
+    this.url = p.url;
+    this.host = p.host;
+    this.app = p.app;
+    this.musicApp = true;
+    this.page = false;
+    this.heldSince = 0;
+    this.hidden = true;
+    this.lastSound = p.lastSound;
+    this.log("viewer: back to the music behind the wall");
+  }
+
+  private reset(): void {
     this.hidden = false;
     this.app = null;
     this.musicApp = false;
@@ -249,6 +329,25 @@ export class Viewer {
     this.heldSince = 0;
     this.url = null;
     if (this.quietTimer) { clearTimeout(this.quietTimer); this.quietTimer = null; }
+  }
+
+  /** Closes the window shown, leaving any music behind it where it is. */
+  private dropShown(why: string): void {
+    const proc = this.proc;
+    if (!proc) return;
+    this.proc = null;
+    this.reset();
+    this.end(proc, why);
+  }
+
+  /** Ends a viewer browser: politely, then for good after 3 s. */
+  private end(proc: ViewerProcess | null, why: string): void {
+    if (!proc) return;
+    if (this.proc === proc) { this.proc = null; this.reset(); }
+    this.endProc(proc, why);
+  }
+
+  private endProc(proc: ViewerProcess, why: string): void {
     this.log(`viewer: closing (${why})`);
     if (proc.pid === undefined) return;
     const pid = proc.pid;
@@ -284,7 +383,7 @@ export class Viewer {
     const ok = await this.opts.music.show(this.url).catch(() => false);
     if (this.proc !== proc) return false;
     if (!ok) {
-      this.close("it would not come back");
+      this.closeShown("it would not come back");
       return false;
     }
     this.hidden = false;
@@ -311,16 +410,16 @@ export class Viewer {
    * wall that reloads mid-ring never leaves the music quiet for good.
    */
   async duck(on: boolean): Promise<boolean> {
-    const proc = this.proc;
+    const proc = this.musicProc();
     const quiet = this.opts.music?.quiet;
     if (this.quietTimer) { clearTimeout(this.quietTimer); this.quietTimer = null; }
-    if (!proc || !this.musicApp || proc.pid === undefined || !quiet) return false;
+    if (!proc || proc.pid === undefined || !quiet) return false;
     const pid = proc.pid;
     const ok = await quiet.call(this.opts.music, pid, on).catch(() => false);
-    if (on && ok && this.proc === proc) {
+    if (on && ok && this.musicProc() === proc) {
       const t = setTimeout(() => {
         this.quietTimer = null;
-        if (this.proc === proc) void quiet.call(this.opts.music, pid, false).catch(() => false);
+        if (this.musicProc() === proc) void quiet.call(this.opts.music, pid, false).catch(() => false);
       }, this.opts.duckMs ?? 30_000);
       t.unref?.();
       this.quietTimer = t;
@@ -331,12 +430,18 @@ export class Viewer {
 
   /** The browser's pid while a music app is open, for the volume control in scope "music"; else null. */
   musicPid(): number | null {
-    return this.proc && this.musicApp && this.proc.pid !== undefined ? this.proc.pid : null;
+    return this.musicProc()?.pid ?? null;
+  }
+
+  /** The music app's browser: the window shown or behind the wall, or kept behind a link's page; else null. */
+  private musicProc(): ViewerProcess | null {
+    if (this.proc && this.musicApp) return this.proc;
+    return this.parked?.proc ?? null;
   }
 
   /** Whether the music app is making sound now (the Playing sheet's Pause or Play). False for anything else. */
   async soundNow(): Promise<boolean> {
-    const proc = this.proc;
+    const proc = this.musicProc();
     if (!proc) return false;
     // Chromium keeps its audio stream open for a while after a pause, so for a short time after the sheet's own
     // Pause or Play the answer is what was asked for, not the stream list (seen at the wall, 2026-12-20).
@@ -352,14 +457,15 @@ export class Viewer {
    * so a read-back said "still playing" and the sheet kept showing Pause.
    */
   async play(on: boolean): Promise<boolean | null> {
-    const proc = this.proc;
+    const proc = this.musicProc();
     const pause = this.opts.music?.pause;
-    if (!proc || !this.musicApp || proc.pid === undefined || !pause) return null;
+    if (!proc || proc.pid === undefined || !pause) return null;
     const sent = await pause.call(this.opts.music, proc.pid, on).catch(() => false);
-    if (!sent || this.proc !== proc) return null;
+    if (!sent || this.musicProc() !== proc) return null;
     this.log(on ? "viewer: music played" : "viewer: music paused");
     // Touched: paused behind the wall, it still closes after the quiet time, counted from now.
-    this.lastSound = this.now();
+    if (this.proc === proc) this.lastSound = this.now();
+    else if (this.parked?.proc === proc) this.parked.lastSound = this.now();
     this.asked = { proc, on, at: this.now() };
     return on;
   }
@@ -384,7 +490,7 @@ export class Viewer {
       if (this.proc === proc && this.hidden) this.heldSince = this.now();
       return;
     }
-    this.close(why);
+    this.closeShown(why);
   }
 
   /**
@@ -393,18 +499,27 @@ export class Viewer {
    * of silence (paused, or the music ended).
    */
   async tick(): Promise<void> {
+    const parked = this.parked;
+    if (parked) {
+      // The music behind a page closes after the same silence as any music behind the wall.
+      await this.isPlaying(parked.proc);
+      if (this.parked === parked && this.now() - parked.lastSound >= (this.opts.quietMs ?? 10 * 60_000)) {
+        this.parked = null;
+        this.end(parked.proc, "silent behind the page");
+      }
+    }
     const proc = this.proc;
     if (!proc) return;
     const now = this.now();
     const idle = now - this.lastTouch;
     if (this.hidden && this.heldSince > 0) {
       // Held for a timer: no sound is expected, so only the hold's limit closes it.
-      if (now - this.heldSince >= (this.opts.holdMs ?? 20 * 60_000)) this.close("held too long behind the wall");
+      if (now - this.heldSince >= (this.opts.holdMs ?? 20 * 60_000)) this.closeShown("held too long behind the wall");
       return;
     }
     if (this.hidden) {
       await this.isPlaying(proc);
-      if (this.proc === proc && this.hidden && this.now() - this.lastSound >= (this.opts.quietMs ?? 10 * 60_000)) this.close("silent behind the wall");
+      if (this.proc === proc && this.hidden && this.now() - this.lastSound >= (this.opts.quietMs ?? 10 * 60_000)) this.closeShown("silent behind the wall");
       return;
     }
     const hideMs = this.opts.hideMs ?? 5 * 60_000;
@@ -415,18 +530,19 @@ export class Viewer {
         return;
       }
     }
-    if (this.proc === proc && !this.hidden && this.now() - this.lastTouch >= this.opts.idleMs) this.close("nobody touched it");
+    if (this.proc === proc && !this.hidden && this.now() - this.lastTouch >= this.opts.idleMs) this.closeShown("nobody touched it");
   }
 
   /** Asks the desktop whether the viewer is making sound; remembers when it last was. Never throws. */
   private async isPlaying(proc: ViewerProcess): Promise<boolean> {
     const music = this.opts.music;
     // Only a music app is ever heard: a film on Plex or Prime closes at the idle time, never plays on unseen.
-    if (!music || !this.musicApp || proc.pid === undefined || this.probing) return false;
+    if (!music || proc !== this.musicProc() || proc.pid === undefined || this.probing) return false;
     this.probing = true;
     try {
       const on = await music.playing(proc.pid).catch(() => false);
       if (on && this.proc === proc) this.lastSound = this.now();
+      else if (on && this.parked?.proc === proc) this.parked.lastSound = this.now();
       return on;
     } finally {
       this.probing = false;
@@ -438,7 +554,7 @@ export class Viewer {
     if (this.proc !== proc) return;
     if (!ok) {
       // A window that would not drop behind the wall keeps the old rule: it closes, never covers the wall for good.
-      this.close(`${why}; it would not go behind the wall`);
+      this.closeShown(`${why}; it would not go behind the wall`);
       return;
     }
     this.hidden = true;

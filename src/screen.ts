@@ -441,7 +441,7 @@ export function createScreenServer(service: ScreenService, opts: ScreenServerOpt
       req.resume();
       if (!viewer) return send(404);
       if (origin !== opts.origin) return send(403);
-      viewer.close("Close tapped");
+      viewer.closeShown("Close tapped");
       // The keyboard a page in the viewer brought up would stay over the wall.
       void opts.keyboard?.setVisible(false);
       return send(200, viewer.status());
