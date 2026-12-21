@@ -123,7 +123,7 @@ for (const size of ["small", "medium", "large"]) {
   const { p, ctx } = await open();
   await touch(p, '#rail [data-view="apps"]');
   const order = await p.evaluate(() => [...document.querySelectorAll("#pview .app-name")].map((n) => n.textContent));
-  check(order.filter((n) => n !== "Polls").slice(-3).join(",") === "Lightkeeper,Duck Dash,Timer", `${size}: Apps has Duck Dash after Lightkeeper, before (Polls and) Timer (${order.join(", ")})`);
+  check(order.filter((n) => n !== "Polls").slice(-4).join(",") === "Lightkeeper,Duck Dash,Chess,Timer", `${size}: Apps has Duck Dash after Lightkeeper, before Chess (Polls) and Timer (${order.join(", ")})`);
   const tilesFit = await p.evaluate(() => [...document.querySelectorAll("#pview .app-launch")].every((t) => { const b = t.getBoundingClientRect(); const v = document.getElementById("pview").getBoundingClientRect(); return b.bottom <= v.bottom + 1 && b.right <= v.right + 1; }));
   check(tilesFit, `${size}: every Apps tile is inside the view`);
   if (SHOTS) await p.screenshot({ path: path.join(SHOTS, `hop-${size}-apps.png`) });

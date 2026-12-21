@@ -34,6 +34,7 @@ import { searchTowns, type GeoResult } from "./geocode.js";
 import { LocalPlaces, placesFileFor } from "./local-places.js";
 import { WEEKS_BACK, WEEKS_FORWARD, WeekService, type WeekSource } from "./week.js";
 import { startHealthReports, WallHealth } from "./wall-health.js";
+import { ChessStore, chessFileFor } from "./chess-store.js";
 
 const PUBLIC_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../public");
 
@@ -62,7 +63,40 @@ const STATIC: Record<string, { file: string; mime: string }> = {
   "/history/NOTICE.txt": { file: "history/NOTICE.txt", mime: "text/plain; charset=utf-8" },
   // Hand-picked jokes for the same card (David, 2026-12-14: chose a read list over API Ninjas' free jokes).
   "/jokes/jokes.json": { file: "jokes/jokes.json", mime: "application/json; charset=utf-8" },
+  // Chess on Apps (David, 2026-12-20): its own page, shown in a frame over the wall's main area.
+  "/chess/": { file: "chess/index.html", mime: "text/html; charset=utf-8" },
+  "/chess/chess.css": { file: "chess/chess.css", mime: "text/css; charset=utf-8" },
+  "/chess/main.mjs": { file: "chess/main.mjs", mime: "text/javascript; charset=utf-8" },
+  "/chess/ui.mjs": { file: "chess/ui.mjs", mime: "text/javascript; charset=utf-8" },
+  "/chess/game.mjs": { file: "chess/game.mjs", mime: "text/javascript; charset=utf-8" },
+  "/chess/engine.mjs": { file: "chess/engine.mjs", mime: "text/javascript; charset=utf-8" },
+  "/chess/scene.mjs": { file: "chess/scene.mjs", mime: "text/javascript; charset=utf-8" },
+  "/chess/pieces.mjs": { file: "chess/pieces.mjs", mime: "text/javascript; charset=utf-8" },
+  "/chess/textures.mjs": { file: "chess/textures.mjs", mime: "text/javascript; charset=utf-8" },
+  "/chess/sound.mjs": { file: "chess/sound.mjs", mime: "text/javascript; charset=utf-8" },
 };
+
+/**
+ * Chess's bundled libraries (public/chess/vendor, made by scripts/chess-vendor.mjs): three (MIT), chess.js
+ * (BSD-2-Clause) and Stockfish's lite engine (GPL-3.0, its own program in a Web Worker), with their licences. Served
+ * like the page's files but left out of the build fingerprint: they change only with a version bump, which changes
+ * the chess page's own files too.
+ */
+export const CHESS_VENDOR: Record<string, { file: string; mime: string }> = Object.fromEntries(
+  [
+    ["three.module.js", "text/javascript; charset=utf-8"],
+    ["three.core.js", "text/javascript; charset=utf-8"],
+    ["RoomEnvironment.js", "text/javascript; charset=utf-8"],
+    ["BufferGeometryUtils.js", "text/javascript; charset=utf-8"],
+    ["chess.js", "text/javascript; charset=utf-8"],
+    ["stockfish-19-lite-single.js", "text/javascript; charset=utf-8"],
+    ["stockfish-19-lite-single.wasm", "application/wasm"],
+    ["LICENSE-three.txt", "text/plain; charset=utf-8"],
+    ["LICENSE-chess.js.txt", "text/plain; charset=utf-8"],
+    ["COPYING-stockfish.txt", "text/plain; charset=utf-8"],
+    ["README.md", "text/plain; charset=utf-8"],
+  ].map(([f, mime]) => [`/chess/vendor/${f}`, { file: `chess/vendor/${f}`, mime: mime! }]),
+);
 
 /**
  * Holiday art (David, 2026-11-28): original drawings made by `scripts/holiday-art.py`, for each theme the page
@@ -218,6 +252,7 @@ export function createServer(
   smiles?: Pick<WallSmiles, "day">,
   countdowns?: Pick<WallCountdowns, "current" | "poll" | "phoneQr">,
   volumeLink?: Pick<WallVolumeLink, "report">,
+  chess?: Pick<ChessStore, "overview" | "game" | "save" | "rename" | "remove" | "setGuests" | "setPrefs" | "setSettings">,
 ): http.Server {
   // The phone's Polls page, as a code on the poll's sheet: the Worker's own host (personal config, never in the repo).
   const allowed = new Set([...LOOPBACK, ...config.allowedHosts]);
@@ -647,6 +682,47 @@ export function createServer(
       return json(200, { ...r, board: arcade.board(parsed.game) });
     }
 
+    // Chess (David, 2026-12-20; src/chess-store.ts): the page reads its games, guests and settings, and saves a game
+    // after every move. Writes come only from this server's own page, as JSON.
+    if (url.pathname === "/api/chess" || url.pathname === "/api/chess/game") {
+      const json = (status: number, body: unknown) => send(res, status, JSON.stringify(body), "application/json");
+      if (!chess) {
+        req.resume();
+        return json(200, { ok: false, reason: "not_configured" });
+      }
+      if (req.method === "GET") {
+        if (url.pathname === "/api/chess") return json(200, { ok: true, ...chess.overview() });
+        const g = chess.game(url.searchParams.get("id"));
+        return g ? json(200, { ok: true, game: g }) : json(404, { ok: false, reason: "not_found" });
+      }
+      if (req.method !== "POST" || url.pathname !== "/api/chess") {
+        req.resume();
+        return send(res, 405, "Method not allowed");
+      }
+      if (!sameOrigin(req) || !/^application\/json\b/i.test(req.headers["content-type"] ?? "")) {
+        req.resume();
+        return json(403, { ok: false, reason: "forbidden" });
+      }
+      const body = await readBody(req, 96 * 1024);
+      if (body === null) return json(413, { ok: false, reason: "too_large" });
+      let p: Record<string, unknown> = {};
+      try {
+        const v: unknown = JSON.parse(body);
+        if (v && typeof v === "object") p = v as Record<string, unknown>;
+      } catch {
+        return json(400, { ok: false, reason: "invalid" });
+      }
+      const r =
+        p.op === "save" ? await chess.save(p.game)
+        : p.op === "rename" ? await chess.rename(p.id, p.name)
+        : p.op === "delete" ? await chess.remove(p.id)
+        : p.op === "guests" ? await chess.setGuests(p.guests)
+        : p.op === "prefs" ? await chess.setPrefs(p.prefs)
+        : p.op === "settings" ? await chess.setSettings(p.settings, p.last)
+        : ({ ok: false, reason: "invalid" } as const);
+      return json(r.ok ? 200 : r.reason === "not_found" ? 404 : 422, r);
+    }
+
     if (url.pathname === "/api/control" || url.pathname === "/api/control/thermostat" || url.pathname === "/api/control/switch") {
       const json = (status: number, body: unknown) => send(res, status, JSON.stringify(body), "application/json");
       if (url.pathname === "/api/control") {
@@ -803,7 +879,7 @@ export function createServer(
       return send(res, 200, JSON.stringify({ level: settings.current().volume }), "application/json");
     }
 
-    const asset = STATIC[url.pathname];
+    const asset = STATIC[url.pathname] ?? CHESS_VENDOR[url.pathname];
     if (asset) {
       try {
         // Text files as text; the font as bytes.
@@ -1054,6 +1130,8 @@ async function main() {
   await words.load();
   const arcade = new ArcadeScores(arcadeFileFor(config.settingsFile));
   await arcade.load();
+  const chess = new ChessStore(chessFileFor(config.settingsFile));
+  await chess.load();
   // The phone's trivia page as a code on the lobby screen: the Worker's own host (personal config, never in the repo).
   const trivia = worker ? { game: new WallTrivia(worker), phoneQr: (() => {
         try {
@@ -1069,7 +1147,7 @@ async function main() {
     ? new WallVolumeLink({ ...worker, level: () => settings.current().volume, setLevel: async (level) => (await settings.update({ volume: level })).ok, log: (m) => console.log(m) })
     : undefined;
   volumeLink?.start();
-  const server = createServer(config, library, weather, week, settings, events, editor, meals, measure, ownPlaces, undefined, undefined, undefined, usb, wifi, homeControl, links, texts, room, words, trivia, arcade, history, smiles, countdowns, volumeLink);
+  const server = createServer(config, library, weather, week, settings, events, editor, meals, measure, ownPlaces, undefined, undefined, undefined, usb, wifi, homeControl, links, texts, room, words, trivia, arcade, history, smiles, countdowns, volumeLink, chess);
   setInterval(() => library.refresh().catch(() => undefined), config.rescanSeconds * 1000).unref();
   if (config.uploadPort) {
     const uploads = createUploadServer({
