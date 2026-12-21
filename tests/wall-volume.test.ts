@@ -9,7 +9,7 @@ import type { Miniflare } from "miniflare";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import { ACCESS_HOST, build, FakeSkylight, start, type Built } from "./helpers/workerd";
 import { WallVolumeLink } from "../src/wall-volume.js";
-import { EMPTY_VOLUME, forWall, stepFrom, withAsk, withReport, ASK_TTL_MS } from "../worker/wall-volume";
+import { EMPTY_VOLUME, forWall, refreshFor, stepFrom, withAsk, withReport, ASK_TTL_MS, REFRESH_WINDOW_MS } from "../worker/wall-volume";
 import { volumeCard } from "../worker/wall-volume";
 
 const AUD = "test-audience-tag";
@@ -36,6 +36,14 @@ describe("the ask and the report (worker/wall-volume.ts)", () => {
     v = withReport(v, 80, 2, 3);
     expect(v.ask).toBeNull();
     expect(withAsk(v, 70, 4).ask!.seq).toBe(3);
+  });
+
+  it("the House page reloads itself for a fresh ask only, so a wall that is off doesn't keep a phone reloading", () => {
+    const v = withAsk(EMPTY_VOLUME, 50, 1_000);
+    expect(refreshFor(EMPTY_VOLUME, 1_000)).toBeUndefined();
+    expect(refreshFor(v, 1_000)).toBe(15);
+    expect(refreshFor(v, 1_000 + REFRESH_WINDOW_MS - 1)).toBe(15);
+    expect(refreshFor(v, 1_000 + REFRESH_WINDOW_MS)).toBeUndefined();
   });
 
   it("the wall is not handed an ask older than 10 minutes", () => {
@@ -180,15 +188,19 @@ describe("through the real Worker (workerd)", () => {
     const page0 = await call("GET", "/app/house");
     expect(page0.text).toContain("Wall volume");
     expect(page0.text).toContain("70%");
+    expect(page0.text).not.toContain('http-equiv="refresh"');
     const tap = await call("POST", "/app/house/volume", { form: { step: "down" } });
     expect([tap.status, tap.location]).toEqual([303, "/app/house"]);
     await call("POST", "/app/house/volume", { form: { step: "down" } });
-    expect((await call("GET", "/app/house")).text).toContain("Asked for 50%");
+    const asked = (await call("GET", "/app/house")).text;
+    expect(asked).toContain("Asked for 50%");
+    expect(asked).toContain('<meta http-equiv="refresh" content="15">');
     expect(JSON.parse((await call("GET", "/app/wall-volume", { who: "display" })).text)).toEqual({ level: 70, ask: { level: 50, seq: 2 } });
     expect((await call("POST", "/app/wall-volume", { who: "display", json: { level: 50, seen: 2 } })).status).toBe(204);
     const page = await call("GET", "/app/house");
     expect(page.text).toContain("50%");
     expect(page.text).not.toContain("Asked for");
+    expect(page.text).not.toContain('http-equiv="refresh"');
   });
 
   it("only a person on Mantel's own page may ask; only the display may read or report; bad reports are refused", async () => {

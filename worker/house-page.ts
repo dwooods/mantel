@@ -18,7 +18,7 @@ import { readBody, sameOrigin } from "./events";
 import { homeFor, type HomeCode, type LightView, type ThermostatView } from "./home";
 import { escape, renderPage } from "./page-shell";
 import { sessionFor } from "./session";
-import { volumeCard, type WallVolume } from "./wall-volume";
+import { refreshFor, volumeCard, type WallVolume } from "./wall-volume";
 
 const BASE = "/app/house";
 const KEY = /^[0-9a-f]{16}$/;
@@ -160,8 +160,8 @@ const HOUSE_STYLE =
   `.switch{flex:none;min-height:2.75rem;min-width:6.5rem;padding:0 1rem;border-radius:.7em;border:0;background:var(--accent);color:#fff;font:inherit;font-weight:700}` +
   `.step:focus-visible,.switch:focus-visible,.more summary:focus-visible,.more .seg-btn:focus-visible{outline:.15rem solid var(--accent);outline-offset:.1rem}`;
 
-function page(status: number, body: string): Response {
-  return renderPage(status, { title: "House", heading: "House", section: "house", body, style: HOUSE_STYLE });
+function page(status: number, body: string, refresh?: number): Response {
+  return renderPage(status, { title: "House", heading: "House", section: "house", body, style: HOUSE_STYLE, ...(refresh ? { refresh } : {}) });
 }
 
 const back = (code: string | null): Response =>
@@ -197,10 +197,15 @@ export async function handleHousePage(request: Request, env: Env, pathname: stri
     const top0 = code && MESSAGES[code] ? `<p class="error">${escape(MESSAGES[code])}</p>` : "";
     // The wall's volume first: it is there whether or not any house device is set up.
     const session = sessionFor(env);
-    const vol = session ? await (session.wallVolume() as Promise<WallVolume>).then((v) => `<h2 class="sec">The wall</h2>${volumeCard(v)}`).catch(() => "") : "";
+    let refresh: number | undefined;
+    const vol = session
+      ? await (session.wallVolume() as Promise<WallVolume>)
+          .then((v) => { refresh = refreshFor(v, Date.now()); return `<h2 class="sec">The wall</h2>${volumeCard(v)}`; })
+          .catch(() => "")
+      : "";
     const top = top0 + vol;
     const none = `${top}${vol ? `<h2 class="sec">Heat and lights</h2>` : ""}<p>Nothing is set up yet.</p><a class="btn main" href="/app/setup?tab=home">Set Up Home</a>`;
-    if (!home) return page(200, none);
+    if (!home) return page(200, none, refresh);
     let view;
     try {
       view = await home.home();
@@ -230,8 +235,8 @@ export async function handleHousePage(request: Request, env: Env, pathname: stri
             : `<p class="note">No lights or plugs found in Smart Life.</p>`;
       parts.push(`<h2 class="sec">Lights and plugs</h2>${body}`);
     }
-    if (!parts.length) return page(200, none);
-    return page(200, top + parts.join(""));
+    if (!parts.length) return page(200, none, refresh);
+    return page(200, top + parts.join(""), refresh);
   }
 
   // A tap.

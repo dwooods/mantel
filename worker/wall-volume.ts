@@ -52,6 +52,16 @@ export function withReport(v: WallVolume, level: number, seen: number, now: numb
 }
 
 /** What the wall reads: an ask only while it is fresh. */
+/**
+ * The House page reloads itself once the wall should have taken an ask (David, 2026-12-20: "it doesnt reload itself").
+ * Only for an ask under a minute old, so a wall that is off doesn't keep a phone reloading for ten minutes.
+ */
+export const REFRESH_SECONDS = 15;
+export const REFRESH_WINDOW_MS = 60_000;
+export function refreshFor(v: WallVolume, now: number): number | undefined {
+  return v.ask && now - v.ask.at >= 0 && now - v.ask.at < REFRESH_WINDOW_MS ? REFRESH_SECONDS : undefined;
+}
+
 export function forWall(v: WallVolume, now: number): { level: number | null; ask: { level: number; seq: number } | null } {
   const ask = v.ask && now - v.ask.at < ASK_TTL_MS ? { level: v.ask.level, seq: v.ask.seq } : null;
   return { level: v.level, ask };
