@@ -495,3 +495,137 @@ describe("the desktop side (src/viewer-window.ts)", () => {
     expect(sets.some((s) => s.startsWith("70="))).toBe(false);
   });
 });
+
+describe("a recipe opened over the music (David, 2026-12-20: opening a recipe stopped the music)", () => {
+  function setup() {
+    let now = 1_000_000;
+    let next = 100;
+    const procs = new Map<number, FakeProc>();
+    const spawns: { url: string; profile: string; pid: number }[] = [];
+    const kills: [number, string][] = [];
+    const moves: string[] = [];
+    const playing = new Set<number>();
+    const music: ViewerMusic = {
+      playing: async (pid) => { await delay(5); return playing.has(pid); },
+      hide: async (url) => { await delay(5); moves.push(`hide ${url}`); return true; },
+      show: async (url) => { await delay(5); moves.push(`show ${url}`); return true; },
+      quiet: async (pid, on) => { await delay(5); moves.push(`quiet ${pid} ${on}`); return true; },
+      pause: async (pid, on) => { await delay(5); moves.push(`play ${pid} ${on}`); return true; },
+    };
+    const viewer = new Viewer({
+      sites: () => [{ host: "example.org", kind: "recipe" as const }, { host: "youtube.com", kind: "video" as const }],
+      web: () => WEB,
+      profileDir: "/p",
+      idleMs: 60 * MIN,
+      music,
+      spawn: (url, profile) => { const p = new FakeProc(next++); procs.set(p.pid!, p); spawns.push({ url, profile, pid: p.pid! }); return p; },
+      kill: (pid, sig) => { kills.push([pid, sig]); },
+      now: () => now,
+    });
+    return { viewer, spawns, kills, moves, playing, procs, advance: (ms: number) => { now += ms; } };
+  }
+
+  /** Spotify playing behind the wall (pid 100). */
+  async function spotifyBehind() {
+    const t = setup();
+    t.viewer.openWeb(0);
+    t.playing.add(100);
+    await t.viewer.backToWall();
+    expect(t.viewer.status()).toMatchObject({ hidden: true, music: true });
+    t.moves.length = 0;
+    return t;
+  }
+
+  it("the recipe opens in its own profile and the music's browser is not ended", async () => {
+    const t = await spotifyBehind();
+    expect(t.viewer.open("https://example.org/r").ok).toBe(true);
+    expect(t.spawns[1]).toEqual({ url: "https://example.org/r", profile: "/p-links", pid: 101 });
+    expect(t.kills).toEqual([]);
+    expect(t.viewer.status()).toEqual({ open: true, host: "example.org", hidden: false, app: null, music: false, held: false });
+    // The music is still the music: volume, chime dip and Pause reach Spotify, not the recipe.
+    expect(t.viewer.musicPid()).toBe(100);
+    await t.viewer.duck(true);
+    expect(await t.viewer.play(false)).toBe(false);
+    expect(t.moves).toEqual(["quiet 100 true", "play 100 false"]);
+  });
+
+  it("Close on the recipe: the music is behind the wall again, still playing; the Apps tile brings it back", async () => {
+    const t = await spotifyBehind();
+    t.viewer.open("https://example.org/r");
+    t.viewer.closeShown("Close tapped");
+    expect(t.kills).toEqual([[101, "SIGTERM"]]);
+    expect(t.viewer.status()).toEqual({ open: true, host: "Spotify", hidden: true, app: 0, music: true, held: false });
+    expect(await t.viewer.unhide()).toBe(true);
+    expect(t.moves).toEqual(["show https://open.spotify.com/"]);
+  });
+
+  it("the recipe closing by itself (crash, idle) also leaves the music behind the wall", async () => {
+    const t = await spotifyBehind();
+    t.viewer.open("https://example.org/r");
+    t.advance(60 * MIN);
+    await t.viewer.tick();
+    expect(t.kills).toEqual([[101, "SIGTERM"]]);
+    t.procs.get(101)!.exit();
+    expect(t.viewer.status()).toMatchObject({ open: true, host: "Spotify", hidden: true, music: true });
+  });
+
+  it("music shown over the wall goes behind it for the recipe instead of closing", async () => {
+    const t = setup();
+    t.viewer.openWeb(0);
+    t.playing.add(100);
+    t.viewer.open("https://example.org/r");
+    await delay(20);
+    expect(t.moves).toEqual(["hide https://open.spotify.com/"]);
+    expect(t.kills).toEqual([]);
+  });
+
+  it("a second recipe replaces the first; the music stays", async () => {
+    const t = await spotifyBehind();
+    t.viewer.open("https://example.org/r");
+    t.viewer.open("https://example.org/s");
+    expect(t.kills).toEqual([[101, "SIGTERM"]]);
+    expect(t.viewer.musicPid()).toBe(100);
+    t.viewer.closeShown("Close tapped");
+    expect(t.viewer.status()).toMatchObject({ host: "Spotify", hidden: true });
+  });
+
+  it("a YouTube link (sound of its own) still closes the music, as before", async () => {
+    const t = await spotifyBehind();
+    t.viewer.open("https://www.youtube.com/watch?v=dQw4w9WgXcQ");
+    expect(t.kills).toEqual([[100, "SIGTERM"]]);
+    expect(t.spawns[1]!.profile).toBe("/p");
+    expect(t.viewer.musicPid()).toBe(null);
+  });
+
+  it("the screen going off ends both: nothing plays behind a dark screen", async () => {
+    const t = await spotifyBehind();
+    t.viewer.open("https://example.org/r");
+    t.viewer.close("the screen went off");
+    expect(t.kills.map((k) => k[0]).sort()).toEqual([100, 101]);
+    expect(t.viewer.status().open).toBe(false);
+    expect(t.viewer.musicPid()).toBe(null);
+  });
+
+  it("music that falls silent behind the recipe closes after 10 minutes; the recipe stays", async () => {
+    const t = await spotifyBehind();
+    t.viewer.open("https://example.org/r");
+    t.playing.delete(100);
+    t.advance(9 * MIN);
+    await t.viewer.tick();
+    expect(t.kills).toEqual([]);
+    t.advance(2 * MIN);
+    await t.viewer.tick();
+    expect(t.kills).toEqual([[100, "SIGTERM"]]);
+    expect(t.viewer.status()).toMatchObject({ open: true, host: "example.org" });
+    t.viewer.closeShown("Close tapped");
+    expect(t.viewer.status().open).toBe(false);
+  });
+
+  it("opening another app from Apps ends the music and the recipe", async () => {
+    const t = await spotifyBehind();
+    t.viewer.open("https://example.org/r");
+    t.viewer.openWeb(1);
+    expect(t.kills.map((k) => k[0]).sort()).toEqual([100, 101]);
+    expect(t.viewer.musicPid()).toBe(null);
+  });
+});
