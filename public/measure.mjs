@@ -79,7 +79,7 @@ export async function startMeasuring(view) {
   const rec = createRecorder({
     now: () => performance.now(),
     raf: (cb) => requestAnimationFrame(cb),
-    post: (batch) => fetch("/api/measure", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(batch) }),
+    post: (batch) => fetch("/api/measure", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(batch) }).then((r) => r.text()), // read, so Chromium lets go of the reply
     observe: (type, cb) => {
       try {
         const o = new PerformanceObserver((list) => cb(list.getEntries()));

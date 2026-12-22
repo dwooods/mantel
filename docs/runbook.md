@@ -450,6 +450,19 @@ After a restart the log shows `kiosk: ... restarting the browser (try 1)` and, o
 60 minutes, never in a tight loop. The script turns the screen on before it starts the browser (started with the screen off, Chromium comes up as a window with tabs, not full screen), so at night the wall lights for a few seconds; the page then turns it off again. To turn it off, put the `#` back and reload. The restarted browser runs in its own
 unit (`systemctl --user list-units 'mantel-kiosk-*'`), so a deploy's restart of the screen service does not close it.
 
+**Why it died, 2026-12-21.** The page ran out of open files (Chromium allows a page 1,024). Each reply the page never read
+kept one open, and the volume ask added one a minute. Every request in `public/panel.mjs` now goes through `fetchWhole`
+(`public/panel-render.mjs`), which reads the reply to its end. If the wall goes white again, look here first, on the Pi.
+Chromium's own messages (the desktop's error file; after a watchdog restart, the journal):
+```sh
+grep -a ':ERROR:' ~/.xsession-errors | cut -c1-200 | uniq -c -s 40 | tail -20; journalctl --user -u 'mantel-kiosk-*' --no-pager | tail -20
+```
+Many `Shared memory region is not valid` lines together mean the page ran out of open files. The page's open files now (the
+largest number is the wall page; it should stay about level from one hour to the next):
+```sh
+for p in $(pgrep -f -- '--type=renderer.*mantel-kiosk'); do ls /proc/$p/fd | wc -l; done
+```
+
 ### After a Chromium update (the browser restart)
 An apt upgrade replaces Chromium's files, but a browser that is already running keeps the old program until it
 restarts, and the wall's browsers otherwise restart only at a reboot. Since 2026-12-11 the screen service checks once

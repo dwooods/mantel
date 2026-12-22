@@ -5917,3 +5917,28 @@ export function renderReveal(c) {
   return `<div class="reveal reveal-${c.look} reveal-tone-${look.tone}" data-reveal="close" role="dialog" aria-label="${esc(`${look.cheer} ${revealWords(c)}`)}"><div class="reveal-fall reveal-${kind}" aria-hidden="true">${bits}</div>` +
     `<div class="reveal-card"><span class="reveal-emoji" aria-hidden="true">${COUNTDOWN_EMOJI[c.look]}</span><p class="reveal-words">${esc(look.cheer)}</p><p class="reveal-name">${esc(revealWords(c))}</p><p class="reveal-hint">Tap anywhere to close</p></div></div>`;
 }
+
+/**
+ * fetch, with the reply always read to its end (2026-12-21). Chromium keeps a 2 MB shared-memory handle open for a reply
+ * whose body nobody reads. The volume ask, once a minute, never read its reply; about 16 hours after a page load the wall
+ * page reached Chromium's limit of 1,024 open files and died, and the wall went white. Every request in public/panel.mjs
+ * goes through here, also when the caller only wants `ok` or `status`. Replies are JSON or empty; `json()` rejects, as
+ * fetch's own does, when there was none.
+ */
+export async function fetchWhole(url, init) {
+  const r = await fetch(url, init);
+  let body, failed = null;
+  try {
+    body = await r.json();
+  } catch (err) {
+    failed = err ?? new Error("no reply body");
+  }
+  return {
+    ok: r.ok,
+    status: r.status,
+    json: async () => {
+      if (failed !== null) throw failed;
+      return body;
+    },
+  };
+}
