@@ -114,9 +114,11 @@ interface SkylightEvent {
  * with the same title and time. Everything else Skylight has (feeds, other linked
  * calendars, its own events) is kept and is display-only.
  *
- * When Google could not be read, Skylight's list is returned as it is.
+ * When Google could not be read, Skylight's list is returned as it is. When Skylight's list could
+ * not be read, Google's is returned as "partial", so the wall says some events are missing. That
+ * does not apply when Skylight is not set up: Google is then the whole calendar.
  */
-function mergeEvents(skylight: Result<SkylightEvent[]>, google: GoogleEventDto[] | null, timezone: string, profiles: Colours, labels: Colours) {
+function mergeEvents(skylight: Result<SkylightEvent[]>, google: GoogleEventDto[] | null, timezone: string, profiles: Colours, labels: Colours, skylightSetUp: boolean) {
   if (!skylight.ok && google === null) return { status: "unavailable" as const };
   const googleKeys = new Set((google ?? []).map((e) => sameEventKey(e, timezone)));
   // Tags of the Skylight copies that are dropped, so Google's copy can be drawn as Skylight draws it.
@@ -163,7 +165,7 @@ function mergeEvents(skylight: Result<SkylightEvent[]>, google: GoogleEventDto[]
     return Number.isNaN(time) ? Number.POSITIVE_INFINITY : time;
   };
   const items = [...fromGoogle, ...fromSkylight].sort((a, b) => when(a.start) - when(b.start));
-  return { status: "ok" as const, items };
+  return { status: skylight.ok || !skylightSetUp ? ("ok" as const) : ("partial" as const), items };
 }
 
 export async function handleWeek(request: Request, env: Env): Promise<Response> {
@@ -224,7 +226,7 @@ export async function handleWeek(request: Request, env: Env): Promise<Response> 
     range: { from, to },
     sources: { skylight: skylightStatus, google: googleStatus },
     profiles: section(profiles, (p) => ({ label: p.label, color: p.color })),
-    events: mergeEvents(events, googleEvents !== null && googleEvents.ok ? googleEvents.data : null, timezone as string, colours(profiles), colours(labels)),
+    events: mergeEvents(events, googleEvents !== null && googleEvents.ok ? googleEvents.data : null, timezone as string, colours(profiles), colours(labels), stub !== null),
     // Description and note are person-written text (unredacted, may hold links): passed as text for
     // the wall to escape. Ids, profile ids and versions stay here until meal writes need them.
     meals: section(meals, (m) => ({
