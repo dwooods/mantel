@@ -8,6 +8,7 @@ import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import {
   ACCESS_HOST, build, FakeGoogle, FakeSkylight, GOOGLE_CALENDAR, keyFile, pemOf, PINNED_HOST, SERVICE_ACCOUNT_KEY, start, type Built,
 } from "./helpers/workerd";
+import { banner } from "../public/panel-render.mjs";
 import { parseWeek } from "../src/week.js";
 
 const HOUR = 60 * 60 * 1000;
@@ -426,6 +427,30 @@ describe("GET /app/week with the shared Google calendar", () => {
     expect(body.events.items).toHaveLength(1);
   });
 
+  it("says some events are missing when only Skylight's events fail, and the wall shows it", async () => {
+    await boot({ google: "signed-in" });
+    google.items = [googleEvent("g1", "Dentist", "2026-11-12T15:00:00-08:00", "2026-11-12T16:00:00-08:00")];
+    fake.failing.add("/calendar_events");
+    const { status, body, text } = await get(WEEK, await accessToken());
+    expect(status, text).toBe(200);
+    expect(body.sources).toEqual({ skylight: "ok", google: "ok" });
+    expect(body.events.status).toBe("partial");
+    expect(body.events.items.map((e: any) => e.title)).toEqual(["Dentist"]);
+    // The Pi keeps the reply, and the wall says what is missing.
+    const data = parseWeek(body);
+    expect(data?.events.items.map((e) => e.title)).toEqual(["Dentist"]);
+    expect(banner({ state: "ok", fetchedAt: null, data })).toContain("Some events could not be read just now.");
+  });
+
+  it("sends no event list when Skylight's events fail and there is no Google calendar, so the wall keeps its last good week", async () => {
+    await boot();
+    fake.failing.add("/calendar_events");
+    const { status, body, text } = await get(WEEK, await accessToken());
+    expect(status, text).toBe(200);
+    expect(body.events).toEqual({ status: "unavailable" });
+    expect(parseWeek(body)).toBeNull();
+  });
+
   it("still shows the shared calendar when Skylight is signed out", async () => {
     await boot({ google: "signed-in", signedIn: false });
     google.items = [googleEvent("g1", "Dentist", "2026-11-12T15:00:00-08:00", "2026-11-12T16:00:00-08:00")];
@@ -452,6 +477,8 @@ describe("GET /app/week with the shared Google calendar", () => {
     expect(status, text).toBe(200);
     expect(body.sources).toEqual({ skylight: "not_configured", google: "ok" });
     expect(body.events.items.map((e: any) => [e.title, e.source, e.editable])).toEqual([["Dentist", "google", true]]);
+    // Google is the whole calendar here, so nothing is missing.
+    expect(body.events.status).toBe("ok");
     expect(body.profiles).toEqual({ status: "unavailable" });
     expect(body.meals).toEqual({ status: "unavailable" });
     expect(body.chores).toEqual({ date: TODAY, status: "unavailable" });

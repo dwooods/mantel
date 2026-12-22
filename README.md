@@ -661,7 +661,8 @@ anything else, or unset, hides the tile.
 Everything the display needs for one redraw. `from` defaults to today (in `SKYLIGHT_TIMEZONE`) and `to` to six days later; the
 range may cover at most 14 days. The response has `generatedAt`, `today`, `range`, `sources`, and four sections: `profiles`,
 `events`, `meals`, and `chores` (today only). Each section is `{"status": "ok", "items": [...]}` or `{"status": "unavailable"}`, so one
-failed read does not blank the screen.
+failed read does not blank the screen. `events` can also be `{"status": "partial", "items": [...]}`: Google's events were read and
+Skylight's were not, and the wall says some events could not be read.
 
 A meal item is `{dates, title, category, recurring, description, note, profiles, repeat}`: `description` and `note` are the text typed in
 Skylight (null when empty, unredacted, may contain links), `profiles` the names it is for, `repeat` how it repeats (library 1.28.0):
