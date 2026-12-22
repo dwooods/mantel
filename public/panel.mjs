@@ -129,7 +129,7 @@ const state = {
 };
 
 async function getJson(url) {
-  const r = await fetch(url, { cache: "no-store" });
+  const r = await R.fetchWhole(url, { cache: "no-store" });
   if (!r.ok) throw new Error("HTTP " + r.status);
   return r.json();
 }
@@ -233,7 +233,7 @@ async function loadSettings() {
 
 async function save(patch) {
   try {
-    const r = await fetch("/api/settings", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(patch) });
+    const r = await R.fetchWhole("/api/settings", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(patch) });
     if (!r.ok) throw new Error("HTTP " + r.status);
     const body = await r.json();
     const weekStartChanged = body.settings.calendar.weekStart !== state.settings.calendar.weekStart;
@@ -841,7 +841,7 @@ const history = { data: null, triedAt: 0, live: null, askedKey: null, askedAt: 0
 async function loadHistory() {
   history.triedAt = Date.now();
   try {
-    const r = await fetch("/history/on-this-day.json", { cache: "no-store" });
+    const r = await R.fetchWhole("/history/on-this-day.json", { cache: "no-store" });
     if (r.ok) history.data = await r.json();
   } catch { /* drawn as nothing; tried again later */ }
 }
@@ -850,7 +850,7 @@ async function loadLiveHistory(key) {
   history.askedKey = key;
   history.askedAt = Date.now();
   try {
-    const r = await fetch(`/api/history?day=${encodeURIComponent(key)}`, { cache: "no-store" });
+    const r = await R.fetchWhole(`/api/history?day=${encodeURIComponent(key)}`, { cache: "no-store" });
     if (r.ok) history.live = { key, ...R.readLiveHistory(await r.json()) };
   } catch { /* the snapshot shows; asked again later */ }
   history.asking = false;
@@ -863,7 +863,7 @@ const jokes = { data: null, triedAt: 0 };
 async function loadJokes() {
   jokes.triedAt = Date.now();
   try {
-    const r = await fetch("/jokes/jokes.json", { cache: "no-store" });
+    const r = await R.fetchWhole("/jokes/jokes.json", { cache: "no-store" });
     if (r.ok) jokes.data = await r.json();
   } catch { /* no jokes this hour */ }
 }
@@ -872,7 +872,7 @@ async function loadSmiles(key) {
   smiles.askedKey = key;
   smiles.askedAt = Date.now();
   try {
-    const r = await fetch(`/api/smiles?date=${encodeURIComponent(key)}`, { cache: "no-store" });
+    const r = await R.fetchWhole(`/api/smiles?date=${encodeURIComponent(key)}`, { cache: "no-store" });
     if (r.ok) smiles.live = { key, ...R.readSmiles(await r.json()) };
   } catch { /* asked again later */ }
   smiles.asking = false;
@@ -987,7 +987,7 @@ let uploadOn = false;
 let usbOn = false;
 async function loadUploadInfo() {
   try {
-    const r = await fetch("/api/upload/info", { cache: "no-store" });
+    const r = await R.fetchWhole("/api/upload/info", { cache: "no-store" });
     const info = r.ok ? await r.json() : null;
     return info && typeof info === "object" ? info : null;
   } catch {
@@ -1013,7 +1013,7 @@ function onPhotosAdd(d) {
 // so a sheet closed mid-way drops what comes back (and an import in progress stops after the photo it is on).
 async function usbGet(url) {
   try {
-    const r = await fetch(url, { cache: "no-store" });
+    const r = await R.fetchWhole(url, { cache: "no-store" });
     return { status: r.status, body: r.ok ? await r.json() : null };
   } catch {
     return { status: 0, body: null };
@@ -1091,7 +1091,7 @@ async function importPicked(u) {
     for (let tries = 0; ; tries++) {
       let r;
       try {
-        r = await fetch("/api/usb/import", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ stick: u.stick, id }) });
+        r = await R.fetchWhole("/api/usb/import", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ stick: u.stick, id }) });
       } catch {
         r = null;
       }
@@ -1274,7 +1274,7 @@ async function homeSave(h) {
   drawAdd();
   let ok = false;
   try {
-    const r = await fetch("/api/settings", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ home: { name: h.pick.name, lat: h.pick.lat, lon: h.pick.lon } }) });
+    const r = await R.fetchWhole("/api/settings", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ home: { name: h.pick.name, lat: h.pick.lat, lon: h.pick.lon } }) });
     if (r.ok) {
       const body = await r.json();
       state.settings = body.settings;
@@ -1319,7 +1319,7 @@ let wifiInfo = null;
 async function refreshWifi() {
   let info = null;
   try {
-    const r = await fetch("/api/wifi", { cache: "no-store" });
+    const r = await R.fetchWhole("/api/wifi", { cache: "no-store" });
     // Read the body even on a 404 (Wi-Fi off), so the request finishes.
     const body = await r.json().catch(() => null);
     if (r.ok) info = body;
@@ -1343,7 +1343,7 @@ async function wifiScan(w) {
   drawAdd();
   let answer;
   try {
-    answer = await (await fetch("/api/wifi/networks", { cache: "no-store" })).json();
+    answer = await (await R.fetchWhole("/api/wifi/networks", { cache: "no-store" })).json();
   } catch {
     answer = { ok: false, reason: "unavailable" };
   }
@@ -2201,7 +2201,7 @@ setInterval(() => { if (triviaShown()) void loadTrivia(); }, TRIVIA_READ_MS);
 
 async function postJson(url, body) {
   try {
-    const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const r = await R.fetchWhole(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     return await r.json();
   } catch {
     return { ok: false, reason: "unavailable" };
@@ -2218,7 +2218,7 @@ async function openDay(date, tapped) {
   drawAdd();
   let result;
   try {
-    const r = await fetch("/api/events/day?date=" + date, { cache: "no-store" });
+    const r = await R.fetchWhole("/api/events/day?date=" + date, { cache: "no-store" });
     result = await r.json();
   } catch {
     result = { ok: false, reason: "unavailable" };
@@ -2326,7 +2326,7 @@ async function loadCalendars(add) {
   drawAdd(); // Say so at once: Preview stays off while the list is read.
   let result;
   try {
-    const r = await fetch("/api/calendars", { cache: "no-store" });
+    const r = await R.fetchWhole("/api/calendars", { cache: "no-store" });
     result = await r.json();
   } catch {
     result = { ok: false, reason: "unavailable" };
@@ -2345,7 +2345,7 @@ const SUGGEST_WAIT_MS = 600;
 let suggestTimer = null;
 async function loadMine(add) {
   try {
-    const r = await fetch("/api/places/mine", { cache: "no-store" });
+    const r = await R.fetchWhole("/api/places/mine", { cache: "no-store" });
     const body = await r.json();
     if (state.add !== add) return;
     add.mine = body && body.ok && Array.isArray(body.places) ? body.places.filter((t) => typeof t === "string").slice(0, 200) : [];
@@ -3418,7 +3418,7 @@ async function pollDoorbell() {
   dingBusy = true;
   let answer = null;
   try {
-    const r = await fetch(RING + "/ding", { cache: "no-store" });
+    const r = await R.fetchWhole(RING + "/ding", { cache: "no-store" });
     answer = r.ok ? await r.json() : null;
   } catch {
     answer = null;
@@ -3721,7 +3721,7 @@ function showTimerDone() {
 
 /** A music app's sound down for the door chime, or back up to full. The service turns it up by itself if never asked. */
 function quietViewer(on) {
-  fetch(SCREEN + "/viewer/quiet?on=" + (on ? "1" : "0"), { method: "POST", cache: "no-store" }).catch(() => undefined);
+  R.fetchWhole(SCREEN + "/viewer/quiet?on=" + (on ? "1" : "0"), { method: "POST", cache: "no-store" }).catch(() => undefined);
 }
 
 /** From asking the music down to the chime's first note: time for the service to turn it down. */
@@ -3765,7 +3765,7 @@ async function syncOrientation() {
   if (want === orientationSent) return;
   orientationSent = want;
   try {
-    const r = await fetch(SCREEN + "/orientation?to=" + want, { method: "POST", cache: "no-store" });
+    const r = await R.fetchWhole(SCREEN + "/orientation?to=" + want, { method: "POST", cache: "no-store" });
     if (r.status === 409 || r.status === 500) {
       orientationSent = null;
       toast("The screen did not turn. Try again in a moment.");
@@ -3787,7 +3787,7 @@ function volumeNow() {
 }
 async function sendVolume(level) {
   try {
-    const r = await fetch(SCREEN + "/volume?level=" + level, { method: "POST", cache: "no-store" });
+    const r = await R.fetchWhole(SCREEN + "/volume?level=" + level, { method: "POST", cache: "no-store" });
     if (r.status === 404) return true; // No volume control on this machine (an older screen service).
     return r.ok;
   } catch {
@@ -3841,7 +3841,7 @@ function openPlaying() {
   drawAdd();
   void (async () => {
     try {
-      const r = await fetch(SCREEN + "/viewer/play", { cache: "no-store" });
+      const r = await R.fetchWhole(SCREEN + "/viewer/play", { cache: "no-store" });
       const j = r.ok ? await r.json() : null;
       if (state.playingSheet === sheet) { sheet.playing = j && typeof j.playing === "boolean" ? j.playing : null; drawAdd(); }
     } catch {
@@ -3875,7 +3875,7 @@ async function onPlaying(d) {
     drawAdd();
     let playing = null;
     try {
-      const r = await fetch(SCREEN + "/viewer/play?to=" + d.playing, { method: "POST", cache: "no-store" });
+      const r = await R.fetchWhole(SCREEN + "/viewer/play?to=" + d.playing, { method: "POST", cache: "no-store" });
       const j = r.ok ? await r.json() : null;
       playing = j && typeof j.playing === "boolean" ? j.playing : null;
     } catch {
@@ -3894,7 +3894,7 @@ async function syncScreen() {
   screenBusy = true;
   screenAskedAt = Date.now();
   try {
-    const r = await fetch(SCREEN + "/screen", { cache: "no-store" });
+    const r = await R.fetchWhole(SCREEN + "/screen", { cache: "no-store" });
     if (!r.ok) return;
     const status = await r.json();
     // The first answer sets the count; a service that started again by itself sets it back to 0.
@@ -3912,7 +3912,7 @@ async function syncScreen() {
     if (act.request && R.screenAskDue(screenLastAsk, act.request, Date.now())) {
       const q = act.request === "off" ? "?seen=" + state.screenWakes : "";
       if (act.request === "off") state.screenOffSent = true;
-      const sent = await fetch(SCREEN + "/screen/" + act.request + q, { method: "POST", cache: "no-store" });
+      const sent = await R.fetchWhole(SCREEN + "/screen/" + act.request + q, { method: "POST", cache: "no-store" });
       screenLastAsk = { request: act.request, at: Date.now(), ok: sent.ok };
     }
   } catch {
@@ -4135,7 +4135,7 @@ async function openMealSheet(date, at, from) {
   drawAdd();
   let result;
   try {
-    const r = await fetch("/api/meals/day?date=" + date, { cache: "no-store" });
+    const r = await R.fetchWhole("/api/meals/day?date=" + date, { cache: "no-store" });
     result = await r.json();
   } catch {
     result = { ok: false };
@@ -4179,7 +4179,7 @@ async function openViewer(ask, host) {
   drawViewer();
   let ok = false;
   try {
-    const r = await fetch(SCREEN + "/viewer/open", { method: "POST", cache: "no-store", headers: { "Content-Type": "text/plain" }, body: JSON.stringify(ask) });
+    const r = await R.fetchWhole(SCREEN + "/viewer/open", { method: "POST", cache: "no-store", headers: { "Content-Type": "text/plain" }, body: JSON.stringify(ask) });
     ok = r.ok;
   } catch {
     ok = false;
@@ -4237,7 +4237,7 @@ async function awayViewer(path = "/viewer/away") {
   state.swallowUntil = Math.max(state.swallowUntil || 0, Date.now() + 500);
   drawViewer();
   try {
-    const r = await fetch(SCREEN + path, { method: "POST", cache: "no-store" });
+    const r = await R.fetchWhole(SCREEN + path, { method: "POST", cache: "no-store" });
     const j = r.ok ? await r.json() : null;
     if (state.viewer !== v) return;
     if (!j || j.open !== true) viewerGone();
@@ -4290,7 +4290,7 @@ async function showViewer() {
   const v = state.viewer;
   if (!v || !v.hidden) return;
   try {
-    const r = await fetch(SCREEN + "/viewer/show", { method: "POST", cache: "no-store" });
+    const r = await R.fetchWhole(SCREEN + "/viewer/show", { method: "POST", cache: "no-store" });
     const j = r.ok ? await r.json() : null;
     if (state.viewer !== v) return;
     if (!j || j.open !== true) { viewerGone(); return; }
@@ -4317,7 +4317,7 @@ function closeViewer() {
   if (!was || was.status === "failed") return;
   // Music kept on behind a recipe (David, 2026-12-20) is still there once the page has gone: the wall picks it up
   // again, so Apps shows Playing and the Playing sheet reaches it.
-  fetch(SCREEN + "/viewer/close", { method: "POST", cache: "no-store" })
+  R.fetchWhole(SCREEN + "/viewer/close", { method: "POST", cache: "no-store" })
     .then((r) => (r.ok ? r.json() : null))
     .then((j) => { if (j && j.open === true) void findOpenViewer(); })
     .catch(() => undefined);
@@ -4329,7 +4329,7 @@ function closeViewer() {
  */
 async function findOpenViewer() {
   try {
-    const r = await fetch(SCREEN + "/viewer", { cache: "no-store" });
+    const r = await R.fetchWhole(SCREEN + "/viewer", { cache: "no-store" });
     const j = r.ok ? await r.json() : null;
     if (!j || j.open !== true || state.viewer) return;
     state.viewer = { status: "open", host: typeof j.host === "string" ? j.host : null, hidden: false, app: null };
@@ -4345,7 +4345,7 @@ setInterval(async () => {
   const v = state.viewer;
   if (!v || v.status !== "open") return;
   try {
-    const r = await fetch(SCREEN + "/viewer", { cache: "no-store" });
+    const r = await R.fetchWhole(SCREEN + "/viewer", { cache: "no-store" });
     const j = r.ok ? await r.json() : null;
     if (state.viewer !== v || !j) return;
     if (j.open === false) { viewerGone(); return; }

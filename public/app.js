@@ -48,9 +48,11 @@
     return a;
   }
 
+  // A reply nobody reads keeps a shared-memory handle open in Chromium (fetchWhole in panel-render.mjs): read it anyway.
+  function unread(r) { r.text().catch(function () {}); }
   function load() {
     return fetch("/api/media", { cache: "no-store" })
-      .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
+      .then(function (r) { if (!r.ok) { unread(r); throw new Error("HTTP " + r.status); } return r.json(); })
       .then(function (data) {
         settings = data.settings;
         all = data.items;
@@ -363,7 +365,7 @@
   }
   function loadWeather() {
     fetch("/api/weather", { cache: "no-store" })
-      .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
+      .then(function (r) { if (!r.ok) { unread(r); throw new Error("HTTP " + r.status); } return r.json(); })
       .then(function (data) { showWeather(data.weather, data.placed); })
       .catch(function () { showWeather(null); });
   }
