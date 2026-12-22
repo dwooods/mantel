@@ -463,6 +463,15 @@ largest number is the wall page; it should stay about level from one hour to the
 for p in $(pgrep -f -- '--type=renderer.*mantel-kiosk'); do ls /proc/$p/fd | wc -l; done
 ```
 
+**The warning before it happens (2026-12-22).** The screen service counts the wall page's open files once a minute
+(`src/open-files.ts`) and logs the lowest and highest every hour. It warns when the hour's lowest has risen by 30 or more three
+hours in a row, or at once at three quarters of the limit. The warning is in the log and on the wall (Settings > General
+> Status, "The wall: Restart it today"), and it goes away once the page has reloaded. On the Pi:
+```sh
+journalctl --user -u mantel-screen --since yesterday --no-pager | grep 'page files:'
+```
+A warning means something in the page is not letting go of files: restart the wall to buy a day, then find what was added.
+
 ### After a Chromium update (the browser restart)
 An apt upgrade replaces Chromium's files, but a browser that is already running keeps the old program until it
 restarts, and the wall's browsers otherwise restart only at a reboot. Since 2026-12-11 the screen service checks once

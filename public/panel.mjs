@@ -2875,7 +2875,7 @@ function draw() {
     const on = state.settings.themes !== false;
     view.innerHTML = R.renderWeather(show && show.weather(), { placed: state.settings && state.settings.home ? true : show && show.placed ? show.placed() : null, selected: state.wxDay, nowHour: nowHour(), tz: zone(), theme: on ? R.themeFor(today) : null, scene: on ? R.holidayDay(today) : null });
   }
-  else view.innerHTML = R.renderSettings(state.settings, { week: shownThisWeek(), photos: show ? show.items().length : 0, persistent: state.persistent, readingNow: readNow.busy === true, wifi: wifiInfo, doorbell: doorbellAnswer }, state.settingsTab);
+  else view.innerHTML = R.renderSettings(state.settings, { week: shownThisWeek(), photos: show ? show.items().length : 0, persistent: state.persistent, readingNow: readNow.busy === true, wifi: wifiInfo, doorbell: doorbellAnswer, pageWarning: state.pageWarning === true }, state.settingsTab);
   // Settings and the Photos list keep their place across a redraw (Photos redraws as it grows and as uploads arrive).
   view.scrollTop = state.view === "settings" || state.view === "photos" ? keep : 0;
   if (state.view === "photos") morePhotos(); // a list shorter than the screen fills it at once
@@ -3899,6 +3899,11 @@ async function syncScreen() {
     const status = await r.json();
     // The first answer sets the count; a service that started again by itself sets it back to 0.
     state.screenWakes = R.screenSeen(state.screenWakes, status);
+    const pageWarning = status.pageWarning === true;
+    if (pageWarning !== (state.pageWarning === true)) {
+      state.pageWarning = pageWarning;
+      if (state.view === "settings" && state.mode === "panel") draw();
+    }
     const act = R.screenAction(state.mode, status, state.screenWakes, state.screenOffSent === true);
     if (act.wake) {
       state.screenWakes = status.wakes;

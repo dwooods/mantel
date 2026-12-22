@@ -23,6 +23,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { BrowserUpdate, findWallBrowsers } from "./browser-update.js";
 import { KioskWatchdog } from "./kiosk-watchdog.js";
+import { OpenFilesWatch, readPageFiles } from "./open-files.js";
 import os from "node:os";
 import { appsFile, loadApps } from "./apps.js";
 import { loadLinkSites } from "./link-sites.js";
@@ -113,12 +114,15 @@ async function main() {
     log,
   });
   setInterval(() => void update.tick().catch(() => undefined), 60_000);
+  // A page that runs out of open files dies and leaves the wall white: count them, and warn hours before.
+  const openFiles = new OpenFilesWatch({ read: () => readPageFiles("/proc", profiles.kiosk), log });
+  setInterval(() => openFiles.tick(), 60_000);
   // Portrait or landscape: the page asks; this puts it back every minute if something reset the output.
   // labwc's settings for the desktop user (deploy/pi/labwc-rc.xml): the touch calibration lives there.
   const labwcRc = path.join(process.env.XDG_CONFIG_HOME || path.join(os.homedir(), ".config"), "labwc", "rc.xml");
   const orientation = new OrientationService({ control: wlrRandr(), touch: labwcTouch(labwcRc), log });
   setInterval(() => void orientation.check().catch(() => undefined), REASSERT_MS);
-  createScreenServer(service, { origin, port, viewer, keyboard: squeekboard(), orientation, volume }).listen(port, "127.0.0.1", () => {
+  createScreenServer(service, { origin, port, viewer, keyboard: squeekboard(), orientation, volume, pageWarning: () => openFiles.warning() }).listen(port, "127.0.0.1", () => {
     console.log(`screen: listening on 127.0.0.1:${port}; the screen reads ${service.status().power}`);
   });
 }
