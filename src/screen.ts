@@ -395,6 +395,8 @@ export interface ScreenServerOptions {
   orientation?: OrientationService;
   /** The wall's volume (src/volume.ts). Absent: the /volume routes answer 404. */
   volume?: VolumeService;
+  /** The wall page is running out of open files (src/open-files.ts). True adds `pageWarning` to GET /screen. */
+  pageWarning?: () => boolean;
 }
 
 export function createScreenServer(service: ScreenService, opts: ScreenServerOptions): http.Server {
@@ -411,7 +413,7 @@ export function createScreenServer(service: ScreenService, opts: ScreenServerOpt
     // A page from anywhere else may not call. A request with no Origin (curl on the Pi) may only read.
     if (origin !== undefined && origin !== opts.origin) return send(403);
     const url = new URL(req.url ?? "/", `http://127.0.0.1:${opts.port}`);
-    if (req.method === "GET" && url.pathname === "/screen") return send(200, service.asked());
+    if (req.method === "GET" && url.pathname === "/screen") return send(200, opts.pageWarning?.() ? { ...service.asked(), pageWarning: true } : service.asked());
     // The link viewer (src/viewer.ts). The page sends the link as text/plain JSON, so no preflight is needed;
     // the Origin check above and below is what keeps other pages out.
     const viewer = opts.viewer;

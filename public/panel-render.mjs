@@ -2672,6 +2672,8 @@ export function renderSettings(settings, status, tab) {
       row("Calendar", `<div class="set-read"><span class="set-fixed">${esc(calendarStatus(week))}</span><button type="button" class="btn set-readnow" data-read-now${status.readingNow ? " disabled" : ""}>${status.readingNow ? "Checking\u2026" : "Check now"}</button></div>`) +
       row("Photos", `<span class="set-fixed">${photoCount(status.photos)}</span>`) +
       row("Settings", `<span class="set-fixed">${status.persistent ? "Kept when the wall restarts" : "Lost when the wall restarts"}</span>`) +
+      // Only while the wall page is running out of open files (src/open-files.ts): a restart starts it afresh.
+      (status.pageWarning ? row("The wall", `<span class="set-fixed">Restart it today</span>`, "or the screen may go white for a few minutes") : "") +
       // Only where the doorbell service is installed (it answered); a wall without one shows no line for it.
       (status.doorbell ? row("Doorbell", `<span class="set-fixed">${esc(doorbellStatus(status.doorbell))}</span>`) : "") +
       `</section>`,
