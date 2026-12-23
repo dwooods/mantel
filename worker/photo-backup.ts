@@ -6,9 +6,12 @@ import type { Env } from "./env";
  * does not share the NAS's fate (the NAS holds the originals of NAS photos and, until now, the only upload backup).
  *
  * Routes, all under Access:
- *   GET /app/photo-backup         the names stored, as JSON `{ "names": [...] }`
+ *   GET /app/photo-backup         the names stored, as JSON `{ "names": [...], "thumbs": [...], "on": true }`
  *   GET /app/photo-backup/<name>  one stored photo, for a restore
  *   PUT /app/photo-backup/<name>  store one photo: 201 stored, 200 already there
+ *   PUT /app/photo-backup/thumbs/<name>  store its small copy, for the phones' grid (photos-page.ts)
+ *
+ * Photos added on a phone are stored in the same bucket (photos.ts, David 2026-12-23).
  *
  * Properties this file exists to keep:
  * - Only the wall's service token. A person signed in on a phone, or any other token, gets 403.
@@ -27,8 +30,11 @@ export const MAX_BYTES = 15 * 1024 * 1024;
 /** More names than this is not a family's photo wall; the list stops there rather than run on. */
 export const MAX_LIST = 50_000;
 const NAME = /^(?:upload|usb)-\d{8}-\d{6}-[0-9a-f]{6}\.jpg$/;
-const PREFIX = "photos/";
-/** Outside PREFIX, so no photo name can reach them. */
+export const PHOTOS = "photos/";
+/** Small copies, for the phones' grid (photos.ts). Same names. */
+export const THUMBS = "thumbs/";
+const MAX_THUMB_BYTES = 400 * 1024;
+/** Outside PHOTOS, so no photo name can reach them. */
 const SWITCH_KEY = "settings/backup.json";
 const CHECK_KEY = "settings/wall-check.json";
 
@@ -44,7 +50,7 @@ async function readJson(bucket: R2Bucket, key: string): Promise<Record<string, u
 }
 
 /** On unless the switch was saved as off. A switch that can't be read counts as on: stopping a backup must be a choice. */
-async function isOn(bucket: R2Bucket): Promise<boolean> {
+export async function backupIsOn(bucket: R2Bucket): Promise<boolean> {
   return (await readJson(bucket, SWITCH_KEY))?.on !== false;
 }
 
@@ -54,13 +60,13 @@ export async function setBackupOn(env: Env, on: boolean): Promise<boolean> {
   return true;
 }
 
-async function listNames(bucket: R2Bucket): Promise<string[]> {
+export async function listNames(bucket: R2Bucket, prefix: string): Promise<string[]> {
   const names: string[] = [];
   let cursor: string | undefined;
   do {
-    const page = await bucket.list({ prefix: PREFIX, cursor, limit: 1000 });
+    const page = await bucket.list({ prefix, cursor, limit: 1000 });
     for (const o of page.objects) {
-      const name = o.key.slice(PREFIX.length);
+      const name = o.key.slice(prefix.length);
       if (isBackupName(name)) names.push(name);
     }
     cursor = page.truncated ? page.cursor : undefined;
@@ -78,7 +84,7 @@ export async function backupStatus(env: Env): Promise<BackupStatus> {
   const bucket = env.PHOTO_BACKUP;
   if (!bucket) return { state: "not_set_up" };
   try {
-    const [on, names, check] = await Promise.all([isOn(bucket), listNames(bucket), readJson(bucket, CHECK_KEY)]);
+    const [on, names, check] = await Promise.all([backupIsOn(bucket), listNames(bucket, PHOTOS), readJson(bucket, CHECK_KEY)]);
     // The names carry the Pi's own time, so the newest sorts last within each kind; compare the time part only.
     const newest = names.reduce<string | null>((best, n) => (best === null || n.replace(/^[a-z]+-/, "") > best.replace(/^[a-z]+-/, "") ? n : best), null);
     const at = typeof check?.at === "number" && Number.isFinite(check.at) ? check.at : null;
@@ -109,20 +115,24 @@ export async function handlePhotoBackup(request: Request, env: Env, pathname: st
   if (pathname === "/app/photo-backup") {
     if (request.method !== "GET") return fail(405, "method_not_allowed");
     let names: string[];
+    let thumbs: string[];
     let on: boolean;
     try {
-      [names, on] = await Promise.all([listNames(bucket), isOn(bucket)]);
+      [names, thumbs, on] = await Promise.all([listNames(bucket, PHOTOS), listNames(bucket, THUMBS), backupIsOn(bucket)]);
       // The wall lists once a run, so this is when it last checked in. A note that fails to save loses nothing.
       await bucket.put(CHECK_KEY, JSON.stringify({ at: Date.now() })).catch(() => undefined);
     } catch {
       return fail(502, "storage_failed");
     }
-    return json(200, { names, on });
+    return json(200, { names, thumbs, on });
   }
 
-  const name = pathname.slice("/app/photo-backup/".length);
+  const rest = pathname.slice("/app/photo-backup/".length);
+  const small = rest.startsWith("thumbs/");
+  const name = small ? rest.slice("thumbs/".length) : rest;
   if (!isBackupName(name)) return fail(404, "not_found");
-  const key = PREFIX + name;
+  const key = (small ? THUMBS : PHOTOS) + name;
+  const max = small ? MAX_THUMB_BYTES : MAX_BYTES;
 
   if (request.method === "GET") {
     let object: R2ObjectBody | null;
@@ -140,20 +150,20 @@ export async function handlePhotoBackup(request: Request, env: Env, pathname: st
 
   if (request.method !== "PUT") return fail(405, "method_not_allowed");
   try {
-    if (!(await isOn(bucket))) return fail(409, "off");
+    if (!(await backupIsOn(bucket))) return fail(409, "off");
   } catch {
     return fail(502, "storage_failed");
   }
   const declared = Number(request.headers.get("Content-Length") ?? "NaN");
   if (!Number.isInteger(declared) || declared <= 0) return fail(411, "length_required");
-  if (declared > MAX_BYTES) return fail(413, "too_large");
+  if (declared > max) return fail(413, "too_large");
   let bytes: ArrayBuffer;
   try {
     bytes = await request.arrayBuffer();
   } catch {
     return fail(400, "bad_body");
   }
-  if (bytes.byteLength !== declared || bytes.byteLength > MAX_BYTES) return fail(400, "bad_body");
+  if (bytes.byteLength !== declared || bytes.byteLength > max) return fail(400, "bad_body");
   const head = new Uint8Array(bytes, 0, Math.min(3, bytes.byteLength));
   if (head.length < 3 || head[0] !== 0xff || head[1] !== 0xd8 || head[2] !== 0xff) return fail(415, "not_a_jpeg");
 

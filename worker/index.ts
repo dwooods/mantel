@@ -7,7 +7,8 @@
  * (see home-routes.ts and home-setup.ts); GET /app/texts (texts to the wall, see texts.ts); family polls under /app/polls (polls-page.ts) and the wall's
  * read of them at GET /app/room (family-room.ts); calendars added from a
  * link under /app/calendar-links (see calendar-links.ts); the off-site photo backup under /app/photo-backup (the wall's
- * service token only, see photo-backup.ts).
+ * service token only, see photo-backup.ts); the family's photos under /app/photos (photos-page.ts), and the wall's side of
+ * them at /app/photo-inbox (photos.ts).
  * phone notifications under /app/notifications (notifications-page.ts; push-box.ts sends them).
  * The email handler takes texts forwarded to the wall's mailbox (see texts.ts); it never replies.
  * Everything else is a 404.
@@ -29,6 +30,9 @@ import { handleWallVolume } from "./wall-volume-route";
 import { handleAdd, handleAddEdit, handleCalendars, handleEvents, handlePlaces, DISPLAY, isDisplay } from "./events";
 import { handleHome } from "./home-routes";
 import { handlePhotoBackup } from "./photo-backup";
+import { handlePhotoInbox } from "./photos";
+import { handlePhotos } from "./photos-page";
+import { PHOTOS_JS } from "./photos-script";
 import { handlePhotoBackupSetup, PHOTO_BACKUP_SETUP } from "./photo-backup-setup";
 import { handleHomeSetup } from "./home-setup";
 import { handleFamilyPage } from "./family-page";
@@ -148,6 +152,10 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
   if (pathname === "/app/photo-backup" || pathname.startsWith("/app/photo-backup/")) {
     return handlePhotoBackup(request, env, pathname, isDisplay(env, access.service));
   }
+  // Photos added on a phone: the wall asks for new ones and says what it has (photos.ts). The display only.
+  if (pathname === "/app/photo-inbox" || pathname.startsWith("/app/photo-inbox/")) return handlePhotoInbox(request, env, pathname, isDisplay(env, access.service));
+  // The phone's Photos page (photos-page.ts): a signed-in person only.
+  if (pathname === "/app/photos" || pathname.startsWith("/app/photos/")) return handlePhotos(request, env, pathname, access.user);
   // Who may write: a signed-in person, or the one service token named as the display's.
   const writer = access.user ?? (isDisplay(env, access.service) ? DISPLAY : null);
   if (pathname === "/app/events" || pathname.startsWith("/app/events/")) return handleEvents(request, env, pathname, writer);
@@ -218,7 +226,7 @@ function font(base64: string): Response {
   return new Response(bytes, { headers: { "Content-Type": "font/woff2", "Cache-Control": "private, max-age=604800", "X-Content-Type-Options": "nosniff" } });
 }
 
-const SCRIPTS: Record<string, string> = { "/app/shell.js": SHELL_JS, "/app/follow.js": FOLLOW_JS, "/app/where.js": WHERE_JS, "/app/notifications.js": NOTIFY_JS, "/app/push-worker.js": PUSH_WORKER_JS };
+const SCRIPTS: Record<string, string> = { "/app/shell.js": SHELL_JS, "/app/follow.js": FOLLOW_JS, "/app/where.js": WHERE_JS, "/app/notifications.js": NOTIFY_JS, "/app/photos.js": PHOTOS_JS, "/app/push-worker.js": PUSH_WORKER_JS };
 
 /** Old settings addresses and the Set up tab each one now opens. */
 const SETUP_TABS: Record<string, string> = {

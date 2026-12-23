@@ -69,7 +69,7 @@ describe("/app/photo-backup", () => {
     expect(put.status, put.text).toBe(201);
     expect(await stored()).toEqual({ [`photos/${NAME}`]: [...JPEG] });
     const list = await call("GET", "/app/photo-backup");
-    expect(JSON.parse(list.text)).toEqual({ names: [NAME], on: true });
+    expect(JSON.parse(list.text)).toEqual({ names: [NAME], thumbs: [], on: true });
     const got = await call("GET", `/app/photo-backup/${NAME}`);
     expect(got.status).toBe(200);
     expect([...got.bytes]).toEqual([...JPEG]);
@@ -189,7 +189,7 @@ describe("Set up's Photos tab", () => {
 
     const refused = await call("PUT", `/app/photo-backup/usb-20261201-080000-abcdef.jpg`, { body: JPEG });
     expect(refused.status).toBe(409);
-    expect(JSON.parse((await call("GET", "/app/photo-backup")).text)).toEqual({ names: [NAME], on: false });
+    expect(JSON.parse((await call("GET", "/app/photo-backup")).text)).toEqual({ names: [NAME], thumbs: [], on: false });
     expect((await call("GET", `/app/photo-backup/${NAME}`)).status).toBe(200);
 
     expect((await person("POST", "/app/setup/photo-backup", { on: "on" })).status).toBe(303);

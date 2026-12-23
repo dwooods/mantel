@@ -69,7 +69,9 @@ export interface PageOptions {
   /** Extra CSS this page alone needs. */
   style?: string;
   /** Load one more of the site's own scripts: true for Where's type-ahead (/app/where.js), or the Notifications page's. */
-  script?: boolean | "/app/notifications.js";
+  script?: boolean | "/app/notifications.js" | "/app/photos.js";
+  /** The page shows the family's photos (photos-page.ts): its own pictures, and ones just picked, may load. */
+  photos?: boolean;
   /** Look at the page again after this many seconds, in place (follow-script.ts); with scripts off, a timed reload. */
   refresh?: number;
 }
@@ -80,13 +82,18 @@ export const SCRIPT_PAGE_HEADERS: Readonly<Record<string, string>> = {
   "Content-Security-Policy": "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'unsafe-inline'; font-src 'self'; img-src data:; manifest-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
 };
 
+/** The Photos page's: the same, and pictures from this site or just picked on this phone (blob:). */
+export const PHOTO_PAGE_HEADERS: Readonly<Record<string, string>> = {
+  ...SCRIPT_PAGE_HEADERS,
+  "Content-Security-Policy": SCRIPT_PAGE_HEADERS["Content-Security-Policy"]!.replace("img-src data:", "img-src 'self' blob: data:"),
+};
+
 /**
  * The site's navigation (David's brief, 2026-12-22): five tabs at the bottom of a phone, Home first, and settings behind
  * the profile button at the top right, so they are one tap away and never in the way. On a wide screen a sidebar takes
  * their place and lists the family's activities too. Both are drawn on every page and CSS shows one.
  */
-type NavKey = Exclude<Section, "photos">;
-type Nav = [NavKey, string, IconName, string];
+type Nav = [Section, string, IconName, string];
 const TABS: Nav[] = [
   ["home", "/app/", "home", "Home"],
   ["calendar", "/app/calendar", "calendar", "Calendar"],
@@ -96,7 +103,7 @@ const TABS: Nav[] = [
 ];
 const SIDEBAR: { group: string; items: Nav[] }[] = [
   { group: "", items: TABS },
-  { group: "Family activities", items: [["notes", "/app/notes", "note", "Notes"], ["polls", "/app/polls", "polls", "Polls"], ["trivia", "/app/trivia", "trivia", "Trivia"], ["countdowns", "/app/countdowns", "countdowns", "Countdowns"]] },
+  { group: "Family activities", items: [["notes", "/app/notes", "note", "Notes"], ["polls", "/app/polls", "polls", "Polls"], ["trivia", "/app/trivia", "trivia", "Trivia"], ["countdowns", "/app/countdowns", "countdowns", "Countdowns"], ["photos", "/app/photos", "photos", "Photos"]] },
   { group: "Settings", items: [["more", "/app/more", "person", "Settings"], ["notifications", "/app/notifications", "notifications", "Notifications"], ["setup", "/app/setup", "setup", "Manage"]] },
 ];
 /** Sections one level down: the page they sit under, which a phone's tab bar marks and the link above the heading opens. */
@@ -105,6 +112,7 @@ const UNDER: Partial<Record<Section, { tab: Section | null; href: string; name: 
   polls: { tab: "family", href: "/app/family", name: "Family" },
   trivia: { tab: "family", href: "/app/family", name: "Family" },
   countdowns: { tab: "family", href: "/app/family", name: "Family" },
+  photos: { tab: "family", href: "/app/family", name: "Family" },
   notifications: { tab: null, href: "/app/more", name: "Settings" },
   setup: { tab: null, href: "/app/more", name: "Settings" },
 };
@@ -151,7 +159,7 @@ export function renderPage(status: number, options: PageOptions): Response {
     `<style>${PAGE_STYLE}${options.style ?? ""}</style>` +
     scripts.map((src) => `<script src="${src}" defer></script>`).join("") +
     `</head><body>${sideNav(options.section)}<div class="page"><main${again ? ` data-refresh="${again}"` : ""}>${head(options)}${options.body}${fab}</main></div>${tabBar(options.section)}</body></html>`;
-  return new Response(html, { status, headers: scripts.length ? SCRIPT_PAGE_HEADERS : PAGE_HEADERS });
+  return new Response(html, { status, headers: !scripts.length ? PAGE_HEADERS : options.photos ? PHOTO_PAGE_HEADERS : SCRIPT_PAGE_HEADERS });
 }
 
 /** How a connection stands, in the same words and colours on every page (ux-standards section 12). */

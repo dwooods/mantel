@@ -47,8 +47,8 @@ export function photoBackupRow(s: BackupStatus, now: number): Row {
 
 export function photoBackupPanel(s: BackupStatus, now: number, saved: boolean): string {
   const intro =
-    `<p>Photos added from a phone or a USB stick live only on the wall. Once an hour the wall copies new ones here, ` +
-    `off-site. Nothing here is ever deleted or replaced, not even when a photo is deleted on the wall.</p>`;
+    `<p>This is where photos added on a phone wait for the wall, and where the wall copies the ones added at home, once an hour. ` +
+    ` Nothing here is ever deleted or replaced, not even when a photo is deleted on the wall.</p>`;
   if (s.state === "not_set_up") {
     return `<h2>Photo backup</h2>${intro}<p class="status-line">${statusMeta("off", "No backup storage is connected yet. Connecting it is a one-time step on the computer that sets up Mantel (docs/photo-job.md, \"Cloud backup\").")}</p>`;
   }
@@ -63,9 +63,9 @@ export function photoBackupPanel(s: BackupStatus, now: number, saved: boolean): 
     `<dl><dt>Photos stored</dt><dd>${escape(String(s.count))}</dd>` +
     `<dt>Newest</dt><dd>${escape(newest ?? "None yet")}</dd>` +
     `<dt>Wall last checked in</dt><dd>${escape(s.wallCheckedAt === null ? "Not yet" : ago(now - s.wallCheckedAt))}</dd></dl>` +
-    `<form method="post" action="${PHOTO_BACKUP_SETUP}"><div class="card"><fieldset><legend class="field-label">Copy new photos</legend>` +
+    `<form method="post" action="${PHOTO_BACKUP_SETUP}"><div class="card"><fieldset><legend class="field-label">Keep new photos</legend>` +
     `<div class="seg">${seg("off", "Off", !s.on)}${seg("on", "On", s.on)}</div>` +
-    `<p class="note">Off stops new copies. Photos already stored stay.</p></fieldset></div>` +
+    `<p class="note">Off stops new copies, and stops phones adding photos in this app. Photos already stored stay.</p></fieldset></div>` +
     `<button type="submit" class="btn main">Save</button></form>`
   );
 }
