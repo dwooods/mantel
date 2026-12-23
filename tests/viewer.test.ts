@@ -108,6 +108,34 @@ describe("the viewer", () => {
   });
 });
 
+describe("who may play sound without a new tap (Pandora stopped after one song, David 2026-12-22)", () => {
+  const policy = (args: string[]) => args.filter((a) => a.startsWith("--autoplay-policy="));
+
+  it("a music app needs one tap in all; anything else needs a tap for every play", () => {
+    expect(policy(viewerArgs("https://music.example.com/", "/p", [], undefined, true))).toEqual(["--autoplay-policy=document-user-activation-required"]);
+    expect(policy(viewerArgs("https://example.org/a", "/p"))).toEqual(["--autoplay-policy=user-gesture-required"]);
+  });
+
+  it("the viewer says music for a music app's tile only, not for a video app, a link or a link after the music", () => {
+    const spawned: [string, boolean | undefined][] = [];
+    const viewer = new Viewer({
+      sites: () => SITES,
+      web: () => [
+        { title: "Music", url: "https://music.example.com/", hosts: ["music.example.com"], music: true },
+        { title: "Films", url: "https://films.example.com/", hosts: ["films.example.com"] },
+      ] as never,
+      profileDir: "/p",
+      idleMs: 60_000,
+      spawn: (url, _profile, _ext, _ua, music) => { spawned.push([url, music]); return new FakeProc(spawned.length + 1); },
+      kill: () => undefined,
+    });
+    viewer.openWeb(0);
+    viewer.open("https://example.org/a");
+    viewer.openWeb(1);
+    expect(spawned).toEqual([["https://music.example.com/", true], ["https://example.org/a", false], ["https://films.example.com/", false]]);
+  });
+});
+
 describe("the viewer's window rule (deploy/pi/labwc-rc.xml)", () => {
   const rule = fs.readFileSync(new URL("../deploy/pi/labwc-rc.xml", import.meta.url), "utf8");
   const kiosk = fs.readFileSync(new URL("../deploy/pi/mantel-kiosk.sh", import.meta.url), "utf8");
