@@ -9,6 +9,8 @@
 //     again says "Already added";
 //   - no connection: nothing is claimed, the words say so, and Try Those Again finishes it once there is one;
 //   - Stop stops the rest; adding turned off says where to turn it on;
+//   - with a NAS at home the file itself follows, byte for byte with its place; one that doesn't arrive says so, and Try
+//     Those Again sends just that; a PNG isn't sent;
 //   - the grid's pictures load under the page's own rules, and nothing breaks at 320 and 390 wide.
 // Exit 0 only if every check holds. Chrome acting as a phone: an iPhone's own picker and HEIC are only proven on one.
 //
@@ -163,6 +165,39 @@ try {
   await page.locator("#p-stop").click();
   await done(page);
   check((await words(page)).join("|") === "Stopped|Not added|Not added", `Stop stops the rest: ${await words(page)}`);
+
+  // The full size, for the NAS.
+  await bucket.put("settings/originals.json", `{"on":true}`);
+  await page.reload();
+  const big = save("big.jpg", withExif(await picture(maker, "image/jpeg", 2600, 1900, 120)));
+  await page.locator("#p-files").setInputFiles([big, save("shot.png", await picture(maker, "image/png", 500, 400, 50))]);
+  await done(page);
+  check((await words(page)).join("|") === "Added|Added", `full size: both added: ${await words(page)}`);
+  const wholes = await keys("originals/");
+  check(wholes.length === 1, `only the photo's full size is sent, not the PNG's: ${wholes}`);
+  check(wholes[0] && Buffer.from(await (await bucket.get(wholes[0])).arrayBuffer()).equals(fs.readFileSync(big)), "the full size is the phone's own file, place and all");
+  const lost = save("lost.jpg", await picture(maker, "image/jpeg", 2500, 1900, 300));
+  await page.route("**/app/photos/original/**", (route) => route.abort(), { times: 1 });
+  await page.locator("#p-files").setInputFiles([lost]);
+  await done(page);
+  check((await page.locator("#p-title").textContent()) === "Added 1 photo" && (await words(page))[0] === "Added, but not its full size", "a full size that doesn't arrive: the photo is in, and it says so");
+  check((await page.locator("#p-note").textContent()).includes("missing the full size"), "and says what to do");
+  if (shots) await page.screenshot({ path: path.join(shots, "part.png") });
+  await page.locator("#p-again").click();
+  await page.getByText("Already added").waitFor();
+  await done(page);
+  check((await keys("originals/")).length === 2 && !(await page.locator("#p-again").isVisible()), "Try Those Again sends just the full size");
+  await bucket.put("settings/usage.json", JSON.stringify({ bytes: 6e9, at: Date.now() }));
+  await page.locator("#p-files").setInputFiles([save("room.jpg", await picture(maker, "image/jpeg", 2400, 1900, 10))]);
+  await done(page);
+  check((await words(page))[0] === "Added. No room for its full size just now.", `no room for the full size: ${await words(page)}`);
+  await bucket.put("settings/usage.json", JSON.stringify({ bytes: 8.5e9, at: Date.now() }));
+  await page.locator("#p-files").setInputFiles([save("none.jpg", await picture(maker, "image/jpeg", 2400, 1900, 20))]);
+  await page.locator("#p-note.error").waitFor();
+  check((await page.locator("#p-note").textContent()).startsWith("Photo storage is full."), "storage full: says so");
+  if (shots) await page.screenshot({ path: path.join(shots, "full.png") });
+  await bucket.delete("settings/usage.json");
+  await bucket.delete("settings/originals.json");
 
   // Turned off.
   await bucket.put("settings/backup.json", `{"on":false}`);

@@ -16,6 +16,7 @@
  * - A photo deleted on the wall leaves the phones' grid, and never goes back to the wall: only an inbox mark sends a
  *   photo there, and the wall clears it. Its stored copy stays, as the backup's always have (David, 2026-12-06).
  * - The wall's half is for its service token only; a phone's half is for a signed-in person only (photos-page.ts).
+ * - Its full size, when the wall has a NAS for it, comes after and apart from it (photo-originals.ts).
  * - Turned off on Manage means nothing new is stored, from a phone either.
  * - Nothing from R2 or from a request is echoed in an error.
  */
@@ -23,6 +24,7 @@ import type { Env } from "./env";
 import { readBody } from "./events";
 import { cleanJpeg } from "./jpeg";
 import { newPhotoName, stampOf } from "./photo-name";
+import { bytesStored, noteStored, STOP_ALL } from "./photo-storage";
 import { backupIsOn, isBackupName, listNames, MAX_LIST, PHOTOS, THUMBS } from "./photo-backup";
 
 const INBOX = "inbox/";
@@ -87,7 +89,7 @@ export async function shownPhotos(bucket: R2Bucket): Promise<ShownPhoto[]> {
     .sort((a, b) => (stampOf(a.name) < stampOf(b.name) ? 1 : -1));
 }
 
-export type AddOutcome = "added" | "already" | "in_progress" | "off" | "not_a_photo" | "too_large";
+export type AddOutcome = "added" | "already" | "in_progress" | "off" | "not_a_photo" | "too_large" | "full";
 
 export interface NewPhoto {
   photo: Uint8Array;
@@ -99,7 +101,27 @@ export interface NewPhoto {
 
 export const isPrint = (v: unknown): v is string => typeof v === "string" && PRINT.test(v);
 
-async function isLive(bucket: R2Bucket, name: string): Promise<boolean> {
+/** What a file's print is known as: the photo it became, and whether its full size came too (photo-originals.ts). */
+export interface Seen {
+  name: string;
+  at: number;
+  done?: boolean;
+  original?: boolean;
+}
+export async function readSeen(bucket: R2Bucket, print: string): Promise<Seen | null> {
+  const o = await bucket.get(SEEN + print);
+  if (!o) return null;
+  try {
+    const v = JSON.parse(await o.text()) as Partial<Record<keyof Seen, unknown>> | null;
+    if (typeof v?.name !== "string" || !isBackupName(v.name) || typeof v.at !== "number") return null;
+    return { name: v.name, at: v.at, done: v.done === true, original: v.original === true };
+  } catch {
+    return null;
+  }
+}
+export const writeSeen = (bucket: R2Bucket, print: string, seen: Seen): Promise<unknown> => bucket.put(SEEN + print, JSON.stringify(seen));
+
+export async function isLive(bucket: R2Bucket, name: string): Promise<boolean> {
   if (await bucket.head(INBOX + name)) return true;
   const wall = await onWall(bucket);
   return wall ? wall.has(name) : (await bucket.head(PHOTOS + name)) !== null;
@@ -113,6 +135,8 @@ export async function addPhoto(bucket: R2Bucket, p: NewPhoto, timezone: string, 
   const thumb = cleanJpeg(p.thumb);
   if (!photo || !thumb) return "not_a_photo";
   if (Math.max(photo.width, photo.height, thumb.width, thumb.height) > MAX_EDGE) return "too_large";
+
+  if ((await bytesStored(bucket, now)) + photo.bytes.byteLength + thumb.bytes.byteLength > STOP_ALL) return "full";
 
   const name = newPhotoName(new Date(now), timezone);
   const key = SEEN + p.print;
@@ -137,7 +161,8 @@ export async function addPhoto(bucket: R2Bucket, p: NewPhoto, timezone: string, 
   await bucket.put(THUMBS + name, thumb.bytes, jpeg);
   await bucket.put(PHOTOS + name, photo.bytes, jpeg);
   await bucket.put(INBOX + name, "", { customMetadata: { print: p.print, size: String(p.size) } });
-  await bucket.put(key, JSON.stringify({ name, at: now, done: true }));
+  await writeSeen(bucket, p.print, { name, at: now, done: true });
+  await noteStored(bucket, photo.bytes.byteLength + thumb.bytes.byteLength);
   return "added";
 }
 

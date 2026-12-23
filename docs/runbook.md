@@ -199,6 +199,11 @@ frame"). The NAS is switched off from 23:00 to 06:00 (power schedule since 2026-
   each run. First-time setup (turn on R2, make the bucket, bind it in `wrangler.local.jsonc`, deploy, install the
   unit) and restore after a rebuilt Pi are in [photo-job.md](photo-job.md), "Cloud backup". While the bucket is
   bound in `wrangler.local.jsonc` but missing, every Worker deploy fails (code 10085).
+- **Full-size photos added on phones** go to `Mantel/Added on phones`, one to two hours after they are added. If they
+  stop: `originals-ready` in `mantel-requests` must be fresh (the NAS script touches it hourly; after three days phones
+  stop sending full sizes), then `originals-log.txt` beside it (filed, refused), then the Pi job's log. Waiting photos are
+  shown on Manage, Photos tab, and are never dropped. After a DSM update check that
+  `/usr/local/bin/mantel-file-originals.sh` is still there. Setup: [photo-job.md](photo-job.md), "Full-size photos".
 - **The NAS address, hardware address, QuickConnect id and folder links are personal config:** not in the repo or any
   doc. Pin the NAS's address with a DHCP reservation so the Pi's mount does not break.
 

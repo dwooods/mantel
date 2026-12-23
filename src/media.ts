@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { readdir, realpath, stat, unlink } from "node:fs/promises";
 import path from "node:path";
 import { addHidden } from "./hidden-photos.js";
+import { originalsKnown } from "./photo-originals.js";
 
 export type MediaType = "image" | "video";
 
@@ -126,7 +127,8 @@ export class MediaLibrary {
   /**
    * Deletes a photo from the wall, and its small copy. By id only: the path is the one the scan made,
    * re-resolved under the real root now, so a swapped symlink cannot lead anywhere else, and only an image.
-   * A phone upload or a USB import (a top-level `upload-` or `usb-` file) is removed for good. A NAS photo's
+   * A phone upload or a USB import (a top-level `upload-` or `usb-` file) is removed for good; an upload is put on the
+   * hidden list too where full-size photos go to the NAS, so the job stops or deletes its original. A NAS photo's
    * home is the NAS and the photo job would copy it straight back, so it is first put on the hidden list
    * (src/hidden-photos.ts) that the job skips; the original stays on the NAS. If the list cannot be written the
    * photo is left alone: a hide that would not hold must not be reported. Returns why not when it does nothing.
@@ -143,7 +145,8 @@ export class MediaLibrary {
     }
     const relative = path.relative(this.realRoot, real);
     if (!isInside(this.realRoot, real) || relative === "" || item.type !== "image") return "not_deletable";
-    if (sourceOf(relative) === "nas") {
+    const from = sourceOf(relative);
+    if (from === "nas" || (from === "upload" && (await originalsKnown(this.realRoot)))) {
       try {
         await addHidden(this.realRoot, relative);
       } catch {

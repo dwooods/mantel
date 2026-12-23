@@ -2,6 +2,8 @@ import { open, readdir, readFile, rename, stat, unlink, utimes, writeFile } from
 import { randomBytes } from "node:crypto";
 import path from "node:path";
 import type { WorkerAccess } from "./config.js";
+import { addHidden } from "./hidden-photos.js";
+import { originalsKnown } from "./photo-originals.js";
 import { PhotoLedger } from "./photo-ledger.js";
 import { timeFromName } from "./photo-restore.js";
 import type { PhotoAdder } from "./upload.js";
@@ -129,6 +131,9 @@ export class PhonePhotos {
         if (!again && !(await exists(path.join(this.o.dir, w.name)))) {
           await this.fetchInto(w);
           came += 1;
+        } else if (again && (await originalsKnown(this.o.dir))) {
+          // The wall shows this file under another name, so nothing may arrive under this one: not its original either.
+          await addHidden(this.o.dir, w.name);
         }
         taken.add(w.name);
         await this.writeTaken(taken);

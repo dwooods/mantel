@@ -5,6 +5,8 @@
  *   and the place and time a phone writes into a photo stay on the phone. An iPhone hands over a JPEG for a HEIC itself.
  * - Each carries its file's print (the same sum the wall keeps, src/photo-ledger.ts), so Mantel knows a file it already
  *   has. That makes Try Those Again safe after a lost answer; nothing is tried again by itself.
+ * - When the answer asks for it (the family has a NAS), the file itself follows, as it is. It goes to the NAS and is shown
+ *   nowhere. If it doesn't arrive the photo is still added, the words say so, and Try Those Again sends only what's missing.
  * - One photo that fails never stops the others. No connection, a sign-in that ended or a full stop does: the rest wait.
  * - A mark, words and a colour say how each one went. All words are set as text.
  */
@@ -23,8 +25,10 @@ export const PHOTOS_JS = `"use strict";
     already: "Already added", in_progress: "Still being added. Try again in two minutes.", not_a_photo: "This file isn't a photo Mantel can read.",
     too_large: "This photo is too big.", unreadable: "This photo couldn't be opened here."
   };
+  var NOT_WHOLE = "Added, but not its full size", NO_ROOM = "Added. No room for its full size just now.";
   // Nothing after these can work either.
   var HALT = {
+    full: "Photo storage is full. See Settings, Manage, Photos.",
     off: "Adding photos is turned off. Turn it on in Settings, Manage, Photos.",
     not_set_up: "Photo storage isn't set up yet.",
     lost: "No answer from Mantel. Check the connection, or close and open the app to sign in again. Trying again won't add a photo twice.",
@@ -35,8 +39,8 @@ export const PHOTOS_JS = `"use strict";
   function mark(it, state, words) {
     it.state = state;
     it.words.textContent = words;
-    it.mark.className = "mark" + (state === "ok" ? " ok" : state === "bad" ? " bad" : "");
-    it.mark.textContent = state === "ok" ? "\\u2713" : state === "bad" ? "\\u2715" : "";
+    it.mark.className = "mark" + (state === "ok" ? " ok" : state === "bad" || state === "part" ? " bad" : "");
+    it.mark.textContent = state === "ok" ? "\\u2713" : state === "bad" ? "\\u2715" : state === "part" ? "!" : "";
   }
   function row(file, n) {
     var li = document.createElement("li"), pic = document.createElement("canvas"), words = document.createElement("span"), name = document.createElement("b"), said = document.createElement("span"), m = document.createElement("span");
@@ -78,28 +82,32 @@ export const PHOTOS_JS = `"use strict";
       }, "image/jpeg", quality);
     });
   }
-  function send(form, onPart) {
+  function send(where, body, onPart) {
     return new Promise(function (ok, no) {
       var r = request = new XMLHttpRequest();
-      r.open("POST", "/app/photos/add");
-      r.timeout = 120000;
+      r.open("POST", where);
+      r.timeout = 300000;
       r.upload.onprogress = function (e) { if (e.lengthComputable) onPart(e.loaded / e.total); };
       r.onload = function () {
         request = null;
-        var o = "";
-        try { o = String(JSON.parse(r.responseText).outcome || ""); } catch (e) { o = ""; }
-        ok(o || "lost");
+        var o = null;
+        try { o = JSON.parse(r.responseText); } catch (e) { o = null; }
+        ok(o && o.outcome ? { outcome: String(o.outcome), original: o.original } : { outcome: "lost" });
       };
       r.onerror = r.ontimeout = function () { request = null; no({ outcome: "lost" }); };
       r.onabort = function () { request = null; no({ outcome: "stopped" }); };
-      r.send(form);
+      r.send(body);
     });
   }
 
   function one(it) {
-    var held, form = new FormData();
+    var held, sum, form = new FormData();
+    var part = function (from, to, words) {
+      return function (p) { if (it.state === "now") { it.words.textContent = p < 1 ? words + ", " + Math.round(p * 100) + "%" : "Checking"; progress(from + p * (to - from)); } };
+    };
     mark(it, "now", "Getting ready");
     return print(it.file).then(function (p) {
+      sum = p;
       form.append("print", p); form.append("size", String(it.file.size));
       return open(it.file);
     }).then(function (h) {
@@ -113,7 +121,20 @@ export const PHOTOS_JS = `"use strict";
       form.append("photo", full, "photo.jpg");
       if (stopping) return "stopped";
       mark(it, "now", "Sending");
-      return send(form, function (part) { if (it.state === "now") { it.words.textContent = part < 1 ? "Sending, " + Math.round(part * 100) + "%" : "Checking"; progress(part); } });
+      return send("/app/photos/add", form, part(0, 0.3, "Sending"));
+    }).then(function (r) {
+      if (typeof r === "string") return r;
+      if (r.outcome !== "added" && r.outcome !== "already") return r.outcome;
+      if (r.original === "full") return "no_room";
+      // A screenshot (PNG) is as good in its wall-size copy, and the NAS side takes photos only.
+      if (r.original !== true || !/^image\\/(jpeg|heic|heif)$/.test(it.file.type)) return r.outcome;
+      if (stopping) return "part";
+      it.words.textContent = "Sending full size";
+      return send("/app/photos/original/" + sum, it.file, part(0.3, 1, "Sending full size")).then(function (w) {
+        // A file kind the NAS side doesn't take, or no longer wanted: the photo itself is in, and there is nothing to try again.
+        if (w.outcome === "kept" || w.outcome === "already" || w.outcome === "not_a_photo" || w.outcome === "off") return r.outcome;
+        return w.outcome === "full" ? "no_room" : "part";
+      }, function () { return "part"; });
     }).catch(function (e) {
       if (held) held.close();
       return e && e.outcome ? e.outcome : "unreadable";
@@ -121,7 +142,7 @@ export const PHOTOS_JS = `"use strict";
   }
 
   function count(state) { return items.filter(function (i) { return i.state === state; }).length; }
-  function progress(part) { bar.max = items.length; bar.value = count("ok") + count("bad") + (part || 0) * 0.9; }
+  function progress(part) { bar.max = items.length; bar.value = count("ok") + count("bad") + count("part") + (part || 0) * 0.9; }
 
   function run() {
     var todo = items.filter(function (i) { return i.state === "wait"; });
@@ -137,6 +158,8 @@ export const PHOTOS_JS = `"use strict";
       return one(todo[i]).then(function (o) {
         if (o === "added") mark(todo[i], "ok", "Added");
         else if (o === "already") mark(todo[i], "ok", WORDS.already);
+        else if (o === "part") mark(todo[i], "part", NOT_WHOLE);
+        else if (o === "no_room") mark(todo[i], "ok", NO_ROOM);
         // Stopped while it was being sent: it may have arrived, so it doesn't claim either way.
         else if (o === "stopped") mark(todo[i], "bad", "Stopped");
         else if (HALT[o]) { halted = HALT[o]; mark(todo[i], "bad", "Not added"); }
@@ -147,13 +170,13 @@ export const PHOTOS_JS = `"use strict";
     step(0).then(function () {
       items.forEach(function (i) { if (i.state === "wait") mark(i, "bad", "Not added"); });
       working = false;
-      var ok = count("ok"), bad = count("bad");
+      var part = count("part"), ok = count("ok") + part, bad = count("bad");
       title.textContent = ok ? "Added " + plural(ok) + (bad ? ", " + bad + " not added" : "") : "No photos added";
       progress(0); bar.hidden = true;
       note.className = halted ? "error" : "note";
-      note.textContent = halted || (ok ? "The wall picks them up in a minute or two." : "");
+      note.textContent = halted || (ok ? "The wall picks them up in a minute or two." + (part ? " " + plural(part) + (part === 1 ? " is" : " are") + " missing the full size for the NAS. Try again on a good connection." : "") : "");
       if (ok && $("p-none")) $("p-none").hidden = true;
-      stop.hidden = true; again.hidden = !bad; done.hidden = false;
+      stop.hidden = true; again.hidden = !bad && !part; done.hidden = false;
       root.querySelector(".pick-photos").hidden = false;
       pick.textContent = "Add More Photos";
     });
@@ -172,7 +195,7 @@ export const PHOTOS_JS = `"use strict";
   });
   stop.addEventListener("click", function () { stopping = true; stop.disabled = true; if (request) request.abort(); });
   again.addEventListener("click", function () {
-    items.forEach(function (i) { if (i.state === "bad") mark(i, "wait", "Waiting"); });
+    items.forEach(function (i) { if (i.state === "bad" || i.state === "part") mark(i, "wait", "Waiting"); });
     run();
   });
   window.addEventListener("beforeunload", function (e) { if (working) e.preventDefault(); });

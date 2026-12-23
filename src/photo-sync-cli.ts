@@ -1,11 +1,14 @@
 import { workerAccess } from "./config.js";
 import { cloudBackupUploads } from "./photo-cloud-backup.js";
 import { backupUploads } from "./photo-backup.js";
-import { syncPhotos } from "./photo-sync.js";
+import { carryOriginals } from "./photo-originals.js";
+import { originalsIn, syncPhotos } from "./photo-sync.js";
 import { readPhotoJobStatus, writePhotoJobStatus } from "./wall-health.js";
 
 /**
- * Run by a systemd timer on the Pi. Three independent parts, each optional except the cache:
+ * Run by a systemd timer on the Pi. Four parts, each optional except the cache:
+ * - full-size photos added on a phone, carried to the NAS (needs the mirror and `PHOTO_REQUESTS_DIR`; on once the NAS
+ *   script of docs/photo-job.md, "Full-size photos", has run);
  * - the NAS mirror (`PHOTO_SOURCE_DIR`); unset means a home with no NAS, and the mirror is off (David, 2026-12-06:
  *   Photos must work with no NAS, from phone uploads and USB imports alone);
  * - the folder backup of uploads (`PHOTO_BACKUP_DIR`: a NAS share, a USB drive, any folder holding `.mantel-backup`);
@@ -50,6 +53,12 @@ if (cloudSwitch !== "" && cloudSwitch !== "on" && cloudSwitch !== "off") {
 }
 if (cloudProblem) log(`cloud backup not written: ${cloudProblem}`);
 
+// Before the mirror, which must not forget a photo deleted on the wall while its original is still on its way.
+const originals = await carryOriginals({ cache: dest, source, share: process.env.PHOTO_REQUESTS_DIR || undefined, access, log, mirror: originalsIn }).catch(() => {
+  log("full-size photos: this run's part failed");
+  return null;
+});
+
 // No NAS: nothing to mirror. The cache is left exactly as it is (uploads and USB imports live there).
 const result = source
   ? await syncPhotos({
@@ -58,6 +67,7 @@ const result = source
       maxEdge: intEnv("PHOTO_MAX_EDGE", 1920, 640, 4096),
       quality: intEnv("PHOTO_QUALITY", 85, 40, 95),
       requestsDir: process.env.PHOTO_REQUESTS_DIR || undefined,
+      keepHidden: originals?.keepHidden,
       allowEmpty: process.argv.includes("--allow-empty"),
       log,
     })
@@ -71,7 +81,7 @@ const backup = backupDir ? await backupUploads({ source: dest, dest: backupDir, 
 // And off-site, through the Worker (src/photo-cloud-backup.ts). Out of reach is normal too: the next hour tries again.
 const cloud = access ? await cloudBackupUploads({ access, cache: dest, log }) : undefined;
 
-const failed = (result?.failed ?? 0) + (backup?.failed ?? 0) + (cloud?.failed ?? 0) + (cloudProblem ? 1 : 0);
+const failed = (originals ? originals.failed : 1) + (result?.failed ?? 0) + (backup?.failed ?? 0) + (cloud?.failed ?? 0) + (cloudProblem ? 1 : 0);
 
 // The run's result, for Manage's Photos tile through the wall's health report (src/wall-health.ts). A NAS out of reach
 // stays exit 0 (normal for one run), but the tile can now see it, and how long since the NAS was last read.

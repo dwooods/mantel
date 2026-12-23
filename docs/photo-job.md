@@ -3,7 +3,8 @@
 The frame's photos live in a folder on the NAS. The Pi mounts that folder read-only and keeps a local cache of
 screen-sized JPEGs, which the screensaver serves. The NAS is optional: a home without one gets its photos from phones
 and USB sticks only (see "A home with no NAS"), and the cloud backup keeps an off-site copy of those either way. The cache is why the frame still works from 23:00 to 06:00 when
-the NAS is off. Photos never pass through Cloudflare.
+the NAS is off. Photos that live on the NAS never pass through Cloudflare; only photos the family adds on a phone, at
+the wall or from a stick do (see "Cloud backup", "Photos added on a phone" and "Full-size photos").
 
 Placeholders only in this file. The NAS address, account password and any family photo names stay out of the repo.
 
@@ -205,8 +206,12 @@ An off-site copy of the same photos the folder backup takes (top-level `upload-â
 Mantel's Worker in a Cloudflare R2 bucket (`worker/photo-backup.ts`, `src/photo-cloud-backup.ts`). It works with or
 without a NAS and survives losing the NAS. Same rules as the folder backup: add only from both ends (the Worker has
 no delete and never replaces a stored photo, so a photo deleted on the wall keeps its copy), only names the Pi makes,
-only JPEG bytes. Only the wall's service token may use it. R2's free tier is 10 GB, room for roughly 20,000 resized
-photos.
+only JPEG bytes. Only the wall's service token may use it.
+
+**It stops before R2's free 10 GB (2026-12-23).** The Worker keeps count of what the bucket holds
+(`worker/photo-storage.ts`, recounted hourly): at 8.5 GB it takes no new photos of any kind (507 `full`), and at 6 GB no
+more full-size ones. It refuses and never deletes to make room. Manage > Photos shows the storage used and says when it
+is nearly full. 8.5 GB is room for roughly 16,000 resized photos.
 
 Each hourly run lists what the Worker holds and sends what it lacks, at most 300 photos a run (a first backup of a big
 folder spreads over a few hours). The Worker address and token come from `/etc/mantel-access.env`, the same root-only
@@ -242,7 +247,7 @@ again. A wrong cloud setting is logged and makes the run exit 1, but never stops
    every run, photos to send or not, so the tab can say "Needs attention" once the wall has not checked in for three
    hours. Making the bucket stays a deploy step: doing it from the phone would need an account key that can make and
    delete buckets.
-6. **Not covered:** deleting from the cloud copy (there is no route for it; delete in the Cloudflare dashboard), the
+6. **Not covered:** deleting a resized photo from the cloud copy (there is no route for it; delete in the Cloudflare dashboard), the
    NAS's own originals (a Synology job, Hyper Backup, not Mantel's), and a Pi that fails before the next :45 run.
 
 ## Photos added on a phone, from anywhere (2026-12-23)
@@ -256,6 +261,8 @@ Pi. An older Pi simply never asks, and the photos wait.
 | `photos/<name>`, `thumbs/<name>` | the photo and its small copy; add only, shared with the hourly backup |
 | `inbox/<name>` | the wall hasn't got this one yet; cleared when the wall says it has |
 | `seen/<print>` | which photo a file became, so the same file isn't added twice |
+| `originals/<name>` | a full-size photo on its way to the NAS; the only thing the Worker ever deletes (next section) |
+| `settings/usage.json` | how much the bucket holds, recounted hourly |
 | `settings/on-wall.json` | the added photos on the wall now, as the wall last said |
 
 - A photo deleted on the wall leaves the phones' page within a minute and doesn't come back. Its copy in the bucket stays.
@@ -263,6 +270,62 @@ Pi. An older Pi simply never asks, and the photos wait.
 - The hourly job also sends the small copies of photos added at home, so the phones' grid stays quick.
 - A photo that can't be downloaded whole is tried five times, then left until the server restarts:
   `journalctl -u mantel-screensaver | grep "phone photos"` on the Pi says so.
+
+## Full-size photos (2026-12-23)
+
+David: full-size photos added on a phone end up in the NAS's `Mantel` folder, and Cloudflare holds each one only until
+the NAS has it. The resized copies stay in the bucket. It needs a NAS, and does nothing until the script below runs.
+
+| Added from | The full-size photo |
+|---|---|
+| The phone app, home or away | phone, private bucket, wall, NAS; then deleted from the bucket |
+| The wall's QR page | phone, wall, NAS; never in the bucket |
+| Synology Photos | already in the folder |
+| The weekly Skylight export | Skylight gives out only its own version, about 1200x1600 |
+| A USB stick | stays on the stick; only the resized copy is kept |
+
+How one gets there (`src/photo-originals.ts`, in the hourly job, before the mirror):
+
+1. The phone sends the resized copy first, then the full size (`worker/photo-originals.ts`): JPEG or HEIC, at most 30 MB,
+   and only the very file the photo was made from. The QR page's full size waits on the Pi in `.originals/`.
+2. At :45 the job puts it in `originals` in the share `mantel-requests`. The Pi has no access to the photo folder.
+3. At :30 the NAS script files it in `Mantel/Added on phones`, and the copy after it refreshes the mirror.
+4. At the next :45 the job reads the photo back through the read-only mirror. Only when size and checksum match does it
+   delete the waiting one, in the bucket or on the Pi. Anything else leaves it waiting and is logged.
+
+So a full-size photo takes one to two hours, or until morning when added while the NAS is off.
+
+- The wall goes on showing its own resized copy and skips the full-size file, so nothing shows twice.
+- **Location:** a full-size photo keeps its date, place and camera details. The resized copies don't.
+- **Deleting on the wall** deletes the full size too: before it is filed it is dropped, and after that it goes on the
+  delete list like any NAS photo. Deleting it in Synology Photos leaves the wall's resized copy showing.
+- **Not kept:** a PNG (the mirror copies only JPEG and HEIC), a photo over 30 MB, and any photo added while the script
+  has not run for three days or the bucket holds 6 GB. The resized copy is still added, and the phone says so.
+- An iPhone may hand a web page a JPEG made from a HEIC; what is filed is what the phone gave.
+
+**Turning it on.** Deploy the Worker, then the Pi; both do nothing new until the script runs. "Deleting from the wall"
+must be set up already (same share, same task). On the NAS:
+
+1. Copy `deploy/nas/mantel-file-originals.sh` to `/usr/local/bin/mantel-file-originals.sh`, owned by root, mode 700, for
+   the same reason as the delete script: never in a share the Pi can write.
+2. Dry run, as root: `DRY_RUN=1 /bin/sh /usr/local/bin/mantel-file-originals.sh`. It changes nothing, and with nothing
+   waiting it logs nothing. No error is the pass.
+3. Add one line to the hourly :30 task, after the delete script and **before** the rsync lines:
+   ```sh
+   /bin/sh /usr/local/bin/mantel-delete-requests.sh
+   /bin/sh /usr/local/bin/mantel-file-originals.sh
+   ```
+   Run the task once by hand. `originals-ready` must appear in `mantel-requests`; that file is what turns the feature on,
+   at the wall's next :45 run.
+
+**Checking it.** `originals-log.txt` in `mantel-requests` has a line for each photo filed or refused. On the Pi,
+`journalctl -u mantel-photos.service -n 20`. On the phone, Manage > Photos shows how many are waiting.
+
+**Turning it off.** Take the line out of the task and delete `originals-ready`. Photos already waiting stay where they
+are and go over if it is turned on again.
+
+**Checked so far:** the whole path in tests, with the Worker in its real runtime, the real job and the real script on
+ordinary folders. Not yet on a real NAS (its ACLs, Synology Photos picking the files up), a real Pi, bucket or iPhone.
 
 ## Set up on the Pi
 
@@ -316,12 +379,12 @@ Steps are in the order they are needed. Commands run on the Pi, as a sudo user.
    ```
    The listing must show `.mantel-requests`. Without it the job writes nothing and logs
    `delete requests not written`.
-5. **Install the job and the timer.** The Pi needs only the two compiled files and a one-line `package.json`, since
-   the job uses Node's built-in modules only. Check the repo path in the service file first.
+5. **Install the job and the timer.** The Pi needs only the compiled files and a one-line `package.json`, since
+   the job uses Node's built-in modules only. (`npm run deploy:pi` ships them all; this is the by-hand way.) Check the repo path in the service file first.
    On the machine where you built the repo (`npm run build`), copy the files over:
    ```sh
    ssh PI 'mkdir -p ~/mantel-job/dist'
-   scp dist/photo-sync.js dist/photo-sync-cli.js dist/hidden-photos.js dist/delete-requests.js PI:~/mantel-job/dist/
+   scp dist/*.js PI:~/mantel-job/dist/
    scp deploy/pi/mantel-photos.service deploy/pi/mantel-photos.timer PI:~/mantel-job/
    printf '{"type":"module"}\n' | ssh PI 'cat > ~/mantel-job/package.json'
    ```

@@ -58,7 +58,8 @@ async function call(method: string, path: string, opts: { who?: Who; body?: Uint
 async function stored(): Promise<Record<string, number[]>> {
   const bucket = await mf!.getR2Bucket("PHOTO_BACKUP");
   const out: Record<string, number[]> = {};
-  for (const o of (await bucket.list()).objects) out[o.key] = [...new Uint8Array(await (await bucket.get(o.key))!.arrayBuffer())];
+  // Without the kept sum of what is stored (worker/photo-storage.ts).
+  for (const o of (await bucket.list()).objects) if (o.key !== "settings/usage.json") out[o.key] = [...new Uint8Array(await (await bucket.get(o.key))!.arrayBuffer())];
   return out;
 }
 

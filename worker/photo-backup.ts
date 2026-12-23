@@ -1,4 +1,6 @@
 import type { Env } from "./env";
+import { originalsWaiting } from "./photo-originals";
+import { bytesStored, noteStored, STOP_ALL } from "./photo-storage";
 
 /**
  * An off-site copy of the photos that exist only on the Pi: phone uploads (`upload-…`) and USB imports (`usb-…`),
@@ -17,7 +19,8 @@ import type { Env } from "./env";
  * - Only the wall's service token. A person signed in on a phone, or any other token, gets 403.
  * - Add only. A PUT never replaces a stored photo (R2's If-None-Match: *, so two PUTs at once cannot both write),
  *   and there is no delete route: a photo deleted on the wall, or a Pi that lost its folder, cannot take its copy
- *   with it.
+ *   with it. Only a full-size photo on its way to the NAS is ever deleted, by photo-originals.ts.
+ * - Storage near Cloudflare's free limit refuses new photos (507 `full`, photo-storage.ts).
  * - Only names the Pi makes (`upload-YYYYMMDD-HHMMSS-hhhhhh.jpg`, the same for `usb-`), only JPEG bytes (judged by
  *   their first bytes), at most MAX_BYTES. No other key can be written or read.
  * - No bucket bound means 503 `not_set_up` for every request. Nothing falls back to anywhere else.
@@ -60,35 +63,36 @@ export async function setBackupOn(env: Env, on: boolean): Promise<boolean> {
   return true;
 }
 
-export async function listNames(bucket: R2Bucket, prefix: string): Promise<string[]> {
-  const names: string[] = [];
+export async function listAll(bucket: R2Bucket, prefix: string): Promise<R2Object[]> {
+  const out: R2Object[] = [];
   let cursor: string | undefined;
   do {
     const page = await bucket.list({ prefix, cursor, limit: 1000 });
-    for (const o of page.objects) {
-      const name = o.key.slice(prefix.length);
-      if (isBackupName(name)) names.push(name);
-    }
+    out.push(...page.objects);
     cursor = page.truncated ? page.cursor : undefined;
-  } while (cursor && names.length < MAX_LIST);
-  return names.slice(0, MAX_LIST);
+  } while (cursor && out.length < MAX_LIST);
+  return out.slice(0, MAX_LIST);
+}
+
+export async function listNames(bucket: R2Bucket, prefix: string): Promise<string[]> {
+  return (await listAll(bucket, prefix)).map((o) => o.key.slice(prefix.length)).filter(isBackupName);
 }
 
 export type BackupStatus =
   | { state: "not_set_up" }
   | { state: "unreadable" }
-  | { state: "ready"; on: boolean; count: number; newest: string | null; wallCheckedAt: number | null };
+  | { state: "ready"; on: boolean; count: number; newest: string | null; wallCheckedAt: number | null; bytes: number; originals: { on: boolean; count: number } };
 
 /** What Set up shows. Reads only. */
 export async function backupStatus(env: Env): Promise<BackupStatus> {
   const bucket = env.PHOTO_BACKUP;
   if (!bucket) return { state: "not_set_up" };
   try {
-    const [on, names, check] = await Promise.all([backupIsOn(bucket), listNames(bucket, PHOTOS), readJson(bucket, CHECK_KEY)]);
+    const [on, names, check, bytes, originals] = await Promise.all([backupIsOn(bucket), listNames(bucket, PHOTOS), readJson(bucket, CHECK_KEY), bytesStored(bucket), originalsWaiting(bucket)]);
     // The names carry the Pi's own time, so the newest sorts last within each kind; compare the time part only.
     const newest = names.reduce<string | null>((best, n) => (best === null || n.replace(/^[a-z]+-/, "") > best.replace(/^[a-z]+-/, "") ? n : best), null);
     const at = typeof check?.at === "number" && Number.isFinite(check.at) ? check.at : null;
-    return { state: "ready", on, count: names.length, newest, wallCheckedAt: at };
+    return { state: "ready", on, count: names.length, newest, wallCheckedAt: at, bytes, originals };
   } catch {
     return { state: "unreadable" };
   }
@@ -157,6 +161,11 @@ export async function handlePhotoBackup(request: Request, env: Env, pathname: st
   const declared = Number(request.headers.get("Content-Length") ?? "NaN");
   if (!Number.isInteger(declared) || declared <= 0) return fail(411, "length_required");
   if (declared > max) return fail(413, "too_large");
+  try {
+    if ((await bytesStored(bucket)) + declared > STOP_ALL) return fail(507, "full");
+  } catch {
+    return fail(502, "storage_failed");
+  }
   let bytes: ArrayBuffer;
   try {
     bytes = await request.arrayBuffer();
@@ -176,6 +185,7 @@ export async function handlePhotoBackup(request: Request, env: Env, pathname: st
   } catch {
     return fail(502, "storage_failed");
   }
+  if (stored) await noteStored(bucket, bytes.byteLength);
   // null: the precondition failed, so a photo with this name is already stored. It is left as it is.
   return stored ? json(201, { stored: true }) : json(200, { stored: false });
 }

@@ -31,6 +31,7 @@ import { handleWallVolume } from "./wall-volume-route";
 import { handleAdd, handleAddEdit, handleCalendars, handleEvents, handlePlaces, DISPLAY, isDisplay } from "./events";
 import { handleHome } from "./home-routes";
 import { handlePhotoBackup } from "./photo-backup";
+import { handlePhotoOriginals } from "./photo-originals";
 import { handlePhotoInbox } from "./photos";
 import { handlePhotos } from "./photos-page";
 import { PHOTOS_JS } from "./photos-script";
@@ -155,6 +156,8 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
   }
   // Photos added on a phone: the wall asks for new ones and says what it has (photos.ts). The display only.
   if (pathname === "/app/photo-inbox" || pathname.startsWith("/app/photo-inbox/")) return handlePhotoInbox(request, env, pathname, isDisplay(env, access.service));
+  // Full-size photos the wall carries to the NAS (photo-originals.ts). The display only.
+  if (pathname === "/app/photo-originals" || pathname.startsWith("/app/photo-originals/")) return handlePhotoOriginals(request, env, pathname, isDisplay(env, access.service));
   // The phone's Photos page (photos-page.ts): a signed-in person only.
   if (pathname === "/app/photos" || pathname.startsWith("/app/photos/")) return handlePhotos(request, env, pathname, access.user);
   // Who may write: a signed-in person, or the one service token named as the display's.

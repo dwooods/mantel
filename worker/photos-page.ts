@@ -7,6 +7,7 @@
  *   GET  /app/photos/view/<name>    one photo, with the ones either side
  *   GET  /app/photos/small/<name>   and /app/photos/full/<name>: the pictures
  *   POST /app/photos/add            one photo from photos-script.ts, already drawn small and without its place and time
+ *   POST /app/photos/original/<print>  then its full size, when the answer asks for it (photo-originals.ts)
  *
  * - An address names a photo only by when it was added: no family words.
  * - The pictures are for this page alone (same origin, a signed-in person) and kept by the phone itself for a week.
@@ -18,6 +19,7 @@ import type { Env } from "./env";
 import { sameOrigin, todayIn } from "./events";
 import { escape, renderPage } from "./page-shell";
 import { isBackupName } from "./photo-backup";
+import { ORIGINAL_STATUS, originalAsked, takeOriginal } from "./photo-originals";
 import { stampOf } from "./photo-name";
 import { addPhoto, isPrint, MAX_PHOTO, MAX_THUMB, readPhoto, shownPhotos, type AddOutcome, type ShownPhoto } from "./photos";
 
@@ -44,8 +46,8 @@ const STYLE =
 
 const plain = (status: number, body: string, extra: Record<string, string> = {}): Response =>
   new Response(body, { status, headers: { "Cache-Control": "no-store", ...extra } });
-const json = (status: number, outcome: string): Response =>
-  new Response(JSON.stringify({ outcome }), { status, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" } });
+const json = (status: number, outcome: string, more: Record<string, unknown> = {}): Response =>
+  new Response(JSON.stringify({ outcome, ...more }), { status, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" } });
 
 /** A name's own day and time, as numbers in UTC so no zone moves them. */
 function whenOf(name: string): Date {
@@ -88,7 +90,7 @@ const ADD =
   `<p class="note" id="p-note"></p><button type="button" class="btn" id="p-stop">Stop</button><button type="button" class="btn" id="p-again" hidden>Try Those Again</button><a class="btn" id="p-done" href="${PHOTOS_PAGE}" hidden>Done</a>` +
   `<ul class="go-list" id="p-list"></ul></section></div>`;
 
-const STATUS: Record<AddOutcome, number> = { added: 201, already: 200, in_progress: 409, off: 409, not_a_photo: 415, too_large: 413 };
+const STATUS: Record<AddOutcome, number> = { added: 201, already: 200, in_progress: 409, off: 409, not_a_photo: 415, too_large: 413, full: 507 };
 
 async function add(request: Request, bucket: R2Bucket, timezone: string): Promise<Response> {
   if (!sameOrigin(request)) return json(403, "refused");
@@ -109,7 +111,19 @@ async function add(request: Request, bucket: R2Bucket, timezone: string): Promis
   if (!(photo instanceof File) || !(thumb instanceof File) || !isPrint(print) || !Number.isSafeInteger(size) || size <= 0) return json(400, "bad_request");
   try {
     const outcome = await addPhoto(bucket, { photo: new Uint8Array(await photo.arrayBuffer()), thumb: new Uint8Array(await thumb.arrayBuffer()), print, size }, timezone);
-    return json(STATUS[outcome], outcome);
+    // A photo that is in stays in, whatever becomes of the question about its full size.
+    const original = outcome === "added" || outcome === "already" ? await originalAsked(bucket, print, size).catch(() => false) : false;
+    return json(STATUS[outcome], outcome, original ? { original } : {});
+  } catch {
+    return json(502, "storage_failed");
+  }
+}
+
+async function original(request: Request, bucket: R2Bucket, print: string): Promise<Response> {
+  if (!sameOrigin(request)) return json(403, "refused");
+  try {
+    const outcome = await takeOriginal(request, bucket, print);
+    return json(ORIGINAL_STATUS[outcome], outcome);
   } catch {
     return json(502, "storage_failed");
   }
@@ -118,13 +132,15 @@ async function add(request: Request, bucket: R2Bucket, timezone: string): Promis
 export async function handlePhotos(request: Request, env: Env, pathname: string, user: string | null): Promise<Response> {
   const page = (status: number, body: string, o: { heading?: string; script?: boolean } = {}): Response =>
     renderPage(status, { title: "Photos", heading: o.heading ?? "Photos", section: "photos", body, style: STYLE, photos: true, ...(o.script ? { script: "/app/photos.js" as const } : {}) });
-  const adding = pathname === `${PHOTOS_PAGE}/add`;
+  const whole = /^\/app\/photos\/original\/([0-9a-f]{64})$/.exec(pathname);
+  const adding = whole !== null || pathname === `${PHOTOS_PAGE}/add`;
   if (!user) return adding ? json(403, "refused") : page(403, `<p class="error">Sign in on your own phone to see this.</p>`);
   if (request.method !== (adding ? "POST" : "GET")) return plain(405, "Method not allowed", { Allow: adding ? "POST" : "GET" });
   const bucket = env.PHOTO_BACKUP;
   const timezone = env.SKYLIGHT_TIMEZONE ?? "";
   const today = todayIn(timezone);
   if (!bucket || !today) return adding ? json(503, "not_set_up") : page(200, `<p>Photos aren't set up yet. Whoever looks after Mantel can connect the photo storage.</p>`);
+  if (whole) return original(request, bucket, whole[1]!);
   if (adding) return add(request, bucket, timezone);
 
   const picture = /^\/app\/photos\/(small|full)\/([^/]+)$/.exec(pathname);

@@ -5,6 +5,7 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { fingerprint, PhotoLedger } from "./photo-ledger.js";
+import { ORIGINALS_DIR, originalName, originalsWanted } from "./photo-originals.js";
 import { imageMagickConverter, THUMBS_DIR, type Converter } from "./photo-sync.js";
 
 /**
@@ -16,6 +17,8 @@ import { imageMagickConverter, THUMBS_DIR, type Converter } from "./photo-sync.j
  *   The decoder is named from those bytes (`heic:`), so a file cannot pick another one.
  * - Each photo is converted like a NAS photo (longest side 1920, rotation applied once, metadata including
  *   location removed) and lands as `upload-…jpg`, a name the hourly photo job never deletes.
+ * - The photo as the phone sent it waits in `.originals/` for the NAS, where there is one (src/photo-originals.ts). It
+ *   keeps its place and time: it goes to the family's own photo folder and is never served from here.
  * - Nothing half-written is ever visible: raw bytes and conversions go to hidden `.tmp-` names first.
  * - Uploads stop before the disk fills (a free-space floor), and one photo is converted at a time.
  * - A web page the family visits cannot upload through their browser: the route needs a custom header
@@ -126,9 +129,25 @@ export class PhotoAdder {
   }
 
   /** Free space where photos land is above the floor. */
-  async roomLeft(): Promise<boolean> {
+  async roomLeft(floors = 1): Promise<boolean> {
     const free = await (this.o.freeBytes ?? defaultFree)(this.o.dir).catch(() => 0);
-    return free >= (this.o.minFreeBytes ?? MIN_FREE_BYTES);
+    return free >= floors * (this.o.minFreeBytes ?? MIN_FREE_BYTES);
+  }
+
+  /**
+   * Keeps `raw` for the photo job to carry to the NAS. At twice the free-space floor it stops, so originals waiting for
+   * a NAS that is away never stop new photos. Best effort: the photo is on the wall either way.
+   */
+  async keepOriginal(raw: string, kind: ImageKind, name: string): Promise<void> {
+    try {
+      if (kind === "png" || !(await originalsWanted(this.o.dir))) return;
+      if (!(await this.roomLeft(2))) throw new Error("no room");
+      const folder = path.join(this.o.dir, ORIGINALS_DIR);
+      await mkdir(folder, { recursive: true });
+      await rename(raw, path.join(folder, originalName(name, kind)));
+    } catch {
+      this.o.log?.(`upload: ${name} is on the wall, but its full size was not kept`);
+    }
   }
 
   /**
@@ -217,6 +236,7 @@ export class Uploads {
       if (r === "unreadable") return { status: 422, body: { error: "unreadable" } };
       if (r === "abandoned") return { status: 499, body: { error: "stopped" } };
       await this.ledger.record(fp, { name: r, size }, "upload");
+      await this.adder.keepOriginal(raw, kind, r);
       return { status: 200, body: { added: 1 } };
     } catch {
       return { status: 500, body: { error: "failed" } };
