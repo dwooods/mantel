@@ -15,6 +15,8 @@
  * - Adding: a one-off, or every week until an end date (at most a year after the first day; daily and weekly need an
  *   end, David 2026-11-24). The preview shows the library's own first and last days; Mantel works no dates out. The
  *   wall's fuller repeat form (every other week, monthly) stays on the wall for now.
+ * - Instructions (a recipe link, steps) are one text box on both forms, as in Skylight's own form. Clearing it clears
+ *   them. A one-off meal can also move to another day; a repeating one can't (Skylight's app does that).
  * - Only what was changed is sent. Titles, instructions, notes and names are family-typed: escaped, links as text. An https link in
  *   them is also offered as a button that names its site (meal-links.ts).
  * - The main action sits under the data, Back last. Add a meal sits above the list (ux-standards section 12's list
@@ -38,6 +40,9 @@ const BASE = "/app/meal-plan";
 const DAYS = 14;
 /** How far from today the meals can be turned, in days, as on Calendar. */
 const FAR = 365;
+/** The library's own limit on a meal's instructions, and room for that much text as a form posts it. */
+const TEXT_MAX = 5000;
+const MAX_FORM = 64 * 1024;
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
 const VERSION = /^[A-Za-z0-9_+/=:.-]{1,128}$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -46,6 +51,8 @@ const KINDS = ["Breakfast", "Lunch", "Dinner", "Snack"];
 type Scope = "one" | "future" | "all";
 
 const OWN_MESSAGES: Record<string, string> = {
+  text_too_long: `Keep the instructions under ${TEXT_MAX} characters.`,
+  invalid_date: "Check the day.",
   invalid_title: "Give the meal a name (one line, up to 200 characters).",
   duplicate: "That meal is already planned for that day.",
   unknown_meal_category: "Skylight has no meal kind by that name. Pick another.",
@@ -123,19 +130,26 @@ interface Shown {
   note?: string | null;
 }
 
+/** A text box posts its line ends as CR LF; Skylight keeps LF, and the library trims the ends. */
+const typed = (v: string | null): string => (v ?? "").replace(/\r\n?/g, "\n").trim();
+
+// The first line end after the tag is dropped by the browser, so one is given to it.
+const textBox = (value: string): string =>
+  `<div class="card"><label class="field" for="text"><span class="field-label">Recipe link or instructions (optional)</span></label><textarea id="text" name="text" rows="4" maxlength="${TEXT_MAX}">\n${escape(value)}</textarea></div>`;
+
 const CHANGED = `<span class="tag">Changed</span>`;
 
 function facts(m: Shown, which: string | null = null, extra = "", changed: ReadonlySet<string> = new Set()): string {
   const mark = (k: string) => (changed.has(k) ? CHANGED : "");
   return (
     `<div class="card"><dl><dt>Meal</dt><dd>${escape(m.title || "Untitled")}${mark("title")}</dd>` +
-    `<dt>Day</dt><dd>${escape(dayWords(m.date))}</dd>` +
+    `<dt>Day</dt><dd>${escape(dayWords(m.date))}${mark("date")}</dd>` +
     (m.category ? `<dt>Kind</dt><dd>${escape(m.category)}${mark("category")}</dd>` : "") +
     (m.profiles.length ? `<dt>For</dt><dd>${escape(m.profiles.join(", "))}${mark("people")}</dd>` : changed.has("people") ? `<dt>For</dt><dd>No one${CHANGED}</dd>` : "") +
     (which ? `<dt>Which ones</dt><dd>${escape(which)}</dd>` : "") +
     (m.recurring ? `<dt>Repeats</dt><dd>${escape(repeatWords(m.repeat))}</dd>` : "") +
     extra +
-    (m.description ? `<dt>Instructions</dt><dd class="long">${escape(m.description)}</dd>` : "") +
+    (m.description ? `<dt>Instructions</dt><dd class="long">${escape(m.description)}${mark("description")}</dd>` : changed.has("description") ? `<dt>Instructions</dt><dd>None${CHANGED}</dd>` : "") +
     (m.note ? `<dt>Note</dt><dd class="long">${escape(m.note)}</dd>` : "") +
     `</dl></div>`
   );
@@ -247,6 +261,7 @@ interface AddValues {
   title: string;
   date: string;
   category: string;
+  text: string;
   people: string[];
   weekly: boolean;
   until: string;
@@ -258,6 +273,7 @@ function readAdd(form: URLSearchParams, today: string): AddValues {
     title: one("title"),
     date: one("mealDate") || today,
     category: one("category") || "Dinner",
+    text: typed(form.get("text")),
     people: form.getAll("people").slice(0, 10).map((p) => p.slice(0, 60)),
     weekly: form.get("repeat") === "weekly",
     until: one("until"),
@@ -265,7 +281,7 @@ function readAdd(form: URLSearchParams, today: string): AddValues {
 }
 
 const hiddenAdd = (v: AddValues): string =>
-  hidden("title", v.title) + hidden("mealDate", v.date) + hidden("category", v.category) + v.people.map((p) => hidden("people", p)).join("") + hidden("repeat", v.weekly ? "weekly" : "off") + hidden("until", v.until);
+  hidden("title", v.title) + hidden("mealDate", v.date) + hidden("category", v.category) + hidden("text", v.text) + v.people.map((p) => hidden("people", p)).join("") + hidden("repeat", v.weekly ? "weekly" : "off") + hidden("until", v.until);
 
 function kindChips(chosen: string): string {
   const kinds = KINDS.some((k) => k.toLowerCase() === chosen.toLowerCase()) || !chosen ? KINDS : [...KINDS, chosen];
@@ -291,6 +307,7 @@ function addForm(v: AddValues, people: string[], error?: string): string {
     `<div class="card"><label class="field" for="title"><span class="field-label">Meal</span></label><input type="text" id="title" name="title" maxlength="200" required value="${escape(v.title)}">` +
     `<label class="field" for="mealDate"><span class="field-label">Day</span></label><input type="date" id="mealDate" name="mealDate" required value="${escape(v.date)}"></div>` +
     `<div class="card">${kindChips(v.category)}${peopleChips(people, v.people)}</div>` +
+    textBox(v.text) +
     `<div class="card"><fieldset><legend class="field-label">Every week</legend><div class="seg">${seg("off", "Off", !v.weekly)}${seg("weekly", "On", v.weekly)}</div></fieldset>` +
     // Hidden by CSS while Every week is Off (ux-standards section 6: a field that does not apply is left out).
     `<div class="if-repeat"><label class="field" for="until"><span class="field-label">Repeats until</span></label><input type="date" id="until" name="until" value="${escape(v.until)}"></div></div>` +
@@ -300,9 +317,11 @@ function addForm(v: AddValues, people: string[], error?: string): string {
 }
 
 /** The meal as the session takes it. A weekly repeat needs an end after the first day and within a year. */
-function addInput(v: AddValues): MealInput | "invalid_repeat" | "invalid_date" {
+function addInput(v: AddValues): MealInput | "invalid_repeat" | "invalid_date" | "text_too_long" {
   if (!DATE.test(v.date) || parseDate(v.date) === null) return "invalid_date";
+  if (v.text.length > TEXT_MAX) return "text_too_long";
   const add: Record<string, unknown> = { title: v.title, date: v.date, category: v.category };
+  if (v.text) add.description = v.text;
   if (v.people.length) add.people = v.people;
   if (v.weekly) {
     if (!DATE.test(v.until) || parseDate(v.until) === null || v.until <= v.date || v.until > aYearAfter(v.date)) return "invalid_repeat";
@@ -324,10 +343,10 @@ async function handleAdd(request: Request, env: Env, route: string, user: string
     return page(200, addForm(readAdd(start, today), await peopleOf(env)), "Add a meal");
   }
   if (!sameOrigin(request)) return problem(403, "bad_origin");
-  const text = await readBody(request);
+  const text = await readBody(request, MAX_FORM);
   if (text === null) return problem(413, "too_large");
   const v = readAdd(new URLSearchParams(text), today);
-  const again = async (code: string, status: number) => page(status, addForm(v, await peopleOf(env), code === "invalid_date" ? "Check the day." : say(code)), "Add a meal");
+  const again = async (code: string, status: number) => page(status, addForm(v, await peopleOf(env), say(code)), "Add a meal");
   if (route === "/add") return page(200, addForm(v, await peopleOf(env)), "Add a meal");
   const input = addInput(v);
   if (typeof input === "string") return again(input, 400);
@@ -341,7 +360,7 @@ async function handleAdd(request: Request, env: Env, route: string, user: string
       : "";
     return page(
       200,
-      facts({ title: p.title, date: p.date, category: p.category, profiles: p.profiles, recurring: false }, null, days) +
+      facts({ title: p.title, date: p.date, category: p.category, profiles: p.profiles, recurring: false, description: v.text }, null, days) +
         `<form method="post" action="${BASE}/add/commit">${hiddenAdd(v)}<button type="submit" class="btn main">Add</button></form>` +
         `<form method="post" action="${BASE}/add">${hiddenAdd(v)}<button type="submit" class="btn">Back</button></form>`,
       "Add this meal?",
@@ -358,7 +377,10 @@ async function handleAdd(request: Request, env: Env, route: string, user: string
 
 // ----- change and delete -----
 
-function editForm(m: MealSittingDto, ref: Ref, v: { title: string; category: string; people: string[] }, people: string[], error?: string): string {
+/** Only a one-off moves to another day: the library refuses an occurrence of a series, detached or not. */
+const movable = (m: MealSittingDto): boolean => !m.recurring && !m.detached;
+
+function editForm(m: MealSittingDto, ref: Ref, v: { title: string; date: string; category: string; text: string; people: string[] }, people: string[], error?: string): string {
   const scope = repeating(m)
     ? `<fieldset><legend class="field-label">Which ones?</legend><div class="chips">` +
       `<label class="chip"><input type="radio" name="scope" value="one" required>Only ${escape(dayWords(ref.date))}</label>` +
@@ -369,8 +391,10 @@ function editForm(m: MealSittingDto, ref: Ref, v: { title: string; category: str
     (error ? `<p class="error">${escape(error)}</p>` : "") +
     `<p class="note">You will see the change before it is saved.</p>` +
     `<form method="post" action="${BASE}/change/preview">${hiddenRef(ref)}` +
-    `<div class="card"><label class="field" for="title"><span class="field-label">Meal</span></label><input type="text" id="title" name="title" maxlength="200" required value="${escape(v.title)}"></div>` +
-    `<div class="card">${kindChips(v.category)}${peopleChips(people, v.people)}</div>` +
+    `<div class="card"><label class="field" for="title"><span class="field-label">Meal</span></label><input type="text" id="title" name="title" maxlength="200" required value="${escape(v.title)}">` +
+    (movable(m) ? `<label class="field" for="mealDate"><span class="field-label">Day</span></label><input type="date" id="mealDate" name="mealDate" required value="${escape(v.date)}">` : "") +
+    `</div><div class="card">${kindChips(v.category)}${peopleChips(people, v.people)}</div>` +
+    textBox(v.text) +
     (scope ? `<div class="card">${scope}</div>` : "") +
     `<button type="submit" class="btn main">Preview</button></form>` +
     back(`${BASE}/meal`, ref)
@@ -392,7 +416,7 @@ export async function handleMealsPage(request: Request, env: Env, pathname: stri
 
   const today = todayIn(env.SKYLIGHT_TIMEZONE ?? "") ?? "";
   if (!sameOrigin(request)) return problem(403, "bad_origin");
-  const text = await readBody(request);
+  const text = await readBody(request, MAX_FORM);
   if (text === null) return problem(413, "too_large");
   const form = new URLSearchParams(text);
   const ref = readRef(form);
@@ -413,31 +437,41 @@ export async function handleMealsPage(request: Request, env: Env, pathname: stri
     );
   }
 
-  const before = { title: m.title ?? "", category: m.category ?? "", people: [...m.profiles] };
-  if (route === "/change") return page(200, editForm(m, ref, before, await peopleOf(env)), "Change the meal");
-
-  if (route === "/change/preview" || route === "/change/commit") {
-    const after = { title: (form.get("title") ?? "").slice(0, 200), category: (form.get("category") ?? "").slice(0, 60), people: form.getAll("people").slice(0, 10).map((p) => p.slice(0, 60)) };
+  const before = { title: m.title ?? "", date: ref.date, text: typed(m.description), category: m.category ?? "", people: [...m.profiles] };
+  if (route.startsWith("/change")) {
+    const after = {
+      title: (form.get("title") ?? "").slice(0, 200),
+      date: movable(m) ? (form.get("mealDate") ?? ref.date).slice(0, 10) : ref.date,
+      // A form without the box says nothing about the instructions; only an empty box clears them.
+      text: form.has("text") ? typed(form.get("text")) : before.text,
+      category: (form.get("category") ?? "").slice(0, 60), people: form.getAll("people").slice(0, 10).map((p) => p.slice(0, 60)),
+    };
+    // Back from the preview brings what was typed with it.
+    if (route === "/change") return page(200, editForm(m, ref, form.has("title") ? after : before, await peopleOf(env)), "Change the meal");
     const scope = form.get("scope");
     const again = async (code: string, status: number) => page(status, editForm(m, ref, after, await peopleOf(env), say(code)), "Change the meal");
     if (repeating(m) && scope !== "one" && scope !== "future" && scope !== "all") return again("scope_required", 400);
+    if (after.date !== before.date && (!DATE.test(after.date) || parseDate(after.date) === null)) return again("invalid_date", 400);
+    if (after.text !== before.text && after.text.length > TEXT_MAX) return again("text_too_long", 400);
     const changes: Record<string, unknown> = {};
     if (after.title !== before.title) changes.title = after.title;
     if (after.category && after.category.toLowerCase() !== before.category.toLowerCase()) changes.category = after.category;
+    if (after.text !== before.text) changes.description = after.text;
+    if (after.date !== before.date) changes.date = after.date;
     if (!sameSet(after.people, before.people)) changes.people = after.people;
     if (!Object.keys(changes).length) return page(200, `${facts(shown(m, ref.date))}<p class="note">${escape(say("nothing"))}</p>${seeMeals}`, "No change");
     const chosen = repeating(m) ? (scope as Scope) : null;
     const input: MealInput = { ref, changes, ...(chosen ? { scope: chosen } : {}) };
-    const carry = hiddenRef(ref) + hidden("title", after.title) + hidden("category", after.category) + after.people.map((p) => hidden("people", p)).join("") + (chosen ? hidden("scope", chosen) : "");
+    const carry = hiddenRef(ref) + hidden("title", after.title) + hidden("category", after.category) + (movable(m) ? hidden("mealDate", after.date) : "") + hidden("text", after.text) + after.people.map((p) => hidden("people", p)).join("") + (chosen ? hidden("scope", chosen) : "");
     if (route === "/change/preview") {
       const result = await runMealWrite(env, "preview", "update", input, user);
       if (!result.body.ok) return again(result.body.error.code, result.status);
-      const next: Shown = { ...shown(m, ref.date), title: after.title, category: after.category || m.category, profiles: after.people };
+      const next: Shown = { ...shown(m, after.date), title: after.title, description: after.text, category: after.category || m.category, profiles: after.people };
       return page(
         200,
         facts(next, scopeWords(chosen, ref.date), "", new Set(Object.keys(changes))) +
           `<form method="post" action="${BASE}/change/commit">${carry}<button type="submit" class="btn main">Save</button></form>` +
-          `<form method="post" action="${BASE}/change">${hiddenRef(ref)}<button type="submit" class="btn">Back</button></form>`,
+          `<form method="post" action="${BASE}/change">${carry}<button type="submit" class="btn">Back</button></form>`,
         "Save this change?",
       );
     }
@@ -447,7 +481,7 @@ export async function handleMealsPage(request: Request, env: Env, pathname: stri
       if (code === "outcome_unknown" || code === "not_confirmed") return page(502, `<p class="error">${escape(say(code))}</p>${seeMeals}`, "Not sure it saved");
       return again(code, result.status);
     }
-    return done("Changed", after.title, `${scopeWords(chosen, ref.date) ?? dayWords(ref.date)}.`, "Changed", ref.date, today);
+    return done("Changed", after.title, `${scopeWords(chosen, ref.date) ?? dayWords(after.date)}.`, "Changed", after.date, today);
   }
 
   // Delete: a repeating meal asks which ones first, as its own step, with nothing chosen.

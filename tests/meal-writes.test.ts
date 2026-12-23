@@ -173,11 +173,11 @@ describe("meal edit", () => {
     expect(fake.mealUpdates).toEqual([]);
   });
 
-  it("refuses any field the wall does not offer (instructions, note, moving a day), and an empty change", async () => {
+  it("refuses any field no screen offers (a note, an id, instructions that are not text), and an empty change", async () => {
     await boot();
     const r = await ref("801");
     // Each with an allowed field beside it, so a key that slipped through would be written.
-    for (const changes of [{ description: "x" }, { title: "y", description: "x" }, { title: "y", note: "x" }, { title: "y", date: "2026-11-13" }, { title: "y", profileIds: ["11"] }, {}]) {
+    for (const changes of [{ title: "y", description: 7 }, { title: "y", note: "x" }, { title: "y", date: 7 }, { title: "y", recipeId: "9" }, { title: "y", profileIds: ["11"] }, {}]) {
       expect(await call("updateMeal", { ...r, changes })).toEqual(refused("bad_input"));
     }
     expect(fake.mealUpdates).toEqual([]);
@@ -346,16 +346,17 @@ describe("adding a meal (David, 2026-11-20)", () => {
     expect(await call("createMeal", { ...WISH, category: "31" })).toEqual(refused("unknown_meal_category"));
     expect(await call("createMeal", { ...WISH, people: ["11"] })).toEqual(refused("unknown_person"));
     expect(await call("createMeal", { ...WISH, note: "x" })).toEqual(refused("bad_input"));
-    expect(await call("createMeal", { ...WISH, description: "x" })).toEqual(refused("bad_input"));
+    expect(await call("createMeal", { ...WISH, description: 7 })).toEqual(refused("bad_input"));
     expect(await call("createMeal", { ...WISH, repeat: "daily" })).toEqual(refused("invalid_repeat"));
     expect(fake.mealCreates).toEqual([]);
   });
 
   it("the display may add a meal through the route; one audit line, no title", async () => {
     await boot();
-    const r = await send("POST", "/app/meals/commit", { display: true, json: { action: "create", ...WISH } });
+    const r = await send("POST", "/app/meals/commit", { display: true, json: { action: "create", ...WISH, description: "from the wall" } });
     expect(r.status, r.text).toBe(200);
     expect(fake.mealCreates).toHaveLength(1);
+    expect(JSON.stringify(fake.mealCreates[0])).not.toContain("from the wall");
     const audit = logs.filter((l) => l.includes('"meal-write"'));
     expect(audit).toHaveLength(1);
     expect(audit[0]).toContain('"action":"create"');

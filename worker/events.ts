@@ -111,11 +111,11 @@ export function sameOrigin(request: Request): boolean {
   return request.headers.get("Origin") === new URL(request.url).origin;
 }
 
-export async function readBody(request: Request): Promise<string | null> {
+export async function readBody(request: Request, max = MAX_BODY): Promise<string | null> {
   const declared = Number(request.headers.get("Content-Length") ?? "0");
-  if (declared > MAX_BODY) return null;
+  if (declared > max) return null;
   const text = await request.text();
-  return text.length > MAX_BODY ? null : text;
+  return text.length > max ? null : text;
 }
 
 export function todayIn(timezone: string): string | null {
