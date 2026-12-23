@@ -84,7 +84,7 @@ export interface DemoPhone {
   close(): Promise<void>;
 }
 
-export async function startDemoPhone(opts: { port: number; wallPort?: number | null; log?: (line: string) => void }): Promise<DemoPhone> {
+export async function startDemoPhone(opts: { port: number; wallPort?: number | null; log?: (line: string) => void; claude?: { key: string } & Pick<FakeClaude, "handles" | "handle"> }): Promise<DemoPhone> {
   const log = opts.log ?? (() => undefined);
   const pair = await webcrypto.subtle.generateKey({ name: "RSASSA-PKCS1-v1_5", modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256" }, true, ["sign", "verify"]);
   const jwk = (await webcrypto.subtle.exportKey("jwk", pair.publicKey)) as Record<string, unknown>;
@@ -120,7 +120,7 @@ export async function startDemoPhone(opts: { port: number; wallPort?: number | n
   };
   const mf = start(built, {
     fake,
-    claude,
+    claude: opts.claude ?? claude,
     sessionClass: "TestSession",
     r2Buckets: ["PHOTO_BACKUP"],
     bindings: {
@@ -134,7 +134,7 @@ export async function startDemoPhone(opts: { port: number; wallPort?: number | n
       TEXTS_MAILBOX: "wall@example.com",
       TEXTS_FORWARDER: "family@example.com",
       TEXTS_SENDERS: "",
-      ANTHROPIC_API_KEY: "your_api_key",
+      ANTHROPIC_API_KEY: opts.claude?.key ?? "your_api_key",
     },
   });
   // Signed in to the fake Skylight, and new events go to "Family" unless the form picks another.
