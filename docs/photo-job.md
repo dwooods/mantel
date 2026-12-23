@@ -325,7 +325,9 @@ must be set up already (same share, same task). On the NAS:
 are and go over if it is turned on again.
 
 **Checked so far:** the whole path in tests, with the Worker in its real runtime, the real job and the real script on
-ordinary folders. Not yet on a real NAS (its ACLs, Synology Photos picking the files up), a real Pi, bucket or iPhone.
+ordinary folders. On 2026-12-23 one iPhone photo went all the way on the real bucket, Pi and NAS, with the jobs started
+by hand: Synology Photos showed it on its own, and the waiting copy was deleted after the read-back. Not yet
+seen with a real photo: the QR page's full size and deleting one on the wall.
 
 ## Set up on the Pi
 
