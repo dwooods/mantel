@@ -28,8 +28,8 @@ export const PHOTOS_JS = `"use strict";
   var NOT_WHOLE = "Added, but not its full size", NO_ROOM = "Added. No room for its full size just now.";
   // Nothing after these can work either.
   var HALT = {
-    full: "Photo storage is full. See Settings, Manage, Photos.",
-    off: "Adding photos is turned off. Turn it on in Settings, Manage, Photos.",
+    full: "Photo storage is full. Tap the profile icon at the top right, then Manage, Photos.",
+    off: "Adding photos is turned off. To turn it on, tap the profile icon at the top right, then Manage, Photos.",
     not_set_up: "Photo storage isn't set up yet.",
     lost: "No answer from Mantel. Check the connection, or close and open the app to sign in again. Trying again won't add a photo twice.",
     refused: "Mantel refused this. Close and open the app, then try again."

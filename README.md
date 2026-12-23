@@ -1274,7 +1274,8 @@ events, meals and countdowns. It only reads: there is no lookup that changes any
 - **Checked** in workerd against a stand-in for Claude (`tests/ask-worker.test.ts`, `tests/ask-limits.test.ts`) and at iPhone
   sizes in Chrome. The demo phone has it on with the same stand-in. How good the answers are is checked by hand with
   `node --experimental-strip-types --no-warnings scripts/ask-check.mjs`: 32 questions with known answers, asked of real Claude
-  about the made-up household. It asks for a key unseen, costs under $2 and stops there. Not run yet.
+  about the made-up household. It asks for a key unseen, costs under $2 and stops there. On 2026-12-23: 32 of 32 right,
+  under a cent a question, 2.3 seconds as a rule.
 
 `GOOGLE_SERVICE_ACCOUNT_KEY` is a Wrangler secret (command above), never a line in a file. With the calendar id, the key
 or the timezone missing or malformed, the Worker cannot reach `GoogleSession` at all and the week is Skylight only.
