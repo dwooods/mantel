@@ -148,7 +148,7 @@ export function renderPage(status: number, options: PageOptions): Response {
     (options.refresh !== undefined && Number.isInteger(options.refresh) && options.refresh > 0 ? `<meta http-equiv="refresh" content="${Math.min(options.refresh, 600)}">` : "") +
     `<style>${PAGE_STYLE}${options.style ?? ""}</style>` +
     scripts.map((src) => `<script src="${src}" defer></script>`).join("") +
-    `</head><body>${sideNav(options.section)}<div class="page"><main>${head(options)}${options.body}</main></div>${fab}${tabBar(options.section)}</body></html>`;
+    `</head><body>${sideNav(options.section)}<div class="page"><main>${head(options)}${options.body}${fab}</main></div>${tabBar(options.section)}</body></html>`;
   return new Response(html, { status, headers: scripts.length ? SCRIPT_PAGE_HEADERS : PAGE_HEADERS });
 }
 

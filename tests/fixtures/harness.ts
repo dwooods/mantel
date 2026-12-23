@@ -124,8 +124,13 @@ const OPS = new Set([
 
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
-    // Anything that is not a test operation goes through the real Worker, unchanged.
-    if (new URL(request.url).pathname !== "/__test") return worker.fetch(request, env as unknown as RealEnv, ctx);
+    // Anything that is not a test operation goes through the real Worker, unchanged unless the test asks.
+    if (new URL(request.url).pathname !== "/__test") {
+      // X-Test-Break names a binding that throws when it is read, standing in for a bug nobody foresaw.
+      const broken = request.headers.get("X-Test-Break");
+      const given = broken ? new Proxy(env as object, { get: (t, k) => { if (k === broken) throw new RangeError("family words in here"); return Reflect.get(t, k) as unknown; } }) : env;
+      return worker.fetch(request, given as unknown as RealEnv, ctx);
+    }
     const { op, args = [] } = (await request.json()) as Op;
     // An email as Cloudflare Email Routing would hand it over: envelope, size and the raw bytes (latin1 string).
     if (op === "email") {

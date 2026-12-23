@@ -1,6 +1,6 @@
 /**
  * Pages that stand alone, for when the site itself can't be drawn: no connection (kept on the phone by the service
- * worker, push-script.ts) and no sign-in (index.ts). Everything is inside the page, because nothing else can be fetched:
+ * worker, push-script.ts) and no sign-in or a page that broke (index.ts). Everything is inside the page, because nothing else can be fetched:
  * no font, no script, no navigation. They hold no family data and say nothing about the household.
  */
 import { TOKENS } from "./design-tokens";
@@ -24,6 +24,16 @@ export function signInPage(status: number): Response {
     status === 401
       ? plainPage("Sign in to Mantel", "Your sign-in has ended. Sign in again to carry on.", "Sign In", "/app/")
       : plainPage("Mantel isn't available", "Its sign-in isn't set up right now, so nothing can be shown.", "Try Again", "/app/");
+  return alone(page, status);
+}
+
+/** A page or a save that broke. A save may have gone through first, so it never says that nothing was saved. */
+export function brokenPage(saving: boolean): Response {
+  const words = saving ? "This may or may not have been saved. Look for it before you try again." : "Mantel couldn't draw that page. Try again in a minute.";
+  return alone(plainPage("Something went wrong", words, "Open Mantel", "/app/"), 500);
+}
+
+function alone(page: string, status: number): Response {
   return new Response(page, {
     status,
     headers: {

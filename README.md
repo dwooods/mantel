@@ -613,10 +613,16 @@ in `tests/design-tokens.test.ts`). The styles are in `worker/page-style.ts`, and
 - **What needs attention** shows at the top of Home when a Manage check fails, waiting at most 2.5 seconds for the
   checks. Calendar and Meals run them only when their own read fails, to say why.
 - **Scripts:** every page works with none. `/app/shell.js` (`worker/shell-script.ts`) rests a form's buttons once it is
-  sent and registers the service worker. The add and change forms add `/app/where.js`, and Notifications its own. All
+  sent and registers the service worker. With no connection it doesn't send the form: the words stay and a line says
+  nothing was sent (nothing is kept to send later). The add and change forms add `/app/where.js`, and Notifications its own. All
   come from this Worker and the CSP allows nothing inline. The settings pages, where keys are typed, run no script.
-- **No sign-in** answers a person's browser with a page that has a Sign In button (still a 401); everything else gets
-  JSON as before (`worker/plain-page.ts`).
+- **No dead ends:** the Home Screen app has no address bar and no Back, so a person's browser never gets bare text. No
+  sign-in gives a page with a Sign In button (still a 401), an address that isn't there a page with Go Home, and a page
+  that breaks says so and, after a save, to look before trying again (`worker/plain-page.ts`, `worker/index.ts`; the log
+  gets the kind of error only). Scripts and the wall get JSON or the short text as before.
+- **Checked at iPhone sizes** in Chrome by `node scripts/phone-sizes-chrome.mjs` (not part of `npm test`): every page at
+  320, 375, 390 and 430 wide, light and dark, then offline, Skylight failing, dead ends, the keyboard and Tab. It is
+  Chrome acting as a phone; safe areas, the real keyboard, sign-in and notifications need a real iPhone.
 
 **On the Home Screen** (2026-12-22): every page links a web app manifest (`/app/manifest.webmanifest`,
 `worker/web-app.ts`), so Add to Home Screen gives a Mantel icon that opens full screen on Home
