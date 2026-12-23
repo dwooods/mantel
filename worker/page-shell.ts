@@ -12,8 +12,10 @@
  * - The action sits right under the data it acts on, never pinned to the bottom of the screen. The main action
  *   comes first, then any other action, and Back (or Cancel) last.
  * - Family-typed text is escaped with `escape` before it reaches the page.
+ * - Every page carries the Home Screen tags (web-app.ts). img-src is open for data: only, which is how the icon travels.
  */
 import { PAGE_STYLE } from "./page-style";
+import { WEB_APP_TAGS } from "./web-app";
 
 export const PAGE_HEADERS: Readonly<Record<string, string>> = {
   "Content-Type": "text/html; charset=utf-8",
@@ -21,7 +23,7 @@ export const PAGE_HEADERS: Readonly<Record<string, string>> = {
   // Not no-referrer: with it, browsers send "Origin: null" on form POSTs and the Origin check refuses them.
   "Referrer-Policy": "same-origin",
   "X-Content-Type-Options": "nosniff",
-  "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; font-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+  "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; font-src 'self'; img-src data:; manifest-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
 };
 
 export const escape = (text: string): string =>
@@ -65,7 +67,7 @@ export interface PageOptions {
 /** The headers of a page that loads /app/where.js: its own origin's script and requests, nothing inline. */
 export const SCRIPT_PAGE_HEADERS: Readonly<Record<string, string>> = {
   ...PAGE_HEADERS,
-  "Content-Security-Policy": "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'unsafe-inline'; font-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+  "Content-Security-Policy": "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'unsafe-inline'; font-src 'self'; img-src data:; manifest-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
 };
 
 /**
@@ -124,7 +126,7 @@ function head(options: PageOptions): string {
 export function renderPage(status: number, options: PageOptions): Response {
   const title = options.title ? `${escape(options.title)} · Mantel` : "Mantel";
   const html =
-    `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${title}</title>` +
+    `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="robots" content="noindex"><title>${title}</title>${WEB_APP_TAGS}` +
     (options.refresh !== undefined && Number.isInteger(options.refresh) && options.refresh > 0 ? `<meta http-equiv="refresh" content="${Math.min(options.refresh, 600)}">` : "") +
     `<style>${PAGE_STYLE}${options.style ?? ""}</style>` +
     (options.script ? `<script src="/app/where.js" defer></script>` : "") +

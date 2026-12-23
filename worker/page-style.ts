@@ -57,14 +57,15 @@ export const PAGE_STYLE =
   `.offscreen{position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden}` +
   `dl{margin:.4rem 0 0}dt{color:var(--soft);font-size:.85rem;font-weight:700;margin:.7rem 0 .1rem}dd{margin:0;font-size:1.1rem}` +
   // The site's frame (page-shell.ts, redesigned 2026-12-05): a bottom tab bar on phones, a left sidebar on wide screens.
-  `.top{background:var(--card);border-bottom:1px solid var(--line)}` +
+  `.top{background:var(--card);border-bottom:1px solid var(--line);margin:0 calc(-1*env(safe-area-inset-right)) 0 calc(-1*env(safe-area-inset-left))}` +
   `.top-in{display:flex;align-items:center;max-width:34rem;margin:0 auto;padding:0 1rem;min-height:3.2rem}` +
   `.top-home,.brand{display:inline-flex;align-items:center;gap:.45rem;min-height:2.75rem;color:var(--accent);font-weight:700;text-decoration:none}` +
   `.top svg,.brand svg,.nav-link svg,.tab svg{width:1.4rem;height:1.4rem;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}` +
   `.top-home:focus-visible,.brand:focus-visible,.nav-link:focus-visible,.tab:focus-visible{outline:.15rem solid var(--accent);outline-offset:-.15rem}` +
   // Phone: the tab bar stays at the bottom (navigation, not an action); the page leaves room for it and the home indicator.
-  `body{padding-bottom:calc(4.4rem + env(safe-area-inset-bottom))}` +
-  `.tabs{position:fixed;left:0;right:0;bottom:0;z-index:3;display:flex;background:var(--card);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}` +
+  // The page runs to the screen's edges (viewport-fit=cover, for the Home Screen app): keep clear of the notch, sideways too.
+  `body{padding:env(safe-area-inset-top) env(safe-area-inset-right) calc(4.4rem + env(safe-area-inset-bottom)) env(safe-area-inset-left)}` +
+  `.tabs{position:fixed;left:0;right:0;bottom:0;z-index:3;display:flex;background:var(--card);border-top:1px solid var(--line);padding:0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}` +
   `.tab{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.15rem;min-height:4rem;color:var(--soft);font-size:.72rem;font-weight:700;text-decoration:none}` +
   `.tab[aria-current=page]{color:var(--accent)}.tab[aria-current=page] svg{stroke-width:2.4}` +
   `.side{display:none}` +

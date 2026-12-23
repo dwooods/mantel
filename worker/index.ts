@@ -41,6 +41,7 @@ import { handleSmiles } from "./smiles";
 import { handleTrivia } from "./trivia-page";
 import { handlePolls } from "./polls-page";
 import { handleCountdowns } from "./countdowns-page";
+import { handleManifest, MANIFEST_PATH } from "./web-app";
 import { handleWeek } from "./week";
 
 export { GoogleSession } from "./google";
@@ -131,6 +132,8 @@ export default {
       if (request.method !== "GET") return plain(405, "Method not allowed");
       return font(pathname === "/app/font/700.woff2" ? FONT_700 : FONT_400);
     }
+    // The Home Screen app's name, icon and first page (web-app.ts).
+    if (pathname === MANIFEST_PATH) return handleManifest(request);
     // Where's type-ahead, the phone site's one script (where-script.ts). Only pages with a Where field load it.
     if (pathname === "/app/where.js") {
       if (request.method !== "GET") return plain(405, "Method not allowed");

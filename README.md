@@ -608,6 +608,14 @@ red button style (`btn main danger`). The pages run no script, with one exceptio
 `/app/where.js` for Where's type-ahead when address search is set up (below); their CSP opens for that one file and
 their own origin only, and they work the same without it.
 
+**On the Home Screen** (2026-12-22): every page links a web app manifest (`/app/manifest.webmanifest`,
+`worker/web-app.ts`), so Add to Home Screen gives a Mantel icon that opens full screen on Calendar
+([steps](docs/setup.md#8-the-phone-site)). Everything stays behind Access, the manifest included, so its link sends the
+Access cookie (`crossorigin="use-credentials"`) and the icons travel inside the page and the manifest as `data:`
+images: an iPhone fetches an icon file without the cookie and would get the sign-in page. The CSP allows `data:`
+images and the site's own manifest, nothing more. No service worker, no offline page, no notifications. The icon is
+drawn by `scripts/make-app-icon.mjs`. A Home Screen app has no reload button: tapping the current tab reloads it.
+
 **Manage, status and settings** (`/app/setup`, from the 2026-12-04 design review; called Set up until 2026-12-07, the address kept) checks each connection when the page opens
 and says Working, Having trouble (amber, 2026-12-09), Needs attention or Not set up for: the wall (from its own health
 report: once a minute the Pi sends `POST /app/wall-health` with how its calls to the Worker went in the last five

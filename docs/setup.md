@@ -345,12 +345,18 @@ Chronological order follows the order you add them in.
 
 ## 8. The phone site
 
-Every phone uses the Worker's own site: `https://your-worker-host/app/`. There is nothing to install.
+Every phone uses the Worker's own site: `https://your-worker-host/app/`. It installs from the browser as a Home
+Screen app; nothing comes from an app store.
 
-1. Open it on the phone. Access asks for an email on your family list and sends a one-time code.
-2. Add it to the home screen:
-   [iPhone](https://support.apple.com/guide/iphone/bookmark-favorite-webpages-iph42ab2f3a7/ios) (Share,
-   Add to Home Screen), [Android](https://support.google.com/chrome/answer/15085120?co=GENIE.Platform%3DAndroid) (menu, Add to home screen).
+1. Open it on the phone, in Safari on an iPhone or Chrome on Android. Access asks for an email on your family list and
+   sends a one-time code. **Sign in before step 2**, and wait until Calendar shows: a phone that adds the sign-in page
+   gets an icon for the sign-in page.
+2. Add it to the Home Screen:
+   - iPhone: Share (on iOS 26, the three dots beside the address, then Share), Add to Home Screen, leave **Open as Web
+     App** on, Add.
+   - Android: Chrome's menu, Add to Home screen, Install.
+   The icon is a white mantelpiece on blue, named Mantel, and opens full screen on Calendar. An iPhone older than iOS 26
+   shows a letter instead of the picture; the rest works.
 3. Check Calendar and Meals match Skylight, and that Manage shows the wall as green once the Pi has checked in.
 
 ## 9. Optional features
