@@ -4,8 +4,9 @@
 //   node scripts/make-app-icon.mjs            (add a folder to also write the PNGs there, to look at)
 // sharp comes with miniflare. The art is a picture standing on a mantelpiece with a fire (David, 2026-12-22: an image above the mantel), in the site's own teal: square, with no
 // transparency and no rounded corners (the phone rounds them), and everything inside the middle 80% circle that
-// Android may crop to. The picture is one plain shape, a sun coming up over a dark ground, so it still reads at 40 points
-// and in the grey of a tinted Home Screen (2026-12-23, after Apple's icon guidelines: few, simple shapes).
+// Android may crop to. The picture is two plain mountains, dark on pale, so it still reads at 40 points and in the
+// grey of a tinted Home Screen (2026-12-23, after Apple's icon guidelines: few, simple shapes). The fire is the only
+// orange: a sun in the picture made two orange spots (David, 2026-12-23).
 import fs from "node:fs";
 import path from "node:path";
 import sharp from "sharp";
@@ -15,7 +16,7 @@ const SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
 <g transform="translate(256 256) scale(.955) translate(-256 -251)">
 <g fill="#fffdf8"><rect x="98" y="236" width="316" height="36" rx="9"/><path d="M126 284h260v136h-60v-38a70 70 0 0 0-140 0v38h-60z"/><rect x="168" y="82" width="176" height="130" rx="10"/></g>
 <path fill="#f2b04a" d="M256 322c5 22 36 36 36 64a36 34 0 0 1-72 0c0-15 8-24 16-32 2 8 5 13 10 14 3-15 3-30 10-46z"/>
-<rect x="186" y="100" width="140" height="94" fill="#173f48"/><path fill="#f2b04a" d="M210.7 194a45.3 45.3 0 0 1 90.6 0z"/>
+<rect x="186" y="100" width="140" height="94" fill="#a9d3dc"/><path fill="#5b97a3" d="M326 194v-34l-29-30-42 64z"/><path fill="#173f48" d="M186 194v-14l48-60 60 74z"/>
 </g>
 </svg>`;
 
