@@ -602,6 +602,9 @@ in `tests/design-tokens.test.ts`). The styles are in `worker/page-style.ts`, and
 - **Navigation:** five tabs on a phone (Home, Calendar, Meals, Family, House), with settings behind the person button at
   the top right. On a wide screen a left sidebar has the same five, the family's activities and the settings. A page one
   level down has a link up to where it sits. The current page is marked `aria-current`.
+- **Calendar** (`/app/calendar`, `worker/calendar-view.ts`): List (two weeks, day by day), Week and Month (a grid with a dot
+  for each person, and the picked day under it), and a filter by person. The view, the day and the person are in the
+  address, the person as a place in Skylight's list and never a name. It turns up to a year either way.
 - **Family** (`/app/family`): notes, polls, countdowns, photos, trivia, and the games played on the wall.
 - **Settings** (`/app/more`, the old More address): the name this phone uses, Notifications, Calendars, Who can text the
   wall, Manage, and Sign Out (Cloudflare Access's own address; Mantel has no session of its own).

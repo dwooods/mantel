@@ -716,7 +716,7 @@ describe("the phone's Calendar page (/app/calendar, David 2026-12-04)", () => {
     });
     const res = await send("GET", "/app/calendar");
     expect(res.status, res.text).toBe(200);
-    expect(res.text).toMatch(/<div class="ev fixed[^"]*">[^]*?School day[^]*?From a subscribed calendar, read only<\/small>[^]*?<\/div>/);
+    expect(res.text).toMatch(/<div class="ev[^"]* fixed"[^>]*>[^]*?School day[^]*?From a subscribed calendar, read only<\/small>[^]*?<\/div>/);
     expect(res.text).not.toContain('name="id" value="703"');
     expect(res.text).toContain('name="id" value="704"');
   });

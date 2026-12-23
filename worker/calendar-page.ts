@@ -1,6 +1,6 @@
 /**
- * The phone's Calendar page: /app/calendar (David, 2026-12-04: "all the pages we can do actions on the wall"). The next
- * two weeks, and for each event the same changes the wall offers: change it, or delete it.
+ * The phone's Calendar page: /app/calendar (David, 2026-12-04: "all the pages we can do actions on the wall"). The
+ * calendar itself is calendar-view.ts; here is what happens to one event, the same changes the wall offers: change it, or delete it.
  *
  * Rules (project rules, ux-standards sections 6, 7 and 12):
  * - Skylight backend only, through runWrite: every change is a preview, then a commit that checks again, writes and
@@ -13,8 +13,7 @@
  *   All repeats. A detached occurrence is its own event and takes no scope.
  * - The preview names which ones the person picked, in the scope step's words; Mantel does not work dates out.
  * - Only what was changed is sent. Titles, places and names are family-typed: escaped.
- * - The main action sits under the data, Back last. Add an event sits above the list (the one list exception,
- *   ux-standards section 12): under two weeks of events it would be far from the top.
+ * - The main action sits under the data, Back last.
  */
 import type { EventDto } from "@davidwoods/skylight-mcp";
 import type { Env } from "./env";
@@ -22,15 +21,13 @@ import { backendOf, localDate, message, NO_REPEAT, peopleOf, readBody, readForm,
 import { placesReady } from "./places";
 import { storedRepeatWords } from "./repeat-words";
 import { addDays, parseDate, toLocalIso } from "./google-events";
-import { attentionStrip } from "./setup-status";
-import { EVENT_STYLE, faces, span, wash } from "./event-row";
-import { escape, icon, renderPage } from "./page-shell";
+import { calendarView } from "./calendar-view";
+import { canChange, EVENT_STYLE, ID, VERSION } from "./event-row";
+import { dayWords } from "./home-words";
+import { escape, renderPage } from "./page-shell";
 import { sessionFor } from "./session";
 
 const BASE = "/app/calendar";
-const DAYS = 14;
-const ID = /^[A-Za-z0-9_-]{1,64}$/;
-const VERSION = /^[A-Za-z0-9_+/=:.-]{1,128}$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 const OWN_MESSAGES: Record<string, string> = {
@@ -44,11 +41,9 @@ const OWN_MESSAGES: Record<string, string> = {
 };
 const say = (code: string): string => OWN_MESSAGES[code] ?? message(code);
 
-const STYLE = EVENT_STYLE + `.day{margin:1.3rem 0 .3rem;color:var(--soft);font-weight:700;font-size:var(--t-small)}.day.now{color:var(--ink)}.day.now b{display:inline-block;padding:.1rem .6rem;border-radius:1rem;background:var(--flame);color:var(--on-flame)}`;
-
-function page(status: number, body: string, heading = "Calendar", add = false): Response {
+function page(status: number, body: string, heading = "Calendar"): Response {
   // The change form loads Where's type-ahead (where-script.ts) when its Where can search; no other page does.
-  return renderPage(status, { title: "Calendar", heading, section: "calendar", body, style: STYLE, ...(add ? { add: { href: "/app/add", label: "Add Event" } } : {}), script: body.includes(WHERE_ATTRS) });
+  return renderPage(status, { title: "Calendar", heading, section: "calendar", body, style: EVENT_STYLE, script: body.includes(WHERE_ATTRS) });
 }
 
 interface Ref {
@@ -85,12 +80,6 @@ const back = (to: string, ref?: Ref, label = "Back"): string =>
   ref
     ? `<form method="post" action="${to}">${hiddenRef(ref)}<button type="submit" class="btn">${label}</button></form>`
     : `<a class="btn" href="${to}">${label}</a>`;
-
-/** "Sat, Dec 5" from YYYY-MM-DD. */
-function dayWords(date: string): string {
-  const d = new Date(`${date}T00:00:00Z`);
-  return `${["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][d.getUTCDay()]}, ${["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][d.getUTCMonth()]} ${d.getUTCDate()}`;
-}
 
 /** The scope step's own words for the choice made, for the preview. */
 function scopeWords(scope: string | null, date: string): string | null {
@@ -144,7 +133,6 @@ function localIso(iso: string | null, timezone: string): string | null {
   return Number.isNaN(ms) ? null : toLocalIso(ms, timezone).slice(0, 16);
 }
 
-const canChange = (e: EventDto): boolean => e.editable && (e.source === "skylight" || e.source === "google");
 const repeating = (e: EventDto): boolean => e.recurring && !e.detached;
 
 /** Reads the event's day again and finds it by id. A changed version is "stale". */
@@ -165,88 +153,6 @@ async function find(env: Env, ref: Ref): Promise<{ ok: true; event: EventDto } |
 
 function problem(status: number, code: string): Response {
   return page(status, `<p class="error">${escape(say(code))}</p><a class="btn main" href="${BASE}">View Calendar</a>`, "Calendar");
-}
-
-async function list(env: Env): Promise<Response> {
-  // The connection checks are Home's; here they run only when the calendar can't be read, to say why.
-  const failed = async () => page(503, `${await attentionStrip(env)}<p class="error">The calendar couldn't be read right now.</p><a class="btn main" href="${BASE}">Try Again</a>`, undefined, true);
-  const session = sessionFor(env);
-  const today = todayIn(env.SKYLIGHT_TIMEZONE ?? "");
-  if (!session || !today) return page(200, `<p>The calendar isn't set up yet.</p>`);
-  let events: EventDto[];
-  // Colours are a nicety: if the people can't be read, the initials fall back to grey and the list still shows.
-  const colours = new Map<string, string>();
-  const people = (async () => {
-    try {
-      const r = await session.profiles();
-      if (r.ok) for (const p of r.data) if (typeof p.color === "string") colours.set(p.id, p.color);
-    } catch {
-      // Grey initials.
-    }
-  })();
-  // Tonight's dinner, read alongside: null when it can't be read (then the row is left out), "" when none is planned.
-  const dinner = (async (): Promise<string | null> => {
-    try {
-      const r = await session.mealSittings({ from: today, to: today });
-      if (!r.ok) return null;
-      return r.data
-        .filter((m) => m.dates.includes(today) && (m.category ?? "").toLowerCase() === "dinner")
-        .map((m) => m.title || "Untitled")
-        .join(", ");
-    } catch {
-      return null;
-    }
-  })();
-  try {
-    const result = await session.events({ from: today, to: addDays(today, DAYS - 1) });
-    if (!result.ok) return failed();
-    events = result.data;
-  } catch {
-    return failed();
-  }
-  const timezone = env.SKYLIGHT_TIMEZONE ?? "";
-  const byDay = new Map<string, EventDto[]>();
-  for (const e of events) {
-    const d = localDate(e.start, timezone);
-    if (!d || d < today) continue;
-    byDay.set(d, [...(byDay.get(d) ?? []), e]);
-  }
-  await people;
-  const tonight = await dinner;
-  const dinnerRow =
-    tonight === null
-      ? ""
-      : tonight
-        ? `<a class="ev meal" href="/app/meal-plan">${icon("meals")}<span class="ev-text"><b>${escape(tonight)}</b><small>Dinner</small></span></a>`
-        : `<a class="ev plan dinner" href="/app/meal-plan/add?date=${today}&amp;kind=Dinner"><span class="none">Dinner: nothing planned</span><b>Plan</b></a>`;
-  // Every day of the two weeks, empty ones too, each with the way to fill it (ux-standards section 12).
-  const days = Array.from({ length: DAYS }, (_v, i) => addDays(today, i));
-  const nowLocal = toLocalIso(Date.now(), timezone).slice(0, 16);
-  const body = days
-    .map((d) => {
-      const rows = (byDay.get(d) ?? [])
-        .map((e) => {
-          // Rows that have ended are dimmed (design review finding 13). A row Mantel can't change has no chevron
-          // and says where it comes from, instead of opening a page that only says no (finding 4).
-          const end = e.allDay ? null : localIso(e.end ?? e.start, timezone);
-          const past = end !== null && end <= nowLocal ? " past" : "";
-          const fixed = !canChange(e);
-          const from = fixed ? `<small>${e.source === "feed" ? "From a subscribed calendar" : "From another calendar"}, read only</small>` : "";
-          const line = `${span(e)}${e.location ? `, ${e.location}` : ""}${past ? ". Ended" : ""}`;
-          const w = past ? "" : wash(e, colours);
-          const own = w ? " own" : "";
-          const t = `<span class="ev-text"><b>${escape(e.title)}</b><small>${escape(line)}</small>${from}</span>${faces(e, colours)}`;
-          const ref = { id: e.id, date: d, version: e.version };
-          return !fixed && ID.test(e.id) && VERSION.test(e.version)
-            ? `<form method="post" action="${BASE}/event" class="ev-form">${hiddenRef(ref)}<button type="submit" class="ev${own}${past}"${w}>${t}</button></form>`
-            : `<div class="ev fixed${own}${past}"${w}>${t}</div>`;
-        })
-        .join("");
-      const empty = rows ? "" : `<a class="ev plan" href="/app/add?date=${d}"><span class="none">Nothing planned</span><b>Add</b></a>`;
-      return `<p class="day${d === today ? " now" : ""}">${d === today ? `<b>Today, ${dayWords(d)}</b>` : dayWords(d)}</p>${rows}${empty}${d === today ? dinnerRow : ""}`;
-    })
-    .join("");
-  return page(200, body, undefined, true);
 }
 
 function editForm(e: EventDto, ref: Ref, v: FormValues, people: string[], error?: string, find = false): string {
@@ -317,7 +223,7 @@ export async function handleCalendarPage(request: Request, env: Env, pathname: s
   if (request.method !== allowed) return new Response("Method not allowed", { status: 405, headers: { "Cache-Control": "no-store", Allow: allowed } });
   if (user === null) return problem(403, "person_required");
   if (backendOf(env) !== "skylight") return page(200, `<a class="btn main" href="/app/add">Add Event</a><p class="note">Changing events from the phone works with the Skylight calendar only.</p>`);
-  if (route === "") return list(env);
+  if (route === "") return calendarView(request, env);
 
   if (!sameOrigin(request)) return problem(403, "bad_origin");
   const text = await readBody(request);
