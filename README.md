@@ -652,13 +652,14 @@ report for 3 minutes is Needs attention; a wall on older software falls back to 
 minutes), Skylight (signed in *and* a real read of today's calendar, timed,
 8 s limit), where changes go (the write backend), Nest and Smart Life (with Tuya's free-plan end date), and, when the
 optional `version_metadata` binding is in the config, which Worker build is live (small grey text at the bottom).
-The status is a display only: no row opens anything; **Check again** reloads. Every setting sits in a tab under it
-(David, 2026-12-05): **Calendars** (New events go to, the default calendar for Mantel's add forms, where **No
-calendar** means the event is kept in Skylight only and is not copied to Google; then the subscribed calendars),
-**Texts** (who can text the wall), **Home** (Nest and Smart Life keys, Connect Nest, Tuya's plan date) and
-**Skylight** (the sign-in). The tabs are radio inputs and CSS, so they need no script, and all four are drawn in the
-one load. `?tab=` opens one; the old addresses (`/app/setup/skylight`, `/app/setup/new-events`, `/app/setup/home`,
-`/app/calendar-links`, `/app/texts/people`) redirect a signed-in person to their tab, and the pages a form leads to
+The status is a display only: no row opens anything; **Refresh** reloads. Sign-ins and keys sit in tabs under it
+(David, 2026-12-05): **Home** (Nest and Smart Life keys, Connect Nest, Tuya's plan date), **Skylight** (the sign-in)
+and **Photos** (the cloud copy). The tabs are radio inputs and CSS, so they need no script, and all are drawn in the
+one load. The family's own settings are pages of their own since 2026-12-22, opened from Settings, with no status, keys
+or sign-ins on them and none of the connection checks: **Calendars** (`?tab=calendars`: New events go to, the default
+calendar for Mantel's add forms, where **No calendar** means the event is kept in Skylight only and is not copied to
+Google; then the subscribed calendars) and **Who can text the wall** (`?tab=texts`). `?tab=` also opens a Manage tab; the old addresses (`/app/setup/skylight`, `/app/setup/new-events`, `/app/setup/home`,
+`/app/calendar-links`, `/app/texts/people`) redirect a signed-in person there, and the pages a form leads to
 are unchanged. Manage is for a signed-in person only; the display's service token gets 403. The wall's last call is
 stored at most once a minute in the session Durable Object, as a time only.
 

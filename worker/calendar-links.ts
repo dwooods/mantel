@@ -37,7 +37,7 @@ import { escape, renderPage } from "./page-shell";
 import { sessionFor, type AddFeedOutcome, type AddFeedShown, type FeedShown, type ListedCalendar, type OnceKind, type Result, type SessionError } from "./session";
 
 const BASE = "/app/calendar-links";
-/** The list lives on Set up's Calendars tab (David's card, 2026-12-05: "Tabs"). */
+/** The list lives on the Calendars page under Settings. */
 const LIST = "/app/setup?tab=calendars";
 const MAX_BODY = 4096;
 const FEED_ID = /^\d{1,20}$/;
@@ -211,7 +211,7 @@ function groupList(title: string, note: string, items: ListedCalendar[]): string
   return `<h2>${title} <span class="count">(${items.length})</span></h2>${note ? `<p class="note">${note}</p>` : ""}<ul class="list">${items.map(listRow).join("")}</ul>`;
 }
 
-/** The list and the add form, as Set up's Calendars tab shows them (David's card, 2026-12-05: "Tabs"). */
+/** The list and the add form, as the Calendars page under Settings shows them (David's card, 2026-12-05: "Tabs"). */
 export async function subscribedPanel(env: Env, user: string | null): Promise<string> {
   const r = ready(env, user);
   if ("code" in r) return errorBox(r.code);

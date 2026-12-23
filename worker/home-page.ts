@@ -105,7 +105,7 @@ export async function handleHomePage(request: Request, env: Env, user: string | 
   const tz = env.SKYLIGHT_TIMEZONE ?? "";
   const today = todayIn(tz);
   const session = sessionFor(env);
-  if (!today || !session) return renderPage(200, { title: "", heading: "Mantel", section: "home", body: `<p>Mantel isn't set up yet.</p><a class="btn main" href="/app/setup">Open Manage</a>` });
+  if (!today || !session) return renderPage(200, { title: "", heading: "Mantel", section: "home", body: `<p>Mantel isn't set up yet.</p><a class="btn main" href="/app/setup?tab=skylight">Open Manage</a>` });
 
   const now = Date.now();
   const nowLocal = toLocalIso(now, tz).slice(0, 16);

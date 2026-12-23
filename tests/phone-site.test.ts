@@ -337,10 +337,10 @@ describe("one frame on every page (navigation redesign, David 2026-12-05)", () =
     const family = (await get("/app/family")).text;
     expect(links(family, "item")).toEqual(["/app/notes", "/app/polls", "/app/countdowns", "http://192.168.1.50:8789/", "/app/trivia"]);
     const setup = (await get("/app/setup")).text;
-    expect([...setup.matchAll(/<label for="tab-([a-z]+)">([^<]+)<\/label>/g)].map((m) => m[2])).toEqual(["Calendars", "Texts", "Home", "Skylight", "Photos"]);
+    expect([...setup.matchAll(/<label for="tab-([a-z]+)">([^<]+)<\/label>/g)].map((m) => m[2])).toEqual(["Home", "Skylight", "Photos"]);
     // The first tab is open unless the address names another; exactly one is.
     expect(setup.match(/ checked>/g)?.length).toBeGreaterThan(0);
-    expect(setup).toMatch(/id="tab-calendars" value="calendars" checked>/);
+    expect(setup).toMatch(/id="tab-home" value="home" checked>/);
     const tabs: [string, string][] = [["/app/setup/skylight", "skylight"], ["/app/setup/new-events", "calendars"], ["/app/setup/home", "home"], ["/app/calendar-links", "calendars"], ["/app/texts/people", "texts"]];
     for (const [href, tab] of tabs) {
       expect(setup, href).not.toContain(`href="${href}"`);
@@ -349,8 +349,14 @@ describe("one frame on every page (navigation redesign, David 2026-12-05)", () =
       expect(res.status, href).toBe(302);
       expect(res.headers.get("Location"), href).toBe(`/app/setup?tab=${tab}`);
       const page = (await get(`/app/setup?tab=${tab}`)).text;
-      expect(page, href).toMatch(new RegExp(`id="tab-${tab}" value="${tab}" checked>`));
-      expect(page.match(/value="[a-z]+" checked>/g), href).toHaveLength(1);
+      if (tab === "calendars" || tab === "texts") {
+        // The family's own settings are pages: no status, no tabs, no field for a key or a sign-in (the brief, 2026-12-22).
+        expect(page, href).toContain(tab === "calendars" ? ">Calendars</h1>" : ">Who can text the wall</h1>");
+        for (const no of ["tab-strip", "st-box", "/app/setup/home", "/app/setup/skylight", 'type="password"', "Worker build"]) expect(page, `${href} ${no}`).not.toContain(no);
+      } else {
+        expect(page, href).toMatch(new RegExp(`id="tab-${tab}" value="${tab}" checked>`));
+        expect(page.match(/value="[a-z]+" checked>/g), href).toHaveLength(1);
+      }
       expect(current(page, "tab"), href).toEqual([]);
       expect(current(page, "nav-link"), href).toEqual(["/app/setup"]);
     }
@@ -360,7 +366,7 @@ describe("one frame on every page (navigation redesign, David 2026-12-05)", () =
     const odd = await mf!.dispatchFetch(`${ORIGIN}/app/setup/home?m=%3Cb%3E`, { headers: { "Cf-Access-Jwt-Assertion": await accessToken() }, redirect: "manual" });
     expect(odd.headers.get("Location")).toBe("/app/setup?tab=home");
     // An unknown tab opens the first one.
-    expect((await get("/app/setup?tab=nope")).text).toMatch(/id="tab-calendars" value="calendars" checked>/);
+    expect((await get("/app/setup?tab=nope")).text).toMatch(/id="tab-home" value="home" checked>/);
     // Set up holds settings forms: the display's service token never opens it.
     expect((await get("/app/setup", true)).status).toBe(403);
     // Nor is it sent there from an old address: the old page refuses it, as before.
@@ -496,7 +502,8 @@ describe("Calendar shows who and every day (rubric re-score 2026-12-05)", () => 
   it("an event that has ended says Ended in words", async () => {
     await boot({ WRITE_BACKEND: "skylight" });
     const early = { ...event("702", 0, "Breakfast run", []), attributes: { ...event("702", 0, "x", []).attributes, summary: "Breakfast run", starts_at: `${ymd(0)}T00:00:00-08:00`, ends_at: `${ymd(0)}T00:01:00-08:00` } };
-    fake.events = { data: [early, event("703", 0, "Later", [])] };
+    // Tomorrow, so it is never over: today's 11 to 11:30 PM had this fail for the last half hour of every day.
+    fake.events = { data: [early, event("703", 1, "Later", [])] };
     const { text } = await get("/app/calendar");
     expect(text).toMatch(/class="ev past"><span class="ev-text"><b>Breakfast run<\/b><small>12 to 12:01 AM\. Ended<\/small>/);
     expect(text).toMatch(/<b>Later<\/b><small>11 to 11:30 PM<\/small>/);
@@ -507,7 +514,7 @@ describe("Calendar shows who and every day (rubric re-score 2026-12-05)", () => 
     const { text } = await get("/app/setup");
     expect(text).toMatch(/<p class="checked">Everything set up is working\. 4 things are not set up\. Checked [^<]+\.<\/p>/);
     // Settings are tabs under the status (David's card, 2026-12-05: "Tabs").
-    expect(text).toContain('<div class="tab-strip"><label for="tab-calendars">Calendars</label>');
+    expect(text).toContain('<div class="tab-strip"><label for="tab-home">Home</label>');
     expect(text).toContain('<a class="btn" href="/app/setup">Refresh</a>');
     expect(text).not.toContain("Check again");
   });

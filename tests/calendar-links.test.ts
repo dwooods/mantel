@@ -121,7 +121,7 @@ describe("the list page", () => {
     const r = await get("/app/calendar-links");
     expect(r.status).toBe(200);
     expect(r.headers.get("Cache-Control")).toBe("no-store");
-    expect(r.text).toMatch(/id="tab-calendars" value="calendars" checked>/);
+    expect(r.text).toContain(">Calendars</h1>");
     expect(r.text).toContain('<h2>Subscribed calendars <span class="count">');
     // Subscribe wording throughout (David, 2026-12-05: "then use subscribe").
     expect(r.text).toContain("<h2>Subscribe to a calendar</h2>");
