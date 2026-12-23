@@ -30,7 +30,7 @@ const NAME = /^(?:upload|usb)-\d{8}-\d{6}-[0-9a-f]{6}\.jpg$/;
 const MAX_BYTES = 15 * 1024 * 1024;
 const MAX_THUMB_BYTES = 400 * 1024;
 
-export type CloudOutcome = "done" | "not-set-up" | "turned-off" | "access-denied" | "unavailable";
+export type CloudOutcome = "done" | "not-set-up" | "turned-off" | "full" | "access-denied" | "unavailable";
 
 export interface CloudBackupResult {
   outcome: CloudOutcome;
@@ -94,6 +94,7 @@ async function listCloud(o: CloudOptions): Promise<{ names: Set<string>; thumbs:
 const MESSAGES: Record<Exclude<CloudOutcome, "done">, string> = {
   "not-set-up": "cloud backup not written: the Worker has no backup bucket",
   "turned-off": "cloud backup not written: it is turned off in Set up",
+  full: "cloud backup not written: the storage is at Mantel's own limit",
   "access-denied": "cloud backup not written: the Worker refused the wall's token",
   unavailable: "cloud backup not written: the Worker could not be reached",
 };
@@ -143,6 +144,10 @@ export async function cloudBackupUploads(o: CloudOptions): Promise<CloudBackupRe
         // Turned off between the list and this photo: stop, the rest wait for it to be on again.
         log(MESSAGES["turned-off"]);
         return { ...result, outcome: "turned-off" };
+      }
+      else if (res.status === 507) {
+        log(MESSAGES.full);
+        return { ...result, outcome: "full" };
       }
       else {
         result.failed += 1;

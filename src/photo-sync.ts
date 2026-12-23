@@ -12,6 +12,7 @@ import {
 import path from "node:path";
 import { writeDeleteRequests, type DeleteRequest } from "./delete-requests.js";
 import { hiddenKey, pruneHidden, readHidden } from "./hidden-photos.js";
+import { ORIGINALS_DIR, wallNameOf, type MirrorIndex } from "./photo-originals.js";
 
 /**
  * Mirrors a read-only photo folder (the NAS share, mounted on the Pi) into a
@@ -31,6 +32,9 @@ import { hiddenKey, pruneHidden, readHidden } from "./hidden-photos.js";
  *   removes their thumbnails.
  * - Photos hidden on the wall (`.hidden-photos.json`, see src/hidden-photos.ts) are not mirrored, so a photo
  *   deleted on the wall stays gone. Their names are dropped from the list once the source photo is gone.
+ * - A photo added on a phone shows once: when its full-size original comes back through the mirror
+ *   (src/photo-originals.ts), the wall keeps its own `upload-…` copy. Without that copy (a rebuilt Pi) the original is
+ *   mirrored like any NAS photo. Deleting the wall's copy asks the NAS to delete the original too.
  */
 
 export interface ConvertOptions {
@@ -59,6 +63,8 @@ export interface SyncOptions {
    * are written and a hidden NAS photo stays on the NAS.
    */
   requestsDir?: string;
+  /** Hidden names to keep although the source has no such photo yet (src/photo-originals.ts). */
+  keepHidden?: Set<string>;
   /** Test hook: how folders are listed. */
   readDir?: typeof readdir;
 }
@@ -124,6 +130,17 @@ interface Wanted {
 }
 
 class ListingError extends Error {}
+
+/** The full-size originals of added photos in the source, by file name. Throws when the source can't be read whole. */
+export async function originalsIn(root: string): Promise<MirrorIndex> {
+  if (!(await stat(root)).isDirectory()) throw new ListingError("source is not a folder");
+  const out: MirrorIndex = new Map();
+  for (const item of (await listSource(root, readdir)).values()) {
+    const name = path.basename(item.source);
+    if (wallNameOf(name)) out.set(name, [...(out.get(name) ?? []), item.source]);
+  }
+  return out;
+}
 
 async function listSource(
   root: string,
@@ -196,6 +213,8 @@ async function listCache(root: string): Promise<{
       if (entry.isDirectory()) {
         // The thumbnail folder is managed separately; its files are not photos.
         if (rel === "" && entry.name === THUMBS_DIR) continue;
+        // Full-size photos on their way to the NAS (src/photo-originals.ts): not the mirror's to clear.
+        if (rel === "" && entry.name === ORIGINALS_DIR) continue;
         dirs.push(childRel);
         pending.push(childRel);
         continue;
@@ -267,6 +286,27 @@ export async function syncPhotos(options: SyncOptions): Promise<SyncResult> {
     return result;
   }
 
+  // What the source lists, before the wall's hidden photos are taken out: the empty-source guard below is about
+  // the listing (an unmounted share), not about how many photos were hidden.
+  const listed = new Set([...wanted.keys()].map(hiddenKey));
+  const hidden = await readHidden(options.dest);
+  const requests: DeleteRequest[] = [];
+  const request = (name: string, item: Wanted): void => {
+    wanted.delete(name);
+    // The cache name is the source path plus ".jpg" (cacheName), which is what the NAS has to delete.
+    requests.push({ path: hiddenKey(name).slice(0, -".jpg".length), mtimeSeconds: Math.floor(item.mtimeMs / 1000) });
+  };
+
+  // Originals of photos added on a phone, known by their file name wherever the family keeps them.
+  const present = new Set([...listed, ...(options.keepHidden ?? [])]);
+  for (const [name, item] of [...wanted]) {
+    const wall = wallNameOf(path.basename(item.source));
+    if (!wall) continue;
+    present.add(wall);
+    if (hidden.has(wall)) request(name, item);
+    else if (await stat(path.join(options.dest, wall)).then((i) => i.isFile(), () => false)) wanted.delete(name);
+  }
+
   // A NAS photo at the top level whose cache name would land in another writer's namespace is
   // not mirrored: it could overwrite one of theirs, and its copy could never be removed.
   for (const name of [...wanted.keys()]) {
@@ -276,17 +316,7 @@ export async function syncPhotos(options: SyncOptions): Promise<SyncResult> {
     }
   }
 
-  // What the source lists, before the wall's hidden photos are taken out: the empty-source guard below is about
-  // the listing (an unmounted share), not about how many photos were hidden.
-  const listed = new Set([...wanted.keys()].map(hiddenKey));
-  const hidden = await readHidden(options.dest);
-  const requests: DeleteRequest[] = [];
-  for (const [name, item] of [...wanted]) {
-    if (!hidden.has(hiddenKey(name))) continue;
-    wanted.delete(name);
-    // The cache name is the source path plus ".jpg" (cacheName), which is what the NAS has to delete.
-    requests.push({ path: hiddenKey(name).slice(0, -".jpg".length), mtimeSeconds: Math.floor(item.mtimeMs / 1000) });
-  }
+  for (const [name, item] of [...wanted]) if (hidden.has(hiddenKey(name))) request(name, item);
 
   await mkdir(options.dest, { recursive: true });
   const cache = await listCache(options.dest);
@@ -362,7 +392,7 @@ export async function syncPhotos(options: SyncOptions): Promise<SyncResult> {
 
   // Hidden names whose source photo is gone. Only with a real listing: an empty one proves nothing.
   if (listed.size > 0) {
-    const dropped = await pruneHidden(options.dest, listed).catch(() => 0);
+    const dropped = await pruneHidden(options.dest, present).catch(() => 0);
     if (dropped > 0) log(`${dropped} hidden photo(s) no longer on the source; dropped from the hidden list`);
   }
 
