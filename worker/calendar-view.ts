@@ -37,12 +37,11 @@ const STYLE =
   `.views{display:flex;margin:0 0 .6rem}.views .seg-btn{flex:1;text-decoration:none}.views .seg-btn[aria-current]{background:var(--fill);color:var(--on-fill)}` +
   // The people scroll sideways in one row when they don't fit; the row bleeds to the edge so a cut chip shows there is more.
   `.who-pick{display:flex;gap:.5rem;overflow-x:auto;margin:0 -1rem .4rem;padding:.2rem 1rem;scrollbar-width:none}.who-pick::-webkit-scrollbar{display:none}.who-pick .chip{flex:none;text-decoration:none}.who-pick .chip i{width:.75rem;height:.75rem;border-radius:50%;background:var(--c);border:1px solid var(--card)}.who-pick .chip[aria-current]{background:var(--fill);border-color:var(--fill);color:var(--on-fill)}.who-pick .chip[aria-current]::before{content:"\\2713"}` +
-  `.turn{display:flex;align-items:center;gap:.25rem;margin:.2rem 0}.turn h2{flex:1;margin:0}.turn a{display:inline-flex;align-items:center;justify-content:center;min-width:var(--tap);min-height:var(--tap);color:var(--accent);font-weight:700;text-decoration:none}.turn .fwd .ic{transform:scaleX(-1)}` +
   `.grid{display:grid;grid-template-columns:repeat(7,1fr);gap:.15rem;margin:0 0 .4rem}.grid .wd{text-align:center;color:var(--soft);font-size:var(--t-small);font-weight:700}` +
   `.cell{display:flex;flex-direction:column;align-items:center;gap:.15rem;min-height:3rem;padding:.25rem 0;border:1px solid transparent;border-radius:var(--r-s);color:var(--ink);text-decoration:none;font-weight:700}.cell.out{color:var(--soft);font-weight:400}` +
   `.cell .n{display:grid;place-items:center;min-width:1.75rem;height:1.75rem;border-radius:1rem}.cell.now .n{background:var(--flame);color:var(--on-flame)}.cell[aria-current]{border-color:var(--accent);background:var(--card);box-shadow:inset 0 0 0 1px var(--accent)}` +
   `.dots{display:flex;gap:.1rem;height:.5rem}.dots i{width:.5rem;height:.5rem;border-radius:50%;background:var(--c)}` +
-  `.cell:active,.turn a:active{filter:brightness(.92)}.cell:focus-visible,.turn a:focus-visible,.who-pick a:focus-visible,.views a:focus-visible{outline:.1875rem solid var(--accent);outline-offset:-.1rem}`;
+  `.cell:active{filter:brightness(.92)}.cell:focus-visible,.who-pick a:focus-visible,.views a:focus-visible{outline:.1875rem solid var(--accent);outline-offset:-.1rem}`;
 
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const monthWords = (date: string, today: string): string => `${MONTHS[Number(date.slice(5, 7)) - 1]}${date.slice(0, 4) === today.slice(0, 4) ? "" : ` ${date.slice(0, 4)}`}`;

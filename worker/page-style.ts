@@ -69,6 +69,9 @@ export const PAGE_STYLE =
   `.tag{display:inline-block;margin-left:.5rem;padding:0 .45rem;border-radius:.4em;background:var(--fill);color:var(--on-fill);font-size:var(--t-tab);font-weight:700;vertical-align:.1em}` +
   `.offscreen{position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden}` +
   `.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}` +
+  // Turning to an earlier or later week, month or fortnight (Calendar, Meals).
+  `.turn{display:flex;align-items:center;gap:.25rem;margin:.2rem 0}.turn h2{flex:1;margin:0}.turn a{display:inline-flex;align-items:center;justify-content:center;min-width:var(--tap);min-height:var(--tap);color:var(--accent);font-weight:700;text-decoration:none}.turn .fwd .ic{transform:scaleX(-1)}` +
+  `.turn a:active{filter:brightness(.92)}.turn a:focus-visible{outline:.1875rem solid var(--accent);outline-offset:-.1rem}` +
   `dl{margin:.4rem 0 0}dt{color:var(--soft);font-size:var(--t-small);font-weight:700;margin:.7rem 0 .1rem}dd{margin:0;overflow-wrap:anywhere}` +
   // ----- the frame: heading and profile on top, five tabs at the bottom, a sidebar on wide screens -----
   `svg.ic{width:1.5rem;height:1.5rem;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}` +

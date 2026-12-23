@@ -679,11 +679,12 @@ Both are a preview, then a commit through the library's write API, on the Skylig
 and version travel only in the page's own form posts, never in an address, and the commit re-reads the day and refuses
 an event that changed in the meantime. Only a signed-in person can change or delete; the display's token cannot.
 
-The **Meals** page (`/app/meal-plan`, 2026-12-04; `/app/meals` stays the JSON route the wall reads) lists all of the
-next 14 days with **Add a meal** in the heading; a day with nothing says "Nothing planned" with **Plan**, which opens
+The **Meals** page (`/app/meal-plan`, 2026-12-04; `/app/meals` stays the JSON route the wall reads) shows
+two weeks at a time, tonight's dinner first and whole, with arrows to earlier and later weeks (a year each way,
+`?date=`) and **Add Meal**; a day ahead with nothing says "Nothing planned" with **Plan**, which opens
 Add with that day and Dinner filled in (only a valid date and one of the four kinds are taken from the address). The
-kind shows only when it isn't Dinner. A meal opens with its instructions and note as plain text, then
-**Change**, **Delete**, Back. Change covers the name, kind and who; Add covers the name, day, kind, who, and Every week
+kind shows only when it isn't Dinner. A meal opens with its instructions and note as plain text, a button for
+each https link in them that names the site it opens (three at most, in the phone's own browser), then **Change**, **Delete**, Back. Change covers the name, kind and who; Add covers the name, day, kind, who, and Every week
 until an end date at most a year after the first day (the wall's fuller repeat form stays on the wall). A repeating
 meal asks which ones (only this day, this day and later, all) with nothing picked. Every write is a preview, then a
 commit through the library's meal writes, Skylight backend only, signed-in person only; the meal's id, date and version
