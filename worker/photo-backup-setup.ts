@@ -1,6 +1,6 @@
 import { sameOrigin } from "./events";
 import type { Env } from "./env";
-import { escape, statusMeta } from "./page-shell";
+import { escape, statusMeta, switchRow } from "./page-shell";
 import { backupStatus, setBackupOn, type BackupStatus } from "./photo-backup";
 import { ago, type Row } from "./setup-status";
 
@@ -55,17 +55,14 @@ export function photoBackupPanel(s: BackupStatus, now: number, saved: boolean): 
   if (s.state === "unreadable") return `<h2>Photo backup</h2>${intro}<p class="error">The backup couldn't be read just now. Try Refresh.</p>`;
   const row = photoBackupRow(s, now);
   const newest = s.newest ? dayFromName(s.newest) : null;
-  const seg = (value: "off" | "on", word: string, checked: boolean) =>
-    `<label class="seg-btn"><input type="radio" name="on" value="${value}"${checked ? " checked" : ""}>${word}</label>`;
   return (
     `<h2>Photo backup</h2>${saved ? `<p class="done">Saved.</p>` : ""}${intro}` +
     `<p class="status-line">${statusMeta(row.level, row.words)}</p>` +
     `<dl><dt>Photos stored</dt><dd>${escape(String(s.count))}</dd>` +
     `<dt>Newest</dt><dd>${escape(newest ?? "None yet")}</dd>` +
     `<dt>Wall last checked in</dt><dd>${escape(s.wallCheckedAt === null ? "Not yet" : ago(now - s.wallCheckedAt))}</dd></dl>` +
-    `<form method="post" action="${PHOTO_BACKUP_SETUP}"><div class="card"><fieldset><legend class="field-label">Keep new photos</legend>` +
-    `<div class="seg">${seg("off", "Off", !s.on)}${seg("on", "On", s.on)}</div>` +
-    `<p class="note">Off stops new copies, and stops phones adding photos in this app. Photos already stored stay.</p></fieldset></div>` +
+    `<form method="post" action="${PHOTO_BACKUP_SETUP}"><input type="hidden" name="on" value="off"><div class="card">${switchRow("on", "Keep new photos", s.on)}` +
+    `<p class="note">Off stops new copies, and stops phones adding photos in this app. Photos already stored stay.</p></div>` +
     `<button type="submit" class="btn main">Save</button></form>`
   );
 }
@@ -79,7 +76,7 @@ export async function handlePhotoBackupSetup(request: Request, env: Env, user: s
   if (!sameOrigin(request)) return plain(403, "Request refused.");
   if (!(request.headers.get("Content-Type") ?? "").startsWith("application/x-www-form-urlencoded")) return plain(400, "Bad request.");
   const text = await request.text();
-  const value = text.length <= MAX_BODY ? new URLSearchParams(text).get("on") : null;
+  const value = text.length <= MAX_BODY ? new URLSearchParams(text).getAll("on").pop() : null;
   if (value !== "on" && value !== "off") return plain(400, "Bad request.");
   try {
     if (!(await setBackupOn(env, value === "on"))) return plain(503, "No backup storage is connected yet.");

@@ -116,6 +116,8 @@ describe("the way back (David, 2026-12-23)", () => {
     return { to: f[1]!.replaceAll("&amp;", "&"), fields };
   }
   const link = (html: string, words: string): string | undefined => new RegExp(`<a class="btn[^"]*" href="([^"]*)">${words}</a>`).exec(html)?.[1]?.replaceAll("&amp;", "&");
+  /** Where the way back at the top left goes: Back, or Cancel. */
+  const up = (html: string): string | undefined => /<div class="nav-bar"><a class="up(?: cancel)?" href="([^"]*)"/.exec(html)?.[1]?.replaceAll("&amp;", "&");
   const step = async (html: string, path: string, more: Record<string, string> = {}): Promise<string> => {
     const f = formTo(html, path);
     const r = await post(f.to, { ...f.fields, ...more });
@@ -129,10 +131,10 @@ describe("the way back (David, 2026-12-23)", () => {
     const month = `/app/calendar?view=month&date=${at}&who=1`;
     sky.events = { data: [event("720", "Dentist", 24 * 60, 24 * 60 + 5, {}, ["31"])] };
     const open = await step((await get(month)).html, "/app/calendar/event");
-    expect(link(open, "Back")).toBe(month);
+    expect(up(open)).toBe(month);
     const ask = await step(open, "/app/calendar/delete");
     // Back on a step goes one step back, and still knows the month.
-    expect(link(await step(ask, "/app/calendar/event"), "Back")).toBe(month);
+    expect(up(await step(ask, "/app/calendar/event"))).toBe(month);
     const gone = await step(ask, "/app/calendar/delete/commit");
     expect(gone).toContain("Deleted Dentist");
     expect(link(gone, "View Calendar")).toBe(month);
@@ -160,7 +162,7 @@ describe("the way back (David, 2026-12-23)", () => {
     await boot();
     sky.events = { data: [] };
     const month = `/app/calendar?view=month&date=${day(3)}`;
-    const add = /class="fab" href="([^"]+)"/.exec((await get(month)).html)![1]!.replaceAll("&amp;", "&");
+    const add = /class="round plus" href="([^"]+)"/.exec((await get(month)).html)![1]!.replaceAll("&amp;", "&");
     const form = (await get(add)).html;
     expect(form).toMatch(new RegExp(`name="date"[^>]*value="${day(3)}"`));
     const typed = { title: "Recital", date: day(3), startTime: "10:00", endTime: "11:00", repeat: "off" };
@@ -180,19 +182,19 @@ describe("the way back (David, 2026-12-23)", () => {
       const { html } = await get(from);
       const open = await step(html, "/app/meal-plan/meal");
       expect(open, from).toContain("<dd>Tacos</dd>");
-      expect(link(open, "Back"), from).toBe(back);
+      expect(up(open), from).toBe(back);
       expect(html, from).not.toMatch(/href="[^"]*901/);
     }
     const event_ = await step((await get("/app/")).html, "/app/calendar/event");
-    expect(link(event_, "Back")).toBe("/app/");
+    expect(up(event_)).toBe("/app/");
   });
 
   it("the way back is built from checked parts: nothing else in the address reaches the page", async () => {
     const at = (q: string) => cameFrom(new URL(`${ORIGIN}/app/calendar/event?${q}`));
     expect(at("")).toBeNull();
     expect(at("from=https://example.com")).toBeNull();
-    expect(at("from=calendar&view=//example.com&at=2026-02-31&who=0")).toEqual({ carry: "from=calendar", back: "/app/calendar", calendar: "/app/calendar" });
-    expect(at('from=calendar&view=month&at=2026-12-24&who=2&x="><script>')).toEqual({ carry: "from=calendar&view=month&at=2026-12-24&who=2", back: "/app/calendar?view=month&date=2026-12-24&who=2", calendar: "/app/calendar?view=month&date=2026-12-24&who=2" });
+    expect(at("from=calendar&view=//example.com&at=2026-02-31&who=0")).toEqual({ carry: "from=calendar", back: "/app/calendar", name: "Calendar", calendar: "/app/calendar" });
+    expect(at('from=calendar&view=month&at=2026-12-24&who=2&x="><script>')).toEqual({ carry: "from=calendar&view=month&at=2026-12-24&who=2", back: "/app/calendar?view=month&date=2026-12-24&who=2", name: "Calendar", calendar: "/app/calendar?view=month&date=2026-12-24&who=2" });
   });
 
   it("a title that looks like a link is left as the text it is", async () => {
@@ -382,7 +384,7 @@ describe("no sign-in and no connection", () => {
     const on: Record<string, (e: unknown) => void> = {};
     const nav = { onLine: false };
     const document = { addEventListener: (k: string, f: (e: unknown) => void) => { on[k] = f; }, createElement: () => ({ setAttribute: () => undefined, remove: () => { said.length = 0; } }), querySelectorAll: () => [] };
-    new Function("navigator", "document", "window", "setTimeout", SHELL_JS)(nav, document, { addEventListener: () => undefined }, (f: () => void) => f());
+    new Function("navigator", "document", "window", "setTimeout", "location", SHELL_JS)(nav, document, { addEventListener: () => undefined }, (f: () => void) => f(), { pathname: "/app/notes" });
     let stopped = 0;
     const send = () => on.submit!({ target: form, submitter: button, defaultPrevented: false, preventDefault: () => stopped++ });
     send();

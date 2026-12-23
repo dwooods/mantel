@@ -334,7 +334,7 @@ describe("/app/add on skylight", () => {
     const form = { title: "Dentist", date: "2026-11-20", startTime: "15:00", endTime: "16:00", location: "" };
     const pages = [(await send("GET", "/app/add")).text, (await send("POST", "/app/add/preview", { form })).text, (await send("POST", "/app/add/commit", { form })).text];
     for (const page of pages) expect(page).not.toMatch(/within a few minutes|Adds one event to the|shows on Skylight|Skylight shows it/);
-    expect(pages[1]).toContain('<button type="submit" class="btn">Back</button>');
+    expect(pages[1]).toMatch(/<div class="nav-bar"><form method="post" action="\/app\/add\/edit">.*?<button type="submit" class="up">.*?<span>Edit<\/span><\/button><\/form>/);
     expect(pages[1]).not.toContain("Change it");
   });
 
@@ -729,14 +729,14 @@ describe("the phone's Calendar page (/app/calendar, David 2026-12-04)", () => {
     expect((await send("GET", "/app/more")).text).toContain('<a class="item" href="/app/setup?tab=calendars">');
   });
 
-  it("an event's page offers Change, then Delete, then Back", async () => {
+  it("an event's page offers Change, then Delete, with Back at the top left", async () => {
     await boot(SKY, withLunch);
     const res = await send("POST", "/app/calendar/event", { form: form(await lunchRef()) });
     expect(res.status, res.text).toBe(200);
-    const [change, del, back] = [">Change<", ">Delete<", ">Back<"].map((w) => res.text.indexOf(w));
+    const [change, del] = [">Change<", ">Delete<"].map((w) => res.text.indexOf(w));
     expect(change).toBeGreaterThan(res.text.indexOf("Lunch"));
     expect(change).toBeLessThan(del);
-    expect(del).toBeLessThan(back);
+    expect(res.text).toMatch(/<div class="nav-bar"><a class="up" href="\/app\/calendar">.*?<span>Calendar<\/span><\/a>/);
   });
 
   it("a change shows a preview that writes nothing, then Save writes only what changed", async () => {
@@ -746,7 +746,10 @@ describe("the phone's Calendar page (/app/calendar, David 2026-12-04)", () => {
     const preview = await send("POST", "/app/calendar/change/preview", { form: form(ref, values) });
     expect(preview.status, preview.text).toBe(200);
     expect(preview.text).toContain("<h1>Save this change?</h1>");
-    expect(preview.text.indexOf(">Save<")).toBeLessThan(preview.text.indexOf(">Back<"));
+    // Back goes to the form with what was typed, not to the event as it was.
+    const edit = /<div class="nav-bar"><form method="post" action="\/app\/calendar\/change">(.*?)<\/form>/.exec(preview.text)?.[1] ?? "";
+    expect(edit).toContain('name="title" value="Late lunch"');
+    expect(edit).toContain("<span>Edit</span>");
     // Only the line that changed is marked (design review fix 5).
     expect(preview.text).toContain('<dd>Late lunch<span class="tag">Changed</span></dd>');
     expect(preview.text.match(/class="tag"/g)).toHaveLength(1);
@@ -840,14 +843,14 @@ describe("the phone page looks like the wall (rubric tracker row 22, ux-standard
     expect(await page.text()).toContain('src:url("/app/font/400.woff2")');
   });
 
-  it("has the wall's words, order and controls: Title, Where, Date, All day Off / On, Starts, Ends, For, Calendar, then one main Preview (fails on 'Who is it for?', a checkbox list or a switch)", async () => {
+  it("has the wall's words in the phone's order: Title, For, Date, All day, Starts, Ends, Where, Calendar, then one main Preview (David's review, 2026-12-23)", async () => {
     await boot(SKY);
     const html = (await send("GET", "/app/add")).text;
-    const order = ["Title", "Where (optional)", "Date", "All day", "Starts", "Ends", "For (optional)", "Calendar"].map((w) => html.indexOf(`class="field-label">${w}<`));
+    const order = ["Title", "For (optional)", "Date", "All day", "Starts", "Ends", "Where (optional)", "Calendar"].map((w) => html.indexOf(w === "All day" ? `<span>${w}</span><input type="checkbox" role="switch"` : `class="field-label">${w}<`));
     expect(order.every((i) => i > 0)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
     expect(html).not.toContain("Who is it for");
-    expect(html).toMatch(/<div class="seg"><label class="seg-btn"><input type="radio" name="allDay" value="off" checked>Off<\/label><label class="seg-btn"><input type="radio" name="allDay" value="on">On<\/label><\/div>/);
+    expect(html).toContain('<input type="checkbox" role="switch" class="tog" name="allDay" value="on"></label>');
     expect(html).toMatch(/<label class="chip"><input type="checkbox" name="people" value="[^"]+">[^<]+<\/label>/);
     expect(html).not.toMatch(/<label class="check">/);
     expect(html.match(/class="btn main"/g)).toHaveLength(1);
@@ -858,7 +861,7 @@ describe("the phone page looks like the wall (rubric tracker row 22, ux-standard
     expect(html).toContain("form:has(input[name=allDay][value=on]:checked) .times{display:none}");
   });
 
-  it("All day On posts as all day, the same as before (fails if the radio's value were not read)", async () => {
+  it("All day On posts as all day, the same as before (fails if the switch's value were not read)", async () => {
     await boot(SKY);
     const res = await send("POST", "/app/add/preview", { form: { title: "Holiday", date: "2026-11-26", allDay: "on", startTime: "", endTime: "" } });
     expect(res.status, res.text).toBe(200);
@@ -874,10 +877,9 @@ describe("the phone page looks like the wall (rubric tracker row 22, ux-standard
     expect(preview).toContain("<h1>Add this event?</h1>");
     expect(preview).toContain("<dd>Fri, Nov 20, 3 \u2013 4 PM</dd>");
     expect(preview.indexOf("<dt>Where</dt>")).toBeLessThan(preview.indexOf("<dt>Calendar</dt>"));
-    // Add it right under the event, Back last (David, 2026-12-04).
+    // Add it right under the event; Back is at the top left (David, 2026-12-23).
     expect(preview).toContain('<button type="submit" class="btn main">Add</button>');
     expect(preview.indexOf("</dl></div>")).toBeLessThan(preview.indexOf(">Add<"));
-    expect(preview.indexOf(">Add<")).toBeLessThan(preview.indexOf(">Back<"));
     const across = (await send("POST", "/app/add/preview", { form: { ...form, startTime: "11:30", endTime: "13:00" } })).text;
     expect(across).toContain("<dd>Fri, Nov 20, 11:30 AM \u2013 1 PM</dd>");
     const done = (await send("POST", "/app/add/commit", { form })).text;
@@ -927,7 +929,7 @@ describe("repeats on the phone's add page (David, 2026-12-06: the wall's full re
   it("the form has the wall's repeat choices on Skylight, opening Off with an end two months on, and none on Google (fails if the card were dropped or shown where repeats are refused)", async () => {
     await boot(SKY);
     const html = (await send("GET", "/app/add")).text;
-    expect(html).toContain('<input type="radio" name="repeat" value="off" checked>Off');
+    expect(html).toContain('<span>Repeats</span><input type="checkbox" role="switch" class="tog" name="repeat" value="on"></label>');
     for (const u of ["day", "week", "month", "year"]) expect(html).toContain(`name="every" value="${u}"`);
     expect(html).toContain('name="every" value="week" checked>Week');
     expect(html).toContain('name="interval" min="1" max="99"');
@@ -936,9 +938,8 @@ describe("repeats on the phone's add page (David, 2026-12-06: the wall's full re
     const date = /id="date" name="date"[^>]*value="([^"]*)"/.exec(html)![1]!;
     const until = /id="until" name="until" value="([^"]*)"/.exec(html)![1]!;
     expect(until).toBe(R.setRepeatUnit({ date, repeat: null }, "week").repeat.until);
-    // Repeats sits after the times and before who and which calendar, as on the wall.
-    expect(html.indexOf('class="field-label">Ends<')).toBeLessThan(html.indexOf('class="field-label">Repeats<'));
-    expect(html.indexOf('class="field-label">Repeats<')).toBeLessThan(html.indexOf('class="field-label">Calendar<'));
+    // Most events don't repeat, so Repeats is last (David's review, 2026-12-23).
+    expect(html.indexOf('class="field-label">Calendar<')).toBeLessThan(html.indexOf("<span>Repeats</span>"));
     await mf!.dispose();
     await boot(BASE);
     expect((await send("GET", "/app/add")).text).not.toContain('name="repeat"');

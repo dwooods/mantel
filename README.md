@@ -600,18 +600,23 @@ in `tests/design-tokens.test.ts`). The styles are in `worker/page-style.ts`, and
   of today, tonight's dinner, notes, open polls, and what is coming up. Every part is read at once with its own time
   limit, and one that fails is named while the rest shows. A part with nothing to say is left out.
 - **Navigation:** five tabs on a phone (Home, Calendar, Meals, Family, House), with settings behind the person button at
-  the top right. On a wide screen a left sidebar has the same five, the family's activities and the settings. A page one
-  level down has a link up to where it sits. The current page is marked `aria-current`.
+  the top right. On a wide screen a left sidebar has the same five, the family's activities and the settings. The current
+  page is marked `aria-current`. A page one level down has Back at the top left, naming where it goes (2026-12-23). A job
+  (adding, changing, deleting) has Cancel there instead and no tabs; Cancel asks before it drops something typed.
+- **iPhone patterns** (David, 2026-12-23) come from Apple's Human Interface Guidelines, the same on every page: Add is a
+  + at the top right, an on-or-off setting is a switch, a sheet closes with a swipe down, a delete is red words on a light
+  tint, and text follows the phone's Text Size. `tests/phone-ios.test.ts` holds them.
 - **Calendar** (`/app/calendar`, `worker/calendar-view.ts`): List (two weeks, day by day), Week and Month (a grid with a dot
-  for each person, and the picked day under it), and a filter by person. The view, the day and the person are in the
+  for each person, and the picked day under it), and one filter button that
+  opens the list of people. The view, the day and the person are in the
   address, the person as a place in Skylight's list and never a name. It turns up to a year either way.
   Tonight's dinner opens that meal. An event, a meal or the add form opened from here or from Home remembers the page it
   was opened from (`worker/came-from.ts`, in the address): Back returns there, and View Calendar opens the same view and day.
 - **Family** (`/app/family`): notes, polls, countdowns, photos, trivia, and the games played on the wall.
 - **Settings** (`/app/more`, the old More address): the name this phone uses, Notifications, Calendars, Who can text the
   wall, Manage, and Sign Out (Cloudflare Access's own address; Mantel has no session of its own).
-- **Buttons:** one filled button per view, the rest outlined, a delete red. A list's Add is a round button above the tabs
-  on a phone. Navigation and Add are the only things pinned; other actions sit under what they act on, Back last.
+- **Buttons:** one filled button per view, the rest outlined. Only the navigation is pinned; other actions sit under what they
+  act on.
 - **What needs attention** shows at the top of Home when a Manage check fails, waiting at most 2.5 seconds for the
   checks. Calendar and Meals run them only when their own read fails, to say why.
 - **Scripts:** every page works with none. `/app/shell.js` (`worker/shell-script.ts`) rests a form's buttons once it is
@@ -627,8 +632,8 @@ in `tests/design-tokens.test.ts`). The styles are in `worker/page-style.ts`, and
   gets the kind of error only). Scripts and the wall get JSON or the short text as before.
 - **Adding photos, checked in Chrome** by `node --no-warnings scripts/phone-photos-chrome.mjs` (not part of `npm test`).
 - **Checked at iPhone sizes** in Chrome by `node scripts/phone-sizes-chrome.mjs` (not part of `npm test`): every page at
-  320, 375, 390 and 430 wide, light and dark, then offline, Skylight failing, dead ends, the keyboard and Tab. It is
-  Chrome acting as a phone; safe areas, the real keyboard, sign-in and notifications need a real iPhone.
+  320, 375, 390, 402 and 430 wide, light and dark, with large text, then Cancel, the sheets, offline, Skylight failing, dead ends, the keyboard and Tab. It is
+  Chrome acting as a phone; Text Size, safe areas, the real keyboard, sign-in and notifications need a real iPhone.
 
 **On the Home Screen** (2026-12-22): every page links a web app manifest (`/app/manifest.webmanifest`,
 `worker/web-app.ts`), so Add to Home Screen gives a Mantel icon that opens full screen on Home
@@ -677,7 +682,7 @@ stored at most once a minute in the session Durable Object, as a time only.
 
 The **House** page (`/app/house`, David 2026-12-04) shows the thermostats and lights the wall's House screen shows,
 with the same words and rules: a set point (− 68° +) and Inside on each thermostat card, Mode, Eco and the fan behind
-**More**, and each light or plug with a **Turn on** or **Turn off** button. One tap changes a device, with no preview.
+**More**, and each light or plug with a switch. One tap changes a device, with no preview.
 Each tap is a form post (`/app/house/thermostat`, `/app/house/switch`) answered by a redirect back to that
 device on the page, so a reload never repeats it; a refused change comes back as one fixed sentence on the device it is
 about, and a tap that got no answer says it may or may not have changed. The wall's volume is last on the page. Taps need a signed-in person and this
@@ -936,12 +941,12 @@ Worker converts them in the household timezone. Every POST needs an `Origin` equ
   same plus `eventId` and `version`. Delete: `eventId` and `version`. Answers `{ ok, data }` or `{ ok: false, error: { code } }`
   with 400 (bad input), 403, 404, 409 (`stale`, `duplicate`, `recurring_not_supported`), 429 (`rate_limited`) or 503.
 - `/app/add`: a page to add one event. Fill the form, Preview (changes nothing), then Add it. Back
-  goes back to the form. On the Skylight backend it has the wall's repeat choices (2026-12-06): Repeats Off / On, Every
+  goes back to the form. On the Skylight backend it has the wall's repeat choices (2026-12-06): a Repeats switch, Every
   1 to 99 Days, Weeks, Months or Years (weekly on any of seven day chips, the first day's always added since the page has no
   script to lock it, 2026-12-06; monthly on the same date or the same weekday), and Repeats until (opens two months on, at most a year after the first day; monthly may have No End;
   yearly never has an end). CSS shows only what applies, no script. The preview shows the rule in the wall's words and
   the library's own first dates, last date and skipped months, never dates Mantel worked out; with no dates, no Add. Times are wall-clock times in `SKYLIGHT_TIMEZONE`. It looks like the wall's add form: the wall's
-  font, colours, field names and order, people and calendars as chips, All day as Off / On, one main button at the
+  font, colours, field names and order, people and calendars as chips, All day as a switch, one main button at the
   bottom; date and time use the phone's own pickers. Edit and delete have no page; they are on the wall.
 - `GET /app/font/400.woff2` and `/app/font/700.woff2`: the wall's font (Atkinson Hyperlegible, SIL OFL) for that page,
   behind Access like every `/app` route. `worker/font.ts` holds it, generated from `public/fonts` by
@@ -1208,7 +1213,7 @@ the family types in counts down; holidays and calendar birthdays never do by the
 - **Phone page** (`worker/countdowns-page.ts`, a signed-in person only): `GET /app/countdowns` lists each countdown
   with its days or sleeps left and the next milestone; a row opens `GET /app/countdowns/change?id=`, with every field,
   the time and milestones, Save, and Delete (which asks first). `GET /app/countdowns/add` is the add form, opened by
-  the round +. The routes that write are `POST /app/countdowns/add`, `/save`, `/delete` and `/delete/commit`, same-origin,
+  the + at the top right. The routes that write are `POST /app/countdowns/add`, `/save`, `/delete` and `/delete/commit`, same-origin,
   answered by a redirect to the list. The audit line never carries the name or the date.
 - **`GET /app/room?parts=countdowns`** (a signed-in person or the display's token): `{ status, countdowns: [{ id, name, date, look, unit }] }`, nearest first.
 

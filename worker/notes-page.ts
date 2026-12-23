@@ -21,7 +21,7 @@ import type { Env } from "./env";
 import { readBody, sameOrigin } from "./events";
 import { roomFor } from "./family-room";
 import { noteCard, NOTE_STYLE } from "./home-page";
-import { escape, renderPage } from "./page-shell";
+import { backTo, escape, renderPage } from "./page-shell";
 import { tellPhones } from "./push-box";
 import { noteWords } from "./push-words";
 import { textsFor, type Note } from "./texts";
@@ -107,7 +107,7 @@ export async function handleNotes(request: Request, env: Env, pathname: string, 
     }
     if (!me || q.get("name") === "1") {
       const names = await skylightNames(env);
-      return page(names.length ? 200 : 503, whoForm(BASE, names, me, USE) + (me ? `<a class="btn" href="${BASE}">Back</a>` : ""));
+      return page(names.length ? 200 : 503, whoForm(BASE, names, me, USE) + (me ? backTo(BASE, "Notes") : ""));
     }
     const now = Date.now();
     const id = q.get("sent") ?? "";
@@ -119,7 +119,7 @@ export async function handleNotes(request: Request, env: Env, pathname: string, 
   if (request.method !== "POST") return new Response("Method not allowed", { status: 405, headers: { "Cache-Control": "no-store", Allow: "GET, POST" } });
   if (!sameOrigin(request)) return page(403, errorBox("bad_origin"));
   const body = await readBody(request, MAX_BODY);
-  if (body === null) return page(413, `${errorBox("too_large")}<a class="btn main" href="${BASE}">Back</a>`);
+  if (body === null) return page(413, `${errorBox("too_large")}${backTo(BASE, "Notes")}`);
   const form = new URLSearchParams(body);
 
   if (pathname === `${BASE}/name`) {

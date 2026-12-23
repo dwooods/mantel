@@ -269,8 +269,9 @@ describe("privacy", () => {
     expect(save).toBeLessThan(remove);
     // A screen reader hears whose row Remove is for (Gemini review, 2026-12-05).
     expect(list).toContain('aria-label="Remove Mom">Remove</button>');
-    // A delete still asks, and keeping them is last.
-    expect(ask.indexOf(">Remove</button>")).toBeLessThan(ask.indexOf(">Keep Mom</a>"));
+    // A delete still asks, with Cancel at the top left.
+    expect(ask).toContain(">Remove</button>");
+    expect(ask).toMatch(/<div class="nav-bar"><a class="up cancel" href="[^"]+">Cancel<\/a>/);
   });
 
   it("the name is picked from Skylight's people, never typed", async () => {

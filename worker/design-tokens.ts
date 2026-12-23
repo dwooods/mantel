@@ -66,13 +66,14 @@ const FIXED = {
   "t-body": "1.0625rem",
   "t-small": ".9375rem",
   "t-tab": ".8125rem",
-  s1: ".25rem",
-  s2: ".5rem",
-  s3: ".75rem",
-  s4: "1rem",
-  s5: "1.5rem",
-  s6: "2rem",
-  tap: "2.75rem", // 44 px, the least a finger gets
+  // Spaces are px: when the phone's Text Size goes up, words grow and the gaps between them don't.
+  s1: "4px",
+  s2: "8px",
+  s3: "12px",
+  s4: "16px",
+  s5: "24px",
+  s6: "32px",
+  tap: "44px", // the least a finger gets
   "r-s": ".5rem",
   "r-m": ".875rem",
   "r-l": "1.375rem",
@@ -81,5 +82,14 @@ const FIXED = {
 
 const vars = (t: Record<string, string>): string => Object.entries(t).map(([k, v]) => `--${k}:${v}`).join(";");
 
+/**
+ * On an iPhone the root takes Apple's body size, so the text follows Settings > Display > Text Size (Dynamic Type; Apple's
+ * guidelines ask for up to 200%). Apple's body is 17 px where a browser's root is 16, so the text sizes are the same
+ * ones counted in seventeenths. Only iOS knows -webkit-touch-callout; on a Mac Apple's body is 13 px.
+ */
+const seventeenths = Object.fromEntries(Object.entries(FIXED).filter(([k]) => k.startsWith("t-")).map(([k, v]) => [k, `${((parseFloat(v) * 16) / 17).toFixed(4)}rem`]));
+
 export const TOKENS =
-  `:root{color-scheme:light dark;${vars(LIGHT)};${vars(FIXED)}}` + `@media (prefers-color-scheme:dark){:root{${vars(DARK)}}}`;
+  `:root{color-scheme:light dark;${vars(LIGHT)};${vars(FIXED)}}` +
+  `@media (prefers-color-scheme:dark){:root{${vars(DARK)}}}` +
+  `@supports (-webkit-touch-callout:none){:root{font:-apple-system-body;${vars(seventeenths)}}}`;

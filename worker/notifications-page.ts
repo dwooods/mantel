@@ -14,7 +14,7 @@
 import type { Env } from "./env";
 import { readBody, sameOrigin } from "./events";
 import { localDate } from "./google-events";
-import { escape, renderPage } from "./page-shell";
+import { backTo, cancelTo, escape, renderPage } from "./page-shell";
 import { pushFor, type PhoneShown } from "./push-box";
 import { KIND_WORDS, KINDS } from "./push-words";
 
@@ -77,7 +77,7 @@ function body(key: string, phones: PhoneShown[], env: Env, notice: string): stri
     `<p id="n-msg" role="status" hidden></p></div></div>` +
     `<p class="note">Every timed event on the calendar counts; all-day ones don't. Your own notes and votes are left out once this phone knows who you are (<a href="/app/more/name">pick your name</a>).</p>` +
     (phones.length ? `<h2>Devices with notifications on</h2><ul class="list">${phones.map((p) => deviceRow(p, env)).join("")}</ul>` : "") +
-    `<a class="btn" href="/app/more">Back</a>`
+    backTo("/app/more", "Settings")
   );
 }
 
@@ -88,7 +88,7 @@ export async function handleNotifications(request: Request, env: Env, pathname: 
   const action = pathname.slice(BASE.length + 1);
   const isJson = ["state", "save", "test", "off"].includes(action);
   if (request.method !== (pathname === BASE ? "GET" : "POST")) return new Response("Method not allowed", { status: 405, headers: { "Cache-Control": "no-store", Allow: pathname === BASE ? "GET" : "POST" } });
-  const refuse = (status: number, code: string): Response => (isJson ? json(status, { status: code }) : page(status, `${errorBox(code)}<a class="btn" href="/app/more">Back</a>`));
+  const refuse = (status: number, code: string): Response => (isJson ? json(status, { status: code }) : page(status, `${errorBox(code)}${backTo("/app/more", "Settings")}`));
   if (!user) return refuse(403, "person_required");
   const box = pushFor(env);
   if (!box) return refuse(503, "not_configured");
@@ -128,7 +128,7 @@ export async function handleNotifications(request: Request, env: Env, pathname: 
       return page(
         200,
         `<div class="card"><h2>${escape(label(phone))}</h2><p>It stops getting notifications. It can turn them on again from this page while its owner can still sign in.</p></div>` +
-          `<form method="post" action="${BASE}/remove/commit"><input type="hidden" name="id" value="${escape(phone.id)}"><button type="submit" class="btn main danger">Remove</button></form><a class="btn" href="${BASE}">Keep It</a>`,
+          `<form method="post" action="${BASE}/remove/commit"><input type="hidden" name="id" value="${escape(phone.id)}"><button type="submit" class="btn main danger">Remove</button></form>${cancelTo(BASE)}`,
         false,
         "Remove this device?",
       );

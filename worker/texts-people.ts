@@ -24,7 +24,7 @@
  */
 import type { Env } from "./env";
 import { readBody, sameOrigin } from "./events";
-import { escape, renderPage } from "./page-shell";
+import { cancelTo, escape, renderPage } from "./page-shell";
 import { sessionFor } from "./session";
 import { MAX_SENDERS, normalizeNumber, textsBase, validName } from "./texts-mail";
 import { textsFor, type Sender, type SenderList } from "./texts";
@@ -303,7 +303,7 @@ async function handle(request: Request, env: Env, pathname: string, user: string
         200,
         `${facts(target)}<p>Texts from ${escape(target.name)} will no longer show on the wall. Notes already there stay until they are removed or their day ends.</p>` +
           `<form method="post" action="${BASE}/remove/commit">${hidden("number", target.number)}${stamp(list)}<button type="submit" class="btn main danger">Remove</button></form>` +
-          `<a class="btn" href="${LIST}">Keep ${escape(target.name)}</a>`,
+          cancelTo(LIST),
         `Remove ${target.name}?`,
       );
     case `${BASE}/remove/commit`: {

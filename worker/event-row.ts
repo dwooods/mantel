@@ -22,7 +22,7 @@ export const EVENT_STYLE =
   // Tonight's dinner, pinned as on the wall: an amber edge, no person's colour.
   `.ev.meal{border:2px solid var(--flame)}.ev.meal .ic{color:var(--flame-ink)}` +
   `.ev.plan{border-style:dashed;border-color:var(--edge);background:transparent}.ev.plan .none{flex:1;color:var(--soft)}.ev.plan b{flex:none;color:var(--accent)}` +
-  `.who{flex:none;display:flex;gap:.2rem}.who i{display:inline-grid;place-items:center;width:1.7rem;height:1.7rem;border-radius:50%;background:var(--c);color:var(--t);font-style:normal;font-weight:700;font-size:var(--t-small)}`;
+  `.who{flex:0 1 auto;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:.2rem}.who i{display:inline-grid;place-items:center;flex:none;width:1.7rem;height:1.7rem;border-radius:50%;background:var(--c);color:var(--t);font-style:normal;font-weight:700;font-size:var(--t-small)}`;
 
 /** Dark or white text on a person's colour, whichever has more contrast (the wall's inkOn, panel-render.mjs). */
 export function inkOn(hex: string): string {
@@ -44,13 +44,14 @@ function people(e: EventDto, colours: Map<string, string>): { name: string; colo
   });
 }
 
+const dot = (p: { name: string; color: string }): string =>
+  `<i style="--c:${p.color};--t:${inkOn(p.color)}" aria-hidden="true">${escape((Array.from(p.name.trim())[0] ?? "?").toUpperCase())}</i>`;
+
 /** Each person's initial in their colour. The names are also there in words for a screen reader. */
 export function faces(e: EventDto, colours: Map<string, string>): string {
   const names = e.profiles.filter((n) => typeof n === "string" && n.trim() !== "");
   if (!names.length) return "";
-  const dots = people(e, colours)
-    .map((p) => `<i style="--c:${p.color};--t:${inkOn(p.color)}" aria-hidden="true">${escape((Array.from(p.name.trim())[0] ?? "?").toUpperCase())}</i>`)
-    .join("");
+  const dots = people(e, colours).map(dot).join("");
   return `<span class="who">${dots}<span class="sr">For ${escape(names.join(", "))}</span></span>`;
 }
 
@@ -115,6 +116,15 @@ export function eventRow(e: EventDto, day: string, colours: Map<string, string>,
   const w = past ? "" : wash(e, colours);
   const source = canChange(e) ? "" : `<small>${e.source === "feed" ? "From a subscribed calendar" : "From another calendar"}, read only</small>`;
   return opens(e, day, `ev${w ? " own" : ""}${past ? " past" : ""}`, w, `<span class="ev-text"><b>${escape(e.title)}</b><small>${escape(line)}${past ? ". Ended" : ""}</small>${source}</span>${faces(e, colours)}`, from);
+}
+
+/** Each person's initial in their colour with the name beside it, for the one event that has the room: what is next. */
+export function named(e: EventDto, colours: Map<string, string>): string {
+  const all = e.profiles.filter((n) => typeof n === "string" && n.trim() !== "");
+  const more = all.length - MAX_FACES;
+  return all.length
+    ? `<span class="names who"><span class="sr">For</span>${people(e, colours).map((p) => `<span>${dot(p)}${escape(p.name)}</span>`).join(" ")}${more > 0 ? `<span>and ${more} more</span>` : ""}</span>`
+    : "";
 }
 
 /** A day's dinners, each one opening its own meal, on Home and on Calendar. */

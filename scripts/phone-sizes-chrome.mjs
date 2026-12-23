@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // The phone site at iPhone sizes, in Chrome (David's brief, 2026-12-22, stage 4). Starts the demo phone site itself
-// (scripts/demo-phone.ts: the real Worker, a made-up household) and checks, light and dark, at 320, 375, 390 and 430
-// wide, every page a person opens:
+// (scripts/demo-phone.ts: the real Worker, a made-up household) and checks, light and dark, at 320, 375, 390, 402
+// and 430 wide, every page a person opens:
 //   - nothing wider than the screen; one heading; every control at least 44 px each way; no field under 16 px (an
 //     iPhone zooms in on one); no words under 13 px; no script errors; every field has a name for a screen reader;
 // and once, at 390:
@@ -9,9 +9,13 @@
 //     "No connection" page, and its button opens the page once there is a connection again;
 //   - Skylight failing: Home, Calendar and Meals say so, with a way to try again, and Add Event keeps what was typed;
 //   - an address that isn't there, and a form's own address opened by itself: a page with the way out;
-//   - a keyboard up (the screen 300 px shorter): the field being typed in is on screen and not under the tab bar;
+//   - a keyboard up (the screen 380 px shorter: 334 in Apple's iOS 27 kit, and Safari's bar over it): the field being typed in is on screen and not under the tab bar;
 //   - a page that follows something (a note on its way to the wall): it catches up in place, keeps the focus, says when
 //     it may be out of date, asks for nothing in the background, and ends at the sign-in when that has ended;
+//   - an iPhone's largest ordinary text (17 px to 34, twice the size) at 390 and 320: nothing wider than the screen, no
+//     word cut off;
+//   - a job: Cancel leaves an untouched form, asks once words are typed, and a swipe down on the question keeps them; a
+//     short swipe does nothing; the calendar's filter opens, swipes away and picks a person;
 //   - Tab reaches the first control with a visible focus ring.
 // Exit 0 only if every check holds. This is Chrome acting as a phone, not Safari on an iPhone: safe areas, the real
 // keyboard, the Home Screen app, sign-in and notifications are only proven on a real one.
@@ -59,10 +63,10 @@ async function phone(width, scheme = "light", workers = "block") {
 const shot = async (page, name) => { if (shots) await page.screenshot({ path: path.join(shots, `${name}.png`) }); };
 
 /** What is wrong with the page as drawn, in words. */
-const faults = () => {
+const faults = (wide) => {
   const out = [];
   const shown = (e) => { const r = e.getBoundingClientRect(); return r.width > 1 && r.height > 1 && getComputedStyle(e).visibility !== "hidden"; };
-  const over = document.documentElement.scrollWidth - innerWidth;
+  const over = document.documentElement.scrollWidth - wide; // not innerWidth: a phone's grows with the page
   if (over > 0) out.push(`${over} px wider than the screen`);
   if (document.querySelectorAll("h1").length !== 1) out.push(`${document.querySelectorAll("h1").length} h1`);
   for (const e of document.querySelectorAll("a,button,summary,select,textarea,input:not([type=radio]):not([type=checkbox]):not([type=hidden])")) {
@@ -104,17 +108,85 @@ try {
   await first.page.locator("main button[type=submit]").click();
   await first.context.close();
 
-  for (const scheme of ["light", "dark"]) {
-    for (const width of [320, 375, 390, 430]) {
+  // Three phones at a time: each has its own context, and the pages only read.
+  const looks = ["light", "dark"].flatMap((scheme) => [320, 375, 390, 402, 430].map((width) => [scheme, width]));
+  await Promise.all([0, 1, 2].map(async () => {
+    for (let look; (look = looks.shift()); ) {
+      const [scheme, width] = look;
       const { context, page, errors } = await phone(width, scheme);
       for (const name of PAGES) {
         await page.goto(`${SITE}/app/${name}`);
-        const found = [...(await page.evaluate(faults)), ...errors.splice(0)];
+        const found = [...(await page.evaluate(faults, width)), ...errors.splice(0)];
         check(found.length === 0, `${scheme} ${width} /app/${name}: ${found.slice(0, 4).join("; ")}`);
         await shot(page, `${scheme}-${width}-${name.replace(/\W+/g, "-") || "home"}`);
       }
       await context.close();
     }
+  }));
+
+  // Large text. Chrome has no Text Size setting, so the root's size is set as an iPhone's largest would set it.
+  await Promise.all([390, 320].map(async (width) => {
+    const { context, page } = await phone(width);
+    for (const name of PAGES) {
+      await page.goto(`${SITE}/app/${name}`);
+      await page.addStyleTag({ content: ":root{font-size:34px!important}" });
+      const found = await page.evaluate((wide) => {
+        const out = document.documentElement.scrollWidth > wide ? [`${document.documentElement.scrollWidth - wide} px wider than the screen`] : [];
+        for (const e of document.querySelectorAll("main a,main button,main span,main label,main h1,main h2")) {
+          const r = e.getBoundingClientRect();
+          if (r.width <= 1 || e.closest(".sr,.st-sr,.bar-title")) continue;
+          if (r.right > wide + 1 || (getComputedStyle(e).overflow !== "visible" && getComputedStyle(e).textOverflow !== "ellipsis" && e.scrollWidth > e.clientWidth + 2)) out.push(`"${e.textContent.trim().slice(0, 24)}" cut off`);
+        }
+        return out;
+      }, width);
+      check(found.length === 0, `large text ${width} /app/${name}: ${found.slice(0, 4).join("; ")}`);
+      await shot(page, `large-${width}-${name.replace(/\W+/g, "-") || "home"}`);
+    }
+    await context.close();
+  }));
+
+  // A job, its question and the sheets.
+  {
+    const { context, page, errors } = await phone(390);
+    page.setDefaultTimeout(6000);
+    const touch = await context.newCDPSession(page);
+    const swipe = async (locator, by) => {
+      const box = await locator.boundingBox();
+      const x = box.x + box.width / 2, y = box.y + 20;
+      await touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
+      for (let i = 1; i <= 6; i++) await touch.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x, y: y + (by * i) / 6 }] });
+      await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      await page.waitForTimeout(100);
+    };
+    const leave = async (l) => { await Promise.all([page.waitForNavigation(), l.tap()]); };
+    const ask = page.locator("dialog.sheet");
+    await page.goto(`${SITE}/app/add?from=home`);
+    await leave(page.locator(".cancel"));
+    check(page.url() === `${SITE}/app/`, "Cancel on an untouched form goes back to Home at once");
+    await page.goto(`${SITE}/app/add?from=home`);
+    await page.locator("[name=title]").fill("Typed");
+    await page.locator(".cancel").tap();
+    check((await ask.count()) === 1, "Cancel asks once words are typed");
+    await shot(page, "discard");
+    await swipe(ask, 40);
+    check((await ask.count()) === 1, "a short swipe leaves the question up");
+    await swipe(ask, 140);
+    check((await ask.count()) === 0 && (await page.locator("[name=title]").inputValue()) === "Typed", "a swipe down puts the question away and keeps the words");
+    await page.locator(".cancel").tap();
+    await leave(page.getByRole("button", { name: "Discard" }));
+    check(page.url() === `${SITE}/app/`, "Discard goes back to Home");
+    await page.goto(`${SITE}/app/calendar?view=week`);
+    await page.locator(".filter").tap();
+    const whose = page.locator("#whose");
+    check(await whose.isVisible(), "the filter opens");
+    await shot(page, "filter");
+    await swipe(whose, 140);
+    check(!(await whose.isVisible()), "a swipe down puts the filter away");
+    await page.locator(".filter").tap();
+    await leave(whose.locator("a").nth(1));
+    check(/view=week/.test(page.url()) && /who=1/.test(page.url()) && (await page.locator(".filter.on").count()) === 1, "picking a person keeps the week and the button says who");
+    check(errors.length === 0, `sheets: ${errors.join("; ")}`);
+    await context.close();
   }
 
   // No connection.
@@ -158,7 +230,7 @@ try {
       await page.goto(`${SITE}/app/${name}`);
       check(await page.locator(".error").first().isVisible().catch(() => false), `Skylight failing: /app/${name} says so`);
       check((await page.getByRole("link", { name: "Try Again" }).count()) > 0, `Skylight failing: /app/${name} offers Try Again`);
-      const found = await page.evaluate(faults);
+      const found = await page.evaluate(faults, 390);
       check(found.length === 0, `Skylight failing: /app/${name}: ${found.join("; ")}`);
       await shot(page, `failing-${name || "home"}`);
     }
@@ -206,7 +278,7 @@ try {
     await page.locator("main").getByText("The wall has it").first().waitFor({ timeout: 3000 });
     check(await page.evaluate(() => window.sameDocument === true), "following: the page caught up without reloading");
     check((await page.evaluate(() => document.activeElement.textContent)) === linkText, "following: the focus stayed on the same link");
-    const found = [...(await page.evaluate(faults)), ...errors];
+    const found = [...(await page.evaluate(faults, 390)), ...errors];
     check(found.length === 0, `following: ${found.join("; ")}`);
     await page.goto(`${SITE}/app/trivia`);
     await context.clearCookies();
@@ -225,7 +297,7 @@ try {
       const el = page.locator(field).first();
       if (!(await el.count())) { check(false, `${name}: no field ${field}`); continue; }
       await el.focus();
-      await page.setViewportSize({ width, height: size.height - 300 });
+      await page.setViewportSize({ width, height: size.height - 380 });
       await el.evaluate((e) => e.scrollIntoView({ block: "nearest" }));
       const free = await el.evaluate((e) => {
         const r = e.getBoundingClientRect();

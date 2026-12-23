@@ -272,7 +272,7 @@ describe("changing and deleting", () => {
     expect(ch.html).toContain('value="Christmas"');
     expect(ch.html).toContain(">Save</button>");
     expect(ch.html).toContain(">Delete</button>");
-    expect(ch.html.indexOf(">Back</a>")).toBeGreaterThan(ch.html.indexOf(">Delete</button>"));
+    expect(ch.html).toMatch(/<div class="nav-bar"><a class="up cancel" href="\/app\/countdowns">Cancel<\/a>/);
     expect(ch.html).not.toContain("Add a countdown");
     const gone = await get("/app/countdowns/change?id=nope");
     expect(gone.location ?? gone.html).toContain("not_found");
@@ -299,7 +299,7 @@ describe("changing and deleting", () => {
     const ask = await post("/app/countdowns/delete", { id });
     expect(ask.status).toBe(200);
     expect(ask.html).toContain("Delete this countdown?");
-    expect(ask.html).toContain("Keep It");
+    expect(ask.html).toMatch(/<div class="nav-bar"><[^>]*>.*?Cancel/);
     expect((await room()).countdowns).toHaveLength(1);
     expect((await post("/app/countdowns/delete/commit", { id })).location).toBe("/app/countdowns?m=deleted");
     expect((await room()).countdowns).toHaveLength(0);

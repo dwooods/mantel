@@ -123,7 +123,7 @@ describe("Week and Month", () => {
       const next = await get(`/app/calendar?view=${view}&date=${day(1)}`);
       expect(next.html, view).toContain("Concert &lt;b&gt;");
       expect(next.html, view).not.toContain("<b>Dentist</b>");
-      expect(next.html, view).toContain(`<a class="fab" href="/app/add?date=${day(1)}&amp;from=calendar&amp;view=${view}&amp;at=${day(1)}"`);
+      expect(next.html, view).toContain(`<a class="round plus" href="/app/add?date=${day(1)}&amp;from=calendar&amp;view=${view}&amp;at=${day(1)}"`);
       expect(next.html, view).toContain(`<a href="/app/calendar?view=${view}">Today</a>`);
     }
   });
@@ -175,12 +175,15 @@ describe("whose events", () => {
     await boot();
     sky.events = { data: [event("701", "Dentist", 60, 90, {}, ["31", "33"]), event("702", "Practice", 120, 150, {}, ["32"]), event("704", "Bin day", 160, 170)] };
     const all = (await get("/app/calendar")).html;
-    const chips = [...all.matchAll(/<a class="chip" href="([^"]+)"[^>]*>(?:<i[^>]*><\/i>)?([^<]+)<\/a>/g)].map((m) => [m[1], m[2]]);
-    expect(chips).toEqual([["/app/calendar", "Everyone"], ["/app/calendar?who=1", "Mom"], ["/app/calendar?who=2", "Gran"], ["/app/calendar?who=3", "Alex"]]);
+    // One button beside List, Week and Month says whose events show, and opens the family's names (David, 2026-12-23).
+    expect(all).toMatch(/<\/nav><button type="button" class="chip filter" popovertarget="whose" aria-label="Whose events: Everyone">/);
+    const names = [...all.matchAll(/<a class="item" href="([^"]+)"[^>]*>(?:<i[^>]*><\/i>)?<span class="item-text"><span class="item-name">([^<]+)</g)].map((m) => [m[1], m[2]]);
+    expect(names).toEqual([["/app/calendar", "Everyone"], ["/app/calendar?who=1", "Mom"], ["/app/calendar?who=2", "Gran"], ["/app/calendar?who=3", "Alex"]]);
     const one = (await get("/app/calendar?view=week&who=3")).html;
     expect(one).toContain("<b>Dentist</b>");
     expect(one).not.toMatch(/Practice|Bin day/);
-    expect(one).toMatch(/<a class="chip" href="\/app\/calendar\?view=week&amp;who=3" aria-current="true">/);
+    expect(one).toMatch(/<a class="item" href="\/app\/calendar\?view=week&amp;who=3" aria-current="true">/);
+    expect(one).toMatch(/class="chip filter on" popovertarget="whose" aria-label="Whose events: Alex">/);
     // Every link that stays in the calendar's views keeps the person, but for Everyone and the other people.
     const cells = [...one.matchAll(/<a class="cell[^"]*" href="([^"]+)"/g)].map((m) => m[1]!);
     expect(cells).toHaveLength(7);

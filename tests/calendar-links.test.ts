@@ -373,8 +373,8 @@ describe("removing a calendar", () => {
     const ask = await get("/app/calendar-links/remove?id=22");
     expect(ask.text).toContain("Unsubscribe from this calendar?");
     expect(ask.text).toContain('class="btn main danger">Unsubscribe</button>');
-    // The main action comes right after what it acts on, before Back (David, 2026-12-04).
-    expect(ask.text.indexOf(">Unsubscribe</button>")).toBeLessThan(ask.text.lastIndexOf(">Back</a>"));
+    // Cancel is at the top left, not under the action (David, 2026-12-23).
+    expect(ask.text).toMatch(/<div class="nav-bar"><a class="up cancel" href="[^"]+">Cancel<\/a>/);
     expect(ask.text).toContain("Team schedule");
     expect(fake.feedWrites).toEqual([]);
     const done = await post("/app/calendar-links/remove/commit", [["once", ticketOf(ask.text)], ["id", "22"]]);

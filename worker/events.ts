@@ -23,7 +23,7 @@
  * - Titles and locations are whatever the family typed. The page escapes them; the JSON
  *   routes return them as JSON strings and the screen must escape them too.
  */
-import { escape, renderPage } from "./page-shell";
+import { backWith, cancelTo, escape, renderPage, switchRow } from "./page-shell";
 import { dayWords } from "./home-words";
 import { freshWhen } from "./fresh-when";
 import type { Env } from "./env";
@@ -642,16 +642,16 @@ function calendarPicker(v: FormValues, picker: Picker, fresh: boolean): string {
 
 function form(v: FormValues, error?: string, people: string[] = [], backend: Backend = "google", calendars: Picker = null, fresh = false, find = false): string {
   const val = (s: string) => `value="${escape(s)}"`;
-  // The same words and order as the wall's add form (ux-standards section 6): Title and Where, then the
-  // day and times, then who, then which calendar, then Preview.
+  // The wall's words, in the phone's own order (David's review, 2026-12-23): what and who, when, then the parts most
+  // events leave alone. The wall shows its whole form at once; on a phone, who was below the fold.
   const picker = people.length
     ? `<fieldset><legend class="field-label">For (optional)</legend><div class="chips">` +
       people.map((name) => `<label class="chip"><input type="checkbox" name="people" value="${escape(name)}"${v.people.includes(name) ? " checked" : ""}>${escape(name)}</label>`).join("") +
       `</div></fieldset>`
     : "";
-  const allDay = (value: "off" | "on", word: string, on: boolean) => `<label class="seg-btn"><input type="radio" name="allDay" value="${value}"${on ? " checked" : ""}>${word}</label>`;
   return (
     (error ? `<p class="error">${escape(error)}</p>` : "") +
+    cancelTo("/app/calendar") +
     `<p class="note">You will see the event before it is added.</p>` +
     `<form method="post" action="/app/add/preview">` +
     // Enter in a field means Preview: the first submit button is the default, so a Preview sits first,
@@ -659,17 +659,19 @@ function form(v: FormValues, error?: string, people: string[] = [], backend: Bac
     (find ? `<button type="submit" class="offscreen" tabindex="-1" aria-hidden="true">Preview</button>` : "") +
     `<div class="card">` +
     `<label class="field" for="title"><span class="field-label">Title</span></label><input type="text" id="title" name="title" maxlength="200" required ${val(v.title)}>` +
-    `<label class="field" for="location"><span class="field-label">Where (optional)</span></label><input type="text" id="location" name="location" maxlength="200" ${val(v.location)}${find ? WHERE_ATTRS : ""}>` +
-    (find ? `<button type="submit" formaction="/app/add/find" formnovalidate class="btn find">Find Address</button>` : "") +
+    picker +
     `</div><div class="card">` +
     `<label class="field" for="date"><span class="field-label">Date</span></label><input type="date" id="date" name="date" required ${val(v.date)}>` +
-    `<fieldset><legend class="field-label">All day</legend><div class="seg">${allDay("off", "Off", !v.allDay)}${allDay("on", "On", v.allDay)}</div></fieldset>` +
+    switchRow("allDay", "All day", v.allDay) +
     `<div class="row times"><div><label class="field" for="startTime"><span class="field-label">Starts</span></label><input type="time" id="startTime" name="startTime" ${val(v.startTime)}></div>` +
     `<div><label class="field" for="endTime"><span class="field-label">Ends</span></label><input type="time" id="endTime" name="endTime" ${val(v.endTime)}></div></div>` +
+    `</div><div class="card">` +
+    `<label class="field" for="location"><span class="field-label">Where (optional)</span></label><input type="text" id="location" name="location" maxlength="200" ${val(v.location)}${find ? WHERE_ATTRS : ""}>` +
+    (find ? `<button type="submit" formaction="/app/add/find" formnovalidate class="btn find">Find Address</button>` : "") +
     `</div>` +
+    (calendars !== null ? `<div class="card">${calendarPicker(v, calendars, fresh)}</div>` : "") +
     // Repeats are written through the Skylight library only (the Google path refuses them), so only there.
     (backend === "skylight" ? repeatCard(v) : "") +
-    (picker || calendars !== null ? `<div class="card">${picker}${calendarPicker(v, calendars, fresh)}</div>` : "") +
     (calendars === "unreadable" ? `</form>` : `<div class="bar"><button type="submit" class="btn main">Preview</button></div></form>`)
   );
 }
@@ -688,7 +690,7 @@ function repeatCard(v: FormValues): string {
   const unitWord: Record<RepeatUnit, string> = { day: "Day", week: "Week", month: "Month", year: "Year" };
   return (
     `<div class="card repeat">` +
-    `<fieldset><legend class="field-label">Repeats</legend><div class="seg">${radio("repeat", "off", "Off", !v.repeats)}${radio("repeat", "on", "On", v.repeats)}</div></fieldset>` +
+    switchRow("repeat", "Repeats", v.repeats) +
     `<div class="if-repeat">` +
     // The wall's "Every [n] [Day|Week|Month|Year]": how many, then the unit (1 to 99, as the wall's stepper).
     `<fieldset><legend class="field-label">Every</legend><div class="every"><input type="number" id="interval" name="interval" min="1" max="${MAX_INTERVAL}" step="1" inputmode="numeric" aria-label="How many" value="${v.interval >= 1 ? v.interval : ""}">` +
@@ -710,7 +712,7 @@ export const REPEAT_STYLE =
   `dd .line{display:block}` +
   `.repeat .every{display:flex;gap:.5rem;align-items:stretch}.repeat input[type=number]{flex:none;width:4.2rem;min-height:2.75rem;padding:.4rem .5rem;font:inherit;text-align:center;color:inherit;background:var(--card);border:1px solid var(--edge);border-radius:var(--r-s)}` +
   `.repeat .seg{display:flex;flex:1;min-width:0}.repeat .seg-btn{flex:1;min-width:0;padding:0 .3rem}` +
-  `.repeat:has(input[name=repeat][value=off]:checked) .if-repeat{display:none}` +
+  `.repeat:not(:has(input[name=repeat]:checked)) .if-repeat{display:none}` +
   REPEAT_UNITS.map((u) => `.repeat:not(:has(input[name=every][value=${u}]:checked)) .if-${u}{display:none}`).join("") +
   `.repeat:has(input[name=every][value=year]:checked) .if-end{display:none}` +
   `.repeat:has(input[name=every][value=month]:checked):has(input[name=noEnd]:checked) .if-until{display:none}`;
@@ -766,7 +768,8 @@ function describe(p: { title: string; start: string; end: string; allDay: boolea
     `<dl><dt>Title</dt><dd>${escape(p.title)}</dd><dt>When</dt><dd>${escape(when(p))}</dd>` +
     // The wall's preview order: Title, When, Where, For, Calendar, then the repeat.
     (p.location ? `<dt>Where</dt><dd>${escape(p.location)}</dd>` : "") +
-    (p.profiles?.length ? `<dt>For</dt><dd>${escape(p.profiles.join(", "))}</dd>` : "") +
+    // Nobody picked is said out loud: leaving someone out is the slip this check is for. Google events have no people.
+    (p.profiles?.length ? `<dt>For</dt><dd>${escape(p.profiles.join(", "))}</dd>` : p.calendar !== undefined ? `<dt>For</dt><dd>No one picked</dd>` : "") +
     (typeof p.calendar === "string" ? `<dt>Calendar</dt><dd>${escape(p.calendar)}</dd>` : "") +
     repeat +
     `</dl>`
@@ -815,9 +818,8 @@ export async function handleAdd(request: Request, env: Env, pathname: string, us
     return page(
       200,
       `<div class="card">${describe(preview, series)}${skips ? `<p class="note">${escape(skips)}</p>` : ""}</div>` +
-        // The main action first, Back last (David, 2026-12-04).
         `<form method="post" action="/app/add/commit">${hidden(values)}<button type="submit" class="btn main">Add</button></form>` +
-        `<form method="post" action="/app/add/edit">${hidden(values)}<button type="submit" class="btn">Back</button></form>`,
+        backWith("/app/add/edit", hidden(values), "Edit"),
       "Add this event?",
     );
   }
@@ -873,7 +875,7 @@ async function findAddress(env: Env, values: FormValues, pick: string | null): P
   if (query === null) return page(400, await again(values, PLACE_PROBLEMS.invalid_query));
   const result = await searchPlaces(env, query);
   if (!result.ok) return page(result.code === "over_limit" ? 429 : 503, await again(values, PLACE_PROBLEMS[result.code] ?? PLACE_PROBLEMS.unavailable));
-  const back = `<form method="post" action="/app/add/edit">${hidden(values)}<div class="bar"><button type="submit" class="btn">Back</button></div></form>`;
+  const back = backWith("/app/add/edit", hidden(values), "Edit");
   if (result.suggestions.length === 0) return page(200, `<p>No addresses found for \u201c${escape(query)}\u201d. Go back and type more of it.</p>${back}`, "Pick the address");
   return page(
     200,
