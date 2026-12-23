@@ -143,7 +143,7 @@ export default {
       }));
       return Response.json({ result: results });
     }
-    if (op === "texts:add" || op === "texts:list" || op === "texts:senders" || op === "texts:saveSenders") {
+    if (op === "texts:add" || op === "texts:send" || op === "texts:listForWall" || op === "texts:list" || op === "texts:senders" || op === "texts:saveSenders") {
       const box = textsFor(env as unknown as RealEnv) as unknown as Record<string, (...a: unknown[]) => Promise<unknown>>;
       return Response.json({ result: await box[op.slice(6)]!(...args) });
     }

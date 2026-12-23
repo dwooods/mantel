@@ -42,6 +42,7 @@ import { handleRoom, handleRoomTrivia, handleRoomVote } from "./family-room";
 import { handleHistory } from "./history";
 import { handleSmiles } from "./smiles";
 import { handleTrivia } from "./trivia-page";
+import { handleNotes } from "./notes-page";
 import { handlePolls } from "./polls-page";
 import { handleCountdowns } from "./countdowns-page";
 import { handleNotifications } from "./notifications-page";
@@ -126,7 +127,9 @@ export default {
     if (pathname === "/app/places") return handlePlaces(request, env, writer);
     // Who may text the wall: a signed-in person only, never the display's service token.
     if (pathname === "/app/texts/people" || pathname.startsWith("/app/texts/people/")) return handleTextsPeople(request, env, pathname, access.user);
-    if (pathname === "/app/texts" || pathname.startsWith("/app/texts/")) return handleTexts(request, env, pathname, writer);
+    if (pathname === "/app/texts" || pathname.startsWith("/app/texts/")) return handleTexts(request, env, pathname, writer, isDisplay(env, access.service));
+    // Writing a note for the wall (notes-page.ts): a signed-in person only.
+    if (pathname === "/app/notes" || pathname.startsWith("/app/notes/")) return handleNotes(request, env, pathname, access.user);
     // Family polls (polls-page.ts): a signed-in person only. The wall reads them, and later trivia, from /app/room.
     if (pathname === "/app/polls" || pathname.startsWith("/app/polls/")) return handlePolls(request, env, pathname, access.user);
     // Family countdowns (countdowns-page.ts): a signed-in person only. The wall reads them from /app/room too.

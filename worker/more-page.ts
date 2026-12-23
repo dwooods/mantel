@@ -25,7 +25,7 @@ function nameForm(names: string[], current: string | null, problem = ""): string
   return (
     `${problem ? error(problem) : ""}<form method="post" action="${BASE}/name"><fieldset><legend class="field-label">This phone belongs to</legend><div class="chips">` +
     names.map((n) => `<label class="chip"><input type="radio" name="name" value="${escape(n)}"${n === current ? " checked" : ""} required>${escape(n)}</label>`).join("") +
-    `</div></fieldset><p class="note">Polls and trivia use this name.</p><button type="submit" class="btn main">Save</button></form><a class="btn" href="${BASE}">Back</a>`
+    `</div></fieldset><p class="note">Notes, polls and trivia use this name.</p><button type="submit" class="btn main">Save</button></form><a class="btn" href="${BASE}">Back</a>`
   );
 }
 
