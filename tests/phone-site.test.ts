@@ -251,7 +251,7 @@ describe("the wall reports its own health; Manage's Wall and Photos tiles read i
 
 describe("one frame on every page (navigation redesign, David 2026-12-05)", () => {
   const TABS = ["/app/", "/app/calendar", "/app/meal-plan", "/app/family", "/app/house"];
-  const SIDEBAR = [...TABS, "/app/polls", "/app/trivia", "/app/countdowns", "/app/more", "/app/notifications", "/app/setup"];
+  const SIDEBAR = [...TABS, "/app/notes", "/app/polls", "/app/trivia", "/app/countdowns", "/app/more", "/app/notifications", "/app/setup"];
   const links = (html: string, cls: string): string[] => [...html.matchAll(new RegExp(`<a class="${cls}" href="([^"]+)"`, "g"))].map((m) => m[1]!);
   const current = (html: string, cls: string): string[] => [...html.matchAll(new RegExp(`<a class="${cls}" href="([^"]+)" aria-current="page"`, "g"))].map((m) => m[1]!);
 
@@ -263,7 +263,7 @@ describe("one frame on every page (navigation redesign, David 2026-12-05)", () =
       expect(text, path).toMatch(/<body><aside class="side"><a class="brand" href="\/app\/">/);
       expect(links(text, "nav-link"), path).toEqual(SIDEBAR);
       expect(links(text, "tab"), path).toEqual(TABS);
-      expect(text, path).toMatch(/<\/div>(?:<a class="fab"[^>]*>.*?<\/a>)?<nav class="tabs" aria-label="Sections">.*<\/nav><\/body><\/html>$/);
+      expect(text, path).toMatch(/<\/main><\/div><nav class="tabs" aria-label="Sections">.*<\/nav><\/body><\/html>$/);
       expect(current(text, "nav-link").length, path).toBeLessThanOrEqual(1);
       expect(current(text, "tab").length, path).toBeLessThanOrEqual(1);
       expect(text, path).toMatch(/<title>(?:[^<]+ · )?Mantel<\/title>/);
@@ -335,12 +335,12 @@ describe("one frame on every page (navigation redesign, David 2026-12-05)", () =
     expect(links(text, "item")).toEqual(["/app/more/name", "/app/notifications", "/app/setup?tab=calendars", "/app/setup?tab=texts", "/app/setup"]);
     expect(text).toContain('<a class="btn" href="/cdn-cgi/access/logout">Sign Out</a>');
     const family = (await get("/app/family")).text;
-    expect(links(family, "item")).toEqual(["/app/polls", "/app/countdowns", "http://192.168.1.50:8789/", "/app/trivia"]);
+    expect(links(family, "item")).toEqual(["/app/notes", "/app/polls", "/app/countdowns", "http://192.168.1.50:8789/", "/app/trivia"]);
     const setup = (await get("/app/setup")).text;
-    expect([...setup.matchAll(/<label for="tab-([a-z]+)">([^<]+)<\/label>/g)].map((m) => m[2])).toEqual(["Calendars", "Texts", "Home", "Skylight", "Photos"]);
+    expect([...setup.matchAll(/<label for="tab-([a-z]+)">([^<]+)<\/label>/g)].map((m) => m[2])).toEqual(["Home", "Skylight", "Photos"]);
     // The first tab is open unless the address names another; exactly one is.
     expect(setup.match(/ checked>/g)?.length).toBeGreaterThan(0);
-    expect(setup).toMatch(/id="tab-calendars" value="calendars" checked>/);
+    expect(setup).toMatch(/id="tab-home" value="home" checked>/);
     const tabs: [string, string][] = [["/app/setup/skylight", "skylight"], ["/app/setup/new-events", "calendars"], ["/app/setup/home", "home"], ["/app/calendar-links", "calendars"], ["/app/texts/people", "texts"]];
     for (const [href, tab] of tabs) {
       expect(setup, href).not.toContain(`href="${href}"`);
@@ -349,8 +349,14 @@ describe("one frame on every page (navigation redesign, David 2026-12-05)", () =
       expect(res.status, href).toBe(302);
       expect(res.headers.get("Location"), href).toBe(`/app/setup?tab=${tab}`);
       const page = (await get(`/app/setup?tab=${tab}`)).text;
-      expect(page, href).toMatch(new RegExp(`id="tab-${tab}" value="${tab}" checked>`));
-      expect(page.match(/value="[a-z]+" checked>/g), href).toHaveLength(1);
+      if (tab === "calendars" || tab === "texts") {
+        // The family's own settings are pages: no status, no tabs, no field for a key or a sign-in (the brief, 2026-12-22).
+        expect(page, href).toContain(tab === "calendars" ? ">Calendars</h1>" : ">Who can text the wall</h1>");
+        for (const no of ["tab-strip", "st-box", "/app/setup/home", "/app/setup/skylight", 'type="password"', "Worker build"]) expect(page, `${href} ${no}`).not.toContain(no);
+      } else {
+        expect(page, href).toMatch(new RegExp(`id="tab-${tab}" value="${tab}" checked>`));
+        expect(page.match(/value="[a-z]+" checked>/g), href).toHaveLength(1);
+      }
       expect(current(page, "tab"), href).toEqual([]);
       expect(current(page, "nav-link"), href).toEqual(["/app/setup"]);
     }
@@ -360,7 +366,7 @@ describe("one frame on every page (navigation redesign, David 2026-12-05)", () =
     const odd = await mf!.dispatchFetch(`${ORIGIN}/app/setup/home?m=%3Cb%3E`, { headers: { "Cf-Access-Jwt-Assertion": await accessToken() }, redirect: "manual" });
     expect(odd.headers.get("Location")).toBe("/app/setup?tab=home");
     // An unknown tab opens the first one.
-    expect((await get("/app/setup?tab=nope")).text).toMatch(/id="tab-calendars" value="calendars" checked>/);
+    expect((await get("/app/setup?tab=nope")).text).toMatch(/id="tab-home" value="home" checked>/);
     // Set up holds settings forms: the display's service token never opens it.
     expect((await get("/app/setup", true)).status).toBe(403);
     // Nor is it sent there from an old address: the old page refuses it, as before.
@@ -496,7 +502,8 @@ describe("Calendar shows who and every day (rubric re-score 2026-12-05)", () => 
   it("an event that has ended says Ended in words", async () => {
     await boot({ WRITE_BACKEND: "skylight" });
     const early = { ...event("702", 0, "Breakfast run", []), attributes: { ...event("702", 0, "x", []).attributes, summary: "Breakfast run", starts_at: `${ymd(0)}T00:00:00-08:00`, ends_at: `${ymd(0)}T00:01:00-08:00` } };
-    fake.events = { data: [early, event("703", 0, "Later", [])] };
+    // Tomorrow, so it is never over: today's 11 to 11:30 PM had this fail for the last half hour of every day.
+    fake.events = { data: [early, event("703", 1, "Later", [])] };
     const { text } = await get("/app/calendar");
     expect(text).toMatch(/class="ev past"><span class="ev-text"><b>Breakfast run<\/b><small>12 to 12:01 AM\. Ended<\/small>/);
     expect(text).toMatch(/<b>Later<\/b><small>11 to 11:30 PM<\/small>/);
@@ -507,8 +514,61 @@ describe("Calendar shows who and every day (rubric re-score 2026-12-05)", () => 
     const { text } = await get("/app/setup");
     expect(text).toMatch(/<p class="checked">Everything set up is working\. 4 things are not set up\. Checked [^<]+\.<\/p>/);
     // Settings are tabs under the status (David's card, 2026-12-05: "Tabs").
-    expect(text).toContain('<div class="tab-strip"><label for="tab-calendars">Calendars</label>');
+    expect(text).toContain('<div class="tab-strip"><label for="tab-home">Home</label>');
     expect(text).toContain('<a class="btn" href="/app/setup">Refresh</a>');
     expect(text).not.toContain("Check again");
+  });
+});
+
+describe("no dead ends in an app with no address bar (David's brief, 2026-12-22)", () => {
+  const page = async (path: string, init: { method?: string; headers?: Record<string, string>; body?: string } = {}, signedIn = true) => {
+    const res = await mf!.dispatchFetch(`${ORIGIN}${path}`, { ...init, redirect: "manual", headers: { Accept: "text/html,application/xhtml+xml", ...(signedIn ? { "Cf-Access-Jwt-Assertion": await accessToken() } : {}), ...init.headers } });
+    return { status: res.status, type: res.headers.get("Content-Type") ?? "", text: await res.text() };
+  };
+
+  it("a person who opens an address that isn't there, or a form's own address, gets a page with the way Home", async () => {
+    await boot();
+    for (const [path, status] of [["/app/nope", 404], ["/app/calendar/change/commit", 405], ["/app/week/x", 404]] as const) {
+      const got = await page(path);
+      expect(got.status, path).toBe(status);
+      expect(got.type, path).toMatch(/^text\/html/);
+      expect(got.text, path).toContain('<a class="btn main" href="/app/">Go Home</a>');
+      expect(got.text, path).toContain('<nav class="tabs"');
+    }
+  });
+
+  it("a script or the wall still gets the short answer, and nobody without a sign-in learns which pages exist", async () => {
+    await boot();
+    expect(await get("/app/nope")).toMatchObject({ status: 404, text: "Not found" });
+    expect(await get("/app/nope", true)).toMatchObject({ status: 404, text: "Not found" });
+    for (const path of ["/app/nope", "/app/calendar"]) {
+      const got = await page(path, {}, false);
+      expect(got.status, path).toBe(401);
+      expect(got.text, path).toContain("Your sign-in has ended.");
+      expect(got.text, path).not.toContain("<nav");
+    }
+  });
+
+  it("a form sent after the sign-in ended gets the Sign In page, and nothing is saved", async () => {
+    await boot({ WRITE_BACKEND: "skylight" });
+    const got = await page("/app/polls/add", { method: "POST", headers: { Origin: ORIGIN, "Content-Type": "application/x-www-form-urlencoded" }, body: "question=Pizza%3F&choice=Yes&choice=No&closes=all" }, false);
+    expect(got.status).toBe(401);
+    expect(got.text).toContain('<a href="/app/">Sign In</a>');
+    expect((await get("/app/polls")).text).not.toContain("Pizza?");
+  });
+
+  it("a page that breaks says so with a way out, never what broke, and after a save never claims nothing was saved", async () => {
+    await boot({ WRITE_BACKEND: "skylight" });
+    const broken = { "X-Test-Break": "ROOM" };
+    const got = await page("/app/polls", { headers: broken });
+    expect(got.status).toBe(500);
+    expect(got.type).toMatch(/^text\/html/);
+    expect(got.text).toContain("<h1>Something went wrong</h1>");
+    expect(got.text).toContain('href="/app/"');
+    expect(got.text).not.toMatch(/family words|RangeError|saved/);
+    const save = await page("/app/polls/add", { method: "POST", headers: { ...broken, Origin: ORIGIN, "Content-Type": "application/x-www-form-urlencoded" }, body: "question=Pizza%3F&choice=Yes&choice=No&closes=all" });
+    expect(save.status, save.text).toBe(500);
+    expect(save.text).toContain("This may or may not have been saved. Look for it before you try again.");
+    expect(save.text).not.toMatch(/family words|RangeError/);
   });
 });

@@ -223,8 +223,9 @@ describe("no sign-in and no connection", () => {
     expect(api.status).toBe(401);
     expect(api.headers.get("Content-Type")).toContain("application/json");
     const send = await mf!.dispatchFetch(`${ORIGIN}/app/add/preview`, { method: "POST", headers: { Accept: "text/html", Origin: ORIGIN }, body: "x" });
+    // A form too: raw JSON would leave the Home Screen app with nowhere to go.
     expect(send.status).toBe(401);
-    expect(send.headers.get("Content-Type")).toContain("application/json");
+    expect(await send.text()).toContain('<a href="/app/">Sign In</a>');
   });
 
   type Handler = (e: any) => void;
@@ -260,6 +261,34 @@ describe("no sign-in and no connection", () => {
       expect(e.answer()).toBeUndefined();
     }
     expect(calls).toBe(0);
+  });
+
+  it("with no connection a form is not sent and says so, once however often it is tapped; with one it goes as before", () => {
+    const said: Record<string, any>[] = [];
+    const button = { disabled: false, classList: { add: () => undefined }, insertAdjacentElement: (_at: string, el: Record<string, any>) => said.push({ ...el, live: el, remove: undefined }) };
+    const attrs = new Map<string, string>();
+    const form = {
+      method: "post", lastElementChild: button, contains: () => true,
+      setAttribute: (k: string, v: string) => attrs.set(k, v), removeAttribute: (k: string) => attrs.delete(k),
+      querySelector: () => said[0]?.live ?? null, querySelectorAll: () => [button],
+    };
+    const on: Record<string, (e: unknown) => void> = {};
+    const nav = { onLine: false };
+    const document = { addEventListener: (k: string, f: (e: unknown) => void) => { on[k] = f; }, createElement: () => ({ setAttribute: () => undefined, remove: () => { said.length = 0; } }), querySelectorAll: () => [] };
+    new Function("navigator", "document", "window", "setTimeout", SHELL_JS)(nav, document, { addEventListener: () => undefined }, (f: () => void) => f());
+    let stopped = 0;
+    const send = () => on.submit!({ target: form, submitter: button, defaultPrevented: false, preventDefault: () => stopped++ });
+    send();
+    send();
+    expect(stopped).toBe(2);
+    expect(said).toHaveLength(1);
+    expect(said[0]!.live.textContent).toBe("No connection. Nothing was sent. Try again once you are back online.");
+    expect([button.disabled, attrs.size]).toEqual([false, 0]);
+    nav.onLine = true;
+    send();
+    expect(stopped).toBe(2);
+    expect(said).toHaveLength(0);
+    expect([button.disabled, attrs.get("aria-busy")]).toEqual([true, "true"]);
   });
 
   it("the shell script only registers the worker and rests a sent form: no reads, no storage, no markup", () => {

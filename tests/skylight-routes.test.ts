@@ -435,12 +435,14 @@ describe("the new-events default page (its own row on Set up, David's card 2026-
     expect(saved.text).not.toContain("saved now");
   });
 
-  it("sits in Set up's Calendars tab, apart from the Skylight sign-in; Where changes go opens nothing (David's card, 2026-12-05: Tabs)", async () => {
+  it("sits on the Calendars page, apart from the Skylight sign-in; Where changes go opens nothing (David's card, 2026-12-05: Tabs)", async () => {
     await boot(SKY);
     const setup = (await send("GET", "/app/setup")).text;
     const panel = (id: string) => setup.slice(setup.indexOf(`<section class="panel panel-${id}"`), setup.indexOf("</section>", setup.indexOf(`<section class="panel panel-${id}"`)));
-    expect(panel("calendars")).toContain("<h2>New events go to</h2>");
-    expect(panel("calendars")).toMatch(/name="calendar"[^>]*checked[^>]*>Mantel example calendar</);
+    const calendars = (await send("GET", "/app/setup?tab=calendars")).text;
+    expect(calendars).toContain("<h2>New events go to</h2>");
+    expect(setup).not.toContain("New events go to");
+    expect(calendars).toMatch(/name="calendar"[^>]*checked[^>]*>Mantel example calendar</);
     expect(setup).toContain('<li class="tile ok" title="Where changes go: Working.');
     expect(setup).not.toMatch(/href="\/app\/setup\/(skylight|new-events)"/);
     expect(panel("skylight")).toContain("Start Sign-in");

@@ -613,10 +613,19 @@ in `tests/design-tokens.test.ts`). The styles are in `worker/page-style.ts`, and
 - **What needs attention** shows at the top of Home when a Manage check fails, waiting at most 2.5 seconds for the
   checks. Calendar and Meals run them only when their own read fails, to say why.
 - **Scripts:** every page works with none. `/app/shell.js` (`worker/shell-script.ts`) rests a form's buttons once it is
-  sent and registers the service worker. The add and change forms add `/app/where.js`, and Notifications its own. All
+  sent and registers the service worker. With no connection it doesn't send the form: the words stay and a line says
+  nothing was sent (nothing is kept to send later). The add and change forms add `/app/where.js`, and Notifications its own.
+  A page that follows something (Trivia, a note on its way, the wall's volume) adds `/app/follow.js`
+  (`worker/follow-script.ts`): it updates in place, keeps the focus, says when it may be out of date and rests in the
+  background; with scripts off it reloads on a timer. All
   come from this Worker and the CSP allows nothing inline. The settings pages, where keys are typed, run no script.
-- **No sign-in** answers a person's browser with a page that has a Sign In button (still a 401); everything else gets
-  JSON as before (`worker/plain-page.ts`).
+- **No dead ends:** the Home Screen app has no address bar and no Back, so a person's browser never gets bare text. No
+  sign-in gives a page with a Sign In button (still a 401), an address that isn't there a page with Go Home, and a page
+  that breaks says so and, after a save, to look before trying again (`worker/plain-page.ts`, `worker/index.ts`; the log
+  gets the kind of error only). Scripts and the wall get JSON or the short text as before.
+- **Checked at iPhone sizes** in Chrome by `node scripts/phone-sizes-chrome.mjs` (not part of `npm test`): every page at
+  320, 375, 390 and 430 wide, light and dark, then offline, Skylight failing, dead ends, the keyboard and Tab. It is
+  Chrome acting as a phone; safe areas, the real keyboard, sign-in and notifications need a real iPhone.
 
 **On the Home Screen** (2026-12-22): every page links a web app manifest (`/app/manifest.webmanifest`,
 `worker/web-app.ts`), so Add to Home Screen gives a Mantel icon that opens full screen on Home
@@ -652,21 +661,23 @@ report for 3 minutes is Needs attention; a wall on older software falls back to 
 minutes), Skylight (signed in *and* a real read of today's calendar, timed,
 8 s limit), where changes go (the write backend), Nest and Smart Life (with Tuya's free-plan end date), and, when the
 optional `version_metadata` binding is in the config, which Worker build is live (small grey text at the bottom).
-The status is a display only: no row opens anything; **Check again** reloads. Every setting sits in a tab under it
-(David, 2026-12-05): **Calendars** (New events go to, the default calendar for Mantel's add forms, where **No
-calendar** means the event is kept in Skylight only and is not copied to Google; then the subscribed calendars),
-**Texts** (who can text the wall), **Home** (Nest and Smart Life keys, Connect Nest, Tuya's plan date) and
-**Skylight** (the sign-in). The tabs are radio inputs and CSS, so they need no script, and all four are drawn in the
-one load. `?tab=` opens one; the old addresses (`/app/setup/skylight`, `/app/setup/new-events`, `/app/setup/home`,
-`/app/calendar-links`, `/app/texts/people`) redirect a signed-in person to their tab, and the pages a form leads to
+The status is a display only: no row opens anything; **Refresh** reloads. Sign-ins and keys sit in tabs under it
+(David, 2026-12-05): **Home** (Nest and Smart Life keys, Connect Nest, Tuya's plan date), **Skylight** (the sign-in)
+and **Photos** (the cloud copy). The tabs are radio inputs and CSS, so they need no script, and all are drawn in the
+one load. The family's own settings are pages of their own since 2026-12-22, opened from Settings, with no status, keys
+or sign-ins on them and none of the connection checks: **Calendars** (`?tab=calendars`: New events go to, the default
+calendar for Mantel's add forms, where **No calendar** means the event is kept in Skylight only and is not copied to
+Google; then the subscribed calendars) and **Who can text the wall** (`?tab=texts`). `?tab=` also opens a Manage tab; the old addresses (`/app/setup/skylight`, `/app/setup/new-events`, `/app/setup/home`,
+`/app/calendar-links`, `/app/texts/people`) redirect a signed-in person there, and the pages a form leads to
 are unchanged. Manage is for a signed-in person only; the display's service token gets 403. The wall's last call is
 stored at most once a minute in the session Durable Object, as a time only.
 
 The **House** page (`/app/house`, David 2026-12-04) shows the thermostats and lights the wall's House screen shows,
 with the same words and rules: a set point (− 68° +) and Inside on each thermostat card, Mode, Eco and the fan behind
 **More**, and each light or plug with a **Turn on** or **Turn off** button. One tap changes a device, with no preview.
-Each tap is a form post (`/app/house/thermostat`, `/app/house/switch`) answered by a redirect back to the page, so a
-reload never repeats it; a refused change comes back as one fixed sentence. Taps need a signed-in person and this
+Each tap is a form post (`/app/house/thermostat`, `/app/house/switch`) answered by a redirect back to that
+device on the page, so a reload never repeats it; a refused change comes back as one fixed sentence on the device it is
+about, and a tap that got no answer says it may or may not have changed. The wall's volume is last on the page. Taps need a signed-in person and this
 Worker's own Origin; the display's token keeps using the JSON routes under `/app/home`.
 
 The **Calendar** page (`/app/calendar`, 2026-12-04) lists the next 14 days of events with **Add an event** and **Subscribe to a calendar** (from a link)
@@ -1097,6 +1108,13 @@ Worker's `email` handler. Setup steps, with placeholders: [docs/texts.md](docs/t
   at most 40 a day.
 - `GET /app/texts` (a signed-in person or the display's service token): `{ status: "ok", notes: [{ id, at, from, text }] }`
   newest first, the last 36 hours; `{ status: "not_configured", notes: [] }` when the settings are missing.
+- **Writing one on the phone** (`/app/notes`, 2026-12-22; Family, Write a note; a signed-in person only, not the
+  display's token): at most 300 characters, under the name this phone picked, into the same box and daily cap. It needs
+  the same settings as texts. The page then says what is known: "Waiting for the wall" (it reloads itself every 5
+  seconds), "The wall has it" once the display's own `GET /app/texts` has returned that note, or after 90 seconds that
+  the wall hasn't picked it up and why that may be. It never says anyone has read it. The same words from the same
+  person within two minutes are one note, so a double tap or a retry sends nothing twice. The log line is the outcome
+  only.
 
 **On the wall:** the Pi's server asks `GET /app/texts` every 30 seconds with the display's service token (no Skylight
 call) and gives the page a cleaned copy at `GET /api/texts`. Today's texts (the wall's clock) show newest first,
@@ -1172,11 +1190,11 @@ the family types in counts down; holidays and calendar birthdays never do by the
   the count is to the day's start) and up to 3 milestones (a name up to 24 characters and a day before the countdown's
   own; 2026-12-18). The room also keeps the day each was added, for the wall's path. At most 12. A countdown stays
   through its own day and is gone the day after.
-- **Phone page** (`worker/countdowns-page.ts`, a signed-in person only, no script): `GET /app/countdowns` lists each
-  countdown as a row with its days left and **Change**, then an "Add a countdown" card (name, day, look, unit).
-  `GET /app/countdowns/change?id=` is one countdown's page: every field plus the time and milestones, Save, and Delete
-  at the bottom. POSTs `add`, `save`, `delete` (asks first) and `delete/commit`, same-origin, 303 back to the list. On the Family page and in the sidebar's Family activities
-  group. The audit line never carries the name or the date.
+- **Phone page** (`worker/countdowns-page.ts`, a signed-in person only): `GET /app/countdowns` lists each countdown
+  with its days or sleeps left and the next milestone; a row opens `GET /app/countdowns/change?id=`, with every field,
+  the time and milestones, Save, and Delete (which asks first). `GET /app/countdowns/add` is the add form, opened by
+  the round +. The routes that write are `POST /app/countdowns/add`, `/save`, `/delete` and `/delete/commit`, same-origin,
+  answered by a redirect to the list. The audit line never carries the name or the date.
 - **`GET /app/room?parts=countdowns`** (a signed-in person or the display's token): `{ status, countdowns: [{ id, name, date, look, unit }] }`, nearest first.
 
 **On the wall:** the Pi reads them every 5 minutes (`src/countdowns.ts`, cleaned field by field) and the page asks

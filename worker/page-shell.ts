@@ -28,7 +28,7 @@ export const PAGE_HEADERS: Readonly<Record<string, string>> = {
 export { escape };
 
 /** The sections of the site, as the home page and the top bar name them. */
-export type Section = "home" | "calendar" | "meals" | "family" | "photos" | "house" | "polls" | "trivia" | "countdowns" | "notifications" | "setup" | "more";
+export type Section = "home" | "calendar" | "meals" | "family" | "notes" | "photos" | "house" | "polls" | "trivia" | "countdowns" | "notifications" | "setup" | "more";
 
 /** Line icons in the wall's rail style (24-unit box, drawn with the current colour). Decorative: a word is always beside them. */
 export const NAV_ICONS = {
@@ -70,7 +70,7 @@ export interface PageOptions {
   style?: string;
   /** Load one more of the site's own scripts: true for Where's type-ahead (/app/where.js), or the Notifications page's. */
   script?: boolean | "/app/notifications.js";
-  /** Reload the page after this many seconds (a meta refresh, no script): trivia's phone page follows the game this way. */
+  /** Look at the page again after this many seconds, in place (follow-script.ts); with scripts off, a timed reload. */
   refresh?: number;
 }
 
@@ -96,11 +96,12 @@ const TABS: Nav[] = [
 ];
 const SIDEBAR: { group: string; items: Nav[] }[] = [
   { group: "", items: TABS },
-  { group: "Family activities", items: [["polls", "/app/polls", "polls", "Polls"], ["trivia", "/app/trivia", "trivia", "Trivia"], ["countdowns", "/app/countdowns", "countdowns", "Countdowns"]] },
+  { group: "Family activities", items: [["notes", "/app/notes", "note", "Notes"], ["polls", "/app/polls", "polls", "Polls"], ["trivia", "/app/trivia", "trivia", "Trivia"], ["countdowns", "/app/countdowns", "countdowns", "Countdowns"]] },
   { group: "Settings", items: [["more", "/app/more", "person", "Settings"], ["notifications", "/app/notifications", "notifications", "Notifications"], ["setup", "/app/setup", "setup", "Manage"]] },
 ];
 /** Sections one level down: the page they sit under, which a phone's tab bar marks and the link above the heading opens. */
 const UNDER: Partial<Record<Section, { tab: Section | null; href: string; name: string }>> = {
+  notes: { tab: "family", href: "/app/family", name: "Family" },
   polls: { tab: "family", href: "/app/family", name: "Family" },
   trivia: { tab: "family", href: "/app/family", name: "Family" },
   countdowns: { tab: "family", href: "/app/family", name: "Family" },
@@ -141,13 +142,15 @@ export function renderPage(status: number, options: PageOptions): Response {
   const title = options.title ? `${escape(options.title)} · Mantel` : "Mantel";
   // Keys and sign-ins are typed on the settings pages: no script runs there.
   const scripts = options.section === "setup" ? [] : ["/app/shell.js", ...(options.script ? [options.script === true ? "/app/where.js" : options.script] : [])];
+  const again = options.refresh !== undefined && Number.isInteger(options.refresh) && options.refresh > 0 ? Math.min(options.refresh, 600) : 0;
+  if (again && scripts.length) scripts.push("/app/follow.js");
   const fab = options.add ? `<a class="fab" href="${escape(options.add.href)}" aria-label="${escape(options.add.label)}">${icon("add")}</a>` : "";
   const html =
     `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="robots" content="noindex"><title>${title}</title>${WEB_APP_TAGS}` +
-    (options.refresh !== undefined && Number.isInteger(options.refresh) && options.refresh > 0 ? `<meta http-equiv="refresh" content="${Math.min(options.refresh, 600)}">` : "") +
+    (again ? `<noscript><meta http-equiv="refresh" content="${again}"></noscript>` : "") +
     `<style>${PAGE_STYLE}${options.style ?? ""}</style>` +
     scripts.map((src) => `<script src="${src}" defer></script>`).join("") +
-    `</head><body>${sideNav(options.section)}<div class="page"><main>${head(options)}${options.body}</main></div>${fab}${tabBar(options.section)}</body></html>`;
+    `</head><body>${sideNav(options.section)}<div class="page"><main${again ? ` data-refresh="${again}"` : ""}>${head(options)}${options.body}${fab}</main></div>${tabBar(options.section)}</body></html>`;
   return new Response(html, { status, headers: scripts.length ? SCRIPT_PAGE_HEADERS : PAGE_HEADERS });
 }
 

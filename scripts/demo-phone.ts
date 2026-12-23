@@ -115,6 +115,10 @@ export async function startDemoPhone(opts: { port: number; wallPort?: number | n
       ACCESS_AUD: AUD,
       DISPLAY_CLIENT_ID: DISPLAY_ID,
       WRITE_BACKEND: "skylight",
+      // Notes: set up, with addresses nothing is sent to or from.
+      TEXTS_MAILBOX: "wall@example.com",
+      TEXTS_FORWARDER: "family@example.com",
+      TEXTS_SENDERS: "",
     },
   });
   // Signed in to the fake Skylight, and new events go to "Family" unless the form picks another.
@@ -144,6 +148,13 @@ export async function startDemoPhone(opts: { port: number; wallPort?: number | n
   };
   await heartbeat();
   const beat = setInterval(() => void heartbeat().catch(() => undefined), 60_000);
+  // The wall asks for notes as the Pi does, so a note sent here is picked up. With /demo/wall?state=bad it doesn't.
+  const askNotes = async () => {
+    if (wallState === "bad") return;
+    const display = { "Cf-Access-Jwt-Assertion": await token({ sub: "", common_name: DISPLAY_ID }) };
+    await mf.dispatchFetch(`${ORIGIN}/app/texts`, { headers: display }).then((r) => r.arrayBuffer());
+  };
+  const notes = setInterval(() => void askNotes().catch(() => undefined), 10_000);
 
   const own = `http://127.0.0.1:${opts.port}`;
   const page = (title: string, body: string) => `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title}</title>
@@ -209,6 +220,7 @@ ${PEOPLE.map((p) => `<a class="who" href="/demo/signin?as=${p.label}"><b style="
     server, mf, fake,
     close: async () => {
       clearInterval(beat);
+      clearInterval(notes);
       await new Promise<void>((r) => { server.closeAllConnections(); server.close(() => r()); });
       await mf.dispose();
     },

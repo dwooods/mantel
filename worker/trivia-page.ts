@@ -4,7 +4,7 @@
  * `who:<sub>`), and answers each question with four big buttons. Nothing here touches Skylight except reading its
  * people for the name list.
  *
- * Routes, all behind Cloudflare Access (index.ts), pages only, no script (the CSP allows none):
+ * Routes, all behind Cloudflare Access (index.ts), pages only:
  *   GET  /app/trivia            the game as it stands (first visit: who are you?)
  *   GET  /app/trivia?name=1     change who this phone is
  *   POST /app/trivia/name       save who this phone is
@@ -13,8 +13,8 @@
  *
  * Rules:
  * - A signed-in person only, never the display's service token. The wall's own buttons go through POST /app/room/trivia.
- * - The page follows the game with a meta refresh (no script). While a question waits for this phone's answer the
- *   refresh comes only after the question's time is up, so a reload never lands under a thumb; otherwise every 2 s.
+ * - The page follows the game by asking for itself again (follow-script.ts; a timed reload with scripts off). While a
+ *   question waits for this phone's answer that comes only after the question's time is up, so a change never lands under a thumb; otherwise every 2 s.
  * - An answer carries the question's number, so a page left over from the last question never answers this one. A
  *   done POST answers 303 to the page, so a reload never answers twice.
  * - The right answer is never on the page while its question is open (the room leaves it out).
@@ -25,6 +25,7 @@ import { readBody, sameOrigin } from "./events";
 import { roomFor } from "./family-room";
 import { escape, renderPage } from "./page-shell";
 import { skylightNames } from "./texts-people";
+import { pickedName, whoForm, whoLine, WHO_STYLE } from "./who";
 import { gameBody } from "./trivia-words";
 
 const BASE = "/app/trivia";
@@ -33,7 +34,7 @@ const MAX_BODY = 1024;
 const IDLE_S = 10;
 
 export const TRIVIA_STYLE =
-  `.who-line{display:flex;justify-content:space-between;align-items:center;gap:.5rem;color:var(--soft);font-size:.9rem;margin:.2rem 0 0}.who-line a{color:var(--accent);font-weight:700}` +
+  WHO_STYLE +
   `.qhead{color:var(--soft);font-weight:700;margin:.6rem 0 .2rem}.qtext{font-size:1.35rem;font-weight:700;margin:.2rem 0 .6rem;line-height:1.3}` +
   `.ans{display:flex;flex-direction:column;gap:.6rem;margin:.4rem 0 0}.ans form{margin:0}` +
   `.ans .btn{justify-content:flex-start;gap:.7rem;min-height:4rem;margin:0;font-size:1.1rem;text-align:left}` +
@@ -66,15 +67,8 @@ const errorBox = (code: string): string => `<p class="error">${escape(MESSAGES[c
 const hidden = (name: string, value: string): string => `<input type="hidden" name="${name}" value="${escape(value)}">`;
 const see = (code?: string): Response => new Response(null, { status: 303, headers: { Location: code ? `${BASE}?m=${code}` : BASE, "Cache-Control": "no-store" } });
 
-function nameForm(names: string[], current: string | null, error?: string): string {
-  if (names.length === 0) return errorBox("no_people");
-  return (
-    `<form method="post" action="${BASE}/name" class="card"><h2>Who are you?</h2>${error ? errorBox(error) : ""}<p class="note">Picked once on this phone, so your score carries your name.</p>` +
-    `<fieldset><legend class="field-label">Pick your name</legend><div class="chips">` +
-    names.map((n) => `<label class="chip"><input type="radio" name="name" value="${escape(n)}"${n === current ? " checked" : ""} required>${escape(n)}</label>`).join("") +
-    `</div></fieldset><button type="submit" class="btn main">Save</button></form>`
-  );
-}
+const nameForm = (names: string[], current: string | null, error?: string): string =>
+  whoForm(BASE, names, current, "Picked once on this phone, so your score carries your name.", error ? errorBox(error) : "");
 
 export async function handleTrivia(request: Request, env: Env, pathname: string, user: string | null): Promise<Response> {
   if (user === null) return page(403, errorBox("person_required"));
@@ -95,7 +89,7 @@ export async function handleTrivia(request: Request, env: Env, pathname: string,
     }
     const m = url.searchParams.get("m") ?? "";
     const { body, refresh } = gameBody(state.game, state.me, state.mine);
-    return page(200, (MESSAGES[m] ? errorBox(m) : "") + `<p class="who-line"><span>You are ${escape(state.me)}</span><a href="${BASE}?name=1">Not you?</a></p>` + body, refresh);
+    return page(200, (MESSAGES[m] ? errorBox(m) : "") + whoLine(state.me, BASE) + body, refresh);
   }
   if (request.method !== "POST") return new Response("Method not allowed", { status: 405, headers: { "Cache-Control": "no-store", Allow: "GET, POST" } });
   if (!sameOrigin(request)) return page(403, errorBox("bad_origin"));
@@ -107,8 +101,7 @@ export async function handleTrivia(request: Request, env: Env, pathname: string,
       case `${BASE}/name`: {
         const names = await skylightNames(env);
         if (names.length === 0) return page(503, nameForm(names, null));
-        const want = (form.get("name") ?? "").trim().toLowerCase();
-        const name = names.find((n) => n.toLowerCase() === want);
+        const name = pickedName(form, names);
         if (!name) return page(STATUS.not_a_person!, nameForm(names, null, "not_a_person"));
         const outcome = await room.setName(user, name);
         audit("name", outcome, user);

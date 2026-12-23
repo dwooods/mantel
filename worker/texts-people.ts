@@ -30,7 +30,7 @@ import { MAX_SENDERS, normalizeNumber, textsBase, validName } from "./texts-mail
 import { textsFor, type Sender, type SenderList } from "./texts";
 
 const BASE = "/app/texts/people";
-/** The list lives on Set up's Texts tab (David's card, 2026-12-05: "Tabs"). */
+/** The list lives on its own page under Settings. */
 const LIST = "/app/setup?tab=texts";
 const MAX_BODY = 4096;
 
@@ -41,8 +41,7 @@ export const LIST_STYLE =
   `.row-form:has(option[selected]:checked) .save{display:none}.save{flex:none;min-height:3rem;padding:0 1.1rem;border-radius:.6em;border:1px solid var(--accent);background:var(--fill);color:var(--on-fill);font:inherit;font-weight:700}.link.danger{color:var(--bad)}` +
   `.row-meta{display:flex;align-items:center;justify-content:space-between;gap:.5rem;color:var(--soft);font-size:.9rem;margin-top:.15rem}` +
   `.row-meta form{margin:0}.link{min-height:2.75rem;padding:0 .2rem;border:0;background:none;color:var(--accent);font:inherit;font-weight:700}` +
-  `.save:focus-visible,.link:focus-visible{outline:.15rem solid var(--accent);outline-offset:.1rem}` +
-  `input[type=tel],select{width:100%;box-sizing:border-box;min-height:3rem;padding:0 .8rem;border:1px solid var(--line);border-radius:.6em;font:inherit;background:var(--card);color:var(--ink)}`;
+  `.save:focus-visible,.link:focus-visible{outline:.15rem solid var(--accent);outline-offset:.1rem}`;
 
 function page(status: number, body: string, heading = "Who can text the wall"): Response {
   return renderPage(status, { title: "Texts to the wall", heading, section: "setup", body, style: LIST_STYLE });
@@ -187,7 +186,7 @@ function row(s: Sender, list: Sender[], names: string[]): string {
   );
 }
 
-/** The list and the add form, as Set up's Texts tab shows them (David's card, 2026-12-05: "Tabs"). */
+/** The list and the add form, as their page under Settings shows them (David's card, 2026-12-05: "Tabs"). */
 export async function textsPanel(env: Env, user: string | null): Promise<string> {
   const r = ready(env, user);
   if ("code" in r) return errorBox(r.code);

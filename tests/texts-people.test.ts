@@ -275,9 +275,7 @@ describe("privacy", () => {
 
   it("the name is picked from Skylight's people, never typed", async () => {
     await boot();
-    // The texts list is Set up's Texts tab; other tabs have their own text fields.
-    const page = (await get()).html;
-    const html = page.slice(page.indexOf('<section class="panel panel-texts"'), page.indexOf("</section>", page.indexOf('<section class="panel panel-texts"')));
+    const html = (await get()).html;
     expect(html).toContain("Who can text the wall");
     expect(html).not.toMatch(/<input type="text"/);
     expect(html).not.toContain("datalist");

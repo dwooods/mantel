@@ -25,7 +25,7 @@ function nameForm(names: string[], current: string | null, problem = ""): string
   return (
     `${problem ? error(problem) : ""}<form method="post" action="${BASE}/name"><fieldset><legend class="field-label">This phone belongs to</legend><div class="chips">` +
     names.map((n) => `<label class="chip"><input type="radio" name="name" value="${escape(n)}"${n === current ? " checked" : ""} required>${escape(n)}</label>`).join("") +
-    `</div></fieldset><p class="note">Polls and trivia use this name.</p><button type="submit" class="btn main">Save</button></form><a class="btn" href="${BASE}">Back</a>`
+    `</div></fieldset><p class="note">Notes, polls and trivia use this name.</p><button type="submit" class="btn main">Save</button></form><a class="btn" href="${BASE}">Back</a>`
   );
 }
 
@@ -67,7 +67,7 @@ export async function handleMorePage(request: Request, env: Env, pathname: strin
       `</ul><h2>Household</h2><ul class="list">` +
       item("/app/setup?tab=calendars", "calendar", "Calendars", "Subscribe to one, and where new events go") +
       item("/app/setup?tab=texts", "note", "Who can text the wall", "Names and numbers") +
-      item("/app/setup", "setup", "Manage", "Status, Skylight, home control and photo backup") +
+      item("/app/setup", "setup", "Manage", "What is working, sign-ins and keys") +
       `</ul><a class="btn" href="${SIGN_OUT}">Sign Out</a>`,
   );
 }
