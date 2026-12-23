@@ -190,7 +190,7 @@ describe("through the real Worker (workerd)", () => {
     expect(page0.text).toContain("70%");
     expect(page0.text).not.toContain('http-equiv="refresh"');
     const tap = await call("POST", "/app/house/volume", { form: { step: "down" } });
-    expect([tap.status, tap.location]).toEqual([303, "/app/house"]);
+    expect([tap.status, tap.location]).toEqual([303, "/app/house#wall"]);
     await call("POST", "/app/house/volume", { form: { step: "down" } });
     const asked = (await call("GET", "/app/house")).text;
     expect(asked).toContain("Asked for 50%");

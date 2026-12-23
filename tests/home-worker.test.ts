@@ -619,14 +619,14 @@ describe("the phone's House page (/app/house, David 2026-12-04)", () => {
     const light = h.lights.devices[0];
     const r = await call("POST", "/app/house/switch", { form: { key: light.key, on: "on" } });
     expect(r.status).toBe(303);
-    expect(r.headers.get("Location")).toBe("/app/house");
+    expect(r.headers.get("Location")).toBe(`/app/house#d-${light.key}`);
     expect(fake.tuyaCommands).toEqual([{ id: "ebtuyaoutdoor0001", body: { commands: [{ code: "switch_1", value: true }] } }]);
   });
 
   it("a set point tap sends exactly that change; two changes at once, a cross-site post or the display's token send nothing", async () => {
     const h = await ready();
     const key = h.nest.thermostats[0].key;
-    expect((await call("POST", "/app/house/thermostat", { form: { key, heat: "70" } })).headers.get("Location")).toBe("/app/house");
+    expect((await call("POST", "/app/house/thermostat", { form: { key, heat: "70" } })).headers.get("Location")).toBe(`/app/house#d-${key}`);
     expect(fake.commands).toEqual([{ name: `enterprises/${PROJECT}/devices/dev-upstairs-0001`, body: { command: "sdm.devices.commands.ThermostatTemperatureSetpoint.SetHeat", params: { heatCelsius: 21.1 } } }]);
     expect((await call("POST", "/app/house/thermostat", { form: { key, heat: "71", mode: "cool" } })).headers.get("Location")).toBe("/app/house?m=bad_request");
     expect((await call("POST", "/app/house/thermostat", { form: { key, heat: "72" }, origin: "https://evil.example" })).headers.get("Location")).toBe("/app/house?m=not_allowed");
@@ -642,12 +642,43 @@ describe("the phone's House page (/app/house, David 2026-12-04)", () => {
     fake.devices[0].traits["sdm.devices.traits.ThermostatEco"].mode = "MANUAL_ECO";
     const h = await home();
     const r = await call("POST", "/app/house/thermostat", { form: { key: h.nest.thermostats[0].key, heat: "70" } });
-    expect(r.headers.get("Location")).toBe("/app/house?m=eco");
+    const k = h.nest.thermostats[0].key;
+    expect(r.headers.get("Location")).toBe(`/app/house?m=eco&d=${k}#d-${k}`);
+    // Said on the thermostat it is about, once; at the top when that device is no longer there.
+    const on = (await call("GET", `/app/house?m=eco&d=${k}`)).text;
+    expect(on.split("Turn Eco off first").length).toBe(2);
+    expect(on.indexOf("Turn Eco off first")).toBeGreaterThan(on.indexOf(`id="d-${k}"`));
+    const gone = (await call("GET", "/app/house?m=eco&d=0123456789abcdef")).text;
+    expect(gone.indexOf("Turn Eco off first")).toBeGreaterThan(-1);
+    expect(gone.indexOf("Turn Eco off first")).toBeLessThan(gone.indexOf('id="d-'));
+    expect((await call("GET", "/app/house?m=toString")).text).not.toContain('role="alert"');
     const page = await call("GET", "/app/house?m=eco");
     expect(page.text).toContain("Turn Eco off first to change the temperature.");
     // An unknown code shows nothing: the page never echoes the address.
     expect((await call("GET", "/app/house?m=%3Cb%3Ex")).text).not.toContain("&lt;b&gt;x");
     expect(fake.commands).toHaveLength(0);
+  });
+
+  it("a made-up message code in the address shows no message", async () => {
+    await ready();
+    for (const m of ["constructor", "toString", "nope"]) {
+      const r = await call("GET", `/app/house?m=${m}`);
+      expect(r.status).toBe(200);
+      expect(r.text).toContain("Heating and cooling");
+      expect(r.text).not.toContain('role="alert"');
+    }
+  });
+
+  it("a tap that got no answer says it may have changed, and the page keeps showing the last thing it knows", async () => {
+    const h = await ready();
+    const k = h.nest.thermostats[0].key;
+    fake.sdmStatus = 500;
+    const r = await call("POST", "/app/house/thermostat", { form: { key: k, heat: "70" } });
+    expect(r.headers.get("Location")).toBe(`/app/house?m=unsure&d=${k}#d-${k}`);
+    const page = (await call("GET", `/app/house?m=unsure&d=${k}`)).text;
+    expect(page).toContain("this may or may not have changed");
+    expect(page).toContain('<span class="target">68°</span>');
+    expect(page).not.toContain('<span class="target">70°</span>');
   });
 
   it("every page links to House when home control is bound", async () => {
