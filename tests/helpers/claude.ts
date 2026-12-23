@@ -38,7 +38,7 @@ export class FakeClaude {
   handle = async (request: Request): Promise<MfResponse> => {
     const body = JSON.parse(await request.text());
     this.seen.push({ key: request.headers.get("Authorization")?.replace(/^Bearer /, "") ?? null, path: new URL(request.url).pathname, body });
-    const wrong = refuse(body);
+    const wrong = request.headers.get("anthropic-version") !== "2026-10-21" ? "anthropic-version" : refuse(body);
     if (wrong) return MfResponse.json({ type: "error", error: { type: "invalid_request_error", message: wrong } }, { status: 400 });
     const next = this.script.shift() ?? this.fallback;
     if (!next) return MfResponse.json({ type: "error", error: { type: "api_error", message: "leak-check-claude-text: nothing scripted" } }, { status: 500 });

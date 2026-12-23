@@ -17,8 +17,10 @@
  *   only within this question ("e3"); Mantel turns known tags into its own links and drops the rest.
  * - No question, answer or lookup is stored or logged. The log line holds counts, cost and a code.
  * - The key is a Wrangler secret, goes only to api.anthropic.com, and no page, log line or error says anything about it.
+ * - Claude is called with fetch, and its SDK gives only the types. The SDK added 1.4 MB to a 2 MB Worker, for one kind of
+ *   call, and every visit to any page started slower for it (2026-12-23).
  */
-import Anthropic from "@anthropic-ai/sdk";
+import type Anthropic from "@anthropic-ai/sdk";
 import type { EventDto, MealSittingDto } from "@davidwoods/skylight-mcp";
 import { costMicro, MAX_CALLS, MAX_LOOKED_UP, MAX_TOKENS } from "./ask-limits";
 import { MAX_DAYS, MAX_DAYS_WORDS, MAX_QUESTION, sendable, SYSTEM, TOOLS, untag, type AskLink } from "./ask-words";
@@ -28,6 +30,7 @@ import { addDays, parseDate, toLocalIso } from "./google-events";
 import { dayWords } from "./home-words";
 
 export const MODEL = "claude-sonnet-5-6";
+const API_VERSION = "2026-10-21";
 /** One call, and the whole question. A phone gives up on a page after about a minute. */
 const CALL_MS = 25_000;
 const TOTAL_MS = 50_000;
@@ -206,15 +209,34 @@ export interface AskInput {
   now: number;
 }
 
+/**
+ * One call to Claude. Its reply, or only the status when it said no: its error text is never read, so it can't be shown
+ * or logged. Throws when there was no whole answer. One address, no redirect, and no retry (a retried timeout could be
+ * billed twice unseen).
+ */
+async function callClaude(key: string, body: Anthropic.MessageCreateParamsNonStreaming, ms: number): Promise<{ status: number; reply: Anthropic.Message | null }> {
+  const res = await fetch("https://api.anthropic.com/v1/messages", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${key}`, "anthropic-version": API_VERSION, "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+    redirect: "manual",
+    signal: AbortSignal.timeout(ms),
+  });
+  if (res.status !== 200) {
+    await res.body?.cancel();
+    return { status: res.status, reply: null };
+  }
+  const reply = (await res.json()) as Anthropic.Message;
+  if (!Array.isArray(reply?.content) || typeof reply.usage?.output_tokens !== "number") throw new Error("not a reply");
+  return { status: 200, reply };
+}
+
 /** One question, start to finish. Never throws. */
 export async function ask(input: AskInput, reads: AskReads): Promise<AskResult> {
   const began = Date.now();
   const local = toLocalIso(input.now, input.tz);
   const today = local.slice(0, 10);
   const lookups = new Lookups(reads, input.tz, today);
-  // Everything is said here and nothing is read from the environment: one address, no retries of its own (a retried
-  // timeout could be billed twice unseen), and no logging, because its debug lines hold the question.
-  const client = new Anthropic({ apiKey: input.key, authToken: null, baseURL: "https://api.anthropic.com", maxRetries: 0, logLevel: "off", fetchOptions: { redirect: "manual" } });
   const people = input.people.map((p) => sendable(p, 60)).filter(Boolean);
   const messages: Anthropic.MessageParam[] = [
     {
@@ -234,9 +256,10 @@ export async function ask(input: AskInput, reads: AskReads): Promise<AskResult> 
     const left = TOTAL_MS - (Date.now() - began);
     if (left < 3000) return end("too_slow");
     calls++;
-    let reply: Anthropic.Message;
+    let got: { status: number; reply: Anthropic.Message | null };
     try {
-      reply = await client.messages.create(
+      got = await callClaude(
+        input.key,
         {
           model: MODEL,
           max_tokens: MAX_TOKENS,
@@ -248,16 +271,16 @@ export async function ask(input: AskInput, reads: AskReads): Promise<AskResult> 
           tool_choice: { type: calls === MAX_CALLS ? "none" : "auto" },
           messages,
         },
-        { timeout: Math.min(CALL_MS, left) },
+        Math.min(CALL_MS, left),
       );
     } catch (e) {
-      const status = e instanceof Anthropic.APIError ? e.status : undefined;
-      if (status === undefined) {
-        // It may have been answered and billed: the cost is not known.
-        micro = null;
-        return end(e instanceof Anthropic.APIConnectionTimeoutError ? "too_slow" : "unreachable");
-      }
-      if (e instanceof Anthropic.AuthenticationError || e instanceof Anthropic.PermissionDeniedError) return end("bad_key");
+      // It may have been answered and billed: the cost is not known.
+      micro = null;
+      return end(e instanceof Error && e.name === "TimeoutError" ? "too_slow" : "unreachable");
+    }
+    const { status, reply } = got;
+    if (!reply) {
+      if (status === 401 || status === 403) return end("bad_key");
       if (status === 429 || status >= 500) {
         if (calls > 1 || TOTAL_MS - (Date.now() - began) < CALL_MS) return end("busy");
         await new Promise((r) => setTimeout(r, 1000));
