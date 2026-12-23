@@ -8,6 +8,7 @@
  * read of them at GET /app/room (family-room.ts); calendars added from a
  * link under /app/calendar-links (see calendar-links.ts); the off-site photo backup under /app/photo-backup (the wall's
  * service token only, see photo-backup.ts).
+ * phone notifications under /app/notifications (notifications-page.ts; push-box.ts sends them).
  * The email handler takes texts forwarded to the wall's mailbox (see texts.ts); it never replies.
  * Everything else is a 404.
  * Every /app/* request must carry a valid Cloudflare Access token before anything else
@@ -41,6 +42,8 @@ import { handleSmiles } from "./smiles";
 import { handleTrivia } from "./trivia-page";
 import { handlePolls } from "./polls-page";
 import { handleCountdowns } from "./countdowns-page";
+import { handleNotifications } from "./notifications-page";
+import { NOTIFY_JS, PUSH_WORKER_JS } from "./push-script";
 import { handleManifest, MANIFEST_PATH } from "./web-app";
 import { handleWeek } from "./week";
 
@@ -49,13 +52,14 @@ export { HomeSession } from "./home";
 export { SkylightSession } from "./session";
 export { TextsBox } from "./texts";
 export { FamilyRoom } from "./family-room";
+export { PushBox } from "./push-box";
 
 function plain(status: number, body: string): Response {
   return new Response(body, { status, headers: { "Cache-Control": "no-store" } });
 }
 
 export default {
-  async fetch(request: Request, env: Env): Promise<Response> {
+  async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const { pathname } = new URL(request.url);
     // The bare host and /app open Calendar too (David, 2026-12-17: the short address should just work). Behind the
     // same Access check as every page, so a caller without a token learns nothing from the redirect.
@@ -124,7 +128,7 @@ export default {
     if (pathname === "/app/history") return handleHistory(request, env, writer);
     // Jokes and quotes (smiles.ts): they take turns with the history line on the same card.
     if (pathname === "/app/smiles") return handleSmiles(request, env, writer);
-    if (pathname === "/app/room/vote") return handleRoomVote(request, env, isDisplay(env, access.service));
+    if (pathname === "/app/room/vote") return handleRoomVote(request, env, isDisplay(env, access.service), ctx);
     // Family trivia (trivia-page.ts): phones join and answer as a signed-in person; the wall's buttons use its own token.
     if (pathname === "/app/trivia" || pathname.startsWith("/app/trivia/")) return handleTrivia(request, env, pathname, access.user);
     if (pathname === "/app/room/trivia") return handleRoomTrivia(request, env, isDisplay(env, access.service));
@@ -134,10 +138,14 @@ export default {
     }
     // The Home Screen app's name, icon and first page (web-app.ts).
     if (pathname === MANIFEST_PATH) return handleManifest(request);
-    // Where's type-ahead, the phone site's one script (where-script.ts). Only pages with a Where field load it.
-    if (pathname === "/app/where.js") {
+    // Phone notifications (notifications-page.ts): each device turns them on for itself. A signed-in person only.
+    if (pathname === "/app/notifications" || pathname.startsWith("/app/notifications/")) return handleNotifications(request, env, pathname, access.user);
+    // The phone site's scripts: Where's type-ahead (where-script.ts), the Notifications page's, and the service worker
+    // that shows a notification (push-script.ts).
+    const script = SCRIPTS[pathname];
+    if (script !== undefined) {
       if (request.method !== "GET") return plain(405, "Method not allowed");
-      return new Response(WHERE_JS, { headers: { "Content-Type": "text/javascript; charset=utf-8", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" } });
+      return new Response(script, { headers: { "Content-Type": "text/javascript; charset=utf-8", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" } });
     }
     if (pathname === "/app/add/edit") return handleAddEdit(request, env);
     if (pathname === "/app/add" || pathname.startsWith("/app/add/")) return handleAdd(request, env, pathname, access.user);
@@ -165,6 +173,8 @@ function font(base64: string): Response {
   const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
   return new Response(bytes, { headers: { "Content-Type": "font/woff2", "Cache-Control": "private, max-age=604800", "X-Content-Type-Options": "nosniff" } });
 }
+
+const SCRIPTS: Record<string, string> = { "/app/where.js": WHERE_JS, "/app/notifications.js": NOTIFY_JS, "/app/push-worker.js": PUSH_WORKER_JS };
 
 /** Old settings addresses and the Set up tab each one now opens. */
 const SETUP_TABS: Record<string, string> = {

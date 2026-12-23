@@ -604,17 +604,34 @@ Manage checks fails (its reads skip the timed Skylight read, so the list pages s
 to avoid reading Nest and Smart Life on every tap. A failed calendar read says so in one sentence, never "Nothing
 planned". Navigation is the only thing pinned on screen; every other
 action sits right under what it acts on, main action first and Back last. Every delete or remove confirm uses the one
-red button style (`btn main danger`). The pages run no script, with one exception: the add and change forms load
-`/app/where.js` for Where's type-ahead when address search is set up (below); their CSP opens for that one file and
-their own origin only, and they work the same without it.
+red button style (`btn main danger`). The pages run no script, with two exceptions: Notifications (below), and the add
+and change forms, which load `/app/where.js` for Where's type-ahead when address search is set up (below); their CSP
+opens for that one file and their own origin only, and they work the same without it.
 
 **On the Home Screen** (2026-12-22): every page links a web app manifest (`/app/manifest.webmanifest`,
 `worker/web-app.ts`), so Add to Home Screen gives a Mantel icon that opens full screen on Calendar
 ([steps](docs/setup.md#8-the-phone-site)). Everything stays behind Access, the manifest included, so its link sends the
 Access cookie (`crossorigin="use-credentials"`) and the icons travel inside the page and the manifest as `data:`
 images: an iPhone fetches an icon file without the cookie and would get the sign-in page. The CSP allows `data:`
-images and the site's own manifest, nothing more. No service worker, no offline page, no notifications. The icon is
+images and the site's own manifest, nothing more. No offline page: the one service worker shows notifications (below)
+and keeps no pages. The icon is
 drawn by `scripts/make-app-icon.mjs`. A Home Screen app has no reload button: tapping the current tab reloads it.
+
+**Notifications** (`/app/notifications`, under More; 2026-12-22): each phone turns them on for itself and picks from an
+event in 30 minutes, a new note on the wall, and a poll vote. On an iPhone they work only in the Home Screen app (iOS
+16.4 or later). It is standard Web Push, sent by the Worker itself with no push company in between
+(`worker/web-push.ts`: RFC 8291 encryption and VAPID on WebCrypto).
+- **`PushBox`** (`worker/push-box.ts`, binding `PUSH`, migration `v6`): one Durable Object with Mantel's push key pair,
+  made there on first use and never returned, and the phones that turned notifications on. A phone's push address can
+  send to that phone, so no route or log line has it. It sends to Apple, Google, Mozilla and Microsoft push services only.
+- **Event reminders** run on that object's alarm, only while a phone wants them: it reads today and tomorrow every 10
+  minutes, wakes when an event is 30 minutes off, and reads again first, so a moved or deleted event stays quiet. An
+  event reminds once, known by title and start, never by id. All-day events have no reminder. An event added late
+  reminds at the next read with the real minutes. If Skylight can't be read, the last good read is used.
+- **Notes and votes** go to every phone that wants them except the person's own, once that phone has picked its name in
+  Polls. A vote for the same choice again is silent; the last vote says who won.
+- A push does not pass through Access: someone taken off the family list keeps getting them until their device is
+  removed on this page ([family access](docs/family-access.md)).
 
 **Manage, status and settings** (`/app/setup`, from the 2026-12-04 design review; called Set up until 2026-12-07, the address kept) checks each connection when the page opens
 and says Working, Having trouble (amber, 2026-12-09), Needs attention or Not set up for: the wall (from its own health

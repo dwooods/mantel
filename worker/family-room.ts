@@ -24,6 +24,8 @@ import type { HistDay } from "./history-lines";
 import type { SmileDay } from "./smiles-lines";
 import { byDate, checkCountdown, MAX_COUNTDOWNS, wallCountdown, type Countdown, type CountdownCode, type CountdownInput } from "./countdowns";
 import { BANK } from "./trivia-bank";
+import { tellPhones } from "./push-box";
+import { voteWords } from "./push-words";
 import { loadExtra } from "./trivia-extra";
 import { advance, answer as answerTrivia, join as joinTrivia, newGame, SEEN_KEEP, start as startTrivia, triviaView, type Game, type TriviaOutcome, type TriviaView } from "./trivia";
 
@@ -195,19 +197,21 @@ export class FamilyRoom extends DurableObject<Env> {
   /**
    * A vote tapped at the wall (the caller checks it is the display's token): `name` must be one of the people asked,
    * `choice` one of the choices. One vote per person; a second vote by the same name replaces the first. The last
-   * person's vote closes the poll (so the most votes is the number of people on the calendar).
+   * person's vote closes the poll (so the most votes is the number of people on the calendar). `was` is the choice that
+   * name had before, or null.
    */
-  async wallVote(id: string, choice: number, name: string, now = Date.now()): Promise<{ outcome: RoomOutcome; poll?: Poll }> {
+  async wallVote(id: string, choice: number, name: string, now = Date.now()): Promise<{ outcome: RoomOutcome; poll?: Poll; was?: number | null }> {
     const all = this.#polls(now);
     const poll = all.find((p) => p.id === id);
     if (!poll) return { outcome: "not_found" };
     if (poll.closedAt !== null) return { outcome: "closed", poll };
     if (!Number.isInteger(choice) || choice < 0 || choice >= poll.choices.length) return { outcome: "bad_input" };
     if (typeof name !== "string" || !poll.of.includes(name)) return { outcome: "bad_input" };
+    const was = poll.votes[name] ?? null;
     poll.votes[name] = choice;
     if (poll.of.every((n) => n in poll.votes)) poll.closedAt = now;
     this.#kv.put(POLLS, all);
-    return { outcome: "ok", poll };
+    return { outcome: "ok", poll, was };
   }
 
   /** Close a poll now. Anyone may (David, 2026-12-03: everyone can do everything). */
@@ -483,7 +487,7 @@ export async function handleRoom(request: Request, env: Env, reader: string | nu
  * {"id", "choice", "name"}, JSON, at most 300 bytes. Answers {"status": outcome, "poll": the poll as the wall reads it},
  * so the wall shows the new count at once.
  */
-export async function handleRoomVote(request: Request, env: Env, display: boolean): Promise<Response> {
+export async function handleRoomVote(request: Request, env: Env, display: boolean, ctx: Pick<ExecutionContext, "waitUntil">): Promise<Response> {
   if (request.method !== "POST") return new Response("Method not allowed", { status: 405, headers: { "Cache-Control": "no-store", Allow: "POST" } });
   if (!display) return new Response(JSON.stringify({ status: "not_allowed" }), { status: 403, headers: HEADERS });
   const room = roomFor(env);
@@ -501,7 +505,9 @@ export async function handleRoomVote(request: Request, env: Env, display: boolea
     return new Response(JSON.stringify({ status: "bad_input" }), { status: 400, headers: HEADERS });
   }
   try {
-    const { outcome, poll } = await room.wallVote(id, choice, name);
+    const { outcome, poll, was } = await room.wallVote(id, choice, name);
+    // The phones hear after the wall has its answer. The same choice tapped again is not news.
+    if (outcome === "ok" && poll && was !== choice) ctx.waitUntil(tellPhones(env, "vote", voteWords(wallPoll(poll), name, choice, was !== null), name));
     console.log(JSON.stringify({ mantel: "polls-write", action: "wall_vote", outcome, user: "display" }));
     return new Response(JSON.stringify({ status: outcome, ...(poll ? { poll: wallPoll(poll) } : {}) }), { status: outcome === "bad_input" ? 400 : outcome === "not_found" ? 404 : 200, headers: HEADERS });
   } catch {

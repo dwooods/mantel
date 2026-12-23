@@ -3,6 +3,7 @@ import type { HomeSession } from "./home";
 import type { SkylightSession } from "./session";
 import type { TextsBox } from "./texts";
 import type { FamilyRoom } from "./family-room";
+import type { PushBox } from "./push-box";
 
 /** Bindings and variables. Real values live in wrangler.local.jsonc (gitignored). */
 export interface Env {
@@ -63,6 +64,8 @@ export interface Env {
   TEXTS?: DurableObjectNamespace<TextsBox>;
   /** The family room (family-room.ts): who is who on the phones, and polls. Names, family-typed words and times only. Unbound: polls show "not set up". */
   ROOM?: DurableObjectNamespace<FamilyRoom>;
+  /** Phone notifications (push-box.ts): Mantel's push keys and the phones that turned them on. Unbound: the page says "not set up" and nothing is sent. */
+  PUSH?: DurableObjectNamespace<PushBox>;
   /** The wall's mailbox on the household's domain (personal: wrangler.local.jsonc only). Unset: every email is dropped. */
   TEXTS_MAILBOX?: string;
   /** The Gmail address Google Voice forwards texts from (personal: wrangler.local.jsonc only). */

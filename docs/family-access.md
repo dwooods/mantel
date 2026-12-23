@@ -15,6 +15,10 @@ list who has a Cloudflare account. The Pi will use a separate service token (not
 Removing someone also ends their current Access sessions, so a phone that is already
 signed in loses access within about a minute.
 
+**Then remove their devices in Notifications too** (More, Notifications, Remove beside each one). A notification goes
+through Apple or Google, not through Access, so a phone that turned them on keeps getting event names, notes and votes
+until it is removed there.
+
 ```
 npm run family -- list
 npm run family -- add someone@example.com
