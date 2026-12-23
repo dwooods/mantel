@@ -22,6 +22,7 @@
     "measure": "bash scripts/measure-pi.sh"
   },
   "devDependencies": {
+    "@anthropic-ai/sdk": "1.25.0",
     "@cloudflare/workers-types": "^5.20261217.1",
     "@types/node": "^22.20.8",
     "jsqr": "1.4.0",

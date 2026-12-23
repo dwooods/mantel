@@ -1,0 +1,223 @@
+/**
+ * Ask Mantel's pages (ask.ts has what is sent and how it is answered). A field at the top of Home opens /app/ask; it is
+ * not a tab. Shown only to people chosen on its settings page, adults first (David's card, 2026-12-23), and only when
+ * the household's Claude key is set: the phone lists nothing it can't do.
+ *
+ *   GET  /app/ask           the field and example questions; the first time, what is sent and who answers
+ *   GET  /app/ask/about     the same words again, any time
+ *   POST /app/ask/start     "I have read it"
+ *   POST /app/ask           a question; the answer is this page and is kept nowhere
+ *   GET  /app/ask/people    who can use it, one switch each and one Save, and this month's cost
+ *   POST /app/ask/people
+ *
+ * Rules:
+ * - A signed-in person only, by Access user id: a name picked on a phone can be changed by anyone, so it opens nothing.
+ * - Every POST carries this Worker's own Origin and is capped. The question travels in a POST body, never an address.
+ * - The question, the answer and the calendar's words are all escaped. A web address in an answer stays plain text; the
+ *   only links are the events and meals Mantel itself looked up (the same rows, opening the same pages, as on Home).
+ * - The page says on every view that an AI answers (Apple's guidelines on generative AI).
+ */
+import { ask, type AskCode, type AskResult } from "./ask";
+import { HOUSE_A_DAY, MONTH_MICRO, PERSON_A_DAY } from "./ask-limits";
+import { MAX_QUESTION, type AskLink } from "./ask-words";
+import { FROM_ASK } from "./came-from";
+import type { Env } from "./env";
+import { dinnerRows, EVENT_STYLE, eventRow } from "./event-row";
+import { readBody, sameOrigin, todayIn } from "./events";
+import { roomFor, type AskTake } from "./family-room";
+import { dayWords } from "./home-words";
+import { backTo, escape, icon, renderPage, switchRow } from "./page-shell";
+import { sessionFor } from "./session";
+
+const BASE = "/app/ask";
+const PEOPLE = `${BASE}/people`;
+const MAX_BODY = 4096;
+
+const STYLE =
+  EVENT_STYLE +
+  `.answer{white-space:pre-wrap;overflow-wrap:anywhere}.asked{color:var(--soft);font-weight:700;margin:0 0 var(--s2);overflow-wrap:anywhere}.when{color:var(--soft);font-weight:700;font-size:var(--t-small);margin:.8rem 0 0}` +
+  `.eg{display:flex;flex-direction:column;gap:.5rem}.eg .btn{margin:0;padding-block:.6rem}.sent{margin:.4rem 0;padding-left:1.2rem}.sent li{margin:.3rem 0}` +
+  // Says what is happening while an answer is on its way: the shell script marks a sent form busy.
+  `.wait{display:none;color:var(--soft)}form[aria-busy=true] .wait{display:block}.ai{display:flex;flex-wrap:wrap;gap:0 .6rem;align-items:center;color:var(--soft);font-size:var(--t-small);margin:var(--s4) 0 0}.ai a{display:inline-flex;align-items:center;min-height:var(--tap);font-weight:700}`;
+
+const page = (status: number, body: string, heading = "Ask Mantel"): Response => renderPage(status, { title: heading, heading, section: "ask", body, style: STYLE });
+const settings = (status: number, body: string): Response => renderPage(status, { title: "Who can use Ask Mantel", heading: "Who can use Ask Mantel", section: "more", body: `${backTo("/app/more", "Settings")}${body}` });
+const errorBox = (words: string): string => `<p class="error" role="alert">${escape(words)}</p>`;
+const seeOther = (to: string): Response => new Response(null, { status: 303, headers: { Location: to, "Cache-Control": "no-store" } });
+const notAllowed = (allow: string): Response => new Response("Method not allowed", { status: 405, headers: { "Cache-Control": "no-store", Allow: allow } });
+
+/** Whether the household's key is set, without saying anything about it. */
+export const askReady = (env: Env): boolean => typeof env.ANTHROPIC_API_KEY === "string" && env.ANTHROPIC_API_KEY.trim() !== "" && roomFor(env) !== null && sessionFor(env) !== null;
+
+/** Whether this person has Ask Mantel, and whether they can open its settings. Never throws; when unsure, no. */
+export async function askShown(env: Env, user: string): Promise<{ ask: boolean; settings: boolean }> {
+  try {
+    if (!askReady(env)) return { ask: false, settings: false };
+    const s = await roomFor(env)!.askState(user);
+    return { ask: s.allowed, settings: s.allowed || !s.chosen };
+  } catch {
+    return { ask: false, settings: false };
+  }
+}
+
+export const ASK_FIELD_STYLE = `.ask-field{display:flex;align-items:center;gap:.6rem;min-height:3rem;margin:0 0 var(--s3);padding:.4rem .9rem;background:var(--card);border:1px solid var(--edge);border-radius:var(--r-s);color:var(--soft);text-decoration:none}.ask-field:active{filter:brightness(.92)}.ask-field .ic{color:var(--accent)}`;
+/** Home's way in. It looks like a field and opens the page that has the real one, as a search field does on an iPhone. */
+export const askField = (): string => `<a class="ask-field" href="${BASE}">${icon("ask")}<span>Ask about the calendar or meals</span></a>`;
+
+const EXAMPLES = ["When is the next dentist appointment?", "Which evenings is everyone free next week?", "What do I need to buy for this week’s meals?"];
+
+const SENT =
+  `<p>Claude, an AI made by Anthropic, reads your question and writes the answer. It can be wrong, so check anything important on the calendar.</p>` +
+  `<h2>What is sent to Anthropic</h2><ul class="sent"><li>Your question and your name</li><li>The names of the people in Skylight</li><li>The events it looks up: title, time, people and place</li><li>The meals it looks up: name, day and recipe</li><li>Countdowns: name and day</li></ul>` +
+  `<p>Notes, photos, the house, email addresses and passwords are never sent, unless you type them in your question.</p>` +
+  `<p>Anthropic deletes this within 30 days, except where its safety rules or the law need longer, and does not train on it by default. Mantel keeps no questions or answers.</p>` +
+  `<p>Ask Mantel can only read. It can’t add, change or delete anything.</p>`;
+
+const byAi = `<p class="ai"><span>An AI writes the answers. They can be wrong.</span><a href="${BASE}/about">What Is Sent</a></p>`;
+
+const field = (value = "", label = "Your question"): string =>
+  `<form method="post" action="${BASE}"><label class="field" for="q"><span class="field-label">${escape(label)}</span></label><input type="text" id="q" name="q" value="${escape(value)}" maxlength="${MAX_QUESTION}" placeholder="When is the next game?" autocomplete="off" enterkeyhint="send" required>` +
+  `<button type="submit" class="btn main">Ask</button><p class="wait" role="status">Looking at the family’s calendar. This can take up to a minute.</p></form>`;
+
+const examples = (): string =>
+  `<h2>Try asking</h2><form method="post" action="${BASE}" class="eg">${EXAMPLES.map((q) => `<button type="submit" name="q" value="${escape(q)}" class="btn pick">${escape(q)}</button>`).join("")}<p class="wait" role="status">Looking at the family’s calendar. This can take up to a minute.</p></form>`;
+
+const REFUSED: Record<Exclude<Extract<AskTake, { ok: false }>["code"], "not_told" | "not_allowed">, string> = {
+  person_day: `You have asked ${PERSON_A_DAY} questions today, which is the limit. Ask again tomorrow. The rest of Mantel works as usual.`,
+  house_day: `The family has asked ${HOUSE_A_DAY} questions today, which is the limit. Ask again tomorrow. The rest of Mantel works as usual.`,
+  month: "Ask Mantel has reached this month’s spending limit. It starts again on the 1st. The rest of Mantel works as usual.",
+  bad_input: "Mantel’s time zone isn’t set, so it can’t count questions.",
+};
+const WRONG: Record<Exclude<AskCode, "answered" | "cut_short">, string> = {
+  refused: "Claude wouldn’t answer that one. Try asking it another way.",
+  no_answer: "Claude looked but didn’t come back with an answer. Try a narrower question, such as one week or one person.",
+  too_slow: "That took too long. Try again, or ask about fewer days.",
+  busy: "Claude is busy just now. Try again in a minute.",
+  unreachable: "Mantel couldn’t reach Claude just now. Try again in a minute.",
+  bad_key: "Mantel’s Claude key isn’t working. Whoever set up Ask Mantel needs to replace it.",
+  not_taken: "Claude didn’t take the question. If this keeps happening, the Claude account may be out of credit.",
+};
+const NOT_ON = "Ask Mantel isn’t turned on for you yet. Someone who has it can turn it on in Settings.";
+
+function links(list: AskLink[], colours: Map<string, string>): string {
+  if (!list.length) return "";
+  const rows = list.map(
+    (l, i) =>
+      (list[i - 1]?.day === l.day ? "" : `<p class="when">${escape(dayWords(l.day))}</p>`) +
+      (l.kind === "event" ? eventRow(l.event, l.day, colours, FROM_ASK) : dinnerRows([l.meal], l.day, FROM_ASK, (m) => m.category ?? "")),
+  );
+  return `<h2>Where this came from</h2>${rows.join("")}`;
+}
+
+async function answer(env: Env, user: string, question: string): Promise<Response> {
+  const room = roomFor(env)!;
+  const session = sessionFor(env)!;
+  const tz = env.SKYLIGHT_TIMEZONE ?? "";
+  const today = todayIn(tz);
+  if (!today) return page(503, `${errorBox(REFUSED.bad_input)}${byAi}`);
+  const took = await room.askTake(user, today);
+  if (!took.ok) {
+    if (took.code === "not_told") return seeOther(BASE);
+    if (took.code === "not_allowed") return page(403, `<p>${escape(NOT_ON)}</p>`);
+    return page(429, `${errorBox(REFUSED[took.code])}${byAi}`);
+  }
+  const colours = new Map<string, string>();
+  const people: string[] = [];
+  try {
+    const r = (await session.profiles()) as { ok: true; data: { id: string; label: string | null; color: string | null }[] } | { ok: false };
+    for (const p of r.ok ? r.data : []) {
+      if (typeof p.color === "string") colours.set(p.id, p.color);
+      if (p.label) people.push(p.label);
+    }
+  } catch {
+    // Names help and are not needed: the lookups carry them too.
+  }
+  const now = Date.now();
+  let got: AskResult;
+  try {
+    got = await ask({ key: env.ANTHROPIC_API_KEY!.trim(), question, me: took.name, people, tz, now }, {
+      events: (r) => session.events(r) as ReturnType<Parameters<typeof ask>[1]["events"]>,
+      mealSittings: (r) => session.mealSittings(r) as ReturnType<Parameters<typeof ask>[1]["mealSittings"]>,
+      countdowns: () => room.countdowns(today),
+    });
+  } catch {
+    // The hold stays: what it cost is not known.
+    got = { code: "unreachable", text: "", links: [], micro: null, calls: 0, lookups: 0 };
+  }
+  // Counts, cost and a code: never the question, the answer or who asked.
+  console.log(JSON.stringify({ mantel: "ask", outcome: got.code, calls: got.calls, lookups: got.lookups, usd: got.micro === null ? null : got.micro / 1e6, ms: Date.now() - now }));
+  if (got.micro !== null) {
+    try {
+      await room.askSettle(today, got.micro);
+    } catch {
+      // The hold stays, so the count is high, never low.
+    }
+  }
+  const asked = `<p class="asked">${escape(question)}</p>`;
+  if (got.code !== "answered" && got.code !== "cut_short") return page(got.code === "refused" || got.code === "no_answer" ? 200 : 503, `${asked}${errorBox(WRONG[got.code])}${field(question)}${byAi}`);
+  const few = took.left <= 3 ? `<p class="note">${took.left === 0 ? "That was the last question for today." : `${took.left} more ${took.left === 1 ? "question" : "questions"} today.`}</p>` : "";
+  return page(
+    200,
+    `${asked}<div class="card answer" role="status">${escape(got.text)}</div>${got.code === "cut_short" ? `<p class="note">The answer was too long and stops early. Ask about less at once.</p>` : ""}` +
+      `${links(got.links, colours)}${byAi}${took.left > 0 ? field("", "Ask something else") : ""}<p class="note">Mantel doesn’t remember the last question, so ask each one in full.</p>${few}`,
+  );
+}
+
+async function peoplePage(env: Env, user: string, problem = "", done = false): Promise<Response> {
+  const got = await roomFor(env)!.askPeople(user, todayIn(env.SKYLIGHT_TIMEZONE ?? "") ?? "0000-00-00");
+  if (got === "not_allowed") return settings(403, `<p>${escape("Only someone who has Ask Mantel can change who else does.")}</p>`);
+  const nobody = !got.people.some((p) => p.on);
+  const rows = got.people
+    .map((p) => `<input type="hidden" name="seen" value="${escape(p.key)}">${switchRow(`on-${p.key}`, `${p.name ?? "No name picked yet"}${p.me ? " (you)" : ""}`, p.on)}`)
+    .join("");
+  const spent = (got.micro / 1e6).toFixed(2);
+  return settings(
+    problem ? 400 : 200,
+    (done ? `<p class="done" role="status">Saved.</p>` : "") +
+      (problem ? errorBox(problem) : "") +
+      `<p>Ask Mantel sends questions, and the events and meals they are about, to an AI. Anthropic has extra rules for anyone under 18, so keep it to adults for now.</p>` +
+      (nobody ? `<p class="note">Nobody has it yet. Once someone does, only the people who have it can change this list.</p>` : "") +
+      `<form method="post" action="${PEOPLE}">${rows}<button type="submit" class="btn main">Save</button></form>` +
+      `<p class="note">Someone missing? They show here after they open Mantel on their phone and pick their name in Settings.</p>` +
+      `<h2>This month</h2><p>${got.asked} ${got.asked === 1 ? "question" : "questions"}, about $${spent}. It stops at $${MONTH_MICRO / 1e6}.</p>`,
+  );
+}
+
+export async function handleAsk(request: Request, env: Env, pathname: string, user: string | null): Promise<Response> {
+  const post = request.method === "POST";
+  if (![BASE, `${BASE}/about`, `${BASE}/start`, PEOPLE].includes(pathname)) return new Response("Not found", { status: 404, headers: { "Cache-Control": "no-store" } });
+  if (pathname === `${BASE}/about` ? request.method !== "GET" : pathname === `${BASE}/start` ? !post : request.method !== "GET" && !post) return notAllowed(pathname === `${BASE}/about` ? "GET" : pathname === `${BASE}/start` ? "POST" : "GET, POST");
+  if (!user) return page(403, errorBox("Ask Mantel is for a signed-in family member."));
+  if (!askReady(env)) return page(503, `<p>Ask Mantel isn’t set up yet.</p>`);
+  let form = new URLSearchParams();
+  if (post) {
+    if (!sameOrigin(request)) return page(403, errorBox("Request refused. Open this page again and retry."));
+    const text = await readBody(request, MAX_BODY);
+    if (text === null) return page(413, errorBox("That is too much text."));
+    form = new URLSearchParams(text);
+  }
+  const room = roomFor(env)!;
+  try {
+    if (pathname === PEOPLE) {
+      if (!post) return await peoplePage(env, user, "", new URL(request.url).searchParams.get("saved") === "1");
+      const seen = form.getAll("seen").slice(0, 100);
+      const saved = await room.askSetPeople(user, seen, seen.filter((k) => form.get(`on-${k}`) === "on"));
+      if (saved === "ok") return seeOther(`${PEOPLE}?saved=1`);
+      return await peoplePage(env, user, saved === "nobody" ? "Keep at least one person on, or anyone could turn it on for themselves." : "");
+    }
+    if (pathname === `${BASE}/about`) return page(200, `${backTo(BASE, "Ask Mantel")}${SENT}`, "What is sent");
+    const state = await room.askState(user);
+    if (!state.allowed) return page(403, state.chosen ? `<p>${escape(NOT_ON)}</p>` : `<p>Choose who can use Ask Mantel first.</p><a class="btn main" href="${PEOPLE}">Choose People</a>`);
+    if (pathname === `${BASE}/start`) {
+      await room.askTold(user);
+      return seeOther(BASE);
+    }
+    if (!state.told) return page(200, `${SENT}<form method="post" action="${BASE}/start"><button type="submit" class="btn main">Continue</button></form>`);
+    if (!post) return page(200, `${field()}${examples()}${byAi}`);
+    const question = (form.get("q") ?? "").replace(/\s+/g, " ").trim();
+    if (!question || question.length > MAX_QUESTION) return page(400, `${errorBox(question ? `Keep the question under ${MAX_QUESTION} letters.` : "Type a question first.")}${field(question.slice(0, MAX_QUESTION))}${byAi}`);
+    return await answer(env, user, question);
+  } catch {
+    return page(503, errorBox("Ask Mantel couldn’t be opened just now. Try again in a minute."));
+  }
+}

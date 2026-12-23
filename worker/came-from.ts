@@ -15,6 +15,9 @@ const WHO = /^[1-9]\d?$/;
 /** What a link or a form's address carries when it starts on Home. */
 export const FROM_HOME = "from=home";
 
+/** The same when it starts under an answer (ask-page.ts). The answer itself is not kept, so Back opens a fresh page. */
+export const FROM_ASK = "from=ask";
+
 /** The same for a Calendar page. `at` is its day ("" for today), so it never reads as the add form's own date. */
 export const fromCalendar = (view: string, at: string, who: number): string =>
   new URLSearchParams({ from: "calendar", ...(view === "list" ? {} : { view }), ...(at ? { at } : {}), ...(who ? { who: String(who) } : {}) }).toString();
@@ -26,6 +29,7 @@ export const fromMeals = (at: string): string => new URLSearchParams({ from: "me
 export function cameFrom(url: URL): { carry: string; back: string; name: string; calendar: string } | null {
   const q = url.searchParams;
   if (q.get("from") === "home") return { carry: FROM_HOME, back: "/app/", name: "Home", calendar: CALENDAR };
+  if (q.get("from") === "ask") return { carry: FROM_ASK, back: "/app/ask", name: "Ask Mantel", calendar: CALENDAR };
   const asked = q.get("at") ?? "";
   const at = DATE.test(asked) && parseDate(asked) !== null ? asked : "";
   if (q.get("from") === "meals") return { carry: fromMeals(at), back: `/app/meal-plan${at ? `?date=${at}` : ""}`, name: "Meals", calendar: CALENDAR };

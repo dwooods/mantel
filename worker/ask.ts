@@ -1,0 +1,310 @@
+/**
+ * Ask Mantel: one question about the calendar, meals or countdowns, answered by Claude (David, 2026-12-23: "sonnet 5.6
+ * works", and "Adults first" on the plan's card). It can only read.
+ *
+ * How it goes: the question goes to Claude with three things it may look up. Claude asks for a lookup, Mantel reads its
+ * own calendar and sends back only the fields below, and Claude writes the answer. Mantel runs that loop itself, so it
+ * decides every field, every limit, and when to stop.
+ *
+ * Rules kept here:
+ * - What is sent: the question; the asking person's and Skylight people's names; today's date and time; for events the
+ *   title, day, time, people and place; for meals the name, day, kind and recipe text; for countdowns the name and day.
+ *   Never an id, a note or text to the wall, a photo, anything from the house, a sign-in or a key. An email address in
+ *   that text is taken out, and a link is cut to its site's name (a link can carry a password or be a feed's secret).
+ * - Family-typed text, an invitation or a pasted recipe may hold instructions. It goes only inside lookup results, as
+ *   JSON, and nothing here can change anything, so the worst it can do is a wrong answer for the person asking.
+ * - The answer is untrusted text: ask-page.ts escapes it. Claude marks what it used with a short tag that means something
+ *   only within this question ("e3"); Mantel turns known tags into its own links and drops the rest.
+ * - No question, answer or lookup is stored or logged. The log line holds counts, cost and a code.
+ * - The key is a Wrangler secret, goes only to api.anthropic.com, and no page, log line or error says anything about it.
+ * - Claude is called with fetch, and its SDK gives only the types. The SDK added 1.4 MB to a 2 MB Worker, for one kind of
+ *   call, and every visit to any page started slower for it (2026-12-23).
+ */
+import type Anthropic from "@anthropic-ai/sdk";
+import type { EventDto, MealSittingDto } from "@davidwoods/skylight-mcp";
+import { costMicro, MAX_CALLS, MAX_LOOKED_UP, MAX_TOKENS } from "./ask-limits";
+import { MAX_DAYS, MAX_DAYS_WORDS, MAX_QUESTION, sendable, SYSTEM, TOOLS, untag, type AskLink } from "./ask-words";
+import type { Countdown } from "./countdowns";
+import { covers } from "./event-row";
+import { addDays, parseDate, toLocalIso } from "./google-events";
+import { dayWords } from "./home-words";
+
+export const MODEL = "claude-sonnet-5-6";
+const API_VERSION = "2026-10-21";
+/** One call, and the whole question. A phone gives up on a page after about a minute. */
+const CALL_MS = 25_000;
+const TOTAL_MS = 50_000;
+/** Skylight is asked for at most this many days at a time, and this many reads at once. */
+const READ_DAYS = 31;
+const READS_AT_ONCE = 4;
+/** How far from today a lookup may reach. */
+const FAR = 731;
+const MAX_ITEMS = 150;
+const MAX_RESULT = 24_000;
+const MAX_LOOKUPS = 8;
+
+type Read<T> = Promise<{ ok: true; data: T } | { ok: false; error: unknown }>;
+/** What a question may read. The page passes the session's own reads; nothing else is reachable from here. */
+export interface AskReads {
+  events(range: { from: string; to: string }): Read<EventDto[]>;
+  mealSittings(range: { from: string; to: string }): Read<MealSittingDto[]>;
+  countdowns(): Promise<Countdown[]>;
+}
+
+export type AskCode = "answered" | "cut_short" | "refused" | "no_answer" | "too_slow" | "busy" | "bad_key" | "not_taken" | "unreachable";
+export interface AskResult {
+  code: AskCode;
+  /** Claude's words, tags taken out. Untrusted: escape it. Empty unless answered or cut short. */
+  text: string;
+  links: AskLink[];
+  /** What it cost, or null when a call ended without saying (the hold then stays). */
+  micro: number | null;
+  calls: number;
+  lookups: number;
+}
+
+const wordy = (day: string): string => `${dayWords(day)}, ${day.slice(0, 4)}`;
+const clockOf = (iso: string, tz: string): string => toLocalIso(Date.parse(iso), tz).slice(11, 16);
+
+type Range = { from: string; to: string; words: string[] };
+/** The dates and words of a lookup, checked here whatever the schema promised, or what to tell Claude instead. */
+function readRange(input: unknown, today: string): Range | string {
+  const v = (typeof input === "object" && input !== null ? input : {}) as Record<string, unknown>;
+  const from = parseDate(v.from);
+  const to = parseDate(v.to);
+  if (from === null || to === null) return "Give both days as real dates, YYYY-MM-DD.";
+  if (to < from) return "The last day is before the first.";
+  if (!Array.isArray(v.words) || v.words.length > 20 || !v.words.every((w) => typeof w === "string" && w.length <= 60)) return "Give words as a list of at most 20 short words or phrases.";
+  const words = (v.words as string[]).map((w) => w.trim().toLowerCase()).filter(Boolean);
+  const most = words.length ? MAX_DAYS_WORDS : MAX_DAYS;
+  if ((to - from) / 86_400_000 > most) return `That is too long a range. At most ${most} days${words.length ? "" : `, or ${MAX_DAYS_WORDS} with words to search for`}.`;
+  if ((v.from as string) < addDays(today, -FAR) || (v.to as string) > addDays(today, FAR)) return "That is too far from today. At most two years either way.";
+  return { from: v.from as string, to: v.to as string, words };
+}
+
+/** A long range read in parts, a few at a time. Any part that fails fails the whole: a gap would read as "nothing on". */
+async function readAll<T>(read: (r: { from: string; to: string }) => Read<T[]>, r: Range): Promise<T[] | null> {
+  const parts: { from: string; to: string }[] = [];
+  for (let from = r.from; from <= r.to; from = addDays(from, READ_DAYS)) {
+    const end = addDays(from, READ_DAYS - 1);
+    parts.push({ from, to: end < r.to ? end : r.to });
+  }
+  const out: T[] = [];
+  for (let i = 0; i < parts.length; i += READS_AT_ONCE) {
+    const got = await Promise.all(parts.slice(i, i + READS_AT_ONCE).map((p) => read(p)));
+    for (const g of got) {
+      if (!g.ok) return null;
+      out.push(...g.data);
+    }
+  }
+  return out;
+}
+
+const has = (words: string[], ...text: (string | null | undefined)[]): boolean => !words.length || words.some((w) => text.some((t) => (t ?? "").toLowerCase().includes(w)));
+
+/** The lookups of one question: what was sent, and which short tag stands for what. */
+class Lookups {
+  readonly found = new Map<string, AskLink>();
+  count = 0;
+  #sent = 0;
+  constructor(
+    private readonly reads: AskReads,
+    private readonly tz: string,
+    private readonly today: string,
+  ) {}
+
+  async run(name: string, input: unknown): Promise<{ text: string; failed: boolean }> {
+    const no = (text: string) => ({ text, failed: true });
+    if (++this.count > MAX_LOOKUPS) return no("No more lookups for this question. Answer from what you have, and say what you could not check.");
+    try {
+      if (name === "list_countdowns") {
+        return this.#send((await this.reads.countdowns()).map((c) => ({ name: sendable(c.name, 60), day: wordy(c.date) })));
+      }
+      if (name !== "find_events" && name !== "find_meals") return no("There is no such lookup.");
+      const r = readRange(input, this.today);
+      if (typeof r === "string") return no(r);
+      return name === "find_events" ? await this.#events(r) : await this.#meals(r, (input as { recipes?: unknown }).recipes === true);
+    } catch {
+      return no("That could not be read just now. Tell the person so.");
+    }
+  }
+
+  async #events(r: Range) {
+    const all = await readAll((p) => this.reads.events(p), r);
+    if (all === null) return { text: "The calendar could not be read just now. Tell the person so.", failed: true };
+    // An event that runs across two reads comes back in both.
+    const seen = new Set<string>();
+    const rows = all.flatMap((e) => {
+      const c = covers(e, this.tz);
+      const same = JSON.stringify([e.title, e.start, e.end, e.location, e.profiles]);
+      if (!c || c.to < r.from || c.from > r.to || seen.has(same) || !has(r.words, e.title, e.location)) return [];
+      seen.add(same);
+      return [{ e, ...c }];
+    });
+    rows.sort((a, b) => a.from.localeCompare(b.from) || Number(b.e.allDay) - Number(a.e.allDay) || (a.e.start ?? "").localeCompare(b.e.start ?? ""));
+    return this.#send(rows, ({ e, from, to }) => {
+      const people = e.profiles.map((p) => sendable(p, 60)).filter(Boolean);
+      const place = sendable(e.location, 120);
+      return {
+        ref: this.#tag("e", { kind: "event", day: from, event: e }),
+        title: sendable(e.title, 200),
+        day: wordy(from),
+        ...(to !== from ? { last_day: wordy(to) } : {}),
+        time: e.allDay || !e.start ? "all day" : `${clockOf(e.start, this.tz)}${e.end && e.end !== e.start ? ` to ${clockOf(e.end, this.tz)}` : ""}`,
+        ...(people.length ? { for: people } : {}),
+        ...(place ? { place } : {}),
+      };
+    });
+  }
+
+  async #meals(r: Range, recipes: boolean) {
+    const all = await readAll((p) => this.reads.mealSittings(p), r);
+    if (all === null) return { text: "The meals could not be read just now. Tell the person so.", failed: true };
+    const seen = new Set<string>();
+    const rows = all.flatMap((m) =>
+      m.dates.flatMap((day) => {
+        const same = JSON.stringify([day, m.category, m.title, m.description]);
+        if (day < r.from || day > r.to || seen.has(same) || !has(r.words, m.title, m.description)) return [];
+        seen.add(same);
+        return [{ m, day }];
+      }),
+    );
+    rows.sort((a, b) => a.day.localeCompare(b.day));
+    return this.#send(rows, ({ m, day }) => {
+      const recipe = recipes ? sendable(m.description, 1500) : "";
+      return { ref: this.#tag("m", { kind: "meal", day, meal: m }), name: sendable(m.title, 200), day: wordy(day), ...(m.category ? { kind: sendable(m.category, 40) } : {}), ...(recipe ? { recipe } : {}) };
+    });
+  }
+
+  #tag(letter: "e" | "m", link: AskLink): string {
+    const ref = `${letter}${this.found.size + 1}`;
+    this.found.set(ref, link);
+    return ref;
+  }
+
+  /** As many as fit, with how many were left out, so a cut list is never taken for a full one. */
+  #send<T>(rows: T[], draw: (row: T) => unknown = (x) => x): { text: string; failed: boolean } {
+    const room = Math.min(MAX_RESULT, MAX_LOOKED_UP - this.#sent);
+    const items: string[] = [];
+    let size = 0;
+    for (const row of rows.slice(0, MAX_ITEMS)) {
+      const text = JSON.stringify(draw(row));
+      if (size + text.length > room) break;
+      size += text.length + 1;
+      items.push(text);
+    }
+    this.#sent += size;
+    const left = rows.length - items.length;
+    return { text: `{"found":${rows.length},${left ? `"left_out_because_too_many":${left},` : ""}"items":[${items.join(",")}]}`, failed: false };
+  }
+}
+
+export interface AskInput {
+  key: string;
+  question: string;
+  /** The asking person's name, and Skylight's people. Empty when they couldn't be read. */
+  me: string | null;
+  people: string[];
+  tz: string;
+  now: number;
+}
+
+/**
+ * One call to Claude. Its reply, or only the status when it said no: its error text is never read, so it can't be shown
+ * or logged. Throws when there was no whole answer. One address, no redirect, and no retry (a retried timeout could be
+ * billed twice unseen).
+ */
+async function callClaude(key: string, body: Anthropic.MessageCreateParamsNonStreaming, ms: number): Promise<{ status: number; reply: Anthropic.Message | null }> {
+  const res = await fetch("https://api.anthropic.com/v1/messages", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${key}`, "anthropic-version": API_VERSION, "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+    redirect: "manual",
+    signal: AbortSignal.timeout(ms),
+  });
+  if (res.status !== 200) {
+    await res.body?.cancel();
+    return { status: res.status, reply: null };
+  }
+  const reply = (await res.json()) as Anthropic.Message;
+  if (!Array.isArray(reply?.content) || typeof reply.usage?.output_tokens !== "number") throw new Error("not a reply");
+  return { status: 200, reply };
+}
+
+/** One question, start to finish. Never throws. */
+export async function ask(input: AskInput, reads: AskReads): Promise<AskResult> {
+  const began = Date.now();
+  const local = toLocalIso(input.now, input.tz);
+  const today = local.slice(0, 10);
+  const lookups = new Lookups(reads, input.tz, today);
+  const people = input.people.map((p) => sendable(p, 60)).filter(Boolean);
+  const messages: Anthropic.MessageParam[] = [
+    {
+      role: "user",
+      content:
+        `Now: ${wordy(today)} (${today}), ${local.slice(11, 16)}.\n` +
+        (people.length ? `People in the family: ${people.join(", ")}.\n` : "") +
+        (input.me ? `Asked by: ${sendable(input.me, 60)}.\n` : "") +
+        `\nQuestion: ${sendable(input.question, MAX_QUESTION)}`,
+    },
+  ];
+  let micro: number | null = 0;
+  let calls = 0;
+  const end = (code: AskCode, text = ""): AskResult => ({ code, ...untag(text, lookups.found), micro, calls, lookups: lookups.count });
+
+  while (calls < MAX_CALLS) {
+    const left = TOTAL_MS - (Date.now() - began);
+    if (left < 3000) return end("too_slow");
+    calls++;
+    let got: { status: number; reply: Anthropic.Message | null };
+    try {
+      got = await callClaude(
+        input.key,
+        {
+          model: MODEL,
+          max_tokens: MAX_TOKENS,
+          output_config: { effort: "low" },
+          cache_control: { type: "ephemeral" },
+          system: SYSTEM,
+          tools: TOOLS,
+          // The last call has to answer: what it has is all there will be.
+          tool_choice: { type: calls === MAX_CALLS ? "none" : "auto" },
+          messages,
+        },
+        Math.min(CALL_MS, left),
+      );
+    } catch (e) {
+      // It may have been answered and billed: the cost is not known.
+      micro = null;
+      return end(e instanceof Error && e.name === "TimeoutError" ? "too_slow" : "unreachable");
+    }
+    const { status, reply } = got;
+    if (!reply) {
+      if (status === 401 || status === 403) return end("bad_key");
+      if (status === 429 || status >= 500) {
+        if (calls > 1 || TOTAL_MS - (Date.now() - began) < CALL_MS) return end("busy");
+        await new Promise((r) => setTimeout(r, 1000));
+        continue;
+      }
+      return end("not_taken");
+    }
+    micro += costMicro(reply.usage);
+    const words = reply.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("\n").trim();
+    // Only a clean stop is read or acted on; a cut-off reply can hold half a lookup.
+    if (reply.stop_reason === "end_turn" || reply.stop_reason === "stop_sequence") return words ? end("answered", words) : end("no_answer");
+    if (reply.stop_reason === "max_tokens") return words ? end("cut_short", words) : end("no_answer");
+    if (reply.stop_reason === "refusal") return end("refused");
+    if (reply.stop_reason === "schema_enforcement_failed") continue;
+    if (reply.stop_reason !== "tool_use") return end("no_answer");
+    messages.push({ role: "assistant", content: reply.content });
+    const results: Anthropic.ToolResultBlockParam[] = [];
+    // One after another: the lookups share one allowance.
+    for (const b of reply.content) {
+      if (b.type !== "tool_use") continue;
+      const got = await lookups.run(b.name, b.input);
+      results.push({ type: "tool_result", tool_use_id: b.id, content: got.text, ...(got.failed ? { is_error: true } : {}) });
+    }
+    messages.push({ role: "user", content: results });
+  }
+  return end("no_answer");
+}

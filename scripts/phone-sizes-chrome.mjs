@@ -16,6 +16,8 @@
 //     word cut off;
 //   - a job: Cancel leaves an untouched form, asks once words are typed, and a swipe down on the question keeps them; a
 //     short swipe does nothing; the calendar's filter opens, swipes away and picks a person;
+//   - Ask Mantel: the first visit says what is sent, a sent question says what is happening, and an answer with its links
+//     fits at 390 and 320, light and dark, and at the largest ordinary text;
 //   - Tab reaches the first control with a visible focus ring.
 // Exit 0 only if every check holds. This is Chrome acting as a phone, not Safari on an iPhone: safe areas, the real
 // keyboard, the Home Screen app, sign-in and notifications are only proven on a real one.
@@ -86,7 +88,7 @@ const faults = (wide) => {
 };
 
 const LONG = "https://example.com/averyveryverylongaddresswithnobreaksanywhereinit/abcdefghijklmnop";
-const PAGES = ["", "calendar", "calendar?view=week", "calendar?view=month", "add", "meal-plan", "meal-plan/add", "family", "notes", "polls", "polls/new", "countdowns", "countdowns/add", "trivia", "photos", "house", "more", "more/name", "notifications", "setup", "setup?tab=skylight", "setup?tab=calendars", "setup?tab=texts", "setup?tab=photos", "not-a-page"];
+const PAGES = ["", "calendar", "calendar?view=week", "calendar?view=month", "add", "meal-plan", "meal-plan/add", "family", "notes", "polls", "polls/new", "countdowns", "countdowns/add", "trivia", "photos", "house", "more", "more/name", "ask", "ask/about", "ask/people", "notifications", "setup", "setup?tab=skylight", "setup?tab=calendars", "setup?tab=texts", "setup?tab=photos", "not-a-page"];
 
 try {
   // Something in every list, with long words.
@@ -106,7 +108,44 @@ try {
   await first.page.goto(`${SITE}/app/notes`);
   await first.page.locator("textarea").fill(`Practice runs late.\n${LONG}`);
   await first.page.locator("main button[type=submit]").click();
+  // Ask Mantel's first visit, before this person goes on.
+  for (const width of [320, 390]) {
+    await first.page.setViewportSize({ width, height: 844 });
+    await first.page.goto(`${SITE}/app/ask`);
+    const found = await first.page.evaluate(faults, width);
+    check(found.length === 0 && (await first.page.locator("[name=q]").count()) === 0, `ask, first visit at ${width}: ${found.join("; ")}`);
+    await shot(first.page, `ask-first-${width}`);
+  }
+  await first.page.getByRole("button", { name: "Continue" }).click();
   await first.context.close();
+
+  // An answer, with its links, on small screens and with large text.
+  for (const [scheme, width, large] of [["light", 390, false], ["dark", 390, false], ["light", 320, false], ["light", 390, true], ["dark", 320, true]]) {
+    const { context, page, errors } = await phone(width, scheme);
+    await page.goto(`${SITE}/app/`);
+    await page.locator(".ask-field").click();
+    await page.locator("[name=q]").first().fill("What is on over the next two weeks?");
+    // Playwright holds its own questions while a page is on its way, so the page itself says what it showed.
+    let said = "";
+    page.on("console", (m) => { if (m.text().startsWith("waiting:")) said = m.text(); });
+    await page.evaluate(() => new MutationObserver(() => {
+      const line = document.querySelector("form[aria-busy] .wait");
+      if (line) console.log(`waiting: ${line.getBoundingClientRect().height > 10 ? line.textContent : ""}`);
+    }).observe(document.body, { attributes: true, subtree: true }));
+    await page.getByRole("button", { name: "Ask", exact: true }).click({ noWaitAfter: true });
+    await page.locator(".answer").waitFor();
+    check(said.includes("Looking"), `ask ${scheme} ${width}: says it is looking`);
+    if (large) await page.addStyleTag({ content: "html{font-size:200%!important}" });
+    const found = [...(await page.evaluate(faults, width)), ...errors];
+    check(found.length === 0, `answer ${scheme} ${width}${large ? " large" : ""}: ${found.slice(0, 4).join("; ")}`);
+    check((await page.locator(".ev").count()) > 0, `answer ${scheme} ${width}: links to what it used`);
+    if (shots) await page.screenshot({ path: path.join(shots, `answer-${scheme}-${width}${large ? "-large" : ""}.png`), fullPage: true });
+    if (scheme === "light" && width === 390 && !large) {
+      await page.locator(".ev").first().click();
+      check((await page.locator(".up").textContent())?.includes("Ask Mantel") === true, "an event opened under an answer goes back to Ask Mantel");
+    }
+    await context.close();
+  }
 
   // Three phones at a time: each has its own context, and the pages only read.
   const looks = ["light", "dark"].flatMap((scheme) => [320, 375, 390, 402, 430].map((width) => [scheme, width]));

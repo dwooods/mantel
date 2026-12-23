@@ -620,6 +620,8 @@ in `tests/design-tokens.test.ts`). The styles are in `worker/page-style.ts`, and
   act on.
 - **What needs attention** shows at the top of Home when a Manage check fails, waiting at most 2.5 seconds for the
   checks. Calendar and Meals run them only when their own read fails, to say why.
+- **Ask Mantel** (`/app/ask`): a field on Home that answers questions about the calendar, meals and countdowns. See
+  [Ask Mantel](#ask-mantel-2026-12-23).
 - **Scripts:** every page works with none. `/app/shell.js` (`worker/shell-script.ts`) rests a form's buttons once it is
   sent and registers the service worker. With no connection it doesn't send the form: the words stay and a line says
   nothing was sent (nothing is kept to send later). The add and change forms add `/app/where.js`, and Notifications its own.
@@ -1246,6 +1248,32 @@ nearest with a thin progress bar once a day of the wait has passed. On the day, 
 reveal shows once per countdown ("It's Christmas!" with snow, confetti for the others; silent; a tap or 10 seconds
 closes it; never for Plain). Settings > Calendar > Countdowns Off stops the reads and shows none of it. The demo wall
 has four made-up countdowns (`DEMO_DATE=2026-12-24` shows Christmas Eve, `2026-12-25` the day and its reveal).
+
+### Ask Mantel (2026-12-23)
+
+A person types a question ("Which evenings is everyone free next week?") and Claude Sonnet 5.6 answers from the family's
+events, meals and countdowns. It only reads: there is no lookup that changes anything. Off until the Worker has a key,
+`npx wrangler secret put ANTHROPIC_API_KEY -c wrangler.local.jsonc`; without one no page shows it.
+
+- **How it works** (`worker/ask.ts`): the Worker sends the question to `api.anthropic.com` with three lookups
+  (`find_events`, `find_meals`, `list_countdowns`; `worker/ask-words.ts`), does each lookup itself and sends back only the
+  fields listed there. Mantel builds the links under an answer; anything Claude writes is shown as plain text.
+- **What is sent:** the question, the asking person's name and Skylight's people, today's date and time, and for what it
+  looks up: an event's title, time, people and place; a meal's name, day, kind and, when asked for, its recipe; a
+  countdown's name and day. Never notes, photos, the house, ids, keys or sign-ins. Email addresses are taken out and links
+  are cut to the site's name. The first visit says this before anything can be sent.
+- **What is kept:** no question and no answer, in storage or the log. The family room keeps who may ask, who has read
+  what is sent, and the counts and cost (`ask:*`).
+- **Who** (`/app/ask/people`, from Settings): nobody until someone is chosen. After that only the chosen can ask or
+  change the list, and it can't be emptied. Anthropic has extra rules for under-18s, so it starts with adults.
+- **Limits** (`worker/ask-limits.ts`): 20 questions a person and 40 a household a day, 5 calls to Claude a question, and $40 a
+  month. The dearest a question can cost is set aside before it starts and replaced by the real cost, so two phones at
+  once can't pass the limit. Set a lower-level stop too: a workspace spend limit in the Claude Console.
+- **When it can't answer** (busy, too slow, refused, a bad key, no credit) the page says which, and the rest of Mantel
+  works as usual. Claude's own error text is never shown or logged. A refusal is not passed to another model.
+- **Checked** in workerd against a stand-in for Claude (`tests/ask-worker.test.ts`, `tests/ask-limits.test.ts`) and at iPhone
+  sizes in Chrome. The demo phone has it on with the same stand-in. Not yet asked of real Claude, so how good the answers
+  are is not known.
 
 `GOOGLE_SERVICE_ACCOUNT_KEY` is a Wrangler secret (command above), never a line in a file. With the calendar id, the key
 or the timezone missing or malformed, the Worker cannot reach `GoogleSession` at all and the week is Skylight only.

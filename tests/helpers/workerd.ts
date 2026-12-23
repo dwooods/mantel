@@ -763,7 +763,7 @@ export class FakePlaces {
 
 export function start(
   built: Built,
-  options: { fake: FakeSkylight; push?: { handles(host: string): boolean; handle(request: Request): Promise<MfResponse> }; google?: FakeGoogle; places?: FakePlaces; bindings?: Record<string, string>; sessionClass: string; googleClass?: string; logs?: string[]; r2Buckets?: string[]; home?: { handles(host: string): boolean; handle(request: Request): Promise<MfResponse> } },
+  options: { fake: FakeSkylight; claude?: { handles(host: string): boolean; handle(request: Request): Promise<MfResponse> }; push?: { handles(host: string): boolean; handle(request: Request): Promise<MfResponse> }; google?: FakeGoogle; places?: FakePlaces; bindings?: Record<string, string>; sessionClass: string; googleClass?: string; logs?: string[]; r2Buckets?: string[]; home?: { handles(host: string): boolean; handle(request: Request): Promise<MfResponse> } },
 ): Miniflare {
   const logs = options.logs;
   return new Miniflare({
@@ -787,6 +787,8 @@ export function start(
       const places = options.places;
       const home = options.home;
       const push = options.push;
+      const claude = options.claude;
+      if (claude && claude.handles(new URL(request.url).host)) return claude.handle(request as unknown as Request);
       if (push && push.handles(new URL(request.url).host)) return push.handle(request as unknown as Request);
       if (home && home.handles(new URL(request.url).host)) return home.handle(request as unknown as Request);
       if (places && places.handles(new URL(request.url).host)) return places.handle(request as unknown as Request);
