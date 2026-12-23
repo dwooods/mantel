@@ -70,7 +70,7 @@ export interface PageOptions {
   style?: string;
   /** Load one more of the site's own scripts: true for Where's type-ahead (/app/where.js), or the Notifications page's. */
   script?: boolean | "/app/notifications.js";
-  /** Reload the page after this many seconds (a meta refresh, no script): trivia's phone page follows the game this way. */
+  /** Look at the page again after this many seconds, in place (follow-script.ts); with scripts off, a timed reload. */
   refresh?: number;
 }
 
@@ -142,13 +142,15 @@ export function renderPage(status: number, options: PageOptions): Response {
   const title = options.title ? `${escape(options.title)} · Mantel` : "Mantel";
   // Keys and sign-ins are typed on the settings pages: no script runs there.
   const scripts = options.section === "setup" ? [] : ["/app/shell.js", ...(options.script ? [options.script === true ? "/app/where.js" : options.script] : [])];
+  const again = options.refresh !== undefined && Number.isInteger(options.refresh) && options.refresh > 0 ? Math.min(options.refresh, 600) : 0;
+  if (again && scripts.length) scripts.push("/app/follow.js");
   const fab = options.add ? `<a class="fab" href="${escape(options.add.href)}" aria-label="${escape(options.add.label)}">${icon("add")}</a>` : "";
   const html =
     `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="robots" content="noindex"><title>${title}</title>${WEB_APP_TAGS}` +
-    (options.refresh !== undefined && Number.isInteger(options.refresh) && options.refresh > 0 ? `<meta http-equiv="refresh" content="${Math.min(options.refresh, 600)}">` : "") +
+    (again ? `<noscript><meta http-equiv="refresh" content="${again}"></noscript>` : "") +
     `<style>${PAGE_STYLE}${options.style ?? ""}</style>` +
     scripts.map((src) => `<script src="${src}" defer></script>`).join("") +
-    `</head><body>${sideNav(options.section)}<div class="page"><main>${head(options)}${options.body}${fab}</main></div>${tabBar(options.section)}</body></html>`;
+    `</head><body>${sideNav(options.section)}<div class="page"><main${again ? ` data-refresh="${again}"` : ""}>${head(options)}${options.body}${fab}</main></div>${tabBar(options.section)}</body></html>`;
   return new Response(html, { status, headers: scripts.length ? SCRIPT_PAGE_HEADERS : PAGE_HEADERS });
 }
 

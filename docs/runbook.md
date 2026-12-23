@@ -26,6 +26,28 @@ npx wrangler deploy -c wrangler.local.jsonc
 Then open `/app/week` signed in and check `sources.skylight` and `sources.google` both read `ok`. Not everything
 merged needs a deploy: the Mac scripts (`npm run family`), tests and docs do not.
 
+On a phone, check in this order: Home opens, Calendar shows today, a note sent from Notes says "The wall has it" within
+half a minute (that proves the phone, the Worker and the wall together), and Settings > Manage shows nothing red.
+
+### Go back to the Worker before this one
+
+On the Mac, in the repo. It takes seconds and needs no build:
+
+```sh
+npx wrangler rollback -c wrangler.local.jsonc -m "why"
+```
+
+With no version named it goes to the one before; `npx wrangler deployments list -c wrangler.local.jsonc` lists the
+others, and a version's id can follow `rollback`.
+
+- **Only the code goes back.** Events, meals, notes, polls, countdowns and sign-ins stay as they are now.
+- **It can't cross a new kind of storage.** Cloudflare refuses to go back past a deploy that added a Durable Object
+  (a new line under `migrations` in `wrangler.jsonc`; the last is `v6`, phone notifications). Fix forward instead.
+- **`main` still holds the change**, so the next deploy brings it back. Revert the merge on GitHub before deploying again.
+- Phones need nothing: pages come from the Worker each time. A Home Screen app left open shows the old page until a tab
+  is tapped.
+- The wall is separate: a Worker going back doesn't touch the Pi.
+
 ### Deploy to the Pi
 ```sh
 npm run deploy:pi

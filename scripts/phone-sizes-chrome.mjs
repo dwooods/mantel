@@ -10,6 +10,8 @@
 //   - Skylight failing: Home, Calendar and Meals say so, with a way to try again, and Add Event keeps what was typed;
 //   - an address that isn't there, and a form's own address opened by itself: a page with the way out;
 //   - a keyboard up (the screen 300 px shorter): the field being typed in is on screen and not under the tab bar;
+//   - a page that follows something (a note on its way to the wall): it catches up in place, keeps the focus, says when
+//     it may be out of date, asks for nothing in the background, and ends at the sign-in when that has ended;
 //   - Tab reaches the first control with a visible focus ring.
 // Exit 0 only if every check holds. This is Chrome acting as a phone, not Safari on an iPhone: safe areas, the real
 // keyboard, the Home Screen app, sign-in and notifications are only proven on a real one.
@@ -171,6 +173,45 @@ try {
       await page.goto(`${SITE}/app/${name}`);
       check((await page.getByRole("link", { name: "Go Home" }).count()) === 1, `/app/${name}: a page with the way out`);
     }
+    await context.close();
+  }
+
+  // Following a note to the wall.
+  {
+    const { context, page, errors } = await phone(390);
+    await context.request.get(`${SITE}/demo/wall?state=bad`);
+    await page.goto(`${SITE}/app/notes`);
+    await page.locator("textarea").fill("Bring towels");
+    await page.locator("main button[type=submit]").click();
+    await page.getByText("Waiting for the wall").waitFor();
+    await page.evaluate(() => { window.sameDocument = true; });
+    const link = page.locator("main a").last();
+    await link.focus();
+    const linkText = await link.textContent();
+    let asked = 0;
+    page.on("request", (r) => { if (r.resourceType() === "fetch") asked++; });
+    await context.setOffline(true);
+    await page.getByText("No connection. This may be out of date.").waitFor({ timeout: 12_000 });
+    await shot(page, "following-offline");
+    await context.setOffline(false);
+    await page.getByText("This may be out of date.").waitFor({ state: "detached", timeout: 12_000 });
+    await page.evaluate(() => { Object.defineProperty(document, "hidden", { configurable: true, get: () => true }); });
+    await page.waitForTimeout(300);
+    asked = 0;
+    await page.waitForTimeout(7000);
+    check(asked === 0, "following: nothing is asked for in the background");
+    await context.request.get(`${SITE}/demo/wall?state=ok`);
+    await page.waitForTimeout(11_000);
+    await page.evaluate(() => { delete document.hidden; document.dispatchEvent(new Event("visibilitychange")); });
+    await page.locator("main").getByText("The wall has it").first().waitFor({ timeout: 3000 });
+    check(await page.evaluate(() => window.sameDocument === true), "following: the page caught up without reloading");
+    check((await page.evaluate(() => document.activeElement.textContent)) === linkText, "following: the focus stayed on the same link");
+    const found = [...(await page.evaluate(faults)), ...errors];
+    check(found.length === 0, `following: ${found.join("; ")}`);
+    await page.goto(`${SITE}/app/trivia`);
+    await context.clearCookies();
+    await page.getByText("pick who you are").waitFor({ timeout: 14_000 });
+    check(true, "following: a sign-in that ended opens the sign-in");
     await context.close();
   }
 
