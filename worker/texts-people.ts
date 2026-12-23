@@ -41,8 +41,7 @@ export const LIST_STYLE =
   `.row-form:has(option[selected]:checked) .save{display:none}.save{flex:none;min-height:3rem;padding:0 1.1rem;border-radius:.6em;border:1px solid var(--accent);background:var(--fill);color:var(--on-fill);font:inherit;font-weight:700}.link.danger{color:var(--bad)}` +
   `.row-meta{display:flex;align-items:center;justify-content:space-between;gap:.5rem;color:var(--soft);font-size:.9rem;margin-top:.15rem}` +
   `.row-meta form{margin:0}.link{min-height:2.75rem;padding:0 .2rem;border:0;background:none;color:var(--accent);font:inherit;font-weight:700}` +
-  `.save:focus-visible,.link:focus-visible{outline:.15rem solid var(--accent);outline-offset:.1rem}` +
-  `input[type=tel],select{width:100%;box-sizing:border-box;min-height:3rem;padding:0 .8rem;border:1px solid var(--line);border-radius:.6em;font:inherit;background:var(--card);color:var(--ink)}`;
+  `.save:focus-visible,.link:focus-visible{outline:.15rem solid var(--accent);outline-offset:.1rem}`;
 
 function page(status: number, body: string, heading = "Who can text the wall"): Response {
   return renderPage(status, { title: "Texts to the wall", heading, section: "setup", body, style: LIST_STYLE });

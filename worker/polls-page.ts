@@ -43,8 +43,7 @@ export const POLLS_STYLE =
   `.res .track{height:.6rem;border-radius:.3rem;background:var(--line);overflow:hidden;margin:.25rem 0 .15rem}.res .fill{display:block;height:100%;background:var(--fill)}` +
   `.res .won .fill{background:var(--ok)}.res .names{color:var(--soft);font-size:.85rem}` +
   `.winner{font-weight:700;margin:.5rem 0 0}.pick{display:flex;flex-direction:column;gap:.5rem;margin:.5rem 0 0}.pick .chip{justify-content:flex-start}` +
-  `.row2{display:flex;gap:.5rem}.row2 form{flex:1 1 0;margin:0}.row2 .btn{min-height:2.9rem}` +
-  `input[type=text]{width:100%;box-sizing:border-box;min-height:3rem;padding:0 .8rem;border:1px solid var(--line);border-radius:.6em;font:inherit;background:var(--card);color:var(--ink)}`;
+  `.row2{display:flex;gap:.5rem}.row2 form{flex:1 1 0;margin:0}.row2 .btn{min-height:2.9rem}`;
 
 function page(status: number, body: string, heading = "Polls", title = "Polls"): Response {
   return renderPage(status, { title, heading, section: "polls", body, style: POLLS_STYLE });
