@@ -22,10 +22,14 @@
  */
 import { DurableObject } from "cloudflare:workers";
 import type { Env } from "./env";
+import { addDays, wallTimeToIso } from "./google-events";
 import {
   consentUrl, exchangeCode, FAN_MINUTES, getThermostat, GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, listThermostats, NEST_PROJECT_ID, NestError, refresh,
   sendCommand, SETPOINT_RANGE, shown, toCelsius, type NestClient, type NestCommand, type NestMode, type NestTokens, type Thermostat,
 } from "./home-nest";
+import { shortDate } from "./home-words";
+import { tellPhones } from "./push-box";
+import { planWords } from "./push-words";
 import { TUYA_ACCESS_ID, TUYA_ACCESS_SECRET, TuyaError, tuyaDevices, tuyaSwitch, tuyaToken, type TuyaDevice, type TuyaKeys, type TuyaToken } from "./home-tuya";
 
 const NEST_CLIENT_KEY = "nest-client";
@@ -34,6 +38,8 @@ const NEST_PENDING_KEY = "nest-pending";
 const TUYA_KEYS_KEY = "tuya-keys";
 const TUYA_TOKEN_KEY = "tuya-token";
 const TUYA_RENEW_KEY = "tuya-renew-by";
+/** The end date the phones were last told about, so each one is told once. */
+const TUYA_TOLD_KEY = "tuya-renew-told";
 const TUYA_CALLS_KEY = "tuya-calls";
 const KEY_SECRET_KEY = "home-key-secret";
 const WRITE_TIMES_KEY = "home-write-times";
@@ -47,8 +53,14 @@ const EXPIRY_MARGIN_MS = 60 * 1000;
 export const TUYA_DAILY_CAP = 800;
 const WRITE_LIMIT = 30;
 const WRITE_WINDOW_MS = 10 * 60 * 1000;
-/** The setup page warns this many days before Tuya's free tier ends. */
-export const RENEW_WARN_DAYS = 14;
+/**
+ * Before Tuya's free tier ends (David, 2026-12-23: "a yellow warning 1 week before and a notification 2 weeks before. it
+ * shouldn't be in red"): one phone notification, then the wall and Manage warn in yellow.
+ */
+export const RENEW_NOTICE_DAYS = 14;
+export const RENEW_WARN_DAYS = 7;
+/** When that notification goes out, at home. */
+const RENEW_NOTICE_TIME = "09:00";
 /** Nest refuses a heat and cool pair closer than this. */
 const MIN_RANGE_GAP_C = 1.5;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -196,7 +208,40 @@ export class HomeSession extends DurableObject<Env> {
     const days = daysUntil(date, now);
     if (days < 0 || days > 400) return { ok: false, code: "invalid" };
     this.#kv.put(TUYA_RENEW_KEY, date);
+    await this.#armPlanNotice(now);
     return { ok: true, data: null };
+  }
+
+  /** The end date still to tell the phones about and when to, or null: none saved, already told, or passed. */
+  #planNotice(now: number): { renewBy: string; at: number } | null {
+    const renewBy = this.#kv.get<string>(TUYA_RENEW_KEY);
+    if (!renewBy || this.#kv.get(TUYA_TOLD_KEY) === renewBy || daysUntil(renewBy, now) < 0) return null;
+    const at = Date.parse(wallTimeToIso(addDays(renewBy, -RENEW_NOTICE_DAYS), RENEW_NOTICE_TIME, this.env.SKYLIGHT_TIMEZONE ?? "UTC") ?? "");
+    return Number.isNaN(at) ? null : { renewBy, at };
+  }
+
+  /** This object's alarm is only for that notice. Also set from a read, for a date saved before the notice existed. */
+  async #armPlanNotice(now = Date.now()): Promise<void> {
+    const notice = this.#planNotice(now);
+    const have = await this.ctx.storage.getAlarm();
+    if (!notice) {
+      if (have !== null) await this.ctx.storage.deleteAlarm();
+      return;
+    }
+    const want = Math.max(notice.at, now + 1000);
+    // An overdue notice's time moves with the clock: don't keep pushing its alarm back.
+    if (have === null || Math.abs(have - want) > 60_000) await this.ctx.storage.setAlarm(want);
+  }
+
+  override async alarm(): Promise<void> {
+    const now = Date.now();
+    const notice = this.#planNotice(now);
+    if (notice && notice.at <= now) {
+      // Marked before it is sent, with no await between: at most once. The yellow warning a week later is the backup.
+      this.#kv.put(TUYA_TOLD_KEY, notice.renewBy);
+      await tellPhones(this.env, "plan", planWords(shortDate(notice.renewBy, Number(notice.renewBy.slice(0, 4)))));
+    }
+    await this.#armPlanNotice();
   }
 
   /** Start connecting Nest: the address of Google's consent page. The state is kept here, once, for ten minutes. */
@@ -234,6 +279,7 @@ export class HomeSession extends DurableObject<Env> {
 
   async home(now = Date.now()): Promise<HomeView> {
     await this.#fresh(now);
+    await this.#armPlanNotice(now);
     const renewBy = this.#kv.get<string>(TUYA_RENEW_KEY) ?? null;
     const secret = this.#keySecret();
     const thermostats = await Promise.all((this.#nest?.items ?? []).map((t) => this.#viewThermostat(t, secret)));

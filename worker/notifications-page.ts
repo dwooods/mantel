@@ -1,6 +1,6 @@
 /**
- * Notifications on the phone (David, 2026-12-22). Each device turns them on for itself and picks from three: an event in
- * 30 minutes, a new note, a poll vote. The page is its own, not a tab on Manage, for two reasons: it is about this device
+ * Notifications on the phone (David, 2026-12-22). Each device turns them on for itself and picks: an event in 30
+ * minutes, a new note, a poll vote, the Smart Life plan ending (unticked at first). The page is its own, not a tab on Manage, for two reasons: it is about this device
  * rather than the household, and it cannot work without a script (push-script.ts), which Manage does not load.
  *
  * Routes, behind Cloudflare Access (index.ts), a signed-in person only, never the display's token:
@@ -16,7 +16,7 @@ import { readBody, sameOrigin } from "./events";
 import { localDate } from "./google-events";
 import { backTo, cancelTo, escape, renderPage } from "./page-shell";
 import { pushFor, type PhoneShown } from "./push-box";
-import { KIND_WORDS, KINDS } from "./push-words";
+import { KIND_WORDS, KINDS, OFF_AT_FIRST } from "./push-words";
 
 const BASE = "/app/notifications";
 const MAX_BODY = 4096;
@@ -63,7 +63,7 @@ function deviceRow(p: PhoneShown, env: Env): string {
 }
 
 function body(key: string, phones: PhoneShown[], env: Env, notice: string): string {
-  const chips = KINDS.map((k) => `<label class="chip"><input type="checkbox" name="kind" value="${k}" checked>${escape(KIND_WORDS[k])}</label>`).join("");
+  const chips = KINDS.map((k) => `<label class="chip"><input type="checkbox" name="kind" value="${k}"${OFF_AT_FIRST.includes(k) ? "" : " checked"}>${escape(KIND_WORDS[k])}</label>`).join("");
   return (
     notice +
     `<div id="notify" data-key="${escape(key)}"><div class="card"><h2>This device</h2><p id="n-state" role="status">Checking…</p>` +

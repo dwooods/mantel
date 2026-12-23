@@ -194,10 +194,10 @@ export const switchRow = (name: string, words: string, on: boolean): string =>
 export type Level = "ok" | "warn" | "bad" | "off";
 export const LEVEL_WORDS: Record<Level, string> = { ok: "Working", warn: "Having trouble", bad: "Needs attention", off: "Not set up" };
 
-/** The words for a level, its dot, then what it means here. `words` is fixed text; it is escaped anyway. */
-export function statusMeta(level: Level, words: string): string {
-  return `<span class="dot ${level}" aria-hidden="true"></span><span class="state${level === "bad" ? " bad" : ""}">${LEVEL_WORDS[level]}.</span> ${escape(words)}`;
+/** The words for a level, its dot, then what it means here. `words` is fixed text; it is escaped anyway. `state` replaces the level's own words. */
+export function statusMeta(level: Level, words: string, state = LEVEL_WORDS[level]): string {
+  return `<span class="dot ${level}" aria-hidden="true"></span><span class="state${level === "bad" ? " bad" : ""}">${escape(state)}.</span> ${escape(words)}`;
 }
 
 /** statusMeta as its own line, for the pages under Set up. */
-export const statusLine = (level: Level, words: string): string => `<p class="status-line">${statusMeta(level, words)}</p>`;
+export const statusLine = (level: Level, words: string, state?: string): string => `<p class="status-line">${statusMeta(level, words, state)}</p>`;

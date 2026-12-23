@@ -31,7 +31,11 @@ export interface Row {
   href: string | null;
   level: Level;
   words: string;
+  /** Said in place of the level's own words, when those would be wrong: a plan to renew is not "Having trouble". */
+  state?: string;
 }
+/** The Smart Life plan's last week, and after its date while the lights still answer (David, 2026-12-23: never red). */
+export const RENEW_SOON = "Renew soon";
 
 const STYLE =
   `.build{margin:1.6rem 0 0;color:var(--soft);font-size:var(--t-small)}` +
@@ -69,7 +73,7 @@ const SYMBOL: Record<Level, string> = { ok: "âœ“", warn: "~", bad: "!", off: "â€
  * readers and as its hover title. Problems are also spelled out under the row, so nothing that needs action hides.
  */
 function tile(r: Row): string {
-  const said = `${r.name}: ${LEVEL_WORDS_FOR[r.level]}. ${r.words}`;
+  const said = `${r.name}: ${r.state ?? LEVEL_WORDS_FOR[r.level]}. ${r.words}`;
   return `<li class="tile ${r.level}" title="${escape(said)}"><span class="sym" aria-hidden="true">${SYMBOL[r.level]}</span><span class="nm" aria-hidden="true">${escape(SHORT[r.name] ?? r.name)}</span><span class="st-sr">${escape(said)}</span></li>`;
 }
 const LEVEL_WORDS_FOR = LEVEL_WORDS;
@@ -177,10 +181,11 @@ export async function homeRows(env: Env, now: number): Promise<Row[]> {
           ? { name: "Thermostats (Nest)", href, level: "off", words: "Not connected." }
           : { name: "Thermostats (Nest)", href, level: "bad", words: SECTION_WORDS[n.state] ?? "Not working." };
     const online = l.devices.filter((d) => d.online).length;
-    const renew = l.renewBy ? ` Plan ends ${shortDate(l.renewBy, new Date(now).getUTCFullYear())} (in ${count(daysUntil(l.renewBy, now), "day")}).` : "";
+    const left = l.renewBy ? daysUntil(l.renewBy, now) : 0;
+    const renew = l.renewBy ? ` Plan ${left < 0 ? "ended" : "ends"} ${shortDate(l.renewBy, new Date(now).getUTCFullYear())}${left < 0 ? "" : ` (in ${count(left, "day")})`}.` : "";
     const lights: Row =
       l.state === "ok"
-        ? { name: "Lights and plugs (Smart Life)", href, level: l.renewSoon ? "bad" : "ok", words: `${online} of ${l.devices.length} online.${renew}` }
+        ? { name: "Lights and plugs (Smart Life)", href, level: l.renewSoon ? "warn" : "ok", words: `${online} of ${l.devices.length} online.${renew}`, ...(l.renewSoon ? { state: RENEW_SOON } : {}) }
         : l.state === "not_set_up"
           ? { name: "Lights and plugs (Smart Life)", href, level: "off", words: "No keys saved." }
           : { name: "Lights and plugs (Smart Life)", href, level: "bad", words: `${SECTION_WORDS[l.state] ?? "Not working."}${renew}` };
@@ -225,7 +230,7 @@ function count(n: number, word: string): string {
 function row(r: Row): string {
   const inner =
     `<span class="item-text"><span class="item-name">${escape(r.name)}</span>` +
-    `<span class="item-meta">${statusMeta(r.level, r.words)}</span></span>`;
+    `<span class="item-meta">${statusMeta(r.level, r.words, r.state)}</span></span>`;
   return r.href ? `<li><a class="item" href="${r.href}">${inner}</a></li>` : `<li><div class="item fixed">${inner}</div></li>`;
 }
 
@@ -293,7 +298,8 @@ export async function handleSetupStatus(request: Request, env: Env, user: string
   const health = await (sessionFor(env)?.wallHealth() as Promise<StoredHealth | null> | undefined)?.catch(() => null) ?? null;
   const rows = [...sky, ...home, photosRow(photoBackupRow(backup, now), health, now)];
   const problems = rows.filter((r) => r.level === "bad").length;
-  const struggling = rows.filter((r) => r.level === "warn").length;
+  const struggling = rows.filter((r) => r.level === "warn" && !r.state).length;
+  const toDo = rows.filter((r) => r.level === "warn" && r.state).length;
   const unset = rows.filter((r) => r.level === "off").length;
   // The headline never says everything works while something is broken or not there (rubric re-score 2026-12-05).
   const summary =
@@ -301,6 +307,8 @@ export async function handleSetupStatus(request: Request, env: Env, user: string
       ? `${problems} thing${problems === 1 ? " needs" : "s need"} attention.`
       : struggling > 0
         ? `${struggling} thing${struggling === 1 ? " is" : "s are"} having trouble.`
+      : toDo > 0
+        ? `Everything set up is working. ${toDo} thing${toDo === 1 ? "" : "s"} to do soon.`
       : unset === 0
         ? "All working."
         : `Everything set up is working. ${unset} ${unset === 1 ? "thing is" : "things are"} not set up.`;
@@ -318,7 +326,7 @@ export async function handleSetupStatus(request: Request, env: Env, user: string
     `<p class="checked">${escape(summary)} Checked ${escape(clockIn(now, env.SKYLIGHT_TIMEZONE ?? ""))}.</p>` +
     // What needs action is always in words, worst first (status-design guidance: show problems, don't hide them).
     (notOk.length
-      ? `<ul class="issues">${[...notOk].sort((a, b) => ORDER[a.level] - ORDER[b.level]).map((r) => `<li>${statusMeta(r.level, `${r.name}: ${r.words}`)}</li>`).join("")}</ul>`
+      ? `<ul class="issues">${[...notOk].sort((a, b) => ORDER[a.level] - ORDER[b.level]).map((r) => `<li>${statusMeta(r.level, `${r.name}: ${r.words}`, r.state)}</li>`).join("")}</ul>`
       : "") +
     `</section>` +
     `<div class="st-tabs">` +

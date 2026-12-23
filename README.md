@@ -646,7 +646,7 @@ page, so there is never a stale calendar, and it never touches a change being se
 drawn by `scripts/make-app-icon.mjs`. A Home Screen app has no reload button: tapping the current tab reloads it.
 
 **Notifications** (`/app/notifications`, in Settings; 2026-12-22): each phone turns them on for itself and picks from an
-event in 30 minutes, a new note on the wall, and a poll vote. On an iPhone they work only in the Home Screen app (iOS
+event in 30 minutes, a new note on the wall, a poll vote, and the Smart Life plan ending (unticked at first). On an iPhone they work only in the Home Screen app (iOS
 16.4 or later). It is standard Web Push, sent by the Worker itself with no push company in between
 (`worker/web-push.ts`: RFC 8291 encryption and VAPID on WebCrypto).
 - **`PushBox`** (`worker/push-box.ts`, binding `PUSH`, migration `v6`): one Durable Object with Mantel's push key pair,
@@ -658,6 +658,8 @@ event in 30 minutes, a new note on the wall, and a poll vote. On an iPhone they 
   reminds at the next read with the real minutes. If Skylight can't be read, the last good read is used.
 - **Notes and votes** go to every phone that wants them except the person's own, once that phone has picked its name in
   Polls. A vote for the same choice again is silent; the last vote says who won.
+- **Smart Life plan ending:** once per end date, at 9 AM two weeks before the date saved in Manage. The wake is
+  `HomeSession`'s own alarm, moved whenever a new date is saved.
 - A push does not pass through Access: someone taken off the family list keeps getting them until their device is
   removed on this page ([family access](docs/family-access.md)).
 
@@ -1028,7 +1030,9 @@ Access ID and secret (saved only after Tuya gives a token for them); and the day
 - **Tuya's free plan is a trial you extend by hand.** IoT Core's free tier ends on its date unless you apply to
   extend it (Tuya site: Cloud, Cloud Services, IoT Core, My Subscriptions, Extend Trial Period; 6 months at a time),
   and Tuya reviews each request before it applies. Apply weeks before the end date, not at the end; steps in the
-  runbook, "Extending Tuya's free plan".
+  runbook, "Extending Tuya's free plan". Mantel sends a notification two weeks before the saved date and warns in
+  yellow, on Manage and the wall's House screen, from one week before (David, 2026-12-23). Red is only for a plan that
+  has ended and stopped the lights.
 
 - **Keys:** typed on the setup page into password fields, POST bodies only, and kept only in the `HomeSession`
   Durable Object. Never in the repo, a Wrangler var or a log line; no route returns one. The screens see opaque

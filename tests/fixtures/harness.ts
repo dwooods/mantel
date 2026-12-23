@@ -98,6 +98,13 @@ export class TestHome extends HomeSession {
   get(key: string): unknown {
     return this.ctx.storage.kv.get(key) ?? null;
   }
+  alarmAt(): Promise<number | null> {
+    return this.ctx.storage.getAlarm();
+  }
+  /** Two alarms at the same moment, as a retried one could overlap. */
+  async wakeTwice(): Promise<void> {
+    await Promise.all([this.alarm(), this.alarm()]);
+  }
   /** Two calls started together, as two taps or two screens would be. */
   async both(a: [string, unknown[]], b: [string, unknown[]]): Promise<unknown[]> {
     const t = this as unknown as Record<string, (...x: unknown[]) => Promise<unknown>>;
@@ -105,7 +112,7 @@ export class TestHome extends HomeSession {
   }
 }
 
-const HOME_OPS = new Set(["put", "get", "both", "setupStatus", "saveNestClient", "saveTuyaKeys", "setTuyaRenewBy", "beginNest", "completeNest", "home", "setThermostat", "setLight"]);
+const HOME_OPS = new Set(["put", "get", "both", "alarmAt", "wakeTwice", "setupStatus", "saveNestClient", "saveTuyaKeys", "setTuyaRenewBy", "beginNest", "completeNest", "home", "setThermostat", "setLight"]);
 
 type Env = Omit<RealEnv, "SESSION" | "GOOGLE"> & { SESSION: DurableObjectNamespace<TestSession>; GOOGLE: DurableObjectNamespace<TestGoogle> };
 
