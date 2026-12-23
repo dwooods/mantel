@@ -13,6 +13,7 @@ import { toLocalIso } from "../worker/google-events";
 import { greeting, untilText } from "../worker/home-words";
 import { PUSH_WORKER_JS } from "../worker/push-script";
 import { SHELL_JS } from "../worker/shell-script";
+import { cameFrom } from "../worker/came-from";
 import { ACCESS_HOST, build, FakeSkylight, start, type Built } from "./helpers/workerd";
 
 /** A zone where it is about noon now, so "40 minutes from now" and "two hours ago" are always today. */
@@ -62,12 +63,13 @@ async function accessToken(who: Who): Promise<string> {
 }
 
 let sky: FakeSkylight;
-async function boot(): Promise<void> {
+const TEXTS = { TEXTS_MAILBOX: "wall@example.com", TEXTS_FORWARDER: "your.name@example.com", TEXTS_SENDERS: "" };
+async function boot(over: Record<string, string> = {}): Promise<void> {
   sky = new FakeSkylight();
   sky.accessKeys = { keys: [keys.jwk] };
   sky.categories = PEOPLE;
   logs = [];
-  mf = start(built, { fake: sky, bindings: BASE, sessionClass: "TestSession", logs });
+  mf = start(built, { fake: sky, bindings: { ...BASE, ...over }, sessionClass: "TestSession", logs });
   await op("seed", [sky.credential(60 * 60 * 1000)]);
 }
 
@@ -105,6 +107,111 @@ function day(n: number): string {
 }
 const meal = (title: string) => ({ data: [{ id: "901", type: "meal_sitting", attributes: { summary: title, instances: [day(0)], recurring: false }, relationships: { meal_category: { data: { id: "31" } }, meal_recipe: { data: null } } }] });
 
+describe("the way back (David, 2026-12-23)", () => {
+  /** The form that posts to `path`, as a browser would send it: its whole address and its hidden fields. */
+  function formTo(html: string, path: string): { to: string; fields: Record<string, string> } {
+    const f = new RegExp(`<form method="post" action="(${path}(?:\\?[^"]*)?)"[^>]*>(.*?)</form>`, "s").exec(html);
+    if (!f) throw new Error(`no form to ${path} in ${html.slice(-1500)}`);
+    const fields = Object.fromEntries([...f[2]!.matchAll(/type="hidden" name="([^"]+)" value="([^"]*)"/g)].map((m) => [m[1]!, m[2]!]));
+    return { to: f[1]!.replaceAll("&amp;", "&"), fields };
+  }
+  const link = (html: string, words: string): string | undefined => new RegExp(`<a class="btn[^"]*" href="([^"]*)">${words}</a>`).exec(html)?.[1]?.replaceAll("&amp;", "&");
+  const step = async (html: string, path: string, more: Record<string, string> = {}): Promise<string> => {
+    const f = formTo(html, path);
+    const r = await post(f.to, { ...f.fields, ...more });
+    expect(r.status, r.html).toBe(200);
+    return r.html;
+  };
+
+  it("an event opened from a month keeps that month, day and person through every step (fails if one step dropped it)", async () => {
+    await boot();
+    const at = day(1);
+    const month = `/app/calendar?view=month&date=${at}&who=1`;
+    sky.events = { data: [event("720", "Dentist", 24 * 60, 24 * 60 + 5, {}, ["31"])] };
+    const open = await step((await get(month)).html, "/app/calendar/event");
+    expect(link(open, "Back")).toBe(month);
+    const ask = await step(open, "/app/calendar/delete");
+    // Back on a step goes one step back, and still knows the month.
+    expect(link(await step(ask, "/app/calendar/event"), "Back")).toBe(month);
+    const gone = await step(ask, "/app/calendar/delete/commit");
+    expect(gone).toContain("Deleted Dentist");
+    expect(link(gone, "View Calendar")).toBe(month);
+    // The tab still means the calendar from the start.
+    expect(gone).toMatch(/<a class="tab" href="\/app\/calendar"/);
+    expect((await get(month)).status).toBe(200);
+  });
+
+  it("a change that is refused, or changes nothing, still knows the way back", async () => {
+    await boot();
+    sky.events = { data: [event("721", "Dentist", 24 * 60, 24 * 60 + 5)] };
+    const week = `/app/calendar?view=week&date=${day(1)}`;
+    const open = await step((await get(week)).html, "/app/calendar/event");
+    const edit = await step(open, "/app/calendar/change");
+    const f = formTo(edit, "/app/calendar/change/preview");
+    const bad = await post(f.to, { ...f.fields, title: "Dentist", date2: "nonsense", startTime: "x" });
+    expect(bad.status).toBe(400);
+    expect(formTo(bad.html, "/app/calendar/change/preview").to).toBe(f.to);
+    const stale = await post(f.to, { ...f.fields, version: "old" });
+    expect(stale.status).toBe(409);
+    expect(link(stale.html, "View Calendar")).toBe(week);
+  });
+
+  it("adding from a month ends at that month", async () => {
+    await boot();
+    sky.events = { data: [] };
+    const month = `/app/calendar?view=month&date=${day(3)}`;
+    const add = /class="fab" href="([^"]+)"/.exec((await get(month)).html)![1]!.replaceAll("&amp;", "&");
+    const form = (await get(add)).html;
+    expect(form).toMatch(new RegExp(`name="date"[^>]*value="${day(3)}"`));
+    const typed = { title: "Recital", date: day(3), startTime: "10:00", endTime: "11:00", repeat: "off" };
+    const calendar = /name="calendar" value="([0-9a-f]+)"/.exec(form)?.[1] ?? "";
+    const preview = await step(form, "/app/add/preview", { ...typed, calendar });
+    expect(formTo(await step(preview, "/app/add/edit"), "/app/add/preview").to).toContain("view=month");
+    const added = await step(preview, "/app/add/commit");
+    expect(link(added, "View Calendar")).toBe(month);
+    expect(link(added, "Add Another")).toContain("from=calendar");
+  });
+
+  it("dinner on Calendar opens that meal, and Back returns; from Home, Back goes Home", async () => {
+    await boot();
+    sky.events = { data: [event("722", "Dentist", 24 * 60, 24 * 60 + 5)] };
+    sky.mealSittings = meal("Tacos");
+    for (const [from, back] of [["/app/calendar", "/app/calendar"], ["/app/calendar?view=week", "/app/calendar?view=week"], ["/app/", "/app/"]] as const) {
+      const { html } = await get(from);
+      const open = await step(html, "/app/meal-plan/meal");
+      expect(open, from).toContain("<dd>Tacos</dd>");
+      expect(link(open, "Back"), from).toBe(back);
+      expect(html, from).not.toMatch(/href="[^"]*901/);
+    }
+    const event_ = await step((await get("/app/")).html, "/app/calendar/event");
+    expect(link(event_, "Back")).toBe("/app/");
+  });
+
+  it("the way back is built from checked parts: nothing else in the address reaches the page", async () => {
+    const at = (q: string) => cameFrom(new URL(`${ORIGIN}/app/calendar/event?${q}`));
+    expect(at("")).toBeNull();
+    expect(at("from=https://example.com")).toBeNull();
+    expect(at("from=calendar&view=//example.com&at=2026-02-31&who=0")).toEqual({ carry: "from=calendar", back: "/app/calendar", calendar: "/app/calendar" });
+    expect(at('from=calendar&view=month&at=2026-12-24&who=2&x="><script>')).toEqual({ carry: "from=calendar&view=month&at=2026-12-24&who=2", back: "/app/calendar?view=month&date=2026-12-24&who=2", calendar: "/app/calendar?view=month&date=2026-12-24&who=2" });
+  });
+
+  it("a title that looks like a link is left as the text it is", async () => {
+    await boot();
+    const title = '<a class="btn" href="/x">Back</a>';
+    sky.events = { data: [event("723", title, 24 * 60, 24 * 60 + 5)] };
+    const open = await step((await get("/app/calendar?view=week&date=" + day(1))).html, "/app/calendar/event");
+    expect(open).toContain("&lt;a class=&quot;btn&quot; href=&quot;/x&quot;&gt;Back&lt;/a&gt;");
+  });
+
+  it("a note on Home opens Notes; on Family it is only a note", async () => {
+    await boot(TEXTS);
+    await post("/app/more/name", { name: "Mom" });
+    expect((await post("/app/notes/send", { text: "Back <b>at</b> six" })).status).toBeLessThan(400);
+    expect((await get("/app/")).html).toMatch(/<a class="wnote" href="\/app\/notes"><p>Back &lt;b&gt;at&lt;\/b&gt; six<\/p><small>Mom, [^<]+<\/small><\/a>/);
+    expect((await get("/app/family")).html).toContain('<div class="wnote"><p>Back &lt;b&gt;at');
+  });
+});
+
 describe("Home (David's brief, 2026-12-22)", () => {
   it("puts the next event first, then the rest of today, and folds away what is over", async () => {
     await boot();
@@ -126,7 +233,7 @@ describe("Home (David's brief, 2026-12-22)", () => {
     await boot();
     sky.events = { data: [event("702", "Dentist", 40, 70), event("704", "School day", 90, 95, { source: "ics_link" })] };
     const { html } = await get("/app/");
-    expect(html).toContain('action="/app/calendar/event"');
+    expect(html).toContain('action="/app/calendar/event?from=home"');
     expect(html).toContain('name="id" value="702"');
     expect(html).not.toMatch(/href="[^"]*70[24]/);
     expect(html).not.toContain('value="704"');

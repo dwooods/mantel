@@ -14,7 +14,8 @@ import type { EventDto, MealSittingDto } from "@davidwoods/skylight-mcp";
 import { byDate, daysBetween, leftText, LOOK_EMOJI, type Countdown } from "./countdowns";
 import type { Env } from "./env";
 import { localDate, todayIn } from "./events";
-import { covers, EVENT_STYLE, eventRow, faces, hidden, ID, opens, span, VERSION } from "./event-row";
+import { FROM_HOME } from "./came-from";
+import { covers, dinnerRows, EVENT_STYLE, eventRow, faces, opens, span } from "./event-row";
 import { roomFor, wallPoll, type WallPoll } from "./family-room";
 import { addDays, toLocalIso } from "./google-events";
 import { dayWords, greeting, untilText } from "./home-words";
@@ -32,7 +33,7 @@ const MAX_AHEAD = 4;
 const MAX_NOTES = 2;
 const MAX_COUNTDOWNS = 2;
 
-export const NOTE_STYLE = `.wnote{background:var(--flame-wash);border-radius:.25rem var(--r-m) var(--r-m);padding:.7rem 1rem;margin:.5rem 0}.wnote p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}.wnote small{display:block;margin-top:.15rem;color:var(--ink);font-size:var(--t-small)}`;
+export const NOTE_STYLE = `.wnote{background:var(--flame-wash);border-radius:.25rem var(--r-m) var(--r-m);padding:.7rem 1rem;margin:.5rem 0}a.wnote{display:block;color:inherit;text-decoration:none}a.wnote:active{filter:brightness(.92)}.wnote p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}.wnote small{display:block;margin-top:.15rem;color:var(--ink);font-size:var(--t-small)}`;
 
 const STYLE =
   EVENT_STYLE +
@@ -64,28 +65,22 @@ const read = async <T>(r: Promise<{ ok: true; data: T } | { ok: false; error: un
 
 function nextCard(e: EventDto, day: string, minutes: number, colours: Map<string, string>): string {
   const place = e.location ? `<span class="at">${escape(e.location)}</span>` : "";
-  return opens(e, day, "next", "", `<small>${untilText(minutes)}</small><b>${escape(e.title)}</b><span class="foot"><span><span class="at">${escape(span(e))}</span>${place}</span>${faces(e, colours)}</span>`);
+  return opens(e, day, "next", "", `<small>${untilText(minutes)}</small><b>${escape(e.title)}</b><span class="foot"><span><span class="at">${escape(span(e))}</span>${place}</span>${faces(e, colours)}</span>`, FROM_HOME);
 }
 
 function dinnerRow(meals: Got<MealSittingDto[]>, today: string): string {
   if (!meals.ok) return `<p class="error">Dinner couldn't be read just now.</p>`;
   const tonight = meals.value.filter((m) => m.dates.includes(today) && (m.category ?? "").toLowerCase() === "dinner");
   if (!tonight.length) return `<a class="ev plan" href="/app/meal-plan/add?date=${today}&amp;kind=Dinner"><span class="none">Nothing planned</span><b>Plan</b></a>`;
-  return tonight
-    .map((m) => {
-      const inner = `${icon("meals")}<span class="ev-text"><b>${escape(m.title || "Untitled")}</b>${m.profiles.length ? `<small>For ${escape(m.profiles.join(", "))}</small>` : ""}</span>`;
-      return ID.test(m.id) && VERSION.test(m.version)
-        ? `<form method="post" action="/app/meal-plan/meal" class="ev-form">${hidden("id", m.id)}${hidden("date", today)}${hidden("version", m.version)}<button type="submit" class="ev meal">${inner}</button></form>`
-        : `<div class="ev meal fixed">${inner}</div>`;
-    })
-    .join("");
+  return dinnerRows(tonight, today, FROM_HOME, (m) => (m.profiles.length ? `For ${m.profiles.join(", ")}` : ""));
 }
 
-/** A note as the wall shows it: the words, who sent it and when. */
-export function noteCard(n: Note, now: number, tz: string): string {
+/** A note as the wall shows it: the words, who sent it and when. With `href`, the whole note is the way there. */
+export function noteCard(n: Note, now: number, tz: string, href = ""): string {
   const time = new Intl.DateTimeFormat("en-US", { timeZone: tz, hour: "numeric", minute: "2-digit" }).format(new Date(n.at));
   const day = localDate(new Date(n.at).toISOString(), tz) === localDate(new Date(now).toISOString(), tz) ? "" : "Yesterday, ";
-  return `<div class="wnote"><p>${escape(n.text)}</p><small>${escape(n.from)}, ${day}${time}</small></div>`;
+  const inner = `<p>${escape(n.text)}</p><small>${escape(n.from)}, ${day}${time}</small>`;
+  return href ? `<a class="wnote" href="${escape(href)}">${inner}</a>` : `<div class="wnote">${inner}</div>`;
 }
 
 /** A countdown as a row: its picture, its name and how long is left. */
@@ -149,9 +144,9 @@ export async function handleHomePage(request: Request, env: Env, user: string | 
     const minutes = next?.e.start ? Math.ceil((Date.parse(next.e.start) - now) / 60_000) : 0;
     day =
       (next ? nextCard(next.e, next.from, minutes, colours) : "") +
-      (rest.length ? `<h2>${next ? "Also today" : "Today"}</h2>${rest.map((r) => eventRow(r.e, r.from, colours)).join("")}` : "") +
+      (rest.length ? `<h2>${next ? "Also today" : "Today"}</h2>${rest.map((r) => eventRow(r.e, r.from, colours, FROM_HOME)).join("")}` : "") +
       (left.length ? "" : `<h2>Today</h2><a class="ev plan" href="/app/add?date=${today}"><span class="none">${over.length ? "Nothing else today" : "Nothing planned today"}</span><b>Add</b></a>`) +
-      (over.length ? `<details class="earlier"><summary>Earlier today, ${over.length}</summary>${over.map((r) => eventRow(r.e, r.from, colours, true)).join("")}</details>` : "");
+      (over.length ? `<details class="earlier"><summary>Earlier today, ${over.length}</summary>${over.map((r) => eventRow(r.e, r.from, colours, FROM_HOME, true)).join("")}</details>` : "");
     let last = "";
     ahead = rows
       .filter((r) => r.from > today)
@@ -159,7 +154,7 @@ export async function handleHomePage(request: Request, env: Env, user: string | 
       .map((r) => {
         const label = r.from === last ? "" : `<p class="when">${r.from === addDays(today, 1) ? "Tomorrow" : escape(dayWords(r.from))}</p>`;
         last = r.from;
-        return label + eventRow(r.e, r.from, colours);
+        return label + eventRow(r.e, r.from, colours, FROM_HOME);
       })
       .join("");
   }
@@ -177,7 +172,7 @@ export async function handleHomePage(request: Request, env: Env, user: string | 
     (joinable ? `<ul class="list">${joinable}</ul>` : "") +
     day +
     `<h2>Dinner</h2>${dinnerRow(meals, today)}` +
-    (fresh.length ? `<h2>Notes</h2>${fresh.map((n) => noteCard(n, now, tz)).join("")}` : "") +
+    (fresh.length ? `<h2>Notes</h2>${fresh.map((n) => noteCard(n, now, tz, "/app/notes")).join("")}` : "") +
     (open ? `<h2>Open polls</h2><ul class="list">${open}</ul>` : "") +
     (ahead || soon ? `<h2>Coming up</h2>${ahead}${soon ? `<ul class="list">${soon}</ul>` : ""}` : "") +
     (missing.length ? `<p class="note">Couldn't read ${escape(missing.join(", "))} just now.</p>` : "");

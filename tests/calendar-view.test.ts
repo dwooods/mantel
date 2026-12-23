@@ -123,7 +123,7 @@ describe("Week and Month", () => {
       const next = await get(`/app/calendar?view=${view}&date=${day(1)}`);
       expect(next.html, view).toContain("Concert &lt;b&gt;");
       expect(next.html, view).not.toContain("<b>Dentist</b>");
-      expect(next.html, view).toContain(`<a class="fab" href="/app/add?date=${day(1)}"`);
+      expect(next.html, view).toContain(`<a class="fab" href="/app/add?date=${day(1)}&amp;from=calendar&amp;view=${view}&amp;at=${day(1)}"`);
       expect(next.html, view).toContain(`<a href="/app/calendar?view=${view}">Today</a>`);
     }
   });
@@ -143,7 +143,7 @@ describe("Week and Month", () => {
     const past = (await get(`/app/calendar?view=month&date=${day(-1)}`)).html;
     expect(past).toContain('<p class="note">Nothing planned.</p>');
     expect(past).not.toContain(`/app/add?date=${day(-1)}`);
-    expect((await get(`/app/calendar?view=month&date=${day(2)}`)).html).toContain(`<a class="ev plan" href="/app/add?date=${day(2)}">`);
+    expect((await get(`/app/calendar?view=month&date=${day(2)}`)).html).toContain(`<a class="ev plan" href="/app/add?date=${day(2)}&amp;from=calendar&amp;view=month&amp;at=${day(2)}">`);
   });
 
   it("a failed read says so in every view, with no grid that looks free (fails if a failed read drew empty days)", async () => {

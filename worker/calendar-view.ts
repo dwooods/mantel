@@ -15,7 +15,8 @@ import type { EventDto, MealSittingDto } from "@davidwoods/skylight-mcp";
 import { daysOf, LIST_DAYS, monthFrom, type View } from "./calendar-days";
 import type { Env } from "./env";
 import { todayIn } from "./events";
-import { covers, EVENT_STYLE, eventRow } from "./event-row";
+import { fromCalendar } from "./came-from";
+import { covers, dinnerRows, EVENT_STYLE, eventRow } from "./event-row";
 import { addDays, parseDate, toLocalIso } from "./google-events";
 import { dayWords } from "./home-words";
 import { escape, icon, renderPage } from "./page-shell";
@@ -85,7 +86,9 @@ export async function calendarView(request: Request, env: Env): Promise<Response
     quiet<{ id: string; label: string | null; color: string | null }[]>(session.profiles()),
     quiet<MealSittingDto[]>(session.mealSittings({ from: dinnerDay, to: dinnerDay })),
   ]);
-  const add = `/app/add${date > today ? `?date=${date}` : ""}`;
+  // Every way out of this page says what was on it, so Back and View Calendar return to it.
+  const from = fromCalendar(view, date === today ? "" : date, wanted);
+  const add = `/app/add?${date > today ? `date=${date}&` : ""}${from}`;
   // The connection checks are Home's; here they run only when the calendar can't be read, to say why.
   if (events === null) return draw(503, `${await attentionStrip(env)}<p class="error">The calendar couldn't be read right now.</p><a class="btn main" href="${to(view, date)}">Try Again</a>`, add);
 
@@ -111,14 +114,14 @@ export async function calendarView(request: Request, env: Env): Promise<Response
   // Tonight's dinner, as the wall pins it: the meal, the way to plan one, or nothing when meals can't be read.
   const dinner = (d: string): string => {
     if (d !== dinnerDay || meals === null) return "";
-    const names = meals.filter((m) => m.dates.includes(d) && (m.category ?? "").toLowerCase() === "dinner").map((m) => m.title || "Untitled").join(", ");
-    if (names) return `<a class="ev meal" href="/app/meal-plan">${icon("meals")}<span class="ev-text"><b>${escape(names)}</b><small>Dinner</small></span></a>`;
+    const dinners = meals.filter((m) => m.dates.includes(d) && (m.category ?? "").toLowerCase() === "dinner");
+    if (dinners.length) return dinnerRows(dinners, d, from, () => "Dinner");
     return d < today ? "" : `<a class="ev plan dinner" href="/app/meal-plan/add?date=${d}&amp;kind=Dinner"><span class="none">Dinner: nothing planned</span><b>Plan</b></a>`;
   };
   const dayList = (d: string): string => {
-    const rows = byDay.get(d)!.map((r) => eventRow(r.e, r.from, colours, r.past)).join("");
+    const rows = byDay.get(d)!.map((r) => eventRow(r.e, r.from, colours, from, r.past)).join("");
     const nothing = person ? `Nothing for ${escape(person.name)}` : "Nothing planned";
-    const empty = rows ? "" : d < today ? `<p class="note">${nothing}.</p>` : `<a class="ev plan" href="/app/add?date=${d}"><span class="none">${nothing}</span><b>Add</b></a>`;
+    const empty = rows ? "" : d < today ? `<p class="note">${nothing}.</p>` : `<a class="ev plan" href="/app/add?date=${d}&amp;${escape(from)}"><span class="none">${nothing}</span><b>Add</b></a>`;
     const words = dayWords(d);
     return `<p class="day${d === today ? " now" : ""}" id="day-${d}">${d === today ? `<b>Today, ${words}</b>` : words}</p>${rows}${empty}${dinner(d)}`;
   };

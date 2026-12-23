@@ -398,7 +398,7 @@ describe("one frame on every page (navigation redesign, David 2026-12-05)", () =
 
   it("a list's Add is a round button on a phone and a named one by the heading on a wide screen", async () => {
     await boot({ WRITE_BACKEND: "skylight" });
-    for (const [path, href, label] of [["/app/", "/app/add", "Add Event"], ["/app/calendar", "/app/add", "Add Event"], ["/app/meal-plan", "/app/meal-plan/add", "Add Meal"]]) {
+    for (const [path, href, label] of [["/app/", "/app/add", "Add Event"], ["/app/calendar", "/app/add?from=calendar", "Add Event"], ["/app/meal-plan", "/app/meal-plan/add", "Add Meal"]]) {
       const { text } = await get(path!);
       expect(text, path).toContain(`<a class="btn main wide-add" href="${href}">${label}</a>`);
       expect(text, path).toContain(`<a class="fab" href="${href}" aria-label="${label}">`);
@@ -468,7 +468,7 @@ describe("Calendar shows who and every day (rubric re-score 2026-12-05)", () => 
     const { text } = await get("/app/calendar");
     expect(text.match(/<p class="day(?: now)?" id/g)).toHaveLength(14);
     expect(text.match(/class="ev plan"/g)).toHaveLength(13);
-    expect(text).toContain(`<a class="ev plan" href="/app/add?date=${ymd(1)}"><span class="none">Nothing planned</span><b>Add</b></a>`);
+    expect(text).toContain(`<a class="ev plan" href="/app/add?date=${ymd(1)}&amp;from=calendar"><span class="none">Nothing planned</span><b>Add</b></a>`);
     expect(text).not.toContain(`href="/app/add?date=${ymd(2)}"`);
     expect(text).not.toContain("Nothing planned in the next two weeks");
     const add = await get(`/app/add?date=${ymd(1)}`);
@@ -487,7 +487,7 @@ describe("Calendar shows who and every day (rubric re-score 2026-12-05)", () => 
       ],
     };
     let text = (await get("/app/calendar")).text;
-    expect(text).toMatch(/<a class="ev meal" href="\/app\/meal-plan">.*?<b>&lt;b&gt;Tacos&lt;\/b&gt;<\/b><small>Dinner<\/small><\/span><\/a>/);
+    expect(text).toMatch(/action="\/app\/meal-plan\/meal\?from=calendar"[^>]*><input type="hidden" name="id" value="901">.*?<button type="submit" class="ev meal">.*?<b>&lt;b&gt;Tacos&lt;\/b&gt;<\/b><small>Dinner<\/small><\/span><\/button>/);
     expect(text.indexOf("Swim")).toBeLessThan(text.indexOf('class="ev meal"'));
     expect(text.indexOf('class="ev meal"')).toBeLessThan(text.indexOf(`<p class="day" `, text.indexOf("Today,") + 1));
     expect(text).not.toContain("chili");

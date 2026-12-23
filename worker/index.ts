@@ -16,6 +16,7 @@
  * is looked at, including whether the route exists.
  */
 import { requireAccess } from "./access";
+import { keepPlace } from "./came-from";
 import type { Env } from "./env";
 import { FONT_400, FONT_700 } from "./font";
 import { handleCalendarLinks } from "./calendar-links";
@@ -166,9 +167,9 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
   // Calendars from a link: a signed-in person only, never the display's service token.
   if (pathname === "/app/calendar-links" || pathname.startsWith("/app/calendar-links/")) return handleCalendarLinks(request, env, pathname, access.user);
   // The phone's Calendar page (calendar-page.ts): a signed-in person only.
-  if (pathname === "/app/calendar" || pathname.startsWith("/app/calendar/")) return handleCalendarPage(request, env, pathname, access.user);
+  if (pathname === "/app/calendar" || pathname.startsWith("/app/calendar/")) return keepPlace(request, await handleCalendarPage(request, env, pathname, access.user));
   // The phone's Meals page (meals-page.ts): a signed-in person only.
-  if (pathname === "/app/meal-plan" || pathname.startsWith("/app/meal-plan/")) return handleMealsPage(request, env, pathname, access.user);
+  if (pathname === "/app/meal-plan" || pathname.startsWith("/app/meal-plan/")) return keepPlace(request, await handleMealsPage(request, env, pathname, access.user));
   if (pathname === "/app/calendars") return handleCalendars(request, env, writer);
   if (pathname === "/app/places") return handlePlaces(request, env, writer);
   // Who may text the wall: a signed-in person only, never the display's service token.
@@ -204,8 +205,8 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
     if (request.method !== "GET") return plain(405, "Method not allowed");
     return new Response(script, { headers: { "Content-Type": "text/javascript; charset=utf-8", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" } });
   }
-  if (pathname === "/app/add/edit") return handleAddEdit(request, env);
-  if (pathname === "/app/add" || pathname.startsWith("/app/add/")) return handleAdd(request, env, pathname, access.user);
+  if (pathname === "/app/add/edit") return keepPlace(request, await handleAddEdit(request, env));
+  if (pathname === "/app/add" || pathname.startsWith("/app/add/")) return keepPlace(request, await handleAdd(request, env, pathname, access.user));
   // Set up: every connection's status, checked live, and every setting in tabs (setup-status.ts). A person only.
   if (pathname === "/app/setup") return handleSetupStatus(request, env, access.user);
   // You and settings, behind the profile button (more-page.ts).
