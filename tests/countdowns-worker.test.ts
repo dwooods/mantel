@@ -116,13 +116,13 @@ describe("adding and reading", () => {
     expect(w.countdowns[2]).toMatchObject({ date: day(30), look: "trip", unit: "sleeps" });
     const page = await get("/app/countdowns?m=added");
     expect(page.html).toContain("Countdown added. It shows on the wall within 5 minutes.");
-    expect(page.html).toContain("8 days");
-    expect(page.html).toContain("30 sleeps");
+    expect(page.html).toContain("<b>8</b> <small>days</small>");
+    expect(page.html).toContain("<b>30</b> <small>sleeps</small>");
   });
 
   it("the Icon is one dropdown of every look, grouped; a new look saves and the add form starts on Plain", async () => {
     await boot();
-    const empty = await get("/app/countdowns");
+    const empty = await get("/app/countdowns/add");
     expect(empty.html).toContain('<select name="look" required>');
     expect(empty.html).not.toContain('type="radio" name="look"');
     expect(empty.html.match(/<option value="/g)?.length).toBe(LOOK_TABLE.length);
@@ -133,7 +133,7 @@ describe("adding and reading", () => {
     const id = (await room()).countdowns[0].id;
     expect((await get(`/app/countdowns/change?id=${id}`)).html).toContain('<option value="july4" selected>');
     // The add form still starts on Plain once a countdown exists.
-    expect((await get("/app/countdowns")).html.split('action="/app/countdowns/add"')[1]).toContain('<option value="plain" selected>');
+    expect((await get("/app/countdowns/add")).html.split('action="/app/countdowns/add"')[1]).toContain('<option value="plain" selected>');
   });
 
   it("today shows Today!, tomorrow Tomorrow! or 1 sleep!", async () => {
@@ -143,7 +143,7 @@ describe("adding and reading", () => {
     await add("Eve2", day(1), "plain", "days");
     const { html } = await get("/app/countdowns");
     expect(html).toContain("Today!");
-    expect(html).toContain("1 sleep!");
+    expect(html).toContain("<b>1</b> <small>sleep!</small>");
     expect(html).toContain("Tomorrow!");
   });
 
@@ -174,6 +174,7 @@ describe("adding and reading", () => {
     expect(r.location).toBe("/app/countdowns?m=too_many");
     expect((await room()).countdowns).toHaveLength(12);
     expect((await get("/app/countdowns")).html).not.toContain("Add Countdown");
+    expect((await get("/app/countdowns/add")).location).toBe("/app/countdowns?m=too_many");
   });
 
   it("a countdown stays through its own day and is gone the day after", async () => {
@@ -207,6 +208,17 @@ describe("time and milestones (change page)", () => {
     const cleared = (await room()).countdowns[0];
     expect(cleared.time).toBeUndefined();
     expect(cleared.milestones).toBeUndefined();
+  });
+
+  it("a row says the next milestone still to come, escaped, and today's countdown is marked", async () => {
+    await boot();
+    const op1 = await op("room:addCountdown", [{ name: "Trip", date: day(9), look: "trip", unit: "days", milestones: [{ name: "Book it", date: day(-2) }, { name: "Pack <b>", date: day(4) }] }, day(-5)]);
+    expect(op1.outcome).toBe("ok");
+    await add("Now", day(0));
+    const { html } = await get("/app/countdowns");
+    expect(html).toContain("<small>Next: Pack &lt;b&gt;, ");
+    expect(html).not.toContain("Book it");
+    expect(html).toMatch(/class="cd-row now"[^>]*>.*?<b>Now<\/b>/);
   });
 
   it("milestone examples match the kind, the rule is said up front, and Delete sits apart from Save", async () => {
@@ -245,12 +257,14 @@ describe("time and milestones (change page)", () => {
 });
 
 describe("changing and deleting", () => {
-  it("the list shows rows with Change and no open form; Change opens that one with Save, Delete and Back", async () => {
+  it("the list shows rows and no open form; a row opens that one with Save, Delete and Back", async () => {
     await boot();
     await add("Christmas", day(8));
     const id = (await room()).countdowns[0].id;
     const list = await get("/app/countdowns");
-    expect(list.html).toContain(`href="/app/countdowns/change?id=${id}">Change</a>`);
+    expect(list.html).toContain(`<a class="cd-row" href="/app/countdowns/change?id=${id}">`);
+    expect(list.html).toContain(`href="/app/countdowns/add"`);
+    expect(list.html).not.toContain("<form");
     expect(list.html).not.toContain(">Save</button>");
     expect(list.html).not.toContain('action="/app/countdowns/save"');
     const ch = await get(`/app/countdowns/change?id=${id}`);

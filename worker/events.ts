@@ -708,7 +708,7 @@ function repeatCard(v: FormValues): string {
 /** What only applies to some repeat choices hides for the others (no script; without :has() everything shows). */
 export const REPEAT_STYLE =
   `dd .line{display:block}` +
-  `.repeat .every{display:flex;gap:.5rem;align-items:stretch}.repeat input[type=number]{flex:none;width:4.2rem;min-height:2.75rem;padding:.4rem .5rem;font:inherit;text-align:center;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:.7em}` +
+  `.repeat .every{display:flex;gap:.5rem;align-items:stretch}.repeat input[type=number]{flex:none;width:4.2rem;min-height:2.75rem;padding:.4rem .5rem;font:inherit;text-align:center;color:inherit;background:var(--card);border:1px solid var(--edge);border-radius:var(--r-s)}` +
   `.repeat .seg{display:flex;flex:1;min-width:0}.repeat .seg-btn{flex:1;min-width:0;padding:0 .3rem}` +
   `.repeat:has(input[name=repeat][value=off]:checked) .if-repeat{display:none}` +
   REPEAT_UNITS.map((u) => `.repeat:not(:has(input[name=every][value=${u}]:checked)) .if-${u}{display:none}`).join("") +

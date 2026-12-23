@@ -1,10 +1,13 @@
 /**
- * Family countdowns on the phone (David, 2026-12-17: "build the countdown"). One page: each countdown is a card edited
- * where it stands, with Save and Delete under it, and an "Add a countdown" card after the list (ux-standards section 12:
- * a small list Mantel keeps itself saves in one tap, no preview; a delete asks first). Nothing here touches Skylight.
+ * Family countdowns on the phone (David, 2026-12-17: "build the countdown"). A list, nearest first, where each
+ * row says how long is left and opens its own page to change or delete it; adding has a page of its own too, opened by
+ * the round + (ux-standards section 12; David's brief, 2026-12-22). A small list Mantel keeps itself saves in one tap, no
+ * preview; a delete asks first. Nothing here touches Skylight.
  *
  * Routes, all behind Cloudflare Access (index.ts), pages only, no script (the CSP allows none):
- *   GET  /app/countdowns                  the list and the add card
+ *   GET  /app/countdowns                  the list
+ *   GET  /app/countdowns/add              the add form
+ *   GET  /app/countdowns/change?id=       one countdown's form
  *   POST /app/countdowns/add              add one
  *   POST /app/countdowns/save             change one (every field is sent again)
  *   POST /app/countdowns/delete           delete: the question
@@ -26,12 +29,16 @@ const BASE = "/app/countdowns";
 const MAX_BODY = 4096;
 
 export const COUNTDOWNS_STYLE =
-  `.cd h2{margin:.6rem 0 .1rem}.cd .meta{color:var(--soft);font-size:.95rem;margin:0 0 .4rem;font-weight:700}` +
+  // How long is left is what the row is for, so it is the largest thing on it.
+  `.cds{list-style:none;margin:0;padding:0}.cd-row{display:flex;gap:.9rem;align-items:center;min-height:5rem;padding:.7rem 1rem;margin:.6rem 0;background:var(--card);border:1px solid var(--line);border-radius:var(--r-m);color:var(--ink);text-decoration:none}.cd-row.now{border:2px solid var(--flame)}.cd-row:active{filter:brightness(.92)}.cd-row:focus-visible{outline:.1875rem solid var(--accent);outline-offset:.1rem}` +
+  `.cd-row .em{flex:none;font-size:1.75rem;line-height:1}.cd-row .txt{flex:1;min-width:0}.cd-row .txt b{display:block;overflow-wrap:anywhere}.cd-row small{display:block;color:var(--soft);font-size:var(--t-small);overflow-wrap:anywhere}` +
+  `.cd-row .n{flex:none;max-width:40%;text-align:center;font-weight:700;color:var(--accent)}.cd-row .n b{display:block;font-size:var(--t-title);line-height:1.1}.cd-row .n small{color:inherit}` +
+  `.cd h2{margin:.6rem 0 .1rem}.cd .meta{color:var(--soft);font-size:var(--t-small);margin:0 0 .4rem;font-weight:700}` +
   `.cd .left{color:var(--accent)}.row2{display:flex;gap:.5rem;margin-top:.6rem}.row2 .btn{flex:1 1 0;min-height:2.9rem}` +
-  `.ms-row{display:flex;gap:.5rem;margin-bottom:.5rem}.ms-row input[type=text]{flex:1 1 60%}.ms-row input[type=date]{flex:1 1 40%}.ms-hint{margin:0 0 .5rem}.row-del{display:flex;justify-content:flex-end;margin-top:1.2rem}.row-del .btn{min-height:2.4rem;padding:0 1.2rem;font-size:.9rem}.hint{display:block;color:var(--soft);font-size:.85rem;margin-top:.2rem}input[type=time],` + `input[type=text],input[type=date],select{width:100%;box-sizing:border-box;min-height:3rem;padding:0 .8rem;border:1px solid var(--line);border-radius:.6em;font:inherit;background:var(--card);color:var(--ink)}`;
+  `.ms-row{display:flex;flex-wrap:wrap;gap:.5rem;margin-bottom:.8rem}.ms-row input[type=text]{flex:1 1 9rem;width:auto}.ms-row input[type=date]{flex:1 1 9.5rem;width:auto}.ms-hint{margin:0 0 .5rem}.row-del{display:flex;justify-content:flex-end;margin-top:1.2rem}.row-del .btn{width:auto;min-height:var(--tap);padding:0 1.2rem;font-size:var(--t-small)}.hint{display:block;color:var(--soft);font-size:var(--t-small);margin-top:.2rem}`;
 
-function page(status: number, body: string, heading = "Countdowns", title = "Countdowns"): Response {
-  return renderPage(status, { title, heading, section: "countdowns", body, style: COUNTDOWNS_STYLE });
+function page(status: number, body: string, heading = "Countdowns", title = "Countdowns", add = false): Response {
+  return renderPage(status, { title, heading, section: "countdowns", body, style: COUNTDOWNS_STYLE, ...(add ? { add: { href: `${BASE}/add`, label: "Add Countdown" } } : {}) });
 }
 
 const MESSAGES: Record<string, string> = {
@@ -128,11 +135,16 @@ export function metaLine(c: { date: string; unit: Unit }, today: string): string
   return `${escape(dayText(c.date))}${left ? ` · <span class="left">${escape(left)}</span>` : ""}`;
 }
 
-/** A saved countdown on the list: what it is and how long is left, and Change (David, 2026-12-17: an open form with Save read as unsaved). */
+/** A saved countdown on the list: what it is, when, the next stop on the way, and how long is left. The whole row opens it. */
 function row(c: Countdown, today: string): string {
+  const days = daysBetween(today, c.date) ?? -1;
+  const left = leftText(days, c.unit) ?? "";
+  const [n, unit] = /^\d+ /.test(left) ? left.split(" ") : ["", ""];
+  const next = [...(c.milestones ?? [])].sort((a, b) => (a.date < b.date ? -1 : 1)).find((m) => m.date >= today);
   return (
-    `<div class="card cd"><h2>${LOOK_EMOJI[c.look]} ${escape(c.name)}</h2><p class="meta">${metaLine(c, today)}</p>` +
-    `<div class="row2"><a class="btn main" href="${BASE}/change?id=${encodeURIComponent(c.id)}">Change</a></div></div>`
+    `<li><a class="cd-row${days === 0 ? " now" : ""}" href="${BASE}/change?id=${encodeURIComponent(c.id)}"><span class="em" aria-hidden="true">${LOOK_EMOJI[c.look]}</span>` +
+    `<span class="txt"><b>${escape(c.name)}</b><small>${escape(dayText(c.date))}</small>${next ? `<small>Next: ${escape(next.name)}, ${escape(next.date === today ? "today" : dayText(next.date))}</small>` : ""}</span>` +
+    `<span class="n">${n ? `<b>${n}</b> <small>${unit}</small>` : escape(left)}</span></a></li>`
   );
 }
 
@@ -147,29 +159,37 @@ function changeBody(c: Countdown, today: string, draft?: Draft, error?: string):
     extraFields(d, today, c.date) +
     // Save on its own; Delete smaller, below it (David 2026-12-17: side by side, a slip hits Delete). It still asks first.
     `<div class="row2"><button type="submit" class="btn main">Save</button></div>` +
-    `<div class="row-del"><button type="submit" class="btn main danger" formaction="${BASE}/delete" formnovalidate>Delete</button></div></form>` +
+    `<div class="row-del"><button type="submit" class="btn danger" formaction="${BASE}/delete" formnovalidate>Delete</button></div></form>` +
     `<a class="btn" href="${BASE}">Back</a>`
   );
 }
 
-function addCard(today: string, draft?: Draft, error?: string): string {
+function addBody(today: string, draft?: Draft, error?: string): string {
   const d: Draft = draft ?? { name: "", date: "", look: "plain", unit: "days" };
-  return `<form method="post" action="${BASE}/add" class="card cd"><h2>Add a countdown</h2>${error ? errorBox(error) : ""}${fields(d, today)}<div class="row2"><button type="submit" class="btn main">Add Countdown</button></div></form>`;
+  return (
+    `<form method="post" action="${BASE}/add">${error ? errorBox(error) : ""}<div class="card cd">${fields(d, today)}</div>` +
+    `<p class="note">You can add a time and milestones once it is saved.</p>` +
+    `<button type="submit" class="btn main">Add</button></form><a class="btn" href="${BASE}">Back</a>`
+  );
 }
+const addPage = (status: number, today: string, draft?: Draft, error?: string): Response => page(status, addBody(today, draft, error), "Add a countdown", "Add countdown");
 
 type Room = NonNullable<ReturnType<typeof roomFor>>;
 
-/** The page: a done or error line, the countdowns as rows, then the add card. */
-function listBody(list: Countdown[], today: string, opts: { m?: string; add?: { draft: Draft; error: string } } = {}): string {
-  const m = opts.m ?? "";
+/** The page: a done or error line, then the countdowns. */
+function listPage(list: Countdown[], today: string, m: string): Response {
   const top = DONE[m] ? `<p class="done" role="status">${escape(DONE[m]!)}</p>` : MESSAGES[m] ? errorBox(m) : "";
-  const cards = list.map((c) => row(c, today)).join("");
-  const add = list.length < MAX_COUNTDOWNS ? addCard(today, opts.add?.draft, opts.add?.error) : `<p class="note">${escape(MESSAGES.too_many!)}</p>`;
-  return (
+  const full = list.length >= MAX_COUNTDOWNS;
+  return page(
+    200,
     top +
-    (list.length ? "" : `<p class="note">No countdowns yet. Add one and the wall counts down to it beside today's date.</p>`) +
-    cards +
-    add
+      (list.length
+        ? `<ul class="cds">${list.map((c) => row(c, today)).join("")}</ul>`
+        : `<p>Nothing to count down to yet.</p><p class="note">A birthday, a trip, the last day of school: add one and the wall counts down to it beside today's date.</p><a class="btn main" href="${BASE}/add">Add Countdown</a>`) +
+      (full && m !== "too_many" ? `<p class="note">${escape(MESSAGES.too_many!)}</p>` : ""),
+    undefined,
+    undefined,
+    list.length > 0 && !full,
   );
 }
 
@@ -193,14 +213,16 @@ export async function handleCountdowns(request: Request, env: Env, pathname: str
   const code = user === null ? "person_required" : room ? null : "not_configured";
   const today = todayIn(env);
   if (request.method === "GET") {
-    if (pathname !== BASE && pathname !== `${BASE}/change`) return new Response("Not found", { status: 404, headers: { "Cache-Control": "no-store" } });
+    if (pathname !== BASE && pathname !== `${BASE}/change` && pathname !== `${BASE}/add`) return new Response("Not found", { status: 404, headers: { "Cache-Control": "no-store" } });
     if (code) return page(STATUS[code] ?? 503, errorBox(code));
     try {
       if (pathname === `${BASE}/change`) {
         const c = (await room!.countdowns(today)).find((x) => x.id === url.searchParams.get("id"));
         return c ? page(200, changeBody(c, today), "Change countdown", "Change countdown") : seeList("not_found");
       }
-      return page(200, listBody(await room!.countdowns(today), today, { m: url.searchParams.get("m") ?? "" }));
+      const list = await room!.countdowns(today);
+      if (pathname === `${BASE}/add`) return list.length < MAX_COUNTDOWNS ? addPage(200, today) : seeList("too_many");
+      return listPage(list, today, url.searchParams.get("m") ?? "");
     } catch {
       return page(503, errorBox("store_failed"));
     }
@@ -221,7 +243,7 @@ export async function handleCountdowns(request: Request, env: Env, pathname: str
         audit("add", outcome, user);
         if (outcome === "ok") return seeList("added");
         if (outcome === "too_many") return seeList(outcome);
-        return page(STATUS[outcome] ?? 400, listBody(await r.countdowns(today), today, { add: { draft, error: outcome } }));
+        return addPage(STATUS[outcome] ?? 400, today, draft, outcome);
       }
       case `${BASE}/save`: {
         const draft = draftOf(form);

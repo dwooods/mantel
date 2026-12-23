@@ -1171,11 +1171,10 @@ the family types in counts down; holidays and calendar birthdays never do by the
   the count is to the day's start) and up to 3 milestones (a name up to 24 characters and a day before the countdown's
   own; 2026-12-18). The room also keeps the day each was added, for the wall's path. At most 12. A countdown stays
   through its own day and is gone the day after.
-- **Phone page** (`worker/countdowns-page.ts`, a signed-in person only, no script): `GET /app/countdowns` lists each
-  countdown as a row with its days left and **Change**, then an "Add a countdown" card (name, day, look, unit).
-  `GET /app/countdowns/change?id=` is one countdown's page: every field plus the time and milestones, Save, and Delete
-  at the bottom. POSTs `add`, `save`, `delete` (asks first) and `delete/commit`, same-origin, 303 back to the list. On the Family page and in the sidebar's Family activities
-  group. The audit line never carries the name or the date.
+- **Phone page** (`worker/countdowns-page.ts`, a signed-in person only): `GET /app/countdowns` lists each countdown
+  with its days or sleeps left and the next milestone; a row opens `GET /app/countdowns/change?id=`, with every field,
+  the time and milestones, Save, and Delete (which asks first). `GET /app/countdowns/add` is the add form, opened by
+  the round +. The routes that write are `POST /app/countdowns/add`, `/save`, `/delete` and `/delete/commit`.
 - **`GET /app/room?parts=countdowns`** (a signed-in person or the display's token): `{ status, countdowns: [{ id, name, date, look, unit }] }`, nearest first.
 
 **On the wall:** the Pi reads them every 5 minutes (`src/countdowns.ts`, cleaned field by field) and the page asks

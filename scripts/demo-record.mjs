@@ -493,6 +493,8 @@ if (want("16")) { // 16. Adding a countdown on a phone, then Change: a time and 
   const day = (n) => { const d = new Date(Date.now() + n * 864e5); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
   const r = await record(q, "16-phone-add-countdown");
   await wait(1200);
+  await Promise.all([q.waitForNavigation(), tap(q, await q.$('main a[href="/app/countdowns/add"], a.fab'), 0)]);
+  await wait(800);
   await tap(q, 'form[action$="/add"] input[name="name"]', 200);
   await q.type('form[action$="/add"] input[name="name"]', "Trip to the lake", { delay: 100 });
   await q.$eval('form[action$="/add"] input[name="date"]', (e, v) => { e.value = v; }, day(20));
