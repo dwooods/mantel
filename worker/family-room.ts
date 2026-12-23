@@ -12,12 +12,16 @@
  * - trivia (the games thread, David 2026-12-12/13) under its own `trivia:*` keys: the game in play (`trivia:game`),
  *   the games each person has won (`trivia:wins`) and the questions asked lately (`trivia:seen`). The game's rules are
  *   in trivia.ts; the methods below only load, run and save them. Phones join and answer as their `who:<sub>` person.
+ * - Ask Mantel (ask.ts) under its own `ask:*` keys: who may ask (`ask:who`), who has read what is sent
+ *   (`ask:told:<sub>`), and the counts and cost of today and this month (`ask:use`). Never a question or an answer.
  *
  * It holds names, family-typed words and times only; never a credential, an email address or a Skylight id. The words
  * are untrusted display text: every screen escapes them. Each method runs without an await, so two phones voting at
  * the same moment are applied one after the other, never interleaved.
  */
+import { createHash } from "node:crypto";
 import { DurableObject } from "cloudflare:workers";
+import { HOLD_MICRO, take, useOn, type AskUse, type TakeCode } from "./ask-limits";
 import type { Env } from "./env";
 import { localDate } from "./google-events";
 import type { HistDay } from "./history-lines";
@@ -82,6 +86,23 @@ const HIST_DAY = /^(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
 const S_DAY = "smiles:day";
 const S_TRIED = "smiles:tried";
 const SMILE_DATE = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
+/** Ask Mantel: the Access user ids that may ask, who has read what is sent, and what has been used. */
+const A_WHO = "ask:who";
+const A_TOLD = "ask:told:";
+const A_USE = "ask:use";
+const DAY = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
+/** A person on the list of who may ask, named to a page without their Access user id. */
+const askKey = (sub: string): string => createHash("sha256").update(`ask:${sub}`).digest("hex").slice(0, 16);
+
+export interface AskPerson {
+  key: string;
+  /** The name they picked, or null when they have picked none. */
+  name: string | null;
+  on: boolean;
+  me: boolean;
+}
+export type AskTake = { ok: true; name: string | null; left: number } | { ok: false; code: "not_allowed" | "not_told" | "bad_input" | TakeCode };
+
 const HIDDEN = /[\u0000-\u001F\u007F-\u009F\u200B-\u200F\u2028\u2029\u202A-\u202E\u2066-\u2069]/g;
 
 /** One line of family-typed text, cleaned: hidden and direction characters dropped, spaces collapsed. Null when empty or too long. */
@@ -389,6 +410,68 @@ export class FamilyRoom extends DurableObject<Env> {
     if (at < 0) return "not_found";
     all.splice(at, 1);
     this.#kv.put(COUNTDOWNS, all);
+    return "ok";
+  }
+
+  // ----- Ask Mantel (ask.ts) -----
+
+  #mayAsk(): string[] {
+    return this.#kv.get<string[]>(A_WHO) ?? [];
+  }
+
+  /** Whether this person may ask, whether they have read what is sent, and whether anyone has been chosen yet. */
+  async askState(sub: string): Promise<{ allowed: boolean; told: boolean; chosen: boolean }> {
+    const who = this.#mayAsk();
+    return { allowed: who.includes(sub), told: this.#kv.get<boolean>(A_TOLD + sub) === true, chosen: who.length > 0 };
+  }
+
+  /** This person has read what is sent and went on. */
+  async askTold(sub: string): Promise<"ok" | "not_allowed"> {
+    if (!this.#mayAsk().includes(sub)) return "not_allowed";
+    this.#kv.put(A_TOLD + sub, true);
+    return "ok";
+  }
+
+  /** Takes one question from what is left today and this month, with the most it can cost set aside, or says why not. */
+  async askTake(sub: string, day: string): Promise<AskTake> {
+    if (!DAY.test(day)) return { ok: false, code: "bad_input" };
+    if (!this.#mayAsk().includes(sub)) return { ok: false, code: "not_allowed" };
+    if (this.#kv.get<boolean>(A_TOLD + sub) !== true) return { ok: false, code: "not_told" };
+    const got = take(useOn(this.#kv.get<AskUse>(A_USE), day), sub);
+    if (!got.ok) return got;
+    this.#kv.put(A_USE, got.use);
+    return { ok: true, name: this.#name(sub), left: got.left };
+  }
+
+  /** The question that began on `day` is over: its real cost takes the place of what was set aside. */
+  async askSettle(day: string, micro: number): Promise<void> {
+    const use = this.#kv.get<AskUse>(A_USE);
+    if (!use || use.month !== day.slice(0, 7) || !Number.isFinite(micro) || micro < 0) return;
+    this.#kv.put(A_USE, { ...use, micro: Math.max(0, use.micro - HOLD_MICRO + Math.ceil(micro)) });
+  }
+
+  /**
+   * Who may ask, for its settings page: everyone who has picked a name on a phone, and the person looking. Once someone
+   * is chosen only the chosen can see or change the list, so a person left out can't add themselves.
+   */
+  async askPeople(sub: string, day: string): Promise<{ people: AskPerson[]; asked: number; micro: number } | "not_allowed"> {
+    const who = this.#mayAsk();
+    if (who.length && !who.includes(sub)) return "not_allowed";
+    const names = new Map<string, string | null>([...this.#kv.list<string>({ prefix: WHO })].map(([k, name]) => [k.slice(WHO.length), name]));
+    for (const s of [sub, ...who]) if (!names.has(s)) names.set(s, null);
+    const people = [...names].map(([s, name]) => ({ key: askKey(s), name, on: who.includes(s), me: s === sub }));
+    const { asked, micro } = useOn(this.#kv.get<AskUse>(A_USE), day);
+    return { people: people.sort((a, b) => Number(b.me) - Number(a.me) || (a.name ?? "~").localeCompare(b.name ?? "~")), asked, micro };
+  }
+
+  /** Saves the list: `on` of those the page showed (`seen`); anyone it did not show stays as they were. Never left empty. */
+  async askSetPeople(sub: string, seen: string[], on: string[]): Promise<"ok" | "not_allowed" | "nobody"> {
+    const who = this.#mayAsk();
+    if (who.length && !who.includes(sub)) return "not_allowed";
+    const subs = new Set([sub, ...who, ...[...this.#kv.list({ prefix: WHO })].map(([k]) => k.slice(WHO.length))]);
+    const next = [...subs].filter((s) => (seen.includes(askKey(s)) ? on.includes(askKey(s)) : who.includes(s)));
+    if (!next.length) return "nobody";
+    this.#kv.put(A_WHO, next);
     return "ok";
   }
 

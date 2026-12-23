@@ -32,6 +32,7 @@
     "wrangler": "^4.176.0"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "1.25.0",
     "@davidwoods/skylight-mcp": "1.33.0"
   },
   "overrides": {

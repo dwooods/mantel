@@ -32,7 +32,7 @@ export const PAGE_HEADERS: Readonly<Record<string, string>> = {
 export { escape };
 
 /** The sections of the site, as the home page and the top bar name them. */
-export type Section = "home" | "calendar" | "meals" | "family" | "notes" | "photos" | "house" | "polls" | "trivia" | "countdowns" | "notifications" | "setup" | "more";
+export type Section = "home" | "calendar" | "meals" | "family" | "notes" | "photos" | "house" | "polls" | "trivia" | "countdowns" | "notifications" | "setup" | "more" | "ask";
 
 /** Line icons in the wall's rail style (24-unit box, drawn with the current colour). Decorative: a word is always beside them. */
 export const NAV_ICONS = {
@@ -52,6 +52,7 @@ export const NAV_ICONS = {
   countdowns: `<path d="M7 3h10M7 21h10M8 3c0 5 8 6 8 9s-8 4-8 9M16 3c0 5-8 6-8 9s8 4 8 9"/>`,
   notifications: `<path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 21h4"/>`,
   trivia: `<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6V14M12 17.5h0"/>`,
+  ask: `<path d="M4 4.5h16v11.5h-8.5L7 20v-4H4z"/><path d="M8 9h8M8 12h5"/>`,
   more: `<circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/>`,
 } as const;
 export type IconName = keyof typeof NAV_ICONS;
@@ -118,6 +119,8 @@ const UNDER: Partial<Record<Section, { tab: Section | null; href: string; name: 
   trivia: { tab: "family", href: "/app/family", name: "Family" },
   countdowns: { tab: "family", href: "/app/family", name: "Family" },
   house: { tab: "family", href: "/app/family", name: "Family" },
+  // Opened from the field on Home, and only by the people who have it (ask-page.ts), so no list names it.
+  ask: { tab: "home", href: "/app/", name: "Home" },
   notifications: { tab: null, href: "/app/more", name: "Settings" },
   setup: { tab: null, href: "/app/more", name: "Settings" },
 };

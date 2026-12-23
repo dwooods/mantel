@@ -11,6 +11,7 @@
  * - Reads only. Family-typed text is escaped.
  */
 import type { EventDto, MealSittingDto } from "@davidwoods/skylight-mcp";
+import { ASK_FIELD_STYLE, askField, askShown } from "./ask-page";
 import { byDate, daysBetween, leftText, LOOK_EMOJI, type Countdown } from "./countdowns";
 import type { Env } from "./env";
 import { localDate, todayIn } from "./events";
@@ -39,6 +40,7 @@ export const NOTE_STYLE = `.wnote{background:var(--flame-wash);border-radius:.25
 const STYLE =
   EVENT_STYLE +
   NOTE_STYLE +
+  ASK_FIELD_STYLE +
   `.next{display:block;width:100%;background:var(--deep);color:var(--on-deep);border:0;border-radius:var(--r-l);padding:1.1rem 1.2rem 1.2rem;margin:0;font:inherit;text-align:left}button.next{cursor:pointer}` +
   `.next small{display:block;color:var(--flame);font-weight:700;font-size:var(--t-body)}.next b{display:block;font-size:var(--t-title);line-height:1.15;margin:.2rem 0 .35rem;overflow-wrap:anywhere}.next span.at{display:block;color:var(--on-deep-soft);overflow-wrap:anywhere}` +
   `.next .names{display:flex;flex-wrap:wrap;gap:.35rem .9rem;margin-top:.6rem;font-weight:700}.next .names>span{display:inline-flex;align-items:center;gap:.45rem;min-width:0;overflow-wrap:anywhere}` +
@@ -110,7 +112,7 @@ export async function handleHomePage(request: Request, env: Env, user: string | 
   const nowLocal = toLocalIso(now, tz).slice(0, 16);
   const room = roomFor(env);
   const texts = textsFor(env);
-  const [events, profiles, meals, me, countdowns, polls, trivia, notes, strip] = await Promise.all([
+  const [events, profiles, meals, me, countdowns, polls, trivia, notes, strip, asking] = await Promise.all([
     part(() => read<EventDto[]>(session.events({ from: today, to: addDays(today, AHEAD_DAYS) }))),
     part(() => read<{ id: string; color: string | null }[]>(session.profiles())),
     part(() => read<MealSittingDto[]>(session.mealSittings({ from: today, to: today }))),
@@ -121,6 +123,8 @@ export async function handleHomePage(request: Request, env: Env, user: string | 
     part(async () => (await room?.trivia()) ?? null),
     part(async () => ((await texts?.list()) as Note[] | undefined) ?? null),
     part(() => attentionStrip(env), CHECK_MS),
+    // Only for the people who have it; when that can't be read, Home goes on without the field.
+    part(() => askShown(env, user), CHECK_MS),
   ]);
 
   // Colours are a nicety: if the people can't be read, the rows are plain and the initials grey.
@@ -176,6 +180,7 @@ export async function handleHomePage(request: Request, env: Env, user: string | 
     (strip.ok ? strip.value : "") +
     // A running game is the one thing that can't wait: it goes first.
     (joinable ? `<ul class="list">${joinable}</ul>` : "") +
+    (asking.ok && asking.value.ask ? askField() : "") +
     day +
     `<h2>Dinner</h2>${dinnerRow(meals, today)}` +
     (canWrite ? `<div class="with"><h2>Notes</h2><a href="/app/notes">Write a Note</a></div>` : fresh.length ? `<h2>Notes</h2>` : "") +

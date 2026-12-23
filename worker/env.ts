@@ -56,6 +56,11 @@ export interface Env {
    * A Wrangler secret (npx wrangler secret put API_NINJAS_KEY), never a var in a file. Unset: no jokes or quotes.
    */
   API_NINJAS_KEY?: string;
+  /**
+   * The household's Claude API key, for Ask Mantel (ask.ts; David, 2026-12-23). A Wrangler secret
+   * (npx wrangler secret put ANTHROPIC_API_KEY), never a var in a file. Unset: no page shows Ask Mantel.
+   */
+  ANTHROPIC_API_KEY?: string;
   /** Where address search leans, "lat,lon" (personal config: wrangler.local.jsonc only). Unset: no lean. */
   PLACES_BIAS?: string;
   /** Searches allowed per day, 0 to 5000. Unset or anything else: 250. */

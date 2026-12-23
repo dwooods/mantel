@@ -8,7 +8,8 @@
  *
  * Never deployed and never reaches a real account: every request the Worker makes goes to the fake (any other host
  * is refused), the sign-in is a page of this script's own that signs a token with a key made at start, and the
- * Skylight sign-in it starts with is the fake's. An event added here also goes onto the demo wall (npm run
+ * Skylight sign-in it starts with is the fake's. Ask Mantel is on for everyone, answered by a stand-in that looks up the
+ * next two weeks and reads back the first thing it finds: it shows the page, not how well Claude answers. An event added here also goes onto the demo wall (npm run
  * demo:wall) when that is running, so one recording can show the phone and then the wall.
  *
  *   DEMO_PHONE_PORT=8789   this site's port
@@ -21,6 +22,7 @@ import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Miniflare } from "miniflare";
+import { FakeClaude, look, lookup, say } from "../tests/helpers/claude.ts";
 import { ACCESS_HOST, build, FakeSkylight, start } from "../tests/helpers/workerd.ts";
 import { addDays, at, dinnerOn, eventsOn, PEOPLE, ymd, type DemoEvent } from "../src/demo/fixtures.ts";
 
@@ -105,8 +107,20 @@ export async function startDemoPhone(opts: { port: number; wallPort?: number | n
   fake.events = sky.events;
   fake.mealSittings = sky.meals;
   fake.sourceCalendars = sky.calendars;
+  const claude = new FakeClaude();
+  claude.fallback = (body) => {
+    const q = String(body.messages[0].content);
+    const today = /\((\d{4}-\d{2}-\d{2})\)/.exec(q)?.[1] ?? ymd(new Date());
+    const meals = /buy|dinner|meal|eat/i.test(q.slice(q.indexOf("Question:")));
+    const got = body.messages.at(-1).content;
+    if (typeof got === "string") return look(lookup(meals ? "find_meals" : "find_events", { from: today, to: addDays(today, 13), words: [], ...(meals ? { recipes: true } : {}) }));
+    const items = (JSON.parse(got[0].content) as { items: { ref: string; title?: string; name?: string; day: string; time?: string }[] }).items.slice(0, 3);
+    if (!items.length) return say("Nothing is on the calendar for the next two weeks.");
+    return { ...say(`${meals ? "These are planned:" : "These come next:"}\n${items.map((i) => `- ${i.title ?? i.name}, ${i.day}${i.time ? `, ${i.time}` : ""} [${i.ref}]`).join("\n")}`), delayMs: 600 };
+  };
   const mf = start(built, {
     fake,
+    claude,
     sessionClass: "TestSession",
     r2Buckets: ["PHOTO_BACKUP"],
     bindings: {
@@ -120,6 +134,7 @@ export async function startDemoPhone(opts: { port: number; wallPort?: number | n
       TEXTS_MAILBOX: "wall@example.com",
       TEXTS_FORWARDER: "family@example.com",
       TEXTS_SENDERS: "",
+      ANTHROPIC_API_KEY: "your_api_key",
     },
   });
   // Signed in to the fake Skylight, and new events go to "Family" unless the form picks another.
@@ -130,6 +145,14 @@ export async function startDemoPhone(opts: { port: number; wallPort?: number | n
   if (family) {
     await mf.dispatchFetch(`${ORIGIN}/app/setup/new-events`, { method: "POST", headers: { ...first, Origin: ORIGIN, "Content-Type": "application/x-www-form-urlencoded" }, body: `calendar=${family}` });
   }
+
+  // Everyone has picked their name, and Ask Mantel is on for all four.
+  const post = async (who: string, where: string, body: string) =>
+    mf.dispatchFetch(`${ORIGIN}${where}`, { method: "POST", redirect: "manual", headers: { "Cf-Access-Jwt-Assertion": await token(person(who)), Origin: ORIGIN, "Content-Type": "application/x-www-form-urlencoded" }, body }).then((r) => r.arrayBuffer());
+  for (const p of PEOPLE) await post(p.label, "/app/more/name", `name=${p.label}`);
+  const asking = await (await mf.dispatchFetch(`${ORIGIN}/app/ask/people`, { headers: first })).text();
+  const keys = [...asking.matchAll(/name="seen" value="([0-9a-f]+)"/g)].map((m) => m[1]!);
+  await post("Avery", "/app/ask/people", keys.map((k) => `seen=${k}&on-${k}=on`).join("&"));
 
   // The wall checks in as it would from the Pi (a read and its health report, every minute), so Manage shows it well.
   // /demo/wall?state=warn or bad makes the reports say what a struggling wall would say (for the Wall tile's colours);
