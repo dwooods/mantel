@@ -65,12 +65,12 @@ afterEach(async () => {
   await rm(dir, { recursive: true, force: true });
 });
 
-function boot(withBucket = true): void {
+function boot(withBucket = true, more: Record<string, string> = {}): void {
   const sky = new FakeSkylight();
   sky.accessKeys = { keys: [keys.jwk] };
   mf = start(built, {
     fake: sky,
-    bindings: { ACCESS_TEAM_DOMAIN: ACCESS_HOST, ACCESS_AUD: AUD, DISPLAY_CLIENT_ID: DISPLAY_ID, SKYLIGHT_TIMEZONE: "America/Chicago" },
+    bindings: { ACCESS_TEAM_DOMAIN: ACCESS_HOST, ACCESS_AUD: AUD, DISPLAY_CLIENT_ID: DISPLAY_ID, SKYLIGHT_TIMEZONE: "America/Chicago", ...more },
     sessionClass: "TestSession",
     ...(withBucket ? { r2Buckets: ["PHOTO_BACKUP"] } : {}),
   });
@@ -214,6 +214,13 @@ describe("adding from a phone", () => {
     expect(await add(1)).toBe("503 not_set_up");
   });
 
+  it("with no storage but a wall that takes uploads, Photos opens the home Wi-Fi page", async () => {
+    await mf.dispose();
+    boot(false, { PHOTOS_UPLOAD_URL: "http://192.168.1.50:8789/" });
+    expect((await call("GET", "/app/photos")).text).toContain('<a class="btn main" href="http://192.168.1.50:8789/">Add Photos to the Wall</a>');
+    expect(await add(1)).toBe("503 not_set_up");
+  });
+
   it("pages through older photos, under a heading for when each was added", async () => {
     const bucket = await mf.getR2Bucket("PHOTO_BACKUP");
     const all = Array.from({ length: 61 }, (_, i) => `usb-202603${String(1 + (i % 28)).padStart(2, "0")}-1200${String(i).padStart(2, "0").slice(-2)}-${String(i).padStart(6, "0")}.jpg`.replace(/-1200(6\d)-/, "-120100-"));
@@ -225,6 +232,10 @@ describe("adding from a phone", () => {
     const seen = (t: string) => [...t.matchAll(/\/view\/([^"]+)"/g)].map((m) => m[1]!);
     expect(seen(first.text)).toHaveLength(60);
     expect(new Set([...seen(first.text), ...seen(second.text)])).toEqual(new Set(all));
+    // Photos is a tab, so its first page has no way back; the older ones and a photo go back to it.
+    const up = (t: string) => [...t.matchAll(/<a class="up" href="([^"]+)"/g)].map((m) => m[1]);
+    const one = await call("GET", `/app/photos/view/${seen(first.text)[0]}`);
+    expect([up(first.text), up(second.text), up(one.text)]).toEqual([[], ["/app/photos"], ["/app/photos"]]);
   });
 });
 
