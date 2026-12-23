@@ -28,7 +28,7 @@ export const PAGE_HEADERS: Readonly<Record<string, string>> = {
 export { escape };
 
 /** The sections of the site, as the home page and the top bar name them. */
-export type Section = "home" | "calendar" | "meals" | "family" | "photos" | "house" | "polls" | "trivia" | "countdowns" | "notifications" | "setup" | "more";
+export type Section = "home" | "calendar" | "meals" | "family" | "notes" | "photos" | "house" | "polls" | "trivia" | "countdowns" | "notifications" | "setup" | "more";
 
 /** Line icons in the wall's rail style (24-unit box, drawn with the current colour). Decorative: a word is always beside them. */
 export const NAV_ICONS = {
@@ -96,11 +96,12 @@ const TABS: Nav[] = [
 ];
 const SIDEBAR: { group: string; items: Nav[] }[] = [
   { group: "", items: TABS },
-  { group: "Family activities", items: [["polls", "/app/polls", "polls", "Polls"], ["trivia", "/app/trivia", "trivia", "Trivia"], ["countdowns", "/app/countdowns", "countdowns", "Countdowns"]] },
+  { group: "Family activities", items: [["notes", "/app/notes", "note", "Notes"], ["polls", "/app/polls", "polls", "Polls"], ["trivia", "/app/trivia", "trivia", "Trivia"], ["countdowns", "/app/countdowns", "countdowns", "Countdowns"]] },
   { group: "Settings", items: [["more", "/app/more", "person", "Settings"], ["notifications", "/app/notifications", "notifications", "Notifications"], ["setup", "/app/setup", "setup", "Manage"]] },
 ];
 /** Sections one level down: the page they sit under, which a phone's tab bar marks and the link above the heading opens. */
 const UNDER: Partial<Record<Section, { tab: Section | null; href: string; name: string }>> = {
+  notes: { tab: "family", href: "/app/family", name: "Family" },
   polls: { tab: "family", href: "/app/family", name: "Family" },
   trivia: { tab: "family", href: "/app/family", name: "Family" },
   countdowns: { tab: "family", href: "/app/family", name: "Family" },

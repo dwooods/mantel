@@ -11,8 +11,9 @@ import { countdownRow, noteCard, NOTE_STYLE, pollRow } from "./home-page";
 import { uploadUrl } from "./home-words";
 import { escape, icon, renderPage, type IconName } from "./page-shell";
 import { textsFor } from "./texts";
+import { textsBase } from "./texts-mail";
 
-const MAX_NOTES = 5;
+const MAX_NOTES = 3;
 
 const link = (href: string, ic: IconName, name: string, meta: string): string =>
   `<li><a class="item" href="${escape(href)}">${icon(ic)}<span class="item-text"><span class="item-name">${escape(name)}</span><span class="item-meta">${escape(meta)}</span></span></a></li>`;
@@ -37,7 +38,8 @@ export async function handleFamilyPage(request: Request, env: Env, user: string 
       ? failed("Notes")
       : notes.value?.length && today
         ? notes.value.slice(0, MAX_NOTES).map((n) => noteCard(n, now, tz)).join("")
-        : `<p class="note">No notes from the last day or so. Text Mantel's number to put one on the wall.</p>`;
+        : "";
+  const writeNote = `<ul class="list">${link("/app/notes", "note", "Write a note", "It shows on the wall for the rest of today")}</ul>`;
   const open = polls.status === "fulfilled" && polls.value ? polls.value.map(wallPoll).filter((p) => p.open) : [];
   const pollBody =
     polls.status === "rejected"
@@ -52,7 +54,7 @@ export async function handleFamilyPage(request: Request, env: Env, user: string 
   const photos = uploadUrl(env.PHOTOS_UPLOAD_URL);
   return page(
     200,
-    `<h2>Notes</h2>${noteBody}` +
+    (texts && textsBase(env) ? `<h2>Notes</h2>${noteBody}${writeNote}` : "") +
       `<h2>Polls</h2>${pollBody}` +
       `<h2>Countdowns</h2>${countBody}` +
       (photos ? `<h2>Photos</h2><ul class="list">${link(photos, "photos", "Add photos to the wall", "Works on the home Wi-Fi only")}</ul>` : "") +

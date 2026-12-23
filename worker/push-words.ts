@@ -50,7 +50,7 @@ export function eventWords(e: Upcoming, now: number, tz: string): PushWords {
 }
 
 export function noteWords(note: { from: string; text: string }): PushWords {
-  return { title: `Note from ${cut(note.from, 60)}`, body: cut(note.text, 300), path: "/app/calendar" };
+  return { title: `Note from ${cut(note.from, 60)}`, body: cut(note.text, 300), path: "/app/notes" };
 }
 
 /** A vote just cast by `name`. `changed`: they had voted for something else. The last vote also says how it ended. */

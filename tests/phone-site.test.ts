@@ -251,7 +251,7 @@ describe("the wall reports its own health; Manage's Wall and Photos tiles read i
 
 describe("one frame on every page (navigation redesign, David 2026-12-05)", () => {
   const TABS = ["/app/", "/app/calendar", "/app/meal-plan", "/app/family", "/app/house"];
-  const SIDEBAR = [...TABS, "/app/polls", "/app/trivia", "/app/countdowns", "/app/more", "/app/notifications", "/app/setup"];
+  const SIDEBAR = [...TABS, "/app/notes", "/app/polls", "/app/trivia", "/app/countdowns", "/app/more", "/app/notifications", "/app/setup"];
   const links = (html: string, cls: string): string[] => [...html.matchAll(new RegExp(`<a class="${cls}" href="([^"]+)"`, "g"))].map((m) => m[1]!);
   const current = (html: string, cls: string): string[] => [...html.matchAll(new RegExp(`<a class="${cls}" href="([^"]+)" aria-current="page"`, "g"))].map((m) => m[1]!);
 
@@ -335,7 +335,7 @@ describe("one frame on every page (navigation redesign, David 2026-12-05)", () =
     expect(links(text, "item")).toEqual(["/app/more/name", "/app/notifications", "/app/setup?tab=calendars", "/app/setup?tab=texts", "/app/setup"]);
     expect(text).toContain('<a class="btn" href="/cdn-cgi/access/logout">Sign Out</a>');
     const family = (await get("/app/family")).text;
-    expect(links(family, "item")).toEqual(["/app/polls", "/app/countdowns", "http://192.168.1.50:8789/", "/app/trivia"]);
+    expect(links(family, "item")).toEqual(["/app/notes", "/app/polls", "/app/countdowns", "http://192.168.1.50:8789/", "/app/trivia"]);
     const setup = (await get("/app/setup")).text;
     expect([...setup.matchAll(/<label for="tab-([a-z]+)">([^<]+)<\/label>/g)].map((m) => m[2])).toEqual(["Calendars", "Texts", "Home", "Skylight", "Photos"]);
     // The first tab is open unless the address names another; exactly one is.

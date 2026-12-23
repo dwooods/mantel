@@ -213,6 +213,15 @@ export function plainText(part: Part, depth = 0): string | null {
 
 const FOOTER = [/^\s*YOUR ACCOUNT\b/i, /^\s*To respond to this text message\b/i, /^\s*This email was sent to you because\b/i];
 
+/** A note's words as they are kept: control and direction-changing characters dropped, spaces and blank lines tidied. */
+export function tidyWords(text: string): string {
+  return text
+    .replace(/[\u0000-\u0008\u000B-\u001F\u007F-\u009F\u200B-\u200F\u202A-\u202E\u2066-\u2069]/g, "")
+    .replace(/[ \t]+/g, " ")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
 /** Google's wrapper removed: the texted words alone, whitespace tidied, control characters dropped, capped. */
 export function textedWords(plain: string): string {
   const lines = plain.replace(/\r\n/g, "\n").split("\n");
@@ -223,13 +232,7 @@ export function textedWords(plain: string): string {
   }
   // Before the words: a line that is only a link in angle brackets, or Google's "Google Voice" logo text.
   while (kept.length > 0 && (kept[0]!.trim() === "" || /^\s*<https?:\/\/[^>]*>\s*$/.test(kept[0]!) || /^\s*Google Voice\s*$/i.test(kept[0]!))) kept.shift();
-  const words = kept
-    .filter((line) => !/^\s*<https?:\/\/[^>]*>\s*$/.test(line))
-    .join("\n")
-    .replace(/[\u0000-\u0008\u000B-\u001F\u007F-\u009F\u200B-\u200F\u202A-\u202E\u2066-\u2069]/g, "")
-    .replace(/[ \t]+/g, " ")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
+  const words = tidyWords(kept.filter((line) => !/^\s*<https?:\/\/[^>]*>\s*$/.test(line)).join("\n"));
   const chars = Array.from(words);
   return chars.length > MAX_TEXT ? `${chars.slice(0, MAX_TEXT - 1).join("").trimEnd()}…` : words;
 }

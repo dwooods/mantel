@@ -4,7 +4,9 @@
  * - The Worker's `email` handler takes each email Cloudflare Email Routing hands it, runs every check in
  *   texts-mail.ts, and keeps the texted words in TextsBox. Anything that fails a check is dropped with no
  *   reply and no bounce. One log line per email: the outcome code only, never a number, name or word.
- * - GET /app/texts returns the recent notes to a signed-in person or the display's service token.
+ * - GET /app/texts returns the recent notes to a signed-in person or the display's service token. The display's read
+ *   marks each note as reached (wallAt), which is how a phone can say "The wall has it".
+ * - Phones write notes too, on /app/notes (notes-page.ts), into the same box and under the same daily cap.
  * - TextsBox is its own Durable Object, apart from every credential store. It holds only names (from the
  *   list of people who may text), the words and a time. Ids are random and mean nothing outside this object.
  * - Who may text (David, 2026-12-04: edit it "in the phone app", live, no deploy): the list starts as TEXTS_SENDERS;
@@ -24,6 +26,8 @@ export interface Note {
   from: string;
   /** The texted words, plain text, at most MAX_TEXT characters. Untrusted: escape when drawn. */
   text: string;
+  /** When the wall's own read first returned this note. Unset until then. Never sent to the wall. */
+  wallAt?: number;
 }
 
 /** One person who may text the wall: their number ("+<digits>") and the name shown on their notes. */
@@ -47,6 +51,8 @@ export const KEEP_MAX = 20;
 /** At most this many notes are taken in a rolling day, so a stuck forward or a runaway sender cannot flood the wall. */
 export const DAY_CAP = 40;
 const DAY_MS = 24 * 60 * 60 * 1000;
+/** The same words from the same person within this long are one note: a double tap, or a retry after no answer. */
+export const SAME_MS = 2 * 60 * 1000;
 /** The read returns notes from this long ago at most. */
 export const SHOW_MS = 36 * 60 * 60 * 1000;
 
@@ -65,18 +71,31 @@ export class TextsBox extends DurableObject<Env> {
     return all.filter((n) => now - n.at < KEEP_MS);
   }
 
-  /** Keep one note. False when today's cap is reached (the note is dropped). */
+  /** Keep one texted note. False when today's cap is reached (the note is dropped). */
   async add(input: { from: string; text: string }, now = Date.now()): Promise<boolean> {
+    return this.#keep(input, now) !== null;
+  }
+
+  /** Keep one note written on a phone (notes-page.ts). "again": it is already here, and `id` is the one kept. */
+  async send(input: { from: string; text: string }, now = Date.now()): Promise<{ outcome: "kept" | "again"; id: string } | { outcome: "day_cap" }> {
+    const same = this.#notes(now).find((n) => n.from === input.from && n.text === input.text && now - n.at < SAME_MS);
+    if (same) return { outcome: "again", id: same.id };
+    const id = this.#keep(input, now);
+    return id ? { outcome: "kept", id } : { outcome: "day_cap" };
+  }
+
+  #keep(input: { from: string; text: string }, now: number): string | null {
     // Counted apart from the notes, which are trimmed to KEEP_MAX: the cap must see every arrival.
     const arrivals = (this.#kv.get<number[]>(ARRIVALS_KEY) ?? []).filter((t) => now - t < DAY_MS);
-    if (arrivals.length >= DAY_CAP) return false;
+    if (arrivals.length >= DAY_CAP) return null;
     arrivals.push(now);
     this.#kv.put(ARRIVALS_KEY, arrivals);
     const notes = this.#notes(now);
-    notes.push({ id: crypto.randomUUID(), at: now, from: input.from, text: input.text });
+    const id = crypto.randomUUID();
+    notes.push({ id, at: now, from: input.from, text: input.text });
     notes.sort((a, b) => b.at - a.at);
     this.#kv.put(NOTES_KEY, notes.slice(0, KEEP_MAX));
-    return true;
+    return id;
   }
 
   /** Who may text: the saved list, else TEXTS_SENDERS (`fallback`). Null when neither gives a list. */
@@ -110,18 +129,27 @@ export class TextsBox extends DurableObject<Env> {
   async list(now = Date.now()): Promise<Note[]> {
     return this.#notes(now).filter((n) => now - n.at < SHOW_MS && n.at <= now + 60_000);
   }
+
+  /** The same list for the wall, marking each note the first time the wall gets it. Writes only when there is a new one. */
+  async listForWall(now = Date.now()): Promise<Note[]> {
+    const shown = await this.list(now);
+    const fresh = new Set(shown.filter((n) => n.wallAt === undefined).map((n) => n.id));
+    if (fresh.size) this.#kv.put(NOTES_KEY, this.#notes(now).map((n) => (fresh.has(n.id) ? { ...n, wallAt: now } : n)));
+    return shown;
+  }
 }
 
 const HEADERS: Record<string, string> = { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" };
 
-export async function handleTexts(request: Request, env: Env, pathname: string, reader: string | null): Promise<Response> {
+export async function handleTexts(request: Request, env: Env, pathname: string, reader: string | null, wall = false): Promise<Response> {
   if (pathname !== "/app/texts") return new Response("Not found", { status: 404, headers: { "Cache-Control": "no-store" } });
   if (request.method !== "GET") return new Response("Method not allowed", { status: 405, headers: { "Cache-Control": "no-store", Allow: "GET" } });
   if (!reader) return new Response(JSON.stringify({ error: "not_allowed" }), { status: 403, headers: HEADERS });
   const box = textsFor(env);
   if (!box || !textsBase(env)) return new Response(JSON.stringify({ status: "not_configured", notes: [] }), { headers: HEADERS });
   try {
-    return new Response(JSON.stringify({ status: "ok", notes: await box.list() }), { headers: HEADERS });
+    const notes = await (wall ? box.listForWall() : box.list());
+    return new Response(JSON.stringify({ status: "ok", notes: notes.map(({ id, at, from, text }) => ({ id, at, from, text })) }), { headers: HEADERS });
   } catch {
     return new Response(JSON.stringify({ status: "unavailable", notes: [] }), { status: 503, headers: HEADERS });
   }

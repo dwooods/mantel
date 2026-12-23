@@ -339,11 +339,16 @@ describe("a note and a vote", () => {
   it("a kept note tells everyone but its sender; a dropped email tells no one", async () => {
     const [mom, gran] = await two();
     expect(await op("email", [{ from: ENVELOPE_FROM, to: MAILBOX, raw: voiceEmail({ sender: "15555550100", words: "Running late" }) }])).toBe("kept");
-    expect(push.to(mom)).toEqual([{ title: "Note from Gran", body: "Running late", navigate: `${ORIGIN}/app/calendar` }]);
+    expect(push.to(mom)).toEqual([{ title: "Note from Gran", body: "Running late", navigate: `${ORIGIN}/app/notes` }]);
     expect(push.to(gran)).toEqual([]);
     expect(await op("email", [{ from: ENVELOPE_FROM, to: MAILBOX, raw: voiceEmail({ sender: "15555550177" }) }])).toBe("not_listed");
     await settle();
     expect(push.got).toHaveLength(1);
+    // Written on a phone: the same, and a second tap of Send tells no one again.
+    for (const _ of [1, 2]) await call("/app/notes/send", "sub-mom", { body: "text=Save+me+some", type: "application/x-www-form-urlencoded" });
+    await settle();
+    expect(push.to(gran)).toEqual([{ title: "Note from Mom", body: "Save me some", navigate: `${ORIGIN}/app/notes` }]);
+    expect(push.to(mom)).toHaveLength(1);
   });
 
   it("a vote tells everyone but the voter, the same choice again is silent, and the last vote names the winner", async () => {

@@ -1097,6 +1097,13 @@ Worker's `email` handler. Setup steps, with placeholders: [docs/texts.md](docs/t
   at most 40 a day.
 - `GET /app/texts` (a signed-in person or the display's service token): `{ status: "ok", notes: [{ id, at, from, text }] }`
   newest first, the last 36 hours; `{ status: "not_configured", notes: [] }` when the settings are missing.
+- **Writing one on the phone** (`/app/notes`, 2026-12-22; Family, Write a note; a signed-in person only, not the
+  display's token): at most 300 characters, under the name this phone picked, into the same box and daily cap. It needs
+  the same settings as texts. The page then says what is known: "Waiting for the wall" (it reloads itself every 5
+  seconds), "The wall has it" once the display's own `GET /app/texts` has returned that note, or after 90 seconds that
+  the wall hasn't picked it up and why that may be. It never says anyone has read it. The same words from the same
+  person within two minutes are one note, so a double tap or a retry sends nothing twice. The log line is the outcome
+  only.
 
 **On the wall:** the Pi's server asks `GET /app/texts` every 30 seconds with the display's service token (no Skylight
 call) and gives the page a cleaned copy at `GET /api/texts`. Today's texts (the wall's clock) show newest first,
