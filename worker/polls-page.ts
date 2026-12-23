@@ -1,9 +1,9 @@
 /**
  * Family polls on the phone (David, 2026-12-12: "Family poll ... sound good"; design approved the same day). Anyone
- * signed in adds a question with two to six choices. Voting is at the wall only: tap Vote, then your name; one vote
- * per person, eight at most (David, 2026-12-13: "no vote on the phone, just on Mantel"; "1 vote per person"; "max votes
- * per people on calendar"), so it closes once everyone on the calendar has voted; phones see the totals;
- * the wall shows the results as a note on Calendar. Nothing here writes to Skylight: it only reads Skylight's people,
+ * signed in adds a question with two to six choices and votes, here or on the wall (David, 2026-12-23, "Vote on phones
+ * and wall"; before that the wall only). A phone votes as the person it picked, never as anyone else; the wall asks for
+ * a name. One vote per person wherever it is cast, a later one replaces it, and the poll closes once everyone on the
+ * calendar has voted (David, 2026-12-13). The wall shows the results as a note on Calendar. Nothing here writes to Skylight: it only reads Skylight's people,
  * so a vote carries the person's own name and colour.
  *
  * Routes, all behind Cloudflare Access (index.ts), pages only, no script (the CSP allows none):
@@ -12,6 +12,7 @@
  *   GET  /app/polls/new             the add form
  *   POST /app/polls/name            save who this phone is
  *   POST /app/polls/add             add a poll
+ *   POST /app/polls/vote            this phone's person votes: the poll and the choice's place in it
  *   POST /app/polls/close           close a poll now
  *   POST /app/polls/delete          delete: the question (a delete asks first)
  *   POST /app/polls/delete/commit
@@ -28,6 +29,8 @@ import { readBody, sameOrigin } from "./events";
 import { MAX_CHOICE, MAX_CHOICES, MAX_OPEN, MAX_QUESTION, MIN_CHOICES, roomFor, wallPoll, type Poll, type RoomOutcome, type WallPoll } from "./family-room";
 import { localDate, wallTimeToIso } from "./google-events";
 import { escape, renderPage } from "./page-shell";
+import { tellPhones } from "./push-box";
+import { voteWords } from "./push-words";
 import { skylightNames } from "./texts-people";
 import { pickedName, whoForm, whoLine, WHO_STYLE } from "./who";
 
@@ -40,9 +43,10 @@ const DAY = 24 * 60 * 60 * 1000;
 export const POLLS_STYLE =
   WHO_STYLE +
   `.more-choices{margin:.4rem 0 0}.more-choices summary{display:flex;align-items:center;min-height:var(--tap);color:var(--accent);font-weight:700;cursor:pointer;list-style:none}.more-choices summary::-webkit-details-marker{display:none}.more-choices summary::after{content:"\\203A";margin-left:.4rem;font-size:1.3rem;line-height:1}.more-choices[open] summary::after{transform:rotate(90deg)}` +
-  `.poll h2{margin:.6rem 0 .1rem}.meta{color:var(--soft);font-size:.9rem;margin:0 0 .4rem}` +
+  `.poll h2{margin:.6rem 0 .1rem}.poll .done{margin:.2rem 0;font-size:var(--t-body);color:var(--ok)}.meta{color:var(--soft);font-size:.9rem;margin:0 0 .4rem}` +
   `.res{list-style:none;margin:.4rem 0 0;padding:0}.res li{margin:.55rem 0}.res .line{display:flex;justify-content:space-between;gap:.5rem;font-weight:700}` +
   `.res .track{display:block;height:.6rem;border-radius:.3rem;background:var(--line);overflow:hidden;margin:.25rem 0 .15rem}.res .fill{display:block;height:100%;background:var(--fill)}` +
+  `.res .can{display:grid;grid-template-columns:1fr auto;gap:0 .9rem;align-items:center}.res form{margin:0}.res .can .btn{margin:0;width:auto;min-width:5.5rem;min-height:var(--tap)}.res .mine{min-width:5.5rem;text-align:center;font-weight:700;color:var(--ok)}` +
   `.res .won .fill{background:var(--ok)}.res .names{color:var(--soft);font-size:.85rem}` +
   `.winner{font-weight:700;margin:.5rem 0 0}.pick{display:flex;flex-direction:column;gap:.5rem;margin:.5rem 0 0}.pick .chip{justify-content:flex-start}` +
   `.row2{display:flex;gap:.5rem}.row2 form{flex:1 1 0;margin:0}.row2 .btn{min-height:2.9rem}`;
@@ -60,6 +64,7 @@ const MESSAGES: Record<string, string> = {
   no_people: "Mantel could not read Skylight's people just now. Try again in a minute.",
   not_a_person: "Pick one of the people from Skylight.",
   no_name: "Pick who you are first.",
+  not_asked: "This poll was asked before you were on the calendar, so you can't vote in it.",
   not_found: "That poll is gone. Someone may have deleted it.",
   closed: "That poll has closed.",
   bad_input: "That could not be saved. Open the page again and retry.",
@@ -68,7 +73,7 @@ const MESSAGES: Record<string, string> = {
   bad_close: "Pick when the poll closes.",
   too_many_open: `There are already ${MAX_OPEN} open polls. Close one first.`,
 };
-const STATUS: Record<string, number> = { person_required: 403, not_configured: 503, store_failed: 503, bad_origin: 403, too_large: 413, no_people: 503, not_a_person: 400, no_name: 409, not_found: 404, closed: 409, bad_input: 400, bad_question: 400, bad_choices: 400, bad_close: 400, too_many_open: 409 };
+const STATUS: Record<string, number> = { person_required: 403, not_configured: 503, store_failed: 503, bad_origin: 403, too_large: 413, no_people: 503, not_a_person: 400, no_name: 409, not_asked: 409, not_found: 404, closed: 409, bad_input: 400, bad_question: 400, bad_choices: 400, bad_close: 400, too_many_open: 409 };
 const DONE: Record<string, string> = { added: "Poll added. The wall shows it within a minute.", voted: "Vote saved.", closed_now: "Poll closed.", deleted: "Poll deleted.", named: "Saved." };
 const errorBox = (code: string): string => `<p class="error">${escape(MESSAGES[code] ?? MESSAGES.store_failed!)}</p>`;
 
@@ -114,7 +119,8 @@ export function resultText(p: WallPoll): string {
 
 const hidden = (name: string, value: string): string => `<input type="hidden" name="${name}" value="${escape(value)}">`;
 
-function results(p: WallPoll): string {
+/** Each choice with its bar and who picked it. With `me`, one of the people asked, each has Vote, or says it is theirs. */
+function results(p: WallPoll, me: string | null = null): string {
   const most = Math.max(1, ...p.choices.map((c) => c.votes));
   return (
     `<ul class="res">` +
@@ -122,10 +128,14 @@ function results(p: WallPoll): string {
       .map((c, i) => {
         const won = p.winners.includes(i);
         const width = Math.round((c.votes / most) * 100);
+        const mine = me !== null && c.who.includes(me);
+        const action = me === null ? "" : mine ? `<span class="mine">✓ Your vote</span>` : `<form method="post" action="${BASE}/vote">${hidden("id", p.id)}${hidden("choice", String(i))}<button type="submit" class="btn" aria-label="Vote for ${escape(c.text)}">Vote</button></form>`;
+        const cls = [won ? "won" : "", me === null ? "" : "can"].filter(Boolean).join(" ");
         return (
-          `<li${won ? ` class="won"` : ""}><span class="line"><span>${escape(c.text)}</span><span>${c.votes}</span></span>` +
+          `<li${cls ? ` class="${cls}"` : ""}>${me === null ? "" : "<div>"}<span class="line"><span>${escape(c.text)}</span><span>${c.votes}</span></span>` +
           `<span class="track"><span class="fill" style="width:${width}%"></span></span>` +
           (c.who.length ? `<span class="names">${escape(c.who.join(", "))}</span>` : "") +
+          (me === null ? "" : `</div>${action}`) +
           `</li>`
         );
       })
@@ -134,20 +144,21 @@ function results(p: WallPoll): string {
   );
 }
 
-function pollCard(p: WallPoll, now: number, tz: string): string {
+function pollCard(p: WallPoll, now: number, tz: string, me: string, said = ""): string {
   const by = `Asked by ${escape(p.by)}`;
   const count = `${p.voted} of ${p.max} votes`;
   if (!p.open) {
     return (
-      `<div class="card poll"><h2>${escape(p.question)}</h2><p class="meta">${by} · Closed · ${count}</p><p class="winner">${escape(resultText(p))}</p>${results(p)}` +
+      `<div class="card poll" id="p-${escape(p.id)}"><h2>${escape(p.question)}</h2>${said}<p class="meta">${by} · Closed · ${count}</p><p class="winner">${escape(resultText(p))}</p>${results(p)}` +
       `<form method="post" action="${BASE}/delete">${hidden("id", p.id)}<button type="submit" class="btn danger">Delete</button></form></div>`
     );
   }
+  const asked = p.names.includes(me);
   const closes = p.closesAt === null ? "" : ` · Closes ${escape(whenText(p.closesAt, now, tz))}`;
   return (
-    `<div class="card poll"><h2>${escape(p.question)}</h2><p class="meta">${by}${closes} · ${count}</p>` +
-    results(p) +
-    `<p class="note">Vote on the wall: tap the poll, tap Vote by a choice, then your name. It closes once all ${p.max} have voted.</p>` +
+    `<div class="card poll" id="p-${escape(p.id)}"><h2>${escape(p.question)}</h2>${said}<p class="meta">${by}${closes} · ${count}</p>` +
+    results(p, asked ? me : null) +
+    `<p class="note">${asked ? "You can change your vote until it closes, here or on the wall." : escape(MESSAGES.not_asked!)} It closes once all ${p.max} have voted.</p>` +
     `<div class="row2"><form method="post" action="${BASE}/close">${hidden("id", p.id)}<button type="submit" class="btn">Close Now</button></form>` +
     `<form method="post" action="${BASE}/delete">${hidden("id", p.id)}<button type="submit" class="btn danger">Delete</button></form></div></div>`
   );
@@ -180,12 +191,17 @@ async function listPage(env: Env, user: string, room: Room, url: URL): Promise<R
   const shown = polls.map(wallPoll);
   const open = shown.filter((p) => p.open);
   const closed = shown.filter((p) => !p.open);
+  // What a vote did is said on its own poll, where the page comes back to.
+  const at = url.searchParams.get("d") ?? "";
+  const said = DONE[m] ? `<p class="done" role="status">${escape(DONE[m]!)}</p>` : MESSAGES[m] ? errorBox(m) : "";
+  const here = shown.some((p) => p.id === at);
+  const card = (p: WallPoll): string => pollCard(p, now, tz, me!, p.id === at ? said : "");
   const body =
-    (DONE[m] ? `<p class="done" role="status">${escape(DONE[m]!)}</p>` : MESSAGES[m] ? errorBox(m) : "") +
+    (here ? "" : said) +
     whoLine(me, BASE) +
     (open.length < MAX_OPEN ? "" : `<p class="note">${escape(MESSAGES.too_many_open!)}</p>`) +
-    (open.length ? open.map((p) => pollCard(p, now, tz)).join("") : `<p class="note">No open polls. Add one and it shows on the wall.</p>`) +
-    (closed.length ? `<h2>Closed</h2>${closed.map((p) => pollCard(p, now, tz)).join("")}` : "");
+    (open.length ? open.map(card).join("") : `<p class="note">No open polls. Add one and it shows on the wall.</p>`) +
+    (closed.length ? `<h2>Closed</h2>${closed.map(card).join("")}` : "");
   return page(200, body, "Polls", "Polls", open.length < MAX_OPEN ? { href: `${BASE}/new`, label: "Add Poll" } : undefined);
 }
 
@@ -214,7 +230,7 @@ function addForm(env: Env, draft: Draft = { question: "", choices: [], close: "t
   );
 }
 
-const seeList = (code: string): Response => new Response(null, { status: 303, headers: { Location: `${BASE}?m=${code}`, "Cache-Control": "no-store" } });
+const seeList = (code: string, id = ""): Response => new Response(null, { status: 303, headers: { Location: `${BASE}?m=${code}${id ? `&d=${id}#p-${id}` : ""}`, "Cache-Control": "no-store" } });
 
 function audit(action: string, outcome: string, user: string | null): void {
   console.log(JSON.stringify({ mantel: "polls-write", action, outcome, user }));
@@ -225,7 +241,7 @@ function outcomeTo(outcome: RoomOutcome, done: string): Response {
   return seeList(outcome === "ok" ? done : outcome);
 }
 
-export async function handlePolls(request: Request, env: Env, pathname: string, user: string | null): Promise<Response> {
+export async function handlePolls(request: Request, env: Env, pathname: string, user: string | null, ctx: Pick<ExecutionContext, "waitUntil">): Promise<Response> {
   const url = new URL(request.url);
   if (request.method === "GET") {
     if (pathname !== BASE && pathname !== `${BASE}/new`) return new Response("Not found", { status: 404, headers: { "Cache-Control": "no-store" } });
@@ -277,6 +293,15 @@ export async function handlePolls(request: Request, env: Env, pathname: string, 
         }
         if (outcome === "too_many_open") return page(409, addForm(env, draft, outcome), "Add Poll", "Add poll");
         return outcomeTo(outcome, "added");
+      }
+      case `${BASE}/vote`: {
+        const picked = form.get("choice") ?? "";
+        if (!/^[0-9]$/.test(picked)) return seeList("bad_input");
+        const choice = Number(picked);
+        const { outcome, poll, was, name } = await room.phoneVote(sub, id, choice);
+        audit("vote", outcome, user);
+        if (outcome === "ok" && poll && name && was !== choice) ctx.waitUntil(tellPhones(env, "vote", voteWords(wallPoll(poll), name, choice, was != null), name));
+        return seeList(outcome === "ok" ? "voted" : outcome, poll?.id);
       }
       case `${BASE}/close`: {
         const outcome = await room.closePoll(sub, id);
