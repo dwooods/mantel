@@ -260,6 +260,7 @@ async function loadWeek() {
   // Not right yet: ask again soon rather than waiting for the minute.
   clearTimeout(loadWeek.soon);
   if (state.reading.state !== "ok") loadWeek.soon = setTimeout(loadWeek, 5000);
+  else if (R.isPartial(state.reading)) loadWeek.soon = setTimeout(loadWeek, WEEK_RETRY_MS);
   if (state.view === "calendar" || state.view === "meals" || state.view === "weather") draw();
   drawUpcoming();
 }
@@ -287,7 +288,7 @@ async function readNow() {
 const shownThisWeek = () => R.settled(state.reading, state.failingSince, Date.now());
 
 const WEEK_KEEP_MS = 5 * 60 * 1000;
-/** How long a week whose read failed waits before it is asked again. */
+/** How long a week whose read failed, or came without Skylight's events, waits before it is asked again. */
 const WEEK_RETRY_MS = 10 * 1000;
 
 /** Week or Month on the calendar screen. */
@@ -309,7 +310,7 @@ function weekBasis() {
 /** Read the week at `offset` from the Pi's server unless a fresh copy is kept. */
 async function ensureWeek(offset, keepMs = WEEK_KEEP_MS) {
   const kept = state.weeks.get(offset);
-  if (kept && (kept.loading || (kept.reading && kept.reading.state === "ok" && Date.now() - kept.at < keepMs))) return;
+  if (kept && (kept.loading || (kept.reading && kept.reading.state === "ok" && !kept.failedAt && Date.now() - kept.at < keepMs))) return;
   // A read that just failed is asked again after a pause, not at once: every draw would otherwise ask again the moment
   // it failed, a tight loop while the Worker cannot be reached (found 2026-12-01 when the failure was made instant).
   if (kept && kept.failedAt && Date.now() - kept.failedAt < WEEK_RETRY_MS) return;
@@ -326,7 +327,7 @@ async function ensureWeek(offset, keepMs = WEEK_KEEP_MS) {
   if (state.weeks.get(offset) !== entry) return;
   entry.loading = false;
   entry.reading = reading && typeof reading.state === "string" ? reading : { state: "unavailable", fetchedAt: null, data: null };
-  if (entry.reading.state !== "ok") {
+  if (entry.reading.state !== "ok" || R.isPartial(entry.reading)) {
     entry.failedAt = Date.now();
     // Ask again once the pause is over, if the week is still on screen then.
     setTimeout(() => { if (state.weeks.get(offset) === entry && state.mode === "panel") draw(); }, WEEK_RETRY_MS + 50);
@@ -2649,7 +2650,7 @@ function drawMonth() {
   });
   const missing = readings.some((r) => !r);
   const bad = readings.find((r) => r && r.state !== "ok");
-  $("pbanner").innerHTML = bad ? R.banner(bad) : "";
+  $("pbanner").innerHTML = R.monthBanner(readings);
   // This week and next always come from the wall's own 5-minute reading.
   const b = weekBasis();
   const now = shownThisWeek();

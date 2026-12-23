@@ -44,7 +44,7 @@ type Call = { url: URL; init: RequestInit };
 
 function service(
   fetchFn: typeof fetch,
-  over: { now?: () => number; maxAgeMs?: number; weekStart?: () => "sunday" | "monday" } = {},
+  over: { now?: () => number; maxAgeMs?: number; weekStart?: () => "sunday" | "monday"; log?: (line: string) => void } = {},
 ): WeekService {
   return new WeekService({ baseUrl: BASE, clientId: ID, clientSecret: SECRET, fetchFn, ...over });
 }
@@ -347,6 +347,120 @@ describe("week start-up retry", () => {
     expect(calls).toBe(2);
     await vi.advanceTimersByTimeAsync(60_000);
     expect(calls).toBe(3);
+  });
+});
+
+describe("a week without Skylight's events (partial)", () => {
+  afterEach(() => vi.useRealTimers());
+  const ev = (title: string, hour: number, over: object = {}) => ({
+    ...GOOD.events.items[0], title, start: `2026-11-15T${hour}:00:00-08:00`, end: `2026-11-15T${hour + 1}:00:00-08:00`, ...over,
+  });
+  const google = (title: string, hour: number, over: object = {}) => ev(title, hour, { source: "google", editable: true, ...over });
+  const full = { ...GOOD, events: { status: "ok", items: [google("Dentist", 10), ev("Soccer", 12), google("Old plan", 14)] } };
+  const partial = { ...GOOD, events: { status: "partial", items: [google("Dentist", 10), google("New plan", 16)] } };
+  const titles = (w: WeekService) => w.current().data?.events.items.map((e) => e.title);
+
+  it("keeps Skylight's last events beside Google's new ones, and says when they were read", async () => {
+    let t = Date.parse("2026-11-15T18:00:00Z");
+    let body: unknown = full;
+    const w = service(async () => reply(body), { now: () => t, log: () => {} });
+    await w.refresh();
+    expect(w.current().data?.events.heldAt).toBeUndefined();
+    const goodAt = new Date(t).toISOString();
+    body = partial;
+    // Two partial reads in a row: the second must still hold from the full one, not from the first.
+    for (let i = 0; i < 2; i++) {
+      t += 60_000;
+      await w.refresh();
+      // Soccer is kept; Old plan was deleted in Google, so it does not come back.
+      expect(titles(w)).toEqual(["Dentist", "Soccer", "New plan"]);
+      expect(w.current()).toMatchObject({ state: "ok", fetchedAt: new Date(t).toISOString(), data: { events: { status: "partial", heldAt: goodAt } } });
+    }
+    body = full;
+    await w.refresh();
+    expect(titles(w)).toEqual(["Dentist", "Soccer", "Old plan"]);
+    expect(w.current().data?.events).toMatchObject({ status: "ok" });
+    expect(w.current().data?.events.heldAt).toBeUndefined();
+  });
+
+  it("shows an event once when it is in both, however each writes the time", async () => {
+    let body: unknown = { ...GOOD, events: { status: "ok", items: [
+      ev("Dentist", 10, { source: "google" }),
+      ev("No school", 10, { allDay: true, start: "2026-11-16T00:00:00-08:00", end: "2026-11-17T00:00:00-08:00" }),
+    ] } };
+    const w = service(async () => reply(body), { log: () => {} });
+    await w.refresh();
+    body = { ...GOOD, events: { status: "partial", items: [
+      google("Dentist", 10, { start: "2026-11-15T18:00:00Z", end: "2026-11-15T19:00:00Z" }),
+      google("No school", 10, { allDay: true, start: "2026-11-16", end: "2026-11-17" }),
+    ] } };
+    await w.refresh();
+    expect(titles(w)).toEqual(["Dentist", "No school"]);
+  });
+
+  it("drops the kept events after the age limit, and holds nothing when Skylight is signed out", async () => {
+    let t = 1_000_000;
+    let body: unknown = full;
+    const w = service(async () => reply(body), { now: () => t, maxAgeMs: 60_000, log: () => {} });
+    await w.refresh();
+    body = { ...partial, sources: { skylight: "signed_out", google: "ok" } };
+    await w.refresh();
+    expect(titles(w)).toEqual(["Dentist", "New plan"]);
+    body = partial;
+    t += 59_000;
+    await w.refresh();
+    expect(titles(w)).toContain("Soccer");
+    t += 2_000;
+    await w.refresh();
+    expect(titles(w)).toEqual(["Dentist", "New plan"]);
+    expect(w.current().data?.events.heldAt).toBeUndefined();
+  });
+
+  it("reads again soon until Skylight answers, logging it once; signed out waits for the usual read", async () => {
+    vi.useFakeTimers();
+    const log: string[] = [];
+    let calls = 0;
+    let body: unknown = partial;
+    const w = service(async () => { calls++; return reply(body); }, { log: (l) => log.push(l) });
+    w.start(5 * 60_000);
+    await vi.advanceTimersByTimeAsync(30_000); // at 0, 10 and 30 s
+    expect(calls).toBe(3);
+    expect(log).toEqual(["week: this week read without Skylight's events"]);
+    body = full;
+    await vi.advanceTimersByTimeAsync(40_000);
+    expect(calls).toBe(4);
+    expect(log[1]).toBe("week: this week read ok again after 3 failed");
+    body = { ...partial, sources: { skylight: "signed_out", google: "ok" } };
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    expect(calls).toBe(5);
+    await vi.advanceTimersByTimeAsync(4 * 60_000);
+    expect(calls).toBe(5);
+  });
+
+  it("does the same for a week opened on demand, and reads a partial one again after a minute, not five", async () => {
+    let t = new Date(2026, 10, 15, 12).getTime();
+    let calls = 0;
+    let body: unknown = full;
+    const w = service(async () => { calls++; return reply(body); }, { now: () => t, log: () => {} });
+    await w.weekAt(2);
+    body = partial;
+    t += 5 * 60_000 + 1;
+    const held = await w.weekAt(2);
+    expect(held.data?.events.items.map((e) => e.title)).toEqual(["Dentist", "Soccer", "New plan"]);
+    // Another week has no earlier read: nothing is borrowed from week 2.
+    const other = await w.weekAt(4);
+    expect(other.data?.events.items.map((e) => e.title)).toEqual(["Dentist", "New plan"]);
+    expect(other.data?.events.heldAt).toBeUndefined();
+    t += 59_000;
+    await w.weekAt(2);
+    expect(calls).toBe(3);
+    t += 2_000;
+    body = full;
+    expect((await w.weekAt(2)).data?.events.status).toBe("ok");
+    expect(calls).toBe(4);
+    t += 4 * 60_000;
+    await w.weekAt(2);
+    expect(calls).toBe(4);
   });
 });
 
