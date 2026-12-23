@@ -138,7 +138,15 @@ describe("who runs the game", () => {
     const page = await get("/app/trivia", "sub-kid");
     expect(page.html).toContain("You are Jo O&#39;Neil");
     expect(page.html).not.toContain("Jo O'Neil");
-    expect(page.html).toContain('http-equiv="refresh" content="10"');
+    // It follows the game in place; the timed reload is only for a phone with scripts off.
+    expect(page.html).toContain('<noscript><meta http-equiv="refresh" content="10"></noscript>');
+    expect(page.html).toContain('<main data-refresh="10">');
+    expect(page.html).toContain('<script src="/app/follow.js" defer></script>');
+    const js = await mf!.dispatchFetch(`${ORIGIN}/app/follow.js`, { headers: { "Cf-Access-Jwt-Assertion": await accessToken("sub-kid") } });
+    expect([js.status, js.headers.get("Content-Type")]).toEqual([200, "text/javascript; charset=utf-8"]);
+    const still = await get("/app/polls", "sub-kid");
+    expect(still.html).toContain("<main>");
+    expect(still.html).not.toContain("follow.js");
   });
 });
 

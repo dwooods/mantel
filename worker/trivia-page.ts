@@ -4,7 +4,7 @@
  * `who:<sub>`), and answers each question with four big buttons. Nothing here touches Skylight except reading its
  * people for the name list.
  *
- * Routes, all behind Cloudflare Access (index.ts), pages only, no script (the CSP allows none):
+ * Routes, all behind Cloudflare Access (index.ts), pages only:
  *   GET  /app/trivia            the game as it stands (first visit: who are you?)
  *   GET  /app/trivia?name=1     change who this phone is
  *   POST /app/trivia/name       save who this phone is
@@ -13,8 +13,8 @@
  *
  * Rules:
  * - A signed-in person only, never the display's service token. The wall's own buttons go through POST /app/room/trivia.
- * - The page follows the game with a meta refresh (no script). While a question waits for this phone's answer the
- *   refresh comes only after the question's time is up, so a reload never lands under a thumb; otherwise every 2 s.
+ * - The page follows the game by asking for itself again (follow-script.ts; a timed reload with scripts off). While a
+ *   question waits for this phone's answer that comes only after the question's time is up, so a change never lands under a thumb; otherwise every 2 s.
  * - An answer carries the question's number, so a page left over from the last question never answers this one. A
  *   done POST answers 303 to the page, so a reload never answers twice.
  * - The right answer is never on the page while its question is open (the room leaves it out).

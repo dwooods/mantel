@@ -48,6 +48,7 @@ import { handleCountdowns } from "./countdowns-page";
 import { handleNotifications } from "./notifications-page";
 import { renderPage } from "./page-shell";
 import { brokenPage, signInPage } from "./plain-page";
+import { FOLLOW_JS } from "./follow-script";
 import { SHELL_JS } from "./shell-script";
 import { NOTIFY_JS, PUSH_WORKER_JS } from "./push-script";
 import { handleManifest, MANIFEST_PATH } from "./web-app";
@@ -217,7 +218,7 @@ function font(base64: string): Response {
   return new Response(bytes, { headers: { "Content-Type": "font/woff2", "Cache-Control": "private, max-age=604800", "X-Content-Type-Options": "nosniff" } });
 }
 
-const SCRIPTS: Record<string, string> = { "/app/shell.js": SHELL_JS, "/app/where.js": WHERE_JS, "/app/notifications.js": NOTIFY_JS, "/app/push-worker.js": PUSH_WORKER_JS };
+const SCRIPTS: Record<string, string> = { "/app/shell.js": SHELL_JS, "/app/follow.js": FOLLOW_JS, "/app/where.js": WHERE_JS, "/app/notifications.js": NOTIFY_JS, "/app/push-worker.js": PUSH_WORKER_JS };
 
 /** Old settings addresses and the Set up tab each one now opens. */
 const SETUP_TABS: Record<string, string> = {

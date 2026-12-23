@@ -614,7 +614,10 @@ in `tests/design-tokens.test.ts`). The styles are in `worker/page-style.ts`, and
   checks. Calendar and Meals run them only when their own read fails, to say why.
 - **Scripts:** every page works with none. `/app/shell.js` (`worker/shell-script.ts`) rests a form's buttons once it is
   sent and registers the service worker. With no connection it doesn't send the form: the words stay and a line says
-  nothing was sent (nothing is kept to send later). The add and change forms add `/app/where.js`, and Notifications its own. All
+  nothing was sent (nothing is kept to send later). The add and change forms add `/app/where.js`, and Notifications its own.
+  A page that follows something (Trivia, a note on its way, the wall's volume) adds `/app/follow.js`
+  (`worker/follow-script.ts`): it updates in place, keeps the focus, says when it may be out of date and rests in the
+  background; with scripts off it reloads on a timer. All
   come from this Worker and the CSP allows nothing inline. The settings pages, where keys are typed, run no script.
 - **No dead ends:** the Home Screen app has no address bar and no Back, so a person's browser never gets bare text. No
   sign-in gives a page with a Sign In button (still a 401), an address that isn't there a page with Go Home, and a page
