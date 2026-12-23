@@ -161,7 +161,7 @@ describe("the phone's Meals page (/app/meal-plan)", () => {
     (fake.mealSittings as any).data = [];
     const res = await send("GET", "/app/meal-plan");
     expect(res.status, res.text).toBe(200);
-    expect((res.text.match(/<p class="day">/g) ?? []).length).toBe(14);
+    expect((res.text.match(/<p class="day(?: now)?">/g) ?? []).length).toBe(14);
     expect((res.text.match(/>Nothing planned</g) ?? []).length).toBe(14);
     expect(res.text).toContain(`href="/app/meal-plan/add?date=${TODAY}&amp;kind=Dinner"`);
   });

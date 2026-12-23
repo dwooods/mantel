@@ -65,3 +65,16 @@ export function repeatWords(r: RepeatParts | null | undefined): string {
   return words;
 }
 
+/** Home's hello, by the household's own hour. */
+export function greeting(hour: number): string {
+  return hour >= 4 && hour < 12 ? "Good morning" : hour >= 12 && hour < 17 ? "Good afternoon" : "Good evening";
+}
+
+/** "Now", "Next, in 40 minutes", "Next, in 2 hours 15 minutes". */
+export function untilText(minutes: number): string {
+  if (minutes <= 0) return "Now";
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  const words = [h ? `${h} hour${h === 1 ? "" : "s"}` : "", m ? `${m} minute${m === 1 ? "" : "s"}` : ""].filter(Boolean).join(" ");
+  return `Next, in ${words}`;
+}

@@ -5,6 +5,7 @@
  *
  * Each test names the production change that would make it fail.
  */
+import { LIGHT } from "../worker/design-tokens";
 import { webcrypto } from "node:crypto";
 import { readFileSync } from "node:fs";
 import type { Miniflare } from "miniflare";
@@ -380,7 +381,7 @@ describe("the new-events default page (its own row on Set up, David's card 2026-
     // The full-width input rule is for text fields only: a bare input{...width:100%} stretched every radio.
     expect(html).not.toMatch(/[}>]input\{/);
     expect(html).toMatch(/input\[type=password\][^{]*\{[^}]*width:100%/);
-    expect(html).toContain("--accent:#2f5d8a");
+    expect(html).toContain(`--accent:${LIGHT.accent}`);
     expect(html).toContain('src:url("/app/font/400.woff2")');
     const form = newEventsPart(html);
     expect(form).not.toMatch(/<ul|<li/);
@@ -706,7 +707,6 @@ describe("the phone's Calendar page (/app/calendar, David 2026-12-04)", () => {
     expect(res.text).toContain('<form method="post" action="/app/calendar/event"');
     expect(res.text).toContain('name="id" value="702"');
     expect(res.text).not.toMatch(/href="[^"]*702/);
-    expect(res.text).toContain('href="/app/setup?tab=calendars"');
   });
 
   it("a linked-calendar event is a plain row saying where it is from, with no form to open it (review finding 4)", async () => {
@@ -716,19 +716,15 @@ describe("the phone's Calendar page (/app/calendar, David 2026-12-04)", () => {
     });
     const res = await send("GET", "/app/calendar");
     expect(res.status, res.text).toBe(200);
-    expect(res.text).toMatch(/<div class="ev fixed[^"]*">[^]*?School day[^]*?From a subscribed calendar, read only<\/span>[^]*?<\/div>/);
+    expect(res.text).toMatch(/<div class="ev fixed[^"]*">[^]*?School day[^]*?From a subscribed calendar, read only<\/small>[^]*?<\/div>/);
     expect(res.text).not.toContain('name="id" value="703"');
     expect(res.text).toContain('name="id" value="704"');
   });
 
-  it("Subscribe to a calendar sits under Add an event, before the days (review finding 7)", async () => {
+  it("Subscribe to a calendar is one tap inside Settings, not on the Calendar page (redesign, 2026-12-22)", async () => {
     await boot(SKY, withLunch);
-    const res = await send("GET", "/app/calendar");
-    const add = res.text.indexOf(">Add Event<");
-    const link = res.text.indexOf('href="/app/setup?tab=calendars"');
-    expect(add).toBeGreaterThan(-1);
-    expect(link).toBeGreaterThan(add);
-    expect(link).toBeLessThan(res.text.indexOf('class="day"') === -1 ? Infinity : res.text.indexOf('class="day"'));
+    expect((await send("GET", "/app/calendar")).text).not.toContain('href="/app/setup?tab=calendars"');
+    expect((await send("GET", "/app/more")).text).toContain('<a class="item" href="/app/setup?tab=calendars">');
   });
 
   it("an event's page offers Change, then Delete, then Back", async () => {
@@ -854,9 +850,9 @@ describe("the phone page looks like the wall (rubric tracker row 22, ux-standard
     expect(html).not.toMatch(/<label class="check">/);
     expect(html.match(/class="btn main"/g)).toHaveLength(1);
     expect(html).toContain('<div class="bar"><button type="submit" class="btn main">Preview</button></div>');
-    // Chosen chips and Off / On are filled with the wall's accent; All day hides the times.
-    expect(html).toContain(".chip:has(input:checked),.seg-btn:has(input:checked){background:var(--accent)");
-    expect(html).toContain("--accent:#2f5d8a");
+    // Chosen chips and Off / On are filled; All day hides the times.
+    expect(html).toMatch(/\.chip:has\(input:checked\),\.seg-btn:has\(input:checked\)\{[^}]*background:var\(--fill\)/);
+    expect(html).toContain(`--accent:${LIGHT.accent}`);
     expect(html).toContain("form:has(input[name=allDay][value=on]:checked) .times{display:none}");
   });
 
@@ -1090,7 +1086,7 @@ describe("repeats on the phone's add page (David, 2026-12-06: the wall's full re
 });
 
 describe("Where's type-ahead on the change page (David, 2026-12-06)", () => {
-  it("the change form loads the script with search set up, and not without; the event page never does (fails if the CSP opened on other pages)", async () => {
+  it("the change form loads the script with search set up, and not without; the event page never does", async () => {
     await boot({ ...SKY, PLACES_API_KEY: "placeholder-places-key" }, withLunch);
     const ref = refOf(await item("700", "2026-11-12"));
     const change = await mf!.dispatchFetch(`${ORIGIN}/app/calendar/change`, {
@@ -1108,8 +1104,7 @@ describe("Where's type-ahead on the change page (David, 2026-12-06)", () => {
       headers: { "Cf-Access-Jwt-Assertion": await accessToken(), Origin: ORIGIN, "Content-Type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams(ref).toString(),
     });
-    expect(await event.text()).not.toContain("<script");
-    expect(event.headers.get("Content-Security-Policy")).not.toContain("script-src");
+    expect(await event.text()).not.toContain("where.js");
     await mf!.dispose();
     await boot(SKY, withLunch);
     const plain = await mf!.dispatchFetch(`${ORIGIN}/app/calendar/change`, {
@@ -1117,6 +1112,6 @@ describe("Where's type-ahead on the change page (David, 2026-12-06)", () => {
       headers: { "Cf-Access-Jwt-Assertion": await accessToken(), Origin: ORIGIN, "Content-Type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams(refOf(await item("700", "2026-11-12"))).toString(),
     });
-    expect(await plain.text()).not.toContain("<script");
+    expect(await plain.text()).not.toContain("where.js");
   });
 });

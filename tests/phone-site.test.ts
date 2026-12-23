@@ -1,10 +1,10 @@
 /**
- * The phone site as one website: one frame on every page, actions with the data. Since 2026-12-05 there is no home
- * page (David: "drop it"): /app/ opens Calendar, and what needs attention shows at the top of Calendar and Meals.
+ * The phone site as one website: one frame on every page, five tabs, settings behind the profile button (David's
+ * brief, 2026-12-22). Home's own tests are in home-page.test.ts.
  * Pages run in workerd against fake Skylight and fake Access; nothing real is read or written.
  *
- * What matters: every page a person opens has the same frame; only navigation is pinned; a failing connection is
- * named on the pages people land on; the Photos link only ever points at the home network.
+ * What matters: every page a person opens has the same frame; only navigation and Add are pinned; a list that can't be
+ * read says why; the Photos link only ever points at the home network.
  */
 import { webcrypto } from "node:crypto";
 import type { Miniflare } from "miniflare";
@@ -60,20 +60,13 @@ async function get(path: string, display = false): Promise<{ status: number; tex
 }
 
 
-describe("no home page: /app/ opens Calendar (David, 2026-12-05: \"drop it\")", () => {
-  it("sends /app/ to the Calendar page", async () => {
-    await boot();
-    const res = await mf!.dispatchFetch(`${ORIGIN}/app/`, { headers: { "Cf-Access-Jwt-Assertion": await accessToken() }, redirect: "manual" });
-    expect(res.status).toBe(302);
-    expect(res.headers.get("Location")).toBe("/app/calendar");
-  });
-
-  it("sends the bare host and /app to Calendar too, but only with an Access token (David, 2026-12-17)", async () => {
+describe("the short addresses open Home", () => {
+  it("sends the bare host and /app to Home, but only with an Access token (David, 2026-12-17)", async () => {
     await boot();
     for (const path of ["/", "/app"]) {
       const res = await mf!.dispatchFetch(`${ORIGIN}${path}`, { headers: { "Cf-Access-Jwt-Assertion": await accessToken() }, redirect: "manual" });
       expect(res.status, path).toBe(302);
-      expect(res.headers.get("Location"), path).toBe("/app/calendar");
+      expect(res.headers.get("Location"), path).toBe("/app/");
       const bare = await mf!.dispatchFetch(`${ORIGIN}${path}`, { redirect: "manual" });
       expect(bare.status, path).toBe(401);
       expect(bare.headers.get("Location"), path).toBeNull();
@@ -114,7 +107,7 @@ describe("the phone site as a Home Screen app (David, 2026-12-22)", () => {
     }
   });
 
-  it("the manifest opens Calendar full screen, and Access's way back after a sign-in stays inside the app", async () => {
+  it("the manifest opens Home full screen, and Access's way back after a sign-in stays inside the app", async () => {
     await boot({ WRITE_BACKEND: "skylight" });
     const { status, text, headers } = await get("/app/manifest.webmanifest");
     expect(status).toBe(200);
@@ -122,6 +115,7 @@ describe("the phone site as a Home Screen app (David, 2026-12-22)", () => {
     const m = JSON.parse(text) as { name: string; start_url: string; scope: string; display: string; icons: { src: string; sizes: string; purpose: string }[] };
     expect(m.name).toBe("Mantel");
     expect(m.display).toBe("standalone");
+    expect(m.start_url).toBe("/app/");
     expect((await get(m.start_url)).status).toBe(200);
     for (const inside of [m.start_url, "/app/more", "/cdn-cgi/access/authorized"]) expect(inside.startsWith(m.scope), inside).toBe(true);
     expect(m.icons.map((i) => `${i.sizes} ${i.purpose}`)).toEqual(["192x192 any", "512x512 any", "512x512 maskable"]);
@@ -136,7 +130,7 @@ describe("the phone site as a Home Screen app (David, 2026-12-22)", () => {
   });
 });
 
-describe("what needs attention shows at the top of Calendar and Meals", () => {
+describe("a list that can't be read says why", () => {
   it("names a failing check and links to Set up when Skylight is signed out", async () => {
     await boot({ WRITE_BACKEND: "skylight" }, false);
     for (const path of ["/app/calendar", "/app/meal-plan"]) {
@@ -225,7 +219,7 @@ describe("the wall reports its own health; Manage's Wall and Photos tiles read i
     expect(await post({ v: 1, reads, photos: null })).toBe(204);
   });
 
-  it("a slow wall is amber, with why in words; a wall with failing calls is red and named on Calendar", async () => {
+  it("a slow wall is amber, with why in words; a wall with failing calls is red and named on Home", async () => {
     await boot({ WRITE_BACKEND: "skylight", DISPLAY_CLIENT_ID: DISPLAY_ID });
     await post({ v: 1, reads, photos: null });
     expect(tiles((await get("/app/setup")).text)).toContain('<li class="tile ok" title="The wall: Working. Reported just now. Slowest call in the last 5 minutes: 0.7 s.">');
@@ -235,10 +229,10 @@ describe("the wall reports its own health; Manage's Wall and Photos tiles read i
     expect(tiles(slow)).toContain('<span class="sym" aria-hidden="true">~</span>');
     expect(slow).toContain('<span class="state">Having trouble.</span> The wall: Slow: a call to Mantel took 12 s');
     expect(slow).toContain("1 thing is having trouble.");
-    expect((await get("/app/calendar")).text).not.toContain('class="alert"');
+    expect((await get("/app/")).text).not.toContain('class="alert"');
     await post({ v: 1, reads: { ...reads, calls: 6, failed: 5, lastFail: "timeout" }, photos: null });
     expect(tiles((await get("/app/setup")).text)).toContain('<li class="tile bad" title="The wall: Needs attention. 5 of 6 calls to Mantel failed in the last 5 minutes (last: timed out).">');
-    expect((await get("/app/calendar")).text).toContain("<li>The wall: 5 of 6 calls to Mantel failed");
+    expect((await get("/app/")).text).toContain("<li>The wall: 5 of 6 calls to Mantel failed");
   });
 
   it("Photos shows the NAS when the wall has one, and is unchanged with none", async () => {
@@ -256,50 +250,70 @@ describe("the wall reports its own health; Manage's Wall and Photos tiles read i
 });
 
 describe("one frame on every page (navigation redesign, David 2026-12-05)", () => {
-  // Polls joined the Family group (2026-12-12; ux-standards: a new section joins the sidebar, and More on a phone).
-  const SIDEBAR = ["/app/calendar", "/app/meal-plan", "/app/polls", "/app/trivia", "/app/countdowns", "/app/house", "/app/notifications", "/app/setup"];
-  const TABS = ["/app/calendar", "/app/meal-plan", "/app/house", "/app/more"];
+  const TABS = ["/app/", "/app/calendar", "/app/meal-plan", "/app/family", "/app/house"];
+  const SIDEBAR = [...TABS, "/app/polls", "/app/trivia", "/app/countdowns", "/app/more", "/app/notifications", "/app/setup"];
   const links = (html: string, cls: string): string[] => [...html.matchAll(new RegExp(`<a class="${cls}" href="([^"]+)"`, "g"))].map((m) => m[1]!);
   const current = (html: string, cls: string): string[] => [...html.matchAll(new RegExp(`<a class="${cls}" href="([^"]+)" aria-current="page"`, "g"))].map((m) => m[1]!);
 
   it("every page has the sidebar and the tab bar, with every section one tap away and at most one marked", async () => {
     await boot({ WRITE_BACKEND: "skylight", TEXTS_MAILBOX: "wall@example.com", TEXTS_FORWARDER: "your.name@gmail.com", TEXTS_SENDERS: "+15550100=Name" });
-    for (const path of ["/app/add", "/app/setup/skylight", "/app/setup/new-events", "/app/setup/home", "/app/texts/people", "/app/calendar-links", "/app/calendar", "/app/meal-plan", "/app/meal-plan/add", "/app/setup", "/app/more"]) {
+    for (const path of ["/app/", "/app/family", "/app/more/name", "/app/add", "/app/setup/skylight", "/app/setup/new-events", "/app/setup/home", "/app/texts/people", "/app/calendar-links", "/app/calendar", "/app/meal-plan", "/app/meal-plan/add", "/app/setup", "/app/more"]) {
       const { status, text } = await get(path);
       expect(status, path).toBe(200);
-      expect(text, path).toMatch(/<body><aside class="side"><a class="brand" href="\/app\/calendar">/);
+      expect(text, path).toMatch(/<body><aside class="side"><a class="brand" href="\/app\/">/);
       expect(links(text, "nav-link"), path).toEqual(SIDEBAR);
       expect(links(text, "tab"), path).toEqual(TABS);
-      expect(text, path).toMatch(/<\/div><nav class="tabs" aria-label="Sections">.*<\/nav><\/body><\/html>$/);
+      expect(text, path).toMatch(/<\/div>(?:<a class="fab"[^>]*>.*?<\/a>)?<nav class="tabs" aria-label="Sections">.*<\/nav><\/body><\/html>$/);
       expect(current(text, "nav-link").length, path).toBeLessThanOrEqual(1);
       expect(current(text, "tab").length, path).toBeLessThanOrEqual(1);
-      expect(text, path).toMatch(/<title>[^<]*Mantel<\/title>/);
+      expect(text, path).toMatch(/<title>(?:[^<]+ · )?Mantel<\/title>/);
     }
   });
 
-  it("the section a page belongs to is the one marked; every settings page belongs to Set up, under More on a phone", async () => {
+  it("the section a page belongs to is the one marked; a phone marks Family for its activities and no tab for settings, which have a way up instead", async () => {
     await boot({ WRITE_BACKEND: "skylight" });
-    const cases: [string, string, string][] = [
-      ["/app/calendar", "/app/calendar", "/app/calendar"],
-      ["/app/meal-plan", "/app/meal-plan", "/app/meal-plan"],
-      ["/app/setup/skylight", "/app/setup", "/app/more"],
-      ["/app/setup", "/app/setup", "/app/more"],
-      ["/app/texts/people", "/app/setup", "/app/more"],
-      ["/app/setup/home", "/app/setup", "/app/more"],
-      ["/app/calendar-links", "/app/setup", "/app/more"],
-      ["/app/polls", "/app/polls", "/app/more"],
-      ["/app/trivia", "/app/trivia", "/app/more"],
-      ["/app/countdowns", "/app/countdowns", "/app/more"],
-      ["/app/notifications", "/app/notifications", "/app/more"],
+    const cases: [string, string, string[], string | null][] = [
+      ["/app/", "/app/", ["/app/"], null],
+      ["/app/calendar", "/app/calendar", ["/app/calendar"], null],
+      ["/app/meal-plan", "/app/meal-plan", ["/app/meal-plan"], null],
+      ["/app/family", "/app/family", ["/app/family"], null],
+      ["/app/polls", "/app/polls", ["/app/family"], "/app/family"],
+      ["/app/trivia", "/app/trivia", ["/app/family"], "/app/family"],
+      ["/app/countdowns", "/app/countdowns", ["/app/family"], "/app/family"],
+      ["/app/more", "/app/more", [], null],
+      ["/app/notifications", "/app/notifications", [], "/app/more"],
+      ["/app/setup", "/app/setup", [], "/app/more"],
+      ["/app/setup/skylight", "/app/setup", [], "/app/more"],
+      ["/app/texts/people", "/app/setup", [], "/app/more"],
+      ["/app/setup/home", "/app/setup", [], "/app/more"],
+      ["/app/calendar-links", "/app/setup", [], "/app/more"],
     ];
-    for (const [path, side, tab] of cases) {
+    for (const [path, side, tab, up] of cases) {
       const text = (await get(path)).text;
       expect(current(text, "nav-link"), path).toEqual([side]);
-      expect(current(text, "tab"), path).toEqual([tab]);
+      expect(current(text, "tab"), path).toEqual(tab);
+      expect(links(text, "up"), path).toEqual(up ? [up] : []);
+      // Settings are one tap away: the profile button, except where the page is already under them or has a way up.
+      expect(text.includes('<a class="round" href="/app/more" aria-label="You and settings">'), path).toBe(up === null && path !== "/app/more");
     }
-    const more = (await get("/app/more")).text;
-    expect(current(more, "tab")).toEqual(["/app/more"]);
-    expect(current(more, "nav-link")).toEqual([]);
+  });
+
+  it("the shell script is on every page but the settings pages, where keys are typed and no script may run", async () => {
+    await boot({ WRITE_BACKEND: "skylight" });
+    for (const path of ["/app/", "/app/calendar", "/app/family", "/app/more", "/app/add"]) {
+      const { text, headers } = await get(path);
+      expect(text, path).toContain('<script src="/app/shell.js" defer></script>');
+      expect(text, path).not.toMatch(/<script(?! src="\/app\/[a-z-]+\.js" defer><)/);
+      expect(headers.get("Content-Security-Policy"), path).not.toMatch(/script-src[^;]*(unsafe|https?:)/);
+    }
+    for (const path of ["/app/setup", "/app/setup?tab=skylight", "/app/setup?tab=home"]) {
+      const { text, headers } = await get(path);
+      expect(text, path).not.toContain("<script");
+      expect(headers.get("Content-Security-Policy"), path).toMatch(/^default-src 'none'; style-src/);
+    }
+    const js = await get("/app/shell.js");
+    expect([js.status, js.headers.get("Content-Type")]).toEqual([200, "text/javascript; charset=utf-8"]);
+    expect(() => new Function(js.text)).not.toThrow();
   });
 
   it("the settings page is called Manage everywhere a person reads it; its address stays /app/setup (David, 2026-12-07)", async () => {
@@ -307,18 +321,21 @@ describe("one frame on every page (navigation redesign, David 2026-12-05)", () =
     const setup = (await get("/app/setup")).text;
     expect(setup).toContain("<title>Manage");
     expect(setup).toMatch(/<h1[^>]*>Manage<\/h1>/);
-    for (const path of ["/app/setup", "/app/more", "/app/calendar", "/app/house"]) {
+    for (const path of ["/app/setup", "/app/more", "/app/", "/app/calendar", "/app/house"]) {
       const text = (await get(path)).text;
       expect(text, path).not.toMatch(/Set up/);
       expect(text, path).toMatch(/href="\/app\/setup"[^>]*>(?:<[^>]+>)*[^<]*Manage/);
     }
   });
 
-  it("every setting sits in a Set up tab; the old addresses open their tab; More holds Polls, Trivia, Photos and Set up, and no other settings page (David's cards, 2026-12-05)", async () => {
+  it("every setting sits in a Set up tab; the old addresses open their tab; Settings leads to them and out", async () => {
     await boot({ WRITE_BACKEND: "skylight", PHOTOS_UPLOAD_URL: "http://192.168.1.50:8789/", TEXTS_MAILBOX: "wall@example.com", TEXTS_FORWARDER: "your.name@gmail.com", TEXTS_SENDERS: "+15550100=Name" });
     const { status, text } = await get("/app/more");
     expect(status, text).toBe(200);
-    expect(links(text, "item")).toEqual(["/app/polls", "/app/trivia", "/app/countdowns", "http://192.168.1.50:8789/", "/app/notifications", "/app/setup"]);
+    expect(links(text, "item")).toEqual(["/app/more/name", "/app/notifications", "/app/setup?tab=calendars", "/app/setup?tab=texts", "/app/setup"]);
+    expect(text).toContain('<a class="btn" href="/cdn-cgi/access/logout">Sign Out</a>');
+    const family = (await get("/app/family")).text;
+    expect(links(family, "item")).toEqual(["/app/polls", "/app/countdowns", "http://192.168.1.50:8789/", "/app/trivia"]);
     const setup = (await get("/app/setup")).text;
     expect([...setup.matchAll(/<label for="tab-([a-z]+)">([^<]+)<\/label>/g)].map((m) => m[2])).toEqual(["Calendars", "Texts", "Home", "Skylight", "Photos"]);
     // The first tab is open unless the address names another; exactly one is.
@@ -334,7 +351,7 @@ describe("one frame on every page (navigation redesign, David 2026-12-05)", () =
       const page = (await get(`/app/setup?tab=${tab}`)).text;
       expect(page, href).toMatch(new RegExp(`id="tab-${tab}" value="${tab}" checked>`));
       expect(page.match(/value="[a-z]+" checked>/g), href).toHaveLength(1);
-      expect(current(page, "tab"), href).toEqual(["/app/more"]);
+      expect(current(page, "tab"), href).toEqual([]);
       expect(current(page, "nav-link"), href).toEqual(["/app/setup"]);
     }
     // A Home result code rides along to the tab; anything else in it is dropped.
@@ -355,27 +372,30 @@ describe("one frame on every page (navigation redesign, David 2026-12-05)", () =
     expect(res.status).toBe(405);
   });
 
-  it("only navigation is pinned: the tab bar and the sidebar; actions sit with the page", () => {
+  it("only navigation and the one Add button are pinned; actions sit with the page", () => {
     const rules = [...PAGE_STYLE.matchAll(/([^{}]+)\{[^}]*position:fixed/g)].map((m) => m[1]!.trim());
-    expect(rules.sort()).toEqual([".side", ".tabs"]);
-    expect(PAGE_STYLE).not.toMatch(/\.(bar|btn|acts|head)[^{]*\{[^}]*position:(fixed|sticky)/);
+    expect(rules.sort()).toEqual([".fab", ".side", ".tabs"]);
+    expect(PAGE_STYLE).not.toMatch(/\.(bar|btn|head)[^{]*\{[^}]*position:(fixed|sticky)/);
   });
 
-  it("every button is filled blue, second buttons included (David's card, 2026-12-06: \"All buttons filled blue\")", () => {
+  it("a view has one filled button at most; the rest are outlined, and a delete is red (redesign, 2026-12-22)", async () => {
     const btn = PAGE_STYLE.match(/(?:^|[}`])\.btn\{([^}]*)\}/)![1]!;
-    expect(btn).toContain("background:var(--accent);color:#fff");
-    expect(btn).not.toContain("background:var(--card)");
-    // Deletes stay red, filled.
-    expect(PAGE_STYLE).toContain(".btn.danger{color:#fff;background:var(--bad)");
-    expect(PAGE_STYLE).toMatch(/\.main\{background:var\(--accent\)/);
+    expect(btn).not.toContain("var(--fill)");
+    expect(PAGE_STYLE).toMatch(/\.btn\.main\{[^}]*background:var\(--fill\)/);
+    expect(PAGE_STYLE).toMatch(/\.btn\.main\.danger\{[^}]*background:var\(--bad-fill\)/);
+    await boot({ WRITE_BACKEND: "skylight" });
+    for (const path of ["/app/", "/app/calendar", "/app/meal-plan", "/app/family", "/app/more", "/app/add", "/app/meal-plan/add", "/app/polls", "/app/countdowns"]) {
+      expect(((await get(path)).text.match(/class="btn main[^"]*"/g) ?? []).length, path).toBeLessThanOrEqual(1);
+    }
   });
 
-  it("a list page's main action sits in the heading, before the list", async () => {
+  it("a list's Add is a round button on a phone and a named one by the heading on a wide screen", async () => {
     await boot({ WRITE_BACKEND: "skylight" });
-    const cal = (await get("/app/calendar")).text;
-    expect(cal).toContain('<div class="head"><h1>Calendar</h1><div class="acts"><a class="btn main" href="/app/add">Add Event</a><a class="btn" href="/app/setup?tab=calendars">Subscribe Calendar</a></div></div>');
-    const meals = (await get("/app/meal-plan")).text;
-    expect(meals).toContain('<div class="head"><h1>Meals</h1><div class="acts"><a class="btn main" href="/app/meal-plan/add">Add Meal</a></div></div>');
+    for (const [path, href, label] of [["/app/", "/app/add", "Add Event"], ["/app/calendar", "/app/add", "Add Event"], ["/app/meal-plan", "/app/meal-plan/add", "Add Meal"]]) {
+      const { text } = await get(path!);
+      expect(text, path).toContain(`<a class="btn main wide-add" href="${href}">${label}</a>`);
+      expect(text, path).toContain(`<a class="fab" href="${href}" aria-label="${label}">`);
+    }
   });
 });
 
@@ -439,7 +459,7 @@ describe("Calendar shows who and every day (rubric re-score 2026-12-05)", () => 
     await boot({ WRITE_BACKEND: "skylight" });
     fake.events = { data: [event("701", 2, "Swim", [])] };
     const { text } = await get("/app/calendar");
-    expect(text.match(/<p class="day">/g)).toHaveLength(14);
+    expect(text.match(/<p class="day(?: now)?">/g)).toHaveLength(14);
     expect(text.match(/class="ev plan"/g)).toHaveLength(13);
     expect(text).toContain(`<a class="ev plan" href="/app/add?date=${ymd(1)}"><span class="none">Nothing planned</span><b>Add</b></a>`);
     expect(text).not.toContain(`href="/app/add?date=${ymd(2)}"`);
@@ -460,28 +480,26 @@ describe("Calendar shows who and every day (rubric re-score 2026-12-05)", () => 
       ],
     };
     let text = (await get("/app/calendar")).text;
-    expect(text).toContain('<a class="ev meal" href="/app/meal-plan"><span class="t">Dinner</span><b>&lt;b&gt;Tacos&lt;/b&gt;</b></a>');
+    expect(text).toMatch(/<a class="ev meal" href="\/app\/meal-plan">.*?<b>&lt;b&gt;Tacos&lt;\/b&gt;<\/b><small>Dinner<\/small><\/span><\/a>/);
     expect(text.indexOf("Swim")).toBeLessThan(text.indexOf('class="ev meal"'));
     expect(text.indexOf('class="ev meal"')).toBeLessThan(text.indexOf(`<p class="day">`, text.indexOf("Today,") + 1));
     expect(text).not.toContain("chili");
     fake.mealSittings = { data: [] };
     text = (await get("/app/calendar")).text;
-    expect(text).toContain(`<a class="ev plan dinner" href="/app/meal-plan/add?date=${ymd(0)}&amp;kind=Dinner"><span class="t">Dinner</span><span class="none">Nothing planned</span><b>Plan</b></a>`);
+    expect(text).toContain(`<a class="ev plan dinner" href="/app/meal-plan/add?date=${ymd(0)}&amp;kind=Dinner"><span class="none">Dinner: nothing planned</span><b>Plan</b></a>`);
     fake.failing.add("/meals/sittings");
     text = (await get("/app/calendar")).text;
     expect(text).toContain("Swim");
-    expect(text).not.toContain(">Dinner<");
+    expect(text).not.toMatch(/>Dinner[<:]/);
   });
 
-  it("an event that has ended says Ended, and a read-only row keeps the arrow's space so initials line up", async () => {
+  it("an event that has ended says Ended in words", async () => {
     await boot({ WRITE_BACKEND: "skylight" });
     const early = { ...event("702", 0, "Breakfast run", []), attributes: { ...event("702", 0, "x", []).attributes, summary: "Breakfast run", starts_at: `${ymd(0)}T00:00:00-08:00`, ends_at: `${ymd(0)}T00:01:00-08:00` } };
     fake.events = { data: [early, event("703", 0, "Later", [])] };
     const { text } = await get("/app/calendar");
-    expect(text).toMatch(/class="ev past"><span class="t">12 AM<span class="ended">Ended<\/span><\/span><b>Breakfast run/);
-    expect(text).not.toMatch(/Ended<\/span><\/span><b>Later/);
-    expect(text).toContain(".ev.fixed::after{visibility:hidden}");
-    expect(text).not.toContain(".ev.fixed::after{content:none}");
+    expect(text).toMatch(/class="ev past"><span class="ev-text"><b>Breakfast run<\/b><small>12 to 12:01 AM\. Ended<\/small>/);
+    expect(text).toMatch(/<b>Later<\/b><small>11 to 11:30 PM<\/small>/);
   });
 
   it("Set up's headline never says everything works when something isn't set up", async () => {

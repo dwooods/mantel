@@ -83,7 +83,7 @@ The phone site runs on the real clock (`DEMO_DATE` is the wall's only).
     The four made-up countdowns are dated from the demo's day, so Gran's birthday is always three days off and the
     lake trip (the one with milestones) is never the nearest. Left alone for a minute, the screensaver's corner card
     gives countdowns a turn every 10 minutes of the clock.
-16. **A countdown added on a phone.** Phone site, More, Countdowns: add one, then Change for a time and up to three
+16. **A countdown added on a phone.** Phone site, Family, Countdowns: add one, then Change for a time and up to three
     milestones. The phone demo keeps its own list; the wall demo's four do not change.
 
 Today in history shows on the screensaver as on the wall, with the bundled snapshot's lines for the day standing in

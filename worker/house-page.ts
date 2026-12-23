@@ -147,17 +147,17 @@ const HOUSE_STYLE =
   `.dev h3{margin:0;font-size:1.15rem}.dev-head{display:flex;align-items:baseline;justify-content:space-between;gap:.75rem;margin:.5rem 0 .2rem}.dev-state{color:var(--soft);font-weight:700;font-size:.9rem}` +
   `.hero{display:flex;flex-direction:column;align-items:center;gap:.2rem;margin:.4rem 0}.inside{color:var(--soft);margin:0}.word{font-size:1.6rem;font-weight:700;margin:.2rem 0;text-align:center}.word .note{display:block;font-size:.9rem;font-weight:400}` +
   `.dial{display:flex;align-items:center;gap:1rem}.target{font-size:2.6rem;font-weight:700;min-width:4.2rem;text-align:center}` +
-  `.step{width:3.4rem;height:3.4rem;border-radius:50%;border:0;background:var(--accent);color:#fff;font:inherit;font-size:1.8rem;font-weight:700;line-height:1}.step:disabled{background:var(--paper);border-color:var(--line);color:var(--line)}` +
+  `.step{width:3.4rem;height:3.4rem;border-radius:50%;border:0;background:var(--fill);color:var(--on-fill);font:inherit;font-size:1.8rem;font-weight:700;line-height:1}.step:disabled{background:var(--paper);border-color:var(--line);color:var(--line)}` +
   `.pair{display:flex;gap:1.2rem;justify-content:center}.pair .target{font-size:2rem;min-width:3.4rem}.setpoint{text-align:center}` +
   `.more{border-top:1px solid var(--line);margin-top:.6rem}.more summary{display:flex;align-items:center;justify-content:space-between;gap:.75rem;min-height:3rem;cursor:pointer;list-style:none}.more summary::-webkit-details-marker{display:none}` +
   `.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}.summary-text{color:var(--soft)}.more-word::after{content:"More";color:var(--accent);font-weight:700}.more[open] .more-word::after{content:"Less"}` +
     // The wall's joined control, with no script: each word is its own one-tap form, so the lines between them are
   // the grid's 1px gaps showing the edge colour. Equal widths; four modes sit as two rows of two.
   `.more-row{margin:.5rem 0 .7rem}.more .seg{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:1px;width:100%;background:var(--line)}.more .seg.four{grid-auto-flow:row;grid-template-columns:1fr 1fr}` +
-  `.more .seg-btn{width:100%;border:0;background:var(--card);font:inherit;font-weight:700;color:var(--ink);cursor:pointer}.more .seg-btn.on{background:var(--accent);color:#fff}` +
+  `.more .seg-btn{width:100%;border:0;background:var(--card);font:inherit;font-weight:700;color:var(--ink);cursor:pointer}.more .seg-btn.on{background:var(--fill);color:var(--on-fill)}` +
   `.fan-on{display:flex;align-items:center;justify-content:space-between;gap:.75rem}.more .fan-on .stop{width:auto;padding:0 1.2rem;border:1px solid var(--line);border-radius:.7em}` +
   `.light{gap:.75rem}.light.lit .item-meta{color:var(--ink);font-weight:700}` +
-  `.switch{flex:none;min-height:2.75rem;min-width:6.5rem;padding:0 1rem;border-radius:.7em;border:0;background:var(--accent);color:#fff;font:inherit;font-weight:700}` +
+  `.switch{flex:none;min-height:2.75rem;min-width:6.5rem;padding:0 1rem;border-radius:.7em;border:0;background:var(--fill);color:var(--on-fill);font:inherit;font-weight:700}` +
   `.step:focus-visible,.switch:focus-visible,.more summary:focus-visible,.more .seg-btn:focus-visible{outline:.15rem solid var(--accent);outline-offset:.1rem}`;
 
 function page(status: number, body: string, refresh?: number): Response {
@@ -200,11 +200,11 @@ export async function handleHousePage(request: Request, env: Env, pathname: stri
     let refresh: number | undefined;
     const vol = session
       ? await (session.wallVolume() as Promise<WallVolume>)
-          .then((v) => { refresh = refreshFor(v, Date.now()); return `<h2 class="sec">The wall</h2>${volumeCard(v)}`; })
+          .then((v) => { refresh = refreshFor(v, Date.now()); return `<h2>The wall</h2>${volumeCard(v)}`; })
           .catch(() => "")
       : "";
     const top = top0 + vol;
-    const none = `${top}${vol ? `<h2 class="sec">Heat and lights</h2>` : ""}<p>Nothing is set up yet.</p><a class="btn main" href="/app/setup?tab=home">Set Up Home</a>`;
+    const none = `${top}${vol ? `<h2>Heat and lights</h2>` : ""}<p>Nothing is set up yet.</p><a class="btn main" href="/app/setup?tab=home">Set Up Home</a>`;
     if (!home) return page(200, none, refresh);
     let view;
     try {
@@ -222,7 +222,7 @@ export async function handleHousePage(request: Request, env: Env, pathname: stri
           : nest.thermostats.length
             ? nest.thermostats.filter((t) => KEY.test(t.key)).map((t) => thermostatCard(t, env.SKYLIGHT_TIMEZONE, Date.now())).join("")
             : `<p class="note">No thermostats found in Google Home.</p>`;
-      parts.push(`<h2 class="sec">Heating and cooling</h2>${body}`);
+      parts.push(`<h2>Heating and cooling</h2>${body}`);
     }
     const lights = view.lights;
     if (lights.state !== "not_set_up") {

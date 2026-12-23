@@ -68,14 +68,14 @@ function body(key: string, phones: PhoneShown[], env: Env, notice: string): stri
     notice +
     `<div id="notify" data-key="${escape(key)}"><div class="card"><h2>This device</h2><p id="n-state" role="status">Checking…</p>` +
     `<noscript><p class="error">Notifications need JavaScript, which is off in this browser.</p></noscript>` +
-    `<div id="n-install" hidden><p>On an iPhone or iPad, notifications work only in the Home Screen app.</p><ol class="steps"><li>In Safari, tap Share, then Add to Home Screen.</li><li>Open Mantel from the Home Screen.</li><li>Tap More, then Notifications.</li></ol></div>` +
+    `<div id="n-install" hidden><p>On an iPhone or iPad, notifications work only in the Home Screen app.</p><ol class="steps"><li>In Safari, tap Share, then Add to Home Screen.</li><li>Open Mantel from the Home Screen.</li><li>Tap the person at the top right, then Notifications.</li></ol></div>` +
     `<p id="n-old" hidden>This browser can't get notifications. An iPhone needs iOS 16.4 or later.</p>` +
     `<p id="n-blocked" hidden>To allow them on an iPhone, open Settings, then Notifications, then Mantel. Elsewhere, use the browser's site settings. Then open this page again.</p>` +
     `<form id="n-form" hidden><fieldset><legend class="field-label">Tell me about</legend><div class="chips">${chips}</div></fieldset>` +
     `<button type="submit" class="btn main" id="n-save">Turn On</button></form>` +
     `<button type="button" class="btn" id="n-test" hidden>Send Test</button><button type="button" class="btn" id="n-off" hidden>Turn Off</button>` +
     `<p id="n-msg" role="status" hidden></p></div></div>` +
-    `<p class="note">Every timed event on the calendar counts; all-day ones don't. Your own notes and votes are left out once this phone knows who you are (<a href="/app/polls?name=1">pick your name</a>).</p>` +
+    `<p class="note">Every timed event on the calendar counts; all-day ones don't. Your own notes and votes are left out once this phone knows who you are (<a href="/app/more/name">pick your name</a>).</p>` +
     (phones.length ? `<h2>Devices with notifications on</h2><ul class="list">${phones.map((p) => deviceRow(p, env)).join("")}</ul>` : "") +
     `<a class="btn" href="/app/more">Back</a>`
   );

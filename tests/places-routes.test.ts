@@ -326,12 +326,12 @@ describe("nearest first (2026-11-28: \"costco\" from Springfield gave San Franci
 });
 
 describe("Where's type-ahead on /app/add (David, 2026-12-06: the wall suggests addresses as you type)", () => {
-  it("with search set up the page loads /app/where.js and its CSP opens for its own origin only; without, no script and the old CSP (fails if the CSP opened wider or always)", async () => {
+  it("with search set up the page loads /app/where.js and its CSP opens for its own origin only; without, it is not loaded (fails if the CSP opened wider or always)", async () => {
     await boot(READY);
     const res = await mf!.dispatchFetch(`${ORIGIN}/app/add`, { headers: { "Cf-Access-Jwt-Assertion": await accessToken() } });
     const html = await res.text();
     expect(html).toContain('<script src="/app/where.js" defer></script>');
-    expect(html.match(/<script/g)).toHaveLength(1);
+    expect(html.match(/<script[^>]*>[^<]*/g)).toEqual(['<script src="/app/shell.js" defer>', '<script src="/app/where.js" defer>']);
     expect(html).toContain("data-places");
     const csp = res.headers.get("Content-Security-Policy")!;
     expect(csp).toContain("script-src 'self';");
@@ -342,14 +342,14 @@ describe("Where's type-ahead on /app/add (David, 2026-12-06: the wall suggests a
     await mf!.dispose();
     await boot(BASE);
     const off = await mf!.dispatchFetch(`${ORIGIN}/app/add`, { headers: { "Cf-Access-Jwt-Assertion": await accessToken() } });
-    expect(await off.text()).not.toContain("<script");
-    expect(off.headers.get("Content-Security-Policy")).toBe("default-src 'none'; style-src 'unsafe-inline'; font-src 'self'; img-src data:; manifest-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'");
+    expect(await off.text()).not.toContain("where.js");
+    expect(off.headers.get("Content-Security-Policy")).toBe("default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'unsafe-inline'; font-src 'self'; img-src data:; manifest-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'");
   });
 
-  it("a title that spells the marker does not turn the script on (fails if family text could open the CSP)", async () => {
+  it("a title that spells the marker does not turn the script on (fails if family text could load it)", async () => {
     await boot(BASE);
     const res = await send("POST", "/app/add/edit", { form: new URLSearchParams({ title: 'x data-places autocomplete="off" aria-autocomplete="list" y', date: "2026-12-02", startTime: "15:00", endTime: "16:00" }).toString() });
-    expect(res.text).not.toContain("<script");
+    expect(res.text).not.toContain("where.js");
   });
 
   it("/app/where.js is served as script, behind Access, and asks only /app/places (fails if it called another host or put suggestions in as markup)", async () => {

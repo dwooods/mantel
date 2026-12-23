@@ -1,7 +1,7 @@
 /**
  * Mantel's Worker entry.
  *
- * Routes: GET /, /app and /app/ (redirect to /app/calendar); GET /app/week; GET /app/calendars (the add forms' calendar choices); POST /app/places (address search for Where); the Skylight sign-in page under /app/setup/skylight; the calendar
+ * Routes: GET /app/ (Home, home-page.ts), with / and /app redirecting to it; GET /app/family; GET /app/more (settings); GET /app/week; GET /app/calendars (the add forms' calendar choices); POST /app/places (address search for Where); the Skylight sign-in page under /app/setup/skylight; the calendar
  * write routes under /app/events and the add-event page under /app/add (see events.ts); meal edit
  * and delete under /app/meals (see meals.ts); home control under /app/home and its setup page under /app/setup/home
  * (see home-routes.ts and home-setup.ts); GET /app/texts (texts to the wall, see texts.ts); family polls under /app/polls (polls-page.ts) and the wall's
@@ -31,6 +31,8 @@ import { handleHome } from "./home-routes";
 import { handlePhotoBackup } from "./photo-backup";
 import { handlePhotoBackupSetup, PHOTO_BACKUP_SETUP } from "./photo-backup-setup";
 import { handleHomeSetup } from "./home-setup";
+import { handleFamilyPage } from "./family-page";
+import { handleHomePage } from "./home-page";
 import { handleHousePage } from "./house-page";
 import { handleMeals } from "./meals";
 import { handleNewEvents, handleSetup } from "./setup";
@@ -43,6 +45,8 @@ import { handleTrivia } from "./trivia-page";
 import { handlePolls } from "./polls-page";
 import { handleCountdowns } from "./countdowns-page";
 import { handleNotifications } from "./notifications-page";
+import { signInPage } from "./plain-page";
+import { SHELL_JS } from "./shell-script";
 import { NOTIFY_JS, PUSH_WORKER_JS } from "./push-script";
 import { handleManifest, MANIFEST_PATH } from "./web-app";
 import { handleWeek } from "./week";
@@ -61,13 +65,15 @@ function plain(status: number, body: string): Response {
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const { pathname } = new URL(request.url);
-    // The bare host and /app open Calendar too (David, 2026-12-17: the short address should just work). Behind the
+    // The bare host and /app open Home too (David, 2026-12-17: the short address should just work). Behind the
     // same Access check as every page, so a caller without a token learns nothing from the redirect.
     const home = pathname === "/" || pathname === "/app";
     if (!home && !pathname.startsWith("/app/")) return plain(404, "Not found");
 
     const access = await requireAccess(request, env);
     if (!access.ok) {
+      // A person's phone gets words and a way back in, not JSON. Access itself normally asks first.
+      if (request.method === "GET" && (request.headers.get("Accept") ?? "").includes("text/html")) return signInPage(access.status);
       return new Response(JSON.stringify({ error: access.code }), {
         status: access.status,
         headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" },
@@ -76,8 +82,10 @@ export default {
 
     // The wall's last call, for Set up's status (setup-status.ts). At most one note a minute from this isolate.
     if (isDisplay(env, access.service)) await noteWall(env);
-    // No home page (David, 2026-12-05: "drop it"): the site opens on Calendar.
-    if (home || pathname === "/app/") return new Response(null, { status: 302, headers: { Location: "/app/calendar", "Cache-Control": "no-store" } });
+    if (home) return new Response(null, { status: 302, headers: { Location: "/app/", "Cache-Control": "no-store" } });
+    // Home (David's brief, 2026-12-22; dropped 2026-12-05, back because the phone is for acting on today).
+    if (pathname === "/app/") return handleHomePage(request, env, access.user);
+    if (pathname === "/app/family") return handleFamilyPage(request, env, access.user);
     if (pathname === "/app/week") {
       if (request.method !== "GET") return plain(405, "Method not allowed");
       return handleWeek(request, env);
@@ -151,8 +159,8 @@ export default {
     if (pathname === "/app/add" || pathname.startsWith("/app/add/")) return handleAdd(request, env, pathname, access.user);
     // Set up: every connection's status, checked live, and every setting in tabs (setup-status.ts). A person only.
     if (pathname === "/app/setup") return handleSetupStatus(request, env, access.user);
-    // More: the phone tab bar's last tab, everything that is not one of the four main sections.
-    if (pathname === "/app/more") return handleMorePage(request, env);
+    // You and settings, behind the profile button (more-page.ts).
+    if (pathname === "/app/more" || pathname === "/app/more/name") return handleMorePage(request, env, pathname, access.user);
     if (pathname === "/app/setup/home" || pathname.startsWith("/app/setup/home/")) return handleHomeSetup(request, env, pathname);
     if (pathname === "/app/setup/skylight" || pathname.startsWith("/app/setup/skylight/")) return handleSetup(request, env, pathname);
     if (pathname === "/app/setup/new-events") return handleNewEvents(request, env);
@@ -174,7 +182,7 @@ function font(base64: string): Response {
   return new Response(bytes, { headers: { "Content-Type": "font/woff2", "Cache-Control": "private, max-age=604800", "X-Content-Type-Options": "nosniff" } });
 }
 
-const SCRIPTS: Record<string, string> = { "/app/where.js": WHERE_JS, "/app/notifications.js": NOTIFY_JS, "/app/push-worker.js": PUSH_WORKER_JS };
+const SCRIPTS: Record<string, string> = { "/app/shell.js": SHELL_JS, "/app/where.js": WHERE_JS, "/app/notifications.js": NOTIFY_JS, "/app/push-worker.js": PUSH_WORKER_JS };
 
 /** Old settings addresses and the Set up tab each one now opens. */
 const SETUP_TABS: Record<string, string> = {

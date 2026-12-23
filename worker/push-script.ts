@@ -3,12 +3,23 @@
  * - NOTIFY_JS (/app/notifications.js), loaded by the Notifications page only. A phone gives permission and its push
  *   address only to a script, and only from a tap. It talks to this Worker's own /app/notifications routes.
  * - PUSH_WORKER_JS (/app/push-worker.js), the service worker the phone keeps. It shows what arrives and opens the page
- *   on a tap, and does nothing else: no caching, no fetch handler, so it can never serve an old page.
+ *   on a tap. When a page can't be fetched at all it answers with Mantel's own "No connection" page (plain-page.ts),
+ *   which is part of this file. Only opening a page (a GET) is touched: every answer from the network goes through as
+ *   it came, nothing is kept, and a change that was being sent is never sent again.
  * Family words are set as text, never as markup.
  */
+import { OFFLINE_PAGE } from "./plain-page";
+
 export const PUSH_WORKER_JS = `"use strict";
+var OFFLINE = ${JSON.stringify(OFFLINE_PAGE).replace(/</g, "\\u003c")};
 self.addEventListener("install", function () { self.skipWaiting(); });
 self.addEventListener("activate", function (e) { e.waitUntil(self.clients.claim()); });
+self.addEventListener("fetch", function (e) {
+  if (e.request.mode !== "navigate" || e.request.method !== "GET") return;
+  e.respondWith(fetch(e.request).catch(function () {
+    return new Response(OFFLINE, { status: 503, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" } });
+  }));
+});
 self.addEventListener("push", function (e) {
   var n = {};
   try { n = e.data.json().notification || {}; } catch (err) { n = {}; }
@@ -17,7 +28,7 @@ self.addEventListener("push", function (e) {
 });
 self.addEventListener("notificationclick", function (e) {
   e.notification.close();
-  var url = new URL("/app/calendar", self.location.origin);
+  var url = new URL("/app/", self.location.origin);
   try { var u = new URL(e.notification.data.url); if (u.origin === self.location.origin) url = u; } catch (err) {}
   e.waitUntil(self.clients.matchAll({ type: "window" }).then(function (list) {
     if (!list.length) return self.clients.openWindow(url.href);

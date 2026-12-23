@@ -23,7 +23,8 @@ import { placesReady } from "./places";
 import { storedRepeatWords } from "./repeat-words";
 import { addDays, parseDate, toLocalIso } from "./google-events";
 import { attentionStrip } from "./setup-status";
-import { escape, renderPage } from "./page-shell";
+import { EVENT_STYLE, faces, span, wash } from "./event-row";
+import { escape, icon, renderPage } from "./page-shell";
 import { sessionFor } from "./session";
 
 const BASE = "/app/calendar";
@@ -43,59 +44,11 @@ const OWN_MESSAGES: Record<string, string> = {
 };
 const say = (code: string): string => OWN_MESSAGES[code] ?? message(code);
 
-const STYLE =
-  `.day{margin:1.2rem 0 .3rem;color:var(--soft);font-weight:700;font-size:.9rem}` +
-  `.ev-form{margin:0}` +
-  `.ev{display:flex;gap:.8rem;align-items:center;width:100%;min-height:3.2rem;padding:.5rem .9rem;margin:.4rem 0;background:var(--card);border:1px solid var(--line);border-radius:.7em;color:var(--ink);font:inherit;text-align:left;cursor:pointer}` +
-  `.ev:focus-visible{outline:.15rem solid var(--accent);outline-offset:.1rem}` +
-  `.ev .t{flex:none;min-width:4.6rem;color:var(--soft);font-size:.9rem}.ev b{flex:1;min-width:0;overflow-wrap:anywhere;font-weight:400}.ev .src{display:block;color:var(--soft);font-size:.85rem}.ev.past{color:var(--soft);background:transparent}.ev .ended{display:block;font-size:.8rem;font-weight:700}.more{margin:.5rem 0 0}.ev::after{content:"\\203A";color:var(--soft);font-size:1.4rem}` +
-  // A read-only row keeps the arrow's space, unseen, so its initials line up with the rows that open (David's screenshot, 2026-12-05).
-  `.ev.fixed{cursor:default}.ev.fixed::after{visibility:hidden}` +
-  // Empty days, the same as Meals (ux-standards section 12: show the empty day, with the way to fill it).
-  `.ev.plan{text-decoration:none;border-style:dashed;background:transparent}.ev.plan .none{flex:1;color:var(--soft)}.ev.plan b{flex:none;color:var(--accent);font-weight:700}` +
-  // Who an event is for: each person's initial on their own colour, as on the wall's cards (rubric criterion 3).
-  `.who{flex:none;display:flex;gap:.2rem}.who i{display:inline-grid;place-items:center;width:1.6rem;height:1.6rem;border-radius:50%;background:var(--c);color:var(--t);font-style:normal;font-weight:700;font-size:.85rem}` +
-  // Tonight's dinner on Today, as the wall pins it (rubric criterion 2).
-  `.ev.meal{text-decoration:none}.ev.meal .t{font-weight:700}` +
-  `.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}`;
+const STYLE = EVENT_STYLE + `.day{margin:1.3rem 0 .3rem;color:var(--soft);font-weight:700;font-size:var(--t-small)}.day.now{color:var(--ink)}.day.now b{display:inline-block;padding:.1rem .6rem;border-radius:1rem;background:var(--flame);color:var(--on-flame)}`;
 
-const HEX = /^#[0-9a-fA-F]{6}$/;
-const NO_COLOR = "#8a8f98";
-const MAX_FACES = 4;
-
-/** Dark or white text on a person's colour, whichever has more contrast (the wall's inkOn, panel-render.mjs). */
-export function inkOn(hex: string): string {
-  const ch = (n: number) => {
-    const c = n / 255;
-    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-  };
-  const l = 0.2126 * ch(parseInt(hex.slice(1, 3), 16)) + 0.7152 * ch(parseInt(hex.slice(3, 5), 16)) + 0.0722 * ch(parseInt(hex.slice(5, 7), 16));
-  return (l + 0.05) / 0.0655 > 1.05 / (l + 0.05) ? "#1d2129" : "#ffffff";
-}
-
-/**
- * The people on an event as initials in their colours, matched by profile id to the colour Skylight gives it.
- * Names are family-typed (escaped); a colour that isn't six-digit hex is never put in a style. Labels (a team, a
- * feed) are not people and are left out. The names are also there in words for a screen reader.
- */
-export function faces(e: EventDto, colours: Map<string, string>): string {
-  const names = e.profiles.filter((n) => typeof n === "string" && n.trim() !== "");
-  if (!names.length) return "";
-  const dots = names
-    .slice(0, MAX_FACES)
-    .map((name, i) => {
-      const id = e.profileIds[e.profiles.indexOf(name)] ?? e.profileIds[i];
-      const own = id !== undefined ? colours.get(id) : undefined;
-      const c = own && HEX.test(own) ? own.toLowerCase() : NO_COLOR;
-      return `<i style="--c:${c};--t:${inkOn(c)}" aria-hidden="true">${escape((Array.from(name.trim())[0] ?? "?").toUpperCase())}</i>`;
-    })
-    .join("");
-  return `<span class="who">${dots}<span class="sr">For ${escape(names.join(", "))}</span></span>`;
-}
-
-function page(status: number, body: string, heading = "Calendar", actions?: string): Response {
+function page(status: number, body: string, heading = "Calendar", add = false): Response {
   // The change form loads Where's type-ahead (where-script.ts) when its Where can search; no other page does.
-  return renderPage(status, { title: "Calendar", heading, section: "calendar", body, style: STYLE, actions, script: body.includes(WHERE_ATTRS) });
+  return renderPage(status, { title: "Calendar", heading, section: "calendar", body, style: STYLE, ...(add ? { add: { href: "/app/add", label: "Add Event" } } : {}), script: body.includes(WHERE_ATTRS) });
 }
 
 interface Ref {
@@ -137,13 +90,6 @@ const back = (to: string, ref?: Ref, label = "Back"): string =>
 function dayWords(date: string): string {
   const d = new Date(`${date}T00:00:00Z`);
   return `${["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][d.getUTCDay()]}, ${["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][d.getUTCMonth()]} ${d.getUTCDate()}`;
-}
-
-function clock(iso: string | null): string {
-  const t = iso === null ? null : /T(\d{2}):(\d{2})/.exec(iso);
-  if (!t) return "";
-  const h = Number(t[1]);
-  return `${h % 12 || 12}${t[2] === "00" ? "" : `:${t[2]}`} ${h < 12 ? "AM" : "PM"}`;
 }
 
 /** The scope step's own words for the choice made, for the preview. */
@@ -222,12 +168,11 @@ function problem(status: number, code: string): Response {
 }
 
 async function list(env: Env): Promise<Response> {
-  const strip = await attentionStrip(env);
-  // The list's main actions sit beside the heading (redesign 2026-12-05), above the list as before on a phone.
-  const acts = `<a class="btn main" href="/app/add">Add Event</a><a class="btn" href="/app/setup?tab=calendars">Subscribe Calendar</a>`;
+  // The connection checks are Home's; here they run only when the calendar can't be read, to say why.
+  const failed = async () => page(503, `${await attentionStrip(env)}<p class="error">The calendar couldn't be read right now.</p><a class="btn main" href="${BASE}">Try Again</a>`, undefined, true);
   const session = sessionFor(env);
   const today = todayIn(env.SKYLIGHT_TIMEZONE ?? "");
-  if (!session || !today) return page(200, `${strip}<p>The calendar isn't set up yet.</p>`, undefined, acts);
+  if (!session || !today) return page(200, `<p>The calendar isn't set up yet.</p>`);
   let events: EventDto[];
   // Colours are a nicety: if the people can't be read, the initials fall back to grey and the list still shows.
   const colours = new Map<string, string>();
@@ -254,10 +199,10 @@ async function list(env: Env): Promise<Response> {
   })();
   try {
     const result = await session.events({ from: today, to: addDays(today, DAYS - 1) });
-    if (!result.ok) return page(503, `${strip}<p class="error">The calendar couldn't be read right now.</p><a class="btn" href="${BASE}">Try Again</a>`, undefined, acts);
+    if (!result.ok) return failed();
     events = result.data;
   } catch {
-    return page(503, `${strip}<p class="error">The calendar couldn't be read right now.</p><a class="btn" href="${BASE}">Try Again</a>`, undefined, acts);
+    return failed();
   }
   const timezone = env.SKYLIGHT_TIMEZONE ?? "";
   const byDay = new Map<string, EventDto[]>();
@@ -272,8 +217,8 @@ async function list(env: Env): Promise<Response> {
     tonight === null
       ? ""
       : tonight
-        ? `<a class="ev meal" href="/app/meal-plan"><span class="t">Dinner</span><b>${escape(tonight)}</b></a>`
-        : `<a class="ev plan dinner" href="/app/meal-plan/add?date=${today}&amp;kind=Dinner"><span class="t">Dinner</span><span class="none">Nothing planned</span><b>Plan</b></a>`;
+        ? `<a class="ev meal" href="/app/meal-plan">${icon("meals")}<span class="ev-text"><b>${escape(tonight)}</b><small>Dinner</small></span></a>`
+        : `<a class="ev plan dinner" href="/app/meal-plan/add?date=${today}&amp;kind=Dinner"><span class="none">Dinner: nothing planned</span><b>Plan</b></a>`;
   // Every day of the two weeks, empty ones too, each with the way to fill it (ux-standards section 12).
   const days = Array.from({ length: DAYS }, (_v, i) => addDays(today, i));
   const nowLocal = toLocalIso(Date.now(), timezone).slice(0, 16);
@@ -286,20 +231,22 @@ async function list(env: Env): Promise<Response> {
           const end = e.allDay ? null : localIso(e.end ?? e.start, timezone);
           const past = end !== null && end <= nowLocal ? " past" : "";
           const fixed = !canChange(e);
-          const from = fixed ? `<span class="src">${e.source === "feed" ? "From a subscribed calendar" : "From another calendar"}, read only</span>` : "";
-          const ended = past ? `<span class="ended">Ended</span>` : "";
-          const t = `<span class="t">${e.allDay ? "All day" : escape(clock(e.start))}${ended}</span><b>${escape(e.title)}${from}</b>${faces(e, colours)}`;
+          const from = fixed ? `<small>${e.source === "feed" ? "From a subscribed calendar" : "From another calendar"}, read only</small>` : "";
+          const line = `${span(e)}${e.location ? `, ${e.location}` : ""}${past ? ". Ended" : ""}`;
+          const w = past ? "" : wash(e, colours);
+          const own = w ? " own" : "";
+          const t = `<span class="ev-text"><b>${escape(e.title)}</b><small>${escape(line)}</small>${from}</span>${faces(e, colours)}`;
           const ref = { id: e.id, date: d, version: e.version };
           return !fixed && ID.test(e.id) && VERSION.test(e.version)
-            ? `<form method="post" action="${BASE}/event" class="ev-form">${hiddenRef(ref)}<button type="submit" class="ev${past}">${t}</button></form>`
-            : `<div class="ev fixed${past}">${t}</div>`;
+            ? `<form method="post" action="${BASE}/event" class="ev-form">${hiddenRef(ref)}<button type="submit" class="ev${own}${past}"${w}>${t}</button></form>`
+            : `<div class="ev fixed${own}${past}"${w}>${t}</div>`;
         })
         .join("");
       const empty = rows ? "" : `<a class="ev plan" href="/app/add?date=${d}"><span class="none">Nothing planned</span><b>Add</b></a>`;
-      return `<p class="day">${d === today ? `Today, ${dayWords(d)}` : dayWords(d)}</p>${rows}${empty}${d === today ? dinnerRow : ""}`;
+      return `<p class="day${d === today ? " now" : ""}">${d === today ? `<b>Today, ${dayWords(d)}</b>` : dayWords(d)}</p>${rows}${empty}${d === today ? dinnerRow : ""}`;
     })
     .join("");
-  return page(200, `${strip}${body}`, undefined, acts);
+  return page(200, body, undefined, true);
 }
 
 function editForm(e: EventDto, ref: Ref, v: FormValues, people: string[], error?: string, find = false): string {
