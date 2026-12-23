@@ -169,7 +169,7 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
   // Writing a note for the wall (notes-page.ts): a signed-in person only.
   if (pathname === "/app/notes" || pathname.startsWith("/app/notes/")) return handleNotes(request, env, pathname, access.user);
   // Family polls (polls-page.ts): a signed-in person only. The wall reads them, and later trivia, from /app/room.
-  if (pathname === "/app/polls" || pathname.startsWith("/app/polls/")) return handlePolls(request, env, pathname, access.user);
+  if (pathname === "/app/polls" || pathname.startsWith("/app/polls/")) return handlePolls(request, env, pathname, access.user, ctx);
   // Family countdowns (countdowns-page.ts): a signed-in person only. The wall reads them from /app/room too.
   if (pathname === "/app/countdowns" || pathname.startsWith("/app/countdowns/")) return handleCountdowns(request, env, pathname, access.user);
   if (pathname === "/app/room") return handleRoom(request, env, writer);

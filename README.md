@@ -1147,15 +1147,18 @@ carries the person's name and colour.
 - **Rules:** a question up to 80 characters, two to six different choices up to 40 each; closes tonight at 9 PM,
   tomorrow at 9 PM or in 3 days at 9 PM (the household's time zone), or sooner, as soon as everyone has voted
   ("everyone" is Skylight's people when the poll was asked, Family and Special Occasion left out). One vote per
-  person; voting again changes it. Votes are kept by name, on the honour system: the wall cannot tell who is tapping.
+  person; voting again changes it. Votes are kept by name, on the honour system: the wall cannot tell who is tapping, and
+  a phone's name is picked, not proven.
   Anyone may Close Now or Delete (Delete asks first). At most 5 open polls and 20 kept; a closed poll is kept 3 days.
   A tie names every winner.
-- **Voting is on the wall only.** `POST /app/room/vote` (the display's service token only; a signed-in phone gets 403)
-  takes `{ id, choice, name }` with `name` one of the poll's people, and answers the poll as the wall sees it.
+- **Voting is on phones and the wall** (David, 2026-12-23; before that the wall only). `POST /app/polls/vote` takes the
+  poll and the choice and votes as the person that phone picked, whatever name is sent. `POST /app/room/vote` (the
+  display's service token only; a signed-in phone gets 403) takes `{ id, choice, name }` with `name` one of the poll's
+  people. Both end in the same method, so a person has one vote wherever it is cast.
 - **Phone pages** (`worker/polls-page.ts`, a signed-in person only, never the display's token, no script):
   `GET /app/polls` (first visit: "Who are you?", picked from Skylight's people), `/app/polls/new`, and POSTs `name`,
-  `add`, `close`, `delete` and `delete/commit`. Each POST must carry this Worker's own Origin; a done POST answers 303
-  back to the list. The phone shows totals and who picked what, and "N of M votes"; it has no vote button. The audit
+  `add`, `vote`, `close`, `delete` and `delete/commit`. Each POST must carry this Worker's own Origin; a done POST answers 303
+  back to the list. The phone shows totals and who picked what, and "N of M votes", with Vote by each choice and "Your vote" on the one picked. The audit
   line is the action, the outcome and the writer; never the words.
 - **`GET /app/room?parts=polls`** (a signed-in person or the display's service token): one Durable Object call,
   `{ status: "ok", polls: [{ id, question, by, at, open, closesAt, closedAt, choices: [{ text, votes, who }], voted, max, names, winners }] }`.

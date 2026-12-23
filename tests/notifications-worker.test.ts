@@ -363,7 +363,8 @@ describe("a note and a vote", () => {
     await vote(id, 1, "Gran");
     await until(() => push.got.length === 2);
     expect(push.to(mom)[1].body).toBe("Gran changed to Pizza. 1 of 2 votes.");
-    await vote(id, 1, "Mom");
+    // Mom's comes from a phone: the same news.
+    await call("/app/polls/vote", "sub-mom", { body: `id=${id}&choice=1`, type: "application/x-www-form-urlencoded" });
     await until(() => push.got.length === 3);
     expect(push.to(gran)).toEqual([expect.objectContaining({ body: "Mom voted for Pizza. Everyone has voted. Winner: Pizza" })]);
   });
