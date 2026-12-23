@@ -245,6 +245,25 @@ again. A wrong cloud setting is logged and makes the run exit 1, but never stops
 6. **Not covered:** deleting from the cloud copy (there is no route for it; delete in the Cloudflare dashboard), the
    NAS's own originals (a Synology job, Hyper Backup, not Mantel's), and a Pi that fails before the next :45 run.
 
+## Photos added on a phone, from anywhere (2026-12-23)
+
+Not part of the hourly job: the wall's own server collects them (`src/phone-photos.ts`), once a minute, from the same
+private bucket. Nothing to set up beyond the bucket above and the wall's Worker access; deploy the Worker first, then the
+Pi. An older Pi simply never asks, and the photos wait.
+
+| Key in the bucket | What it is |
+|---|---|
+| `photos/<name>`, `thumbs/<name>` | the photo and its small copy; add only, shared with the hourly backup |
+| `inbox/<name>` | the wall hasn't got this one yet; cleared when the wall says it has |
+| `seen/<print>` | which photo a file became, so the same file isn't added twice |
+| `settings/on-wall.json` | the added photos on the wall now, as the wall last said |
+
+- A photo deleted on the wall leaves the phones' page within a minute and doesn't come back. Its copy in the bucket stays.
+- The wall remembers what it has taken in `.phone-photos-taken.json` in the photo folder until the Worker has cleared it.
+- The hourly job also sends the small copies of photos added at home, so the phones' grid stays quick.
+- A photo that can't be downloaded whole is tried five times, then left until the server restarts:
+  `journalctl -u mantel-screensaver | grep "phone photos"` on the Pi says so.
+
 ## Set up on the Pi
 
 Steps are in the order they are needed. Commands run on the Pi, as a sudo user.

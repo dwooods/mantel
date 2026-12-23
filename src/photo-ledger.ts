@@ -47,7 +47,11 @@ export async function fingerprint(file: string, size: number): Promise<string> {
 }
 
 export class PhotoLedger {
-  constructor(private readonly o: { dir: string; log?: (message: string) => void }) {}
+  // Written out, not a parameter property, so a script can load this file as it is (scripts/phone-photos-chrome.mjs).
+  private readonly o: { dir: string; log?: (message: string) => void };
+  constructor(o: { dir: string; log?: (message: string) => void }) {
+    this.o = o;
+  }
 
   /** The entries whose wall photo is still in the folder. */
   async entries(): Promise<Map<string, LedgerEntry>> {

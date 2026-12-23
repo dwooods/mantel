@@ -108,6 +108,7 @@ export async function startDemoPhone(opts: { port: number; wallPort?: number | n
   const mf = start(built, {
     fake,
     sessionClass: "TestSession",
+    r2Buckets: ["PHOTO_BACKUP"],
     bindings: {
       SKYLIGHT_FRAME_ID: "1234567",
       SKYLIGHT_TIMEZONE: Intl.DateTimeFormat().resolvedOptions().timeZone,
@@ -149,10 +150,18 @@ export async function startDemoPhone(opts: { port: number; wallPort?: number | n
   await heartbeat();
   const beat = setInterval(() => void heartbeat().catch(() => undefined), 60_000);
   // The wall asks for notes as the Pi does, so a note sent here is picked up. With /demo/wall?state=bad it doesn't.
+  const wallPhotos = new Set<string>();
   const askNotes = async () => {
     if (wallState === "bad") return;
     const display = { "Cf-Access-Jwt-Assertion": await token({ sub: "", common_name: DISPLAY_ID }) };
     await mf.dispatchFetch(`${ORIGIN}/app/texts`, { headers: display }).then((r) => r.arrayBuffer());
+    // And for photos added here, which it then says it has.
+    const send = async (method: string, where: string, body?: unknown) => (await mf.dispatchFetch(`${ORIGIN}${where}`, { method, headers: { ...display, "Content-Type": "application/json" }, ...(body ? { body: JSON.stringify(body) } : {}) })).json();
+    const { waiting } = (await send("GET", "/app/photo-inbox")) as { waiting: { name: string }[] };
+    if (!waiting.length) return;
+    for (const w of waiting) wallPhotos.add(w.name);
+    await send("PUT", "/app/photo-inbox/wall", { names: [...wallPhotos] });
+    for (const w of waiting) await send("POST", "/app/photo-inbox/taken", { name: w.name });
   };
   const notes = setInterval(() => void askNotes().catch(() => undefined), 10_000);
 
@@ -198,6 +207,8 @@ ${PEOPLE.map((p) => `<a class="who" href="/demo/signin?as=${p.label}"><b style="
       // The Worker accepts a write only from its own origin: this site stands in for it.
       if (req.headers.origin === own) headers.Origin = ORIGIN;
       else if (req.headers.origin) headers.Origin = req.headers.origin;
+      // Cloudflare passes a body's length on; the photo routes ask for it.
+      if (chunks.length) headers["Content-Length"] = String(Buffer.concat(chunks).byteLength);
       const before = fake.written.length;
       const r = await mf.dispatchFetch(`${ORIGIN}${url.pathname}${url.search}`, { method: req.method, headers, ...(chunks.length ? { body: Buffer.concat(chunks) } : {}), redirect: "manual" });
       const out: Record<string, string> = {};

@@ -623,6 +623,7 @@ in `tests/design-tokens.test.ts`). The styles are in `worker/page-style.ts`, and
   sign-in gives a page with a Sign In button (still a 401), an address that isn't there a page with Go Home, and a page
   that breaks says so and, after a save, to look before trying again (`worker/plain-page.ts`, `worker/index.ts`; the log
   gets the kind of error only). Scripts and the wall get JSON or the short text as before.
+- **Adding photos, checked in Chrome** by `node --no-warnings scripts/phone-photos-chrome.mjs` (not part of `npm test`).
 - **Checked at iPhone sizes** in Chrome by `node scripts/phone-sizes-chrome.mjs` (not part of `npm test`): every page at
   320, 375, 390 and 430 wide, light and dark, then offline, Skylight failing, dead ends, the keyboard and Tab. It is
   Chrome acting as a phone; safe areas, the real keyboard, sign-in and notifications need a real iPhone.
@@ -701,10 +702,19 @@ meal asks which ones (only this day, this day and later, all) with nothing picke
 commit through the library's meal writes, Skylight backend only, signed-in person only; the meal's id, date and version
 travel only in the page's own form posts.
 
-The **Photos** tile opens the Pi's own upload page (see "Photos from a phone"), which works on the home Wi-Fi only;
-photos never pass through Cloudflare. Set `PHOTOS_UPLOAD_URL` in `wrangler.local.jsonc` to that page's address
+The **Photos** page (`/app/photos`, 2026-12-23) works from anywhere: a signed-in person sees the photos the family added,
+newest first, and adds more. The page's own script draws each picked photo again at the wall's size (1920 on its longest
+side) with a small copy, which leaves its place and camera details on the phone; the Worker takes out any that are left,
+and keeps both in the private R2 bucket of the photo backup (docs/photo-job.md). The wall asks for new ones once a minute
+and downloads them (`src/phone-photos.ts`), and the page says "On its way" until the wall says it has one. The same file
+sent twice is one photo. NAS photos stay at home and are not on this page. There is no Delete on the phone: a photo
+deleted on the wall leaves the page and never comes back, and its stored copy stays. It needs the backup bucket, and
+adding stops while the backup is turned off on Manage.
+
+Without a bucket, Family's **Photos** link opens the Pi's own upload page instead (see "Photos from a phone"), which works on
+the home Wi-Fi only and sends nothing through Cloudflare. Set `PHOTOS_UPLOAD_URL` in `wrangler.local.jsonc` to that page's address
 (for example `http://192.168.1.50:8789/`). Only plain http to a private address or a `.local` name is accepted;
-anything else, or unset, hides the tile.
+anything else, or unset, hides the link.
 
 ### `GET /app/week?from=YYYY-MM-DD&to=YYYY-MM-DD`
 

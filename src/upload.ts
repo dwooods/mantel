@@ -142,7 +142,6 @@ export class PhotoAdder {
     const name = `${prefix}-${stamp((this.o.now ?? (() => new Date()))())}-${randomBytes(3).toString("hex")}.jpg`;
     const photoTemp = path.join(this.o.dir, `.tmp-${randomBytes(6).toString("hex")}.jpg`);
     const thumbs = path.join(this.o.dir, THUMBS_DIR);
-    const thumbTemp = path.join(thumbs, `.tmp-${randomBytes(6).toString("hex")}.jpg`);
     try {
       try {
         await convert(`${kind}:${source}`, photoTemp, { maxEdge: MAX_EDGE, quality: QUALITY });
@@ -152,13 +151,7 @@ export class PhotoAdder {
       }
       // The thumbnail first, so the Photos grid has it when the photo appears. A failed one is not
       // a failed add: the grid falls back to the full picture.
-      try {
-        await mkdir(thumbs, { recursive: true });
-        await convert(`jpeg:${photoTemp}`, thumbTemp, { maxEdge: THUMB_EDGE, quality: THUMB_QUALITY });
-        await rename(thumbTemp, path.join(thumbs, name));
-      } catch {
-        this.o.log?.(`${prefix}: no thumbnail for a photo`);
-      }
+      await this.makeThumb(photoTemp, name);
       if (!stillWanted()) {
         await unlink(path.join(thumbs, name)).catch(() => {});
         this.o.log?.(`${prefix}: a photo was stopped before it went in`);
@@ -170,7 +163,21 @@ export class PhotoAdder {
       return name;
     } finally {
       await unlink(photoTemp).catch(() => {});
-      await unlink(thumbTemp).catch(() => {});
+    }
+  }
+
+  /** The small copy of `photo` (a JPEG), under the name the photo has or will have. The caller holds the lock. */
+  async makeThumb(photo: string, name: string): Promise<void> {
+    const thumbs = path.join(this.o.dir, THUMBS_DIR);
+    const temp = path.join(thumbs, `.tmp-${randomBytes(6).toString("hex")}.jpg`);
+    try {
+      await mkdir(thumbs, { recursive: true });
+      await (this.o.convert ?? imageMagickConverter())(`jpeg:${photo}`, temp, { maxEdge: THUMB_EDGE, quality: THUMB_QUALITY });
+      await rename(temp, path.join(thumbs, name));
+    } catch {
+      this.o.log?.(`${name.split("-")[0]}: no thumbnail for a photo`);
+    } finally {
+      await unlink(temp).catch(() => {});
     }
   }
 }

@@ -10,6 +10,7 @@ import { roomFor, wallPoll } from "./family-room";
 import { countdownRow, noteCard, NOTE_STYLE, pollRow } from "./home-page";
 import { uploadUrl } from "./home-words";
 import { escape, icon, renderPage, type IconName } from "./page-shell";
+import { PHOTOS_PAGE } from "./photos-page";
 import { textsFor } from "./texts";
 import { textsBase } from "./texts-mail";
 
@@ -57,7 +58,11 @@ export async function handleFamilyPage(request: Request, env: Env, user: string 
     (texts && textsBase(env) ? `<h2>Notes</h2>${noteBody}${writeNote}` : "") +
       `<h2>Polls</h2>${pollBody}` +
       `<h2>Countdowns</h2>${countBody}` +
-      (photos ? `<h2>Photos</h2><ul class="list">${link(photos, "photos", "Add photos to the wall", "Works on the home Wi-Fi only")}</ul>` : "") +
+      (env.PHOTO_BACKUP
+        ? `<h2>Photos</h2><ul class="list">${link(PHOTOS_PAGE, "photos", "Family photos", "See them and add more, from anywhere")}</ul>`
+        : photos
+          ? `<h2>Photos</h2><ul class="list">${link(photos, "photos", "Add photos to the wall", "Works on the home Wi-Fi only")}</ul>`
+          : "") +
       `<h2>Games</h2><ul class="list">` +
       link("/app/trivia", "trivia", game ? "Trivia is on" : "Trivia", game ? "Answer from this phone" : "Start it on the wall, answer on your phones") +
       `<li><div class="item fixed">${icon("wall")}<span class="item-text"><span class="item-name">${WALL_GAMES}</span><span class="item-meta">Played on the wall, under Apps</span></span></div></li></ul>`,

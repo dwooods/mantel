@@ -9,6 +9,7 @@ import { loadLinkSites, type LinkSite } from "./link-sites.js";
 import { loadApps, picksForPage, webForPage, type WebApp, type YouTubePick } from "./apps.js";
 import { MediaLibrary } from "./media.js";
 import { qrSvg } from "./qr.js";
+import { PhonePhotos } from "./phone-photos.js";
 import { createUploadServer, lanAddresses, PhotoAdder } from "./upload.js";
 import { UsbImport, type ImportResult } from "./usb.js";
 import { wifiNameReader } from "./wifi-name.js";
@@ -1106,6 +1107,8 @@ async function main() {
   const measure = config.measureDir ? new MeasureStore(config.measureDir) : undefined;
   // One converter lock for phone uploads and USB imports: one photo at a time, whichever way it came.
   const adder = new PhotoAdder({ dir: config.mediaDir, onAdded: () => void library.refresh().catch(() => undefined), log: (m) => console.log(m) });
+  // Photos added on a phone away from home, picked up from the Worker once a minute (src/phone-photos.ts).
+  if (worker) new PhonePhotos({ ...worker, dir: config.mediaDir, adder, onAdded: () => void library.refresh().catch(() => undefined), log: (m) => console.log(m) }).start();
   // The picker's small copies go to the service's private /tmp, never on the stick; emptied at each start.
   const usb = config.usbRoot ? new UsbImport({ root: config.usbRoot, dir: config.mediaDir, thumbDir: path.join(os.tmpdir(), "mantel-usb-thumbs"), adder, log: (m) => console.log(m) }) : undefined;
   await usb?.clearThumbs();

@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { open, readdir, readFile, rename, stat, unlink, utimes, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { WorkerAccess } from "./config.js";
+import { THUMBS_DIR } from "./photo-sync.js";
 import { timeFromName } from "./photo-restore.js";
 
 /**
@@ -27,6 +28,7 @@ import { timeFromName } from "./photo-restore.js";
 export const MAX_PER_RUN = 300;
 const NAME = /^(?:upload|usb)-\d{8}-\d{6}-[0-9a-f]{6}\.jpg$/;
 const MAX_BYTES = 15 * 1024 * 1024;
+const MAX_THUMB_BYTES = 400 * 1024;
 
 export type CloudOutcome = "done" | "not-set-up" | "turned-off" | "access-denied" | "unavailable";
 
@@ -74,7 +76,7 @@ async function why(res: Response): Promise<CloudOutcome> {
 }
 
 /** The names the Worker holds and whether it takes new ones, or why it could not say. */
-async function listCloud(o: CloudOptions): Promise<{ names: Set<string>; on: boolean } | CloudOutcome> {
+async function listCloud(o: CloudOptions): Promise<{ names: Set<string>; thumbs: Set<string> | null; on: boolean } | CloudOutcome> {
   let res: Response;
   try {
     res = await call(o, "GET", null);
@@ -82,10 +84,11 @@ async function listCloud(o: CloudOptions): Promise<{ names: Set<string>; on: boo
     return "unavailable";
   }
   if (res.status !== 200) return why(res);
-  const body = (await res.json().catch(() => null)) as { names?: unknown; on?: unknown } | null;
+  const body = (await res.json().catch(() => null)) as { names?: unknown; thumbs?: unknown; on?: unknown } | null;
   if (!body || !Array.isArray(body.names)) return "unavailable";
-  // Only an explicit false stops sending; an older Worker sends no switch at all.
-  return { names: new Set(body.names.filter((n): n is string => typeof n === "string" && NAME.test(n))), on: body.on !== false };
+  const set = (list: unknown[]): Set<string> => new Set(list.filter((n): n is string => typeof n === "string" && NAME.test(n)));
+  // Only an explicit false stops sending; an older Worker sends no switch at all, and doesn't take small copies.
+  return { names: set(body.names), thumbs: Array.isArray(body.thumbs) ? set(body.thumbs) : null, on: body.on !== false };
 }
 
 const MESSAGES: Record<Exclude<CloudOutcome, "done">, string> = {
@@ -149,6 +152,17 @@ export async function cloudBackupUploads(o: CloudOptions): Promise<CloudBackupRe
       result.failed += 1;
       log(`could not back up ${name} to the cloud`);
     }
+  }
+  // Then the small copies the phones' Photos page shows (worker/photos-page.ts), for photos that are there without one.
+  // Nothing is lost without them (the page shows the photo itself), so a failure here is not a failed backup.
+  let small = 0;
+  for (const name of read.on && read.thumbs ? local : []) {
+    if (read.thumbs!.has(name) || small >= max) continue;
+    const bytes = await readFile(path.join(o.cache, THUMBS_DIR, name)).catch(() => null);
+    if (!bytes || bytes.byteLength === 0 || bytes.byteLength > MAX_THUMB_BYTES) continue;
+    small += 1;
+    const status = await call(o, "PUT", `thumbs/${name}`, bytes).then((r) => r.status, () => 0);
+    if (status !== 200 && status !== 201) break;
   }
   if (result.sent > 0 || result.failed > 0 || result.deferred > 0) {
     log(`cloud backup: sent ${result.sent}, already there ${result.skipped}, failed ${result.failed}, next run ${result.deferred}`);

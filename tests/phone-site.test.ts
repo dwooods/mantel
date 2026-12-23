@@ -251,7 +251,7 @@ describe("the wall reports its own health; Manage's Wall and Photos tiles read i
 
 describe("one frame on every page (navigation redesign, David 2026-12-05)", () => {
   const TABS = ["/app/", "/app/calendar", "/app/meal-plan", "/app/family", "/app/house"];
-  const SIDEBAR = [...TABS, "/app/notes", "/app/polls", "/app/trivia", "/app/countdowns", "/app/more", "/app/notifications", "/app/setup"];
+  const SIDEBAR = [...TABS, "/app/notes", "/app/polls", "/app/trivia", "/app/countdowns", "/app/photos", "/app/more", "/app/notifications", "/app/setup"];
   const links = (html: string, cls: string): string[] => [...html.matchAll(new RegExp(`<a class="${cls}" href="([^"]+)"`, "g"))].map((m) => m[1]!);
   const current = (html: string, cls: string): string[] => [...html.matchAll(new RegExp(`<a class="${cls}" href="([^"]+)" aria-current="page"`, "g"))].map((m) => m[1]!);
 
@@ -280,6 +280,7 @@ describe("one frame on every page (navigation redesign, David 2026-12-05)", () =
       ["/app/polls", "/app/polls", ["/app/family"], "/app/family"],
       ["/app/trivia", "/app/trivia", ["/app/family"], "/app/family"],
       ["/app/countdowns", "/app/countdowns", ["/app/family"], "/app/family"],
+      ["/app/photos", "/app/photos", ["/app/family"], "/app/family"],
       ["/app/more", "/app/more", [], null],
       ["/app/notifications", "/app/notifications", [], "/app/more"],
       ["/app/setup", "/app/setup", [], "/app/more"],
