@@ -5,10 +5,11 @@
  * is no home page: /app/ opens Calendar. Pages keep their own words and forms; only the frame is shared.
  *
  * Rules every page follows (ux-standards section 12, rewritten 2026-12-04):
- * - No script, with one exception. The CSP allows none; choices are real form controls drawn as the wall's chips and
- *   joined controls. The exception (David, 2026-12-06: "the wall suggests addresses as you type a location, and the
+ * - No script, with two exceptions. The CSP allows none; choices are real form controls drawn as the wall's chips and
+ *   joined controls. The first (David, 2026-12-06: "the wall suggests addresses as you type a location, and the
  *   phone page doesn't yet"): a page with a Where field may load the one same-origin script /app/where.js
  *   (where-script.ts), never inline, and may call only its own origin. The page works the same without it.
+ *   The second (David, 2026-12-22) is the Notifications page, which cannot work without one (push-script.ts).
  * - The action sits right under the data it acts on, never pinned to the bottom of the screen. The main action
  *   comes first, then any other action, and Back (or Cancel) last.
  * - Family-typed text is escaped with `escape` before it reaches the page.
@@ -30,7 +31,7 @@ export const escape = (text: string): string =>
   text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 
 /** The sections of the site, as the home page and the top bar name them. */
-export type Section = "home" | "calendar" | "meals" | "photos" | "house" | "polls" | "trivia" | "countdowns" | "setup" | "more";
+export type Section = "home" | "calendar" | "meals" | "photos" | "house" | "polls" | "trivia" | "countdowns" | "notifications" | "setup" | "more";
 
 /** Line icons in the wall's rail style (24-unit box, drawn with the current colour). Decorative: a word is always beside them. */
 export const NAV_ICONS = {
@@ -40,6 +41,7 @@ export const NAV_ICONS = {
   setup: `<path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/>`,
   polls: `<path d="M5 20V11M12 20V5M19 20v-6"/>`,
   countdowns: `<path d="M7 3h10M7 21h10M8 3c0 5 8 6 8 9s-8 4-8 9M16 3c0 5-8 6-8 9s8 4 8 9"/>`,
+  notifications: `<path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 21h4"/>`,
   trivia: `<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6V14M12 17.5h0"/>`,
   more: `<circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/>`,
 } as const;
@@ -58,13 +60,13 @@ export interface PageOptions {
   actions?: string;
   /** Extra CSS this page alone needs. */
   style?: string;
-  /** Load Where's type-ahead (/app/where.js). Only a page with a Where field sets this; the CSP opens for that file alone. */
-  script?: boolean;
+  /** Load one of the site's own scripts: true for Where's type-ahead (/app/where.js), or the Notifications page's. The CSP then opens for this origin alone. */
+  script?: boolean | "/app/notifications.js";
   /** Reload the page after this many seconds (a meta refresh, no script): trivia's phone page follows the game this way. */
   refresh?: number;
 }
 
-/** The headers of a page that loads /app/where.js: its own origin's script and requests, nothing inline. */
+/** The headers of a page that loads a script: its own origin's script and requests, nothing inline. */
 export const SCRIPT_PAGE_HEADERS: Readonly<Record<string, string>> = {
   ...PAGE_HEADERS,
   "Content-Security-Policy": "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'unsafe-inline'; font-src 'self'; img-src data:; manifest-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
@@ -85,7 +87,7 @@ type NavKey = Exclude<Section, "photos">;
 const SIDEBAR: { group: string; items: [NavKey, string, keyof typeof NAV_ICONS, string][] }[] = [
   { group: "Family", items: [["calendar", "/app/calendar", "calendar", "Calendar"], ["meals", "/app/meal-plan", "meals", "Meals"], ["polls", "/app/polls", "polls", "Polls"], ["trivia", "/app/trivia", "trivia", "Trivia"], ["countdowns", "/app/countdowns", "countdowns", "Countdowns"]] },
   { group: "House", items: [["house", "/app/house", "house", "Heat and lights"]] },
-  { group: "Settings", items: [["setup", "/app/setup", "setup", "Manage"]] },
+  { group: "Settings", items: [["notifications", "/app/notifications", "notifications", "Notifications"], ["setup", "/app/setup", "setup", "Manage"]] },
 ];
 const TABS: [NavKey | "more", string, keyof typeof NAV_ICONS, string][] = [
   ["calendar", "/app/calendar", "calendar", "Calendar"],
@@ -107,7 +109,7 @@ export function sideNav(section: Section | "more"): string {
 
 /** The phone's bottom tab bar. Set up, Polls and Trivia count as More. */
 export function tabBar(section: Section | "more"): string {
-  const on = section === "setup" || section === "polls" || section === "trivia" || section === "countdowns" ? "more" : section;
+  const on = section === "setup" || section === "polls" || section === "trivia" || section === "countdowns" || section === "notifications" ? "more" : section;
   const tabs = TABS.map(([key, href, ic, name]) => `<a class="tab" href="${href}"${here(key === on)}>${icon(ic)}<span>${escape(name)}</span></a>`).join("");
   return `<nav class="tabs" aria-label="Sections">${tabs}</nav>`;
 }
@@ -129,7 +131,7 @@ export function renderPage(status: number, options: PageOptions): Response {
     `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="robots" content="noindex"><title>${title}</title>${WEB_APP_TAGS}` +
     (options.refresh !== undefined && Number.isInteger(options.refresh) && options.refresh > 0 ? `<meta http-equiv="refresh" content="${Math.min(options.refresh, 600)}">` : "") +
     `<style>${PAGE_STYLE}${options.style ?? ""}</style>` +
-    (options.script ? `<script src="/app/where.js" defer></script>` : "") +
+    (options.script ? `<script src="${options.script === true ? "/app/where.js" : options.script}" defer></script>` : "") +
     `</head><body>${sideNav(options.section)}<div class="page">${topBar(options.section)}<main>${head(options)}${options.body}</main></div>${tabBar(options.section)}</body></html>`;
   return new Response(html, { status, headers: options.script ? SCRIPT_PAGE_HEADERS : PAGE_HEADERS });
 }

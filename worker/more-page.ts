@@ -22,6 +22,7 @@ export function handleMorePage(request: Request, env: Env): Response {
     item("/app/trivia", "Trivia", "Answer the wall's trivia game from your phone") +
     item("/app/countdowns", "Countdowns", "Count down to a day; the wall shows it beside today") +
     (photos ? item(photos, "Photos", "Add photos to the wall, home Wi-Fi only") : "") +
+    item("/app/notifications", "Notifications", "Events, notes and poll votes, on this phone") +
     item("/app/setup", "Manage", "Status, Skylight, home control, calendars and texts") +
     `</ul>`;
   return renderPage(200, { title: "More", heading: "More", section: "more", body });

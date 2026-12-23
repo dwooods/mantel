@@ -13,7 +13,8 @@
  * `scope` is the whole host, not /app/: after a sign-in Access comes back through /cdn-cgi/access/authorized, and an
  * address outside the scope opens in a browser sheet over the app.
  *
- * There is no service worker: nothing is kept on the phone, so there is no offline page and no stale calendar.
+ * The one service worker shows notifications (push-script.ts) and nothing else: no page is kept on the phone, so there
+ * is no offline page and no stale calendar.
  */
 import { ICON_180, ICON_192, ICON_512 } from "./app-icon";
 

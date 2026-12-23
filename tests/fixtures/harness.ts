@@ -29,6 +29,28 @@ export class FamilyRoom extends RealFamilyRoom {
   }
 }
 
+import { PushBox as RealPushBox, pushFor } from "../../worker/push-box";
+/** The real push box, plus what a test needs: run the reminder wake now, two at once, and read or set what is stored. */
+export class PushBox extends RealPushBox {
+  async wake(): Promise<number | null> {
+    await this.alarm();
+    return this.ctx.storage.getAlarm();
+  }
+  /** Two phones asking for the key first, at the same moment. */
+  async firstKeys(): Promise<string[]> {
+    return Promise.all([this.publicKey(), this.publicKey()]);
+  }
+  async wakeTwice(): Promise<void> {
+    await Promise.all([this.alarm(), this.alarm()]);
+  }
+  stored(): string {
+    return JSON.stringify([...this.ctx.storage.kv.list()]);
+  }
+  alarmAt(): Promise<number | null> {
+    return this.ctx.storage.getAlarm();
+  }
+}
+
 export class TestSession extends SkylightSession {
   seed(credential: StoredCredential): void {
     this.ctx.storage.kv.put("credential", credential);
@@ -101,9 +123,9 @@ const OPS = new Set([
 ]);
 
 export default {
-  async fetch(request: Request, env: Env): Promise<Response> {
+  async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     // Anything that is not a test operation goes through the real Worker, unchanged.
-    if (new URL(request.url).pathname !== "/__test") return worker.fetch(request, env as unknown as RealEnv);
+    if (new URL(request.url).pathname !== "/__test") return worker.fetch(request, env as unknown as RealEnv, ctx);
     const { op, args = [] } = (await request.json()) as Op;
     // An email as Cloudflare Email Routing would hand it over: envelope, size and the raw bytes (latin1 string).
     if (op === "email") {
@@ -130,6 +152,10 @@ export default {
       const room = roomFor(env as unknown as RealEnv) as unknown as Record<string, (...a: unknown[]) => Promise<unknown>>;
       const calls = args as [string, unknown[]][];
       return Response.json({ result: await Promise.all(calls.map(([m, a]) => room[m]!(...a))) });
+    }
+    if (op.startsWith("push:")) {
+      const box = pushFor(env as unknown as RealEnv) as unknown as Record<string, (...a: unknown[]) => Promise<unknown>>;
+      return Response.json({ result: (await box[op.slice(5)]!(...args)) ?? null });
     }
     if (op.startsWith("room:")) {
       const room = roomFor(env as unknown as RealEnv) as unknown as Record<string, (...a: unknown[]) => Promise<unknown>>;

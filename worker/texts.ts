@@ -12,6 +12,8 @@
  */
 import { DurableObject } from "cloudflare:workers";
 import type { Env } from "./env";
+import { tellPhones } from "./push-box";
+import { noteWords } from "./push-words";
 import { MAX_RAW, MAX_SENDERS, normalizeNumber, parseSenders, readText, textsBase, validName, type DropReason, type TextsConfig } from "./texts-mail";
 
 export interface Note {
@@ -169,7 +171,10 @@ export async function handleTextEmail(message: IncomingEmail, env: Env): Promise
         } catch {
           outcome = "store_failed";
         }
-        if (outcome === "kept") console.log(JSON.stringify({ texts: outcome, auth: verdict.auth }));
+        if (outcome === "kept") {
+          console.log(JSON.stringify({ texts: outcome, auth: verdict.auth }));
+          await tellPhones(env, "note", noteWords(verdict), verdict.from);
+        }
       }
     }
   }
