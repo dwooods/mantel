@@ -1272,8 +1272,9 @@ events, meals and countdowns. It only reads: there is no lookup that changes any
 - **When it can't answer** (busy, too slow, refused, a bad key, no credit) the page says which, and the rest of Mantel
   works as usual. Claude's own error text is never shown or logged. A refusal is not passed to another model.
 - **Checked** in workerd against a stand-in for Claude (`tests/ask-worker.test.ts`, `tests/ask-limits.test.ts`) and at iPhone
-  sizes in Chrome. The demo phone has it on with the same stand-in. Not yet asked of real Claude, so how good the answers
-  are is not known.
+  sizes in Chrome. The demo phone has it on with the same stand-in. How good the answers are is checked by hand with
+  `node --experimental-strip-types --no-warnings scripts/ask-check.mjs`: 32 questions with known answers, asked of real Claude
+  about the made-up household. It asks for a key unseen, costs under $2 and stops there. Not run yet.
 
 `GOOGLE_SERVICE_ACCOUNT_KEY` is a Wrangler secret (command above), never a line in a file. With the calendar id, the key
 or the timezone missing or malformed, the Worker cannot reach `GoogleSession` at all and the week is Skylight only.
