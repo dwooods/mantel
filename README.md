@@ -665,8 +665,9 @@ stored at most once a minute in the session Durable Object, as a time only.
 The **House** page (`/app/house`, David 2026-12-04) shows the thermostats and lights the wall's House screen shows,
 with the same words and rules: a set point (− 68° +) and Inside on each thermostat card, Mode, Eco and the fan behind
 **More**, and each light or plug with a **Turn on** or **Turn off** button. One tap changes a device, with no preview.
-Each tap is a form post (`/app/house/thermostat`, `/app/house/switch`) answered by a redirect back to the page, so a
-reload never repeats it; a refused change comes back as one fixed sentence. Taps need a signed-in person and this
+Each tap is a form post (`/app/house/thermostat`, `/app/house/switch`) answered by a redirect back to that
+device on the page, so a reload never repeats it; a refused change comes back as one fixed sentence on the device it is
+about, and a tap that got no answer says it may or may not have changed. The wall's volume is last on the page. Taps need a signed-in person and this
 Worker's own Origin; the display's token keeps using the JSON routes under `/app/home`.
 
 The **Calendar** page (`/app/calendar`, 2026-12-04) lists the next 14 days of events with **Add an event** and **Subscribe to a calendar** (from a link)
@@ -1174,7 +1175,8 @@ the family types in counts down; holidays and calendar birthdays never do by the
 - **Phone page** (`worker/countdowns-page.ts`, a signed-in person only): `GET /app/countdowns` lists each countdown
   with its days or sleeps left and the next milestone; a row opens `GET /app/countdowns/change?id=`, with every field,
   the time and milestones, Save, and Delete (which asks first). `GET /app/countdowns/add` is the add form, opened by
-  the round +. The routes that write are `POST /app/countdowns/add`, `/save`, `/delete` and `/delete/commit`.
+  the round +. The routes that write are `POST /app/countdowns/add`, `/save`, `/delete` and `/delete/commit`, same-origin,
+  answered by a redirect to the list. The audit line never carries the name or the date.
 - **`GET /app/room?parts=countdowns`** (a signed-in person or the display's token): `{ status, countdowns: [{ id, name, date, look, unit }] }`, nearest first.
 
 **On the wall:** the Pi reads them every 5 minutes (`src/countdowns.ts`, cleaned field by field) and the page asks

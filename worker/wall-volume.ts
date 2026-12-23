@@ -83,8 +83,7 @@ export function volumeCard(v: WallVolume): string {
       ? `<p class="note">The wall hasn't said its volume yet.</p>`
       : `<p class="note">All of the wall's sound: music, videos, timers and the doorbell.</p>`;
   return (
-    `<section class="card dev"><div class="dev-head"><h3>Wall volume</h3></div>` +
-    `<div class="hero"><div class="dial">${step(-1, "−")}<span class="target">${shown === null ? "–" : `${shown}%`}</span>${step(1, "+")}</div></div>${note}</section>`
+    `<section class="card dev"><div class="hero"><h3>Wall volume</h3><div class="dial">${step(-1, "−")}<span class="target">${shown === null ? "–" : `${shown}%`}</span>${step(1, "+")}</div></div>${note}</section>`
   );
 }
 

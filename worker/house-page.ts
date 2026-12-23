@@ -7,8 +7,10 @@
  *   since the page runs no script), with one quiet line saying how they stand.
  * - Lights and plugs are one list, the ones that can be switched first; each row's button says what it will do.
  *
- * Each tap is a form POST to /app/house/thermostat or /app/house/switch, answered with a redirect back to the page
- * (so a reload never sends the tap again), carrying a fixed message code when something went wrong. Writes need a
+ * Each tap is a form POST to /app/house/thermostat or /app/house/switch, answered with a redirect back to that
+ * device on the page (so a reload never sends the tap again, and the page doesn't jump to its top), carrying a fixed
+ * message code when something went wrong, shown on the device it is about. The page shows only what the last read or an
+ * accepted change says (home.ts); a tap that got no answer says so, because the device may have taken it. Writes need a
  * signed-in person and this Worker's own Origin; the display's token uses the JSON routes in home-routes.ts.
  * Devices are named only by the opaque key the read returned. Names are family-typed (Google Home, Smart Life):
  * escaped. One log line per write: kind, outcome code, "person". Never a name, a key or a temperature.
@@ -39,6 +41,7 @@ const MESSAGES: Record<string, string> = {
   off: "The thermostat is off. Pick a mode first.",
   invalid: "That change isn't possible on this device.",
   unknown_device: "That device is no longer there. Here is the house as it is now.",
+  unsure: "No answer came back, so this may or may not have changed. Look at the device before trying again.",
   refused: "The device didn't accept that change.",
   no_switch: "That device can't be switched here.",
   no_fan: "That thermostat has no fan control.",
@@ -98,10 +101,15 @@ function setpoint(t: ThermostatView, which: "heat" | "cool", pair: boolean): str
   );
 }
 
-function thermostatCard(t: ThermostatView, timezone: string | undefined, now: number): string {
+/** What went wrong with the last tap, on the device it was for. */
+const wrong = (key: string, said: Said): string => (said && said.key === key ? `<p class="error" role="alert">${escape(MESSAGES[said.code]!)}</p>` : "");
+type Said = { key: string; code: string } | null;
+
+function thermostatCard(t: ThermostatView, timezone: string | undefined, now: number, said: Said): string {
   const head = `<div class="dev-head"><h3>${escape(t.label)}</h3><span class="dev-state">${status(t)}</span></div>`;
-  const inside = `<p class="inside">Inside ${deg(t.ambient, t.scale)}${num(t.humidity) ? ` · Humidity ${Math.round(t.humidity)}%` : ""}</p>`;
-  if (!t.online) return `<section class="card dev">${head}${inside}<p class="note">Can't reach this thermostat. Check it in the Google Home app.</p></section>`;
+  const open = `<section class="card dev" id="d-${escape(t.key)}">`;
+  const inside = `<p class="inside">Inside ${deg(t.ambient, t.scale)}${num(t.humidity) ? `<br>Humidity ${Math.round(t.humidity)}%` : ""}</p>`;
+  if (!t.online) return `${open}${head}${inside}${wrong(t.key, said)}<p class="note">Can't reach this thermostat. Check it in the Google Home app.</p></section>`;
   let hero = "";
   if (t.mode === "off") hero = `<p class="word">Off</p>`;
   else if (t.eco) {
@@ -127,16 +135,16 @@ function thermostatCard(t: ThermostatView, timezone: string | undefined, now: nu
     );
   }
   const more = rows.length ? `<details class="more"><summary><span class="summary-text">${escape(summary)}</span><span class="more-word"></span><span class="sr"> More for ${escape(t.label)}</span></summary>${rows.join("")}</details>` : summary ? `<p class="note">${escape(summary)}</p>` : "";
-  return `<section class="card dev">${head}<div class="hero">${hero}${inside}</div>${more}</section>`;
+  return `${open}${head}${wrong(t.key, said)}<div class="hero${t.mode === "heatcool" && !t.eco ? " both" : ""}">${inside}${hero}</div>${more}</section>`;
 }
 
-function lightRow(d: LightView): string {
+function lightRow(d: LightView, said: Said): string {
   const name = `<span class="item-text"><span class="item-name">${escape(d.label)}</span><span class="item-meta">${!d.online ? "Offline: check it's plugged in and on Wi-Fi" : !d.canSwitch ? "Can't be switched here" : d.on === true ? "Lights are on" : d.on === false ? "Lights are off" : "–"}</span></span>`;
-  if (!d.online || !d.canSwitch) return `<li><div class="item fixed light">${name}</div></li>`;
+  if (!d.online || !d.canSwitch) return `<li id="d-${escape(d.key)}"><div class="item fixed light">${name}</div>${wrong(d.key, said)}</li>`;
   const next = d.on === true ? "off" : "on";
   return (
-    `<li><form method="post" action="${BASE}/switch" class="item fixed light${d.on === true ? " lit" : ""}"><input type="hidden" name="key" value="${escape(d.key)}">${name}` +
-    `<button type="submit" name="on" value="${next}" class="switch" aria-label="${escape(d.label)}: turn ${next}">${next.toUpperCase()}</button></form></li>`
+    `<li id="d-${escape(d.key)}"><form method="post" action="${BASE}/switch" class="item fixed light${d.on === true ? " lit" : ""}"><input type="hidden" name="key" value="${escape(d.key)}">${name}` +
+    `<button type="submit" name="on" value="${next}" class="switch" aria-label="${escape(d.label)}: turn ${next}">${next.toUpperCase()}</button></form>${wrong(d.key, said)}</li>`
   );
 }
 
@@ -144,28 +152,33 @@ const lightOrder = (devices: LightView[]) => [...devices.filter((d) => d.online 
 
 const HOUSE_STYLE =
   `.tap{display:contents}` +
-  `.dev h3{margin:0;font-size:1.15rem}.dev-head{display:flex;align-items:baseline;justify-content:space-between;gap:.75rem;margin:.5rem 0 .2rem}.dev-state{color:var(--soft);font-weight:700;font-size:.9rem}` +
-  `.hero{display:flex;flex-direction:column;align-items:center;gap:.2rem;margin:.4rem 0}.inside{color:var(--soft);margin:0}.word{font-size:1.6rem;font-weight:700;margin:.2rem 0;text-align:center}.word .note{display:block;font-size:.9rem;font-weight:400}` +
-  `.dial{display:flex;align-items:center;gap:1rem}.target{font-size:2.6rem;font-weight:700;min-width:4.2rem;text-align:center}` +
-  `.step{width:3.4rem;height:3.4rem;border-radius:50%;border:0;background:var(--fill);color:var(--on-fill);font:inherit;font-size:1.8rem;font-weight:700;line-height:1}.step:disabled{background:var(--paper);border-color:var(--line);color:var(--line)}` +
-  `.pair{display:flex;gap:1.2rem;justify-content:center}.pair .target{font-size:2rem;min-width:3.4rem}.setpoint{text-align:center}` +
+  `.dev,.list li{scroll-margin-top:5rem}.dev .error,.list .error{margin:.4rem 0}.list .error{margin:0 1rem .8rem}` +
+  `.dev h3{margin:0;font-size:var(--t-head);overflow-wrap:anywhere}.dev-head{display:flex;align-items:baseline;justify-content:space-between;gap:.75rem;margin:.5rem 0 0}.dev-state{color:var(--soft);font-weight:700;font-size:var(--t-small)}` +
+  // What it is on the left, the control on the right, so three thermostats and the lights fit on a phone's screen or so.
+  `.hero{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.3rem .75rem;margin:.3rem 0}.hero>:last-child{margin-left:auto}.hero .word{flex:1 1 7rem}.hero.both{display:block}.inside{flex:none;color:var(--soft);font-size:var(--t-small);margin:0;white-space:nowrap}.word{font-size:var(--t-title);font-weight:700;margin:.2rem 0;text-align:right}.word .note{display:block;font-size:var(--t-small);font-weight:400}` +
+  `.dial{display:flex;align-items:center;justify-content:flex-end;gap:.3rem}.target{font-size:2rem;font-weight:700;min-width:3.6rem;text-align:center;font-variant-numeric:tabular-nums}` +
+  `.step{flex:none;width:3rem;height:3rem;border-radius:50%;border:0;background:var(--fill);color:var(--on-fill);font:inherit;font-size:1.6rem;font-weight:700;line-height:1}.step:disabled{background:var(--paper);color:var(--soft)}` +
+  `.dev:has(>.more){padding-bottom:.3rem}.pair .setpoint{display:flex;align-items:center;justify-content:space-between;margin-top:.5rem}.pair .field-label{margin:0;font-size:var(--t-body)}` +
   `.more{border-top:1px solid var(--line);margin-top:.6rem}.more summary{display:flex;align-items:center;justify-content:space-between;gap:.75rem;min-height:3rem;cursor:pointer;list-style:none}.more summary::-webkit-details-marker{display:none}` +
-  `.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}.summary-text{color:var(--soft)}.more-word::after{content:"More";color:var(--accent);font-weight:700}.more[open] .more-word::after{content:"Less"}` +
+  `.summary-text{color:var(--soft)}.more-word::after{content:"More";color:var(--accent);font-weight:700}.more[open] .more-word::after{content:"Less"}` +
     // The wall's joined control, with no script: each word is its own one-tap form, so the lines between them are
   // the grid's 1px gaps showing the edge colour. Equal widths; four modes sit as two rows of two.
-  `.more-row{margin:.5rem 0 .7rem}.more .seg{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:1px;width:100%;background:var(--line)}.more .seg.four{grid-auto-flow:row;grid-template-columns:1fr 1fr}` +
+  `.more-row{margin:.5rem 0 .7rem}.more .seg{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:1px;width:100%;background:var(--edge)}.more .seg.four{grid-auto-flow:row;grid-template-columns:1fr 1fr}` +
   `.more .seg-btn{width:100%;border:0;background:var(--card);font:inherit;font-weight:700;color:var(--ink);cursor:pointer}.more .seg-btn.on{background:var(--fill);color:var(--on-fill)}` +
-  `.fan-on{display:flex;align-items:center;justify-content:space-between;gap:.75rem}.more .fan-on .stop{width:auto;padding:0 1.2rem;border:1px solid var(--line);border-radius:.7em}` +
+  `.fan-on{display:flex;align-items:center;justify-content:space-between;gap:.75rem}.more .fan-on .stop{width:auto;padding:0 1.2rem;border:1px solid var(--edge);border-radius:var(--r-s)}` +
   `.light{gap:.75rem}.light.lit .item-meta{color:var(--ink);font-weight:700}` +
-  `.switch{flex:none;min-height:2.75rem;min-width:6.5rem;padding:0 1rem;border-radius:.7em;border:0;background:var(--fill);color:var(--on-fill);font:inherit;font-weight:700}` +
-  `.step:focus-visible,.switch:focus-visible,.more summary:focus-visible,.more .seg-btn:focus-visible{outline:.15rem solid var(--accent);outline-offset:.1rem}`;
+  `.switch{flex:none;min-height:2.75rem;min-width:6.5rem;padding:0 1rem;border-radius:var(--r-s);border:0;background:var(--fill);color:var(--on-fill);font:inherit;font-weight:700}` +
+  `.step:active,.switch:active,.more .seg-btn:active{filter:brightness(.92)}.step:focus-visible,.switch:focus-visible,.more summary:focus-visible,.more .seg-btn:focus-visible{outline:.15rem solid var(--accent);outline-offset:.1rem}`;
 
 function page(status: number, body: string, refresh?: number): Response {
   return renderPage(status, { title: "House", heading: "House", section: "house", body, style: HOUSE_STYLE, ...(refresh ? { refresh } : {}) });
 }
 
-const back = (code: string | null): Response =>
-  new Response(null, { status: 303, headers: { Location: code ? `${BASE}?m=${encodeURIComponent(code)}` : BASE, "Cache-Control": "no-store" } });
+/** Back to the page, at the device the tap was for (its opaque key, already checked) or the wall's volume. */
+const back = (code: string | null, at = ""): Response => {
+  const q = code ? `?${new URLSearchParams({ m: code, ...(at && at !== "wall" ? { d: at } : {}) })}` : "";
+  return new Response(null, { status: 303, headers: { Location: `${BASE}${q}${at ? (at === "wall" ? "#wall" : `#d-${at}`) : ""}`, "Cache-Control": "no-store" } });
+};
 
 export async function handleHousePage(request: Request, env: Env, pathname: string, user: string | null): Promise<Response> {
   const route = pathname.slice(BASE.length);
@@ -189,28 +202,29 @@ export async function handleHousePage(request: Request, env: Env, pathname: stri
       ok = false;
     }
     console.log(JSON.stringify({ home: "volume", outcome: ok ? "ok" : "unavailable", writer: "person", via: "page" }));
-    return back(ok ? null : "volume_failed");
+    return back(ok ? null : "volume_failed", "wall");
   }
 
   if (route === "") {
-    const code = new URL(request.url).searchParams.get("m");
-    const top0 = code && MESSAGES[code] ? `<p class="error">${escape(MESSAGES[code])}</p>` : "";
-    // The wall's volume first: it is there whether or not any house device is set up.
+    const q = new URL(request.url).searchParams;
+    const code = Object.hasOwn(MESSAGES, q.get("m") ?? "") ? q.get("m")! : null;
+    const said: Said = code && KEY.test(q.get("d") ?? "") ? { key: q.get("d")!, code } : null;
+    // The wall's volume is there whether or not any house device is set up.
     const session = sessionFor(env);
     let refresh: number | undefined;
     const vol = session
       ? await (session.wallVolume() as Promise<WallVolume>)
-          .then((v) => { refresh = refreshFor(v, Date.now()); return `<h2>The wall</h2>${volumeCard(v)}`; })
+          .then((v) => { refresh = refreshFor(v, Date.now()); return `<h2 id="wall">The wall</h2>${code === "volume_failed" ? `<p class="error" role="alert">${escape(MESSAGES.volume_failed!)}</p>` : ""}${volumeCard(v)}`; })
           .catch(() => "")
       : "";
-    const top = top0 + vol;
-    const none = `${top}${vol ? `<h2>Heat and lights</h2>` : ""}<p>Nothing is set up yet.</p><a class="btn main" href="/app/setup?tab=home">Set Up Home</a>`;
+    const top = (keys: string[]): string => (code && !(code === "volume_failed" && vol) && !(said && keys.includes(said.key)) ? `<p class="error" role="alert">${escape(MESSAGES[code]!)}</p>` : "");
+    const none = `${top([])}${vol}${vol ? `<h2>Heat and lights</h2>` : ""}<p>Nothing is set up yet.</p><a class="btn main" href="/app/setup?tab=home">Set Up Home</a>`;
     if (!home) return page(200, none, refresh);
     let view;
     try {
       view = await home.home();
     } catch {
-      return page(503, `${vol}<p class="error">${escape(MESSAGES.unavailable!)}</p><a class="btn main" href="${BASE}">Try Again</a>`);
+      return page(503, `<p class="error">${escape(MESSAGES.unavailable!)}</p><a class="btn main" href="${BASE}">Try Again</a>${vol}`, refresh);
     }
     const parts: string[] = [];
     const nest = view.nest;
@@ -220,7 +234,7 @@ export async function handleHousePage(request: Request, env: Env, pathname: stri
         nest.state !== "ok"
           ? `<p class="error">${escape(words[nest.state] ?? words.default!)}</p><a class="btn main" href="${BASE}">Try Again</a>`
           : nest.thermostats.length
-            ? nest.thermostats.filter((t) => KEY.test(t.key)).map((t) => thermostatCard(t, env.SKYLIGHT_TIMEZONE, Date.now())).join("")
+            ? nest.thermostats.filter((t) => KEY.test(t.key)).map((t) => thermostatCard(t, env.SKYLIGHT_TIMEZONE, Date.now(), said)).join("")
             : `<p class="note">No thermostats found in Google Home.</p>`;
       parts.push(`<h2>Heating and cooling</h2>${body}`);
     }
@@ -231,12 +245,12 @@ export async function handleHousePage(request: Request, env: Env, pathname: stri
         lights.state !== "ok"
           ? `<p class="error">${escape(words[lights.state] ?? words.default!)}</p><a class="btn main" href="${BASE}">Try Again</a>`
           : lights.devices.length
-            ? `<ul class="list">${lightOrder(lights.devices).filter((d) => KEY.test(d.key)).map(lightRow).join("")}</ul>`
+            ? `<ul class="list">${lightOrder(lights.devices).filter((d) => KEY.test(d.key)).map((d) => lightRow(d, said)).join("")}</ul>`
             : `<p class="note">No lights or plugs found in Smart Life.</p>`;
-      parts.push(`<h2 class="sec">Lights and plugs</h2>${body}`);
+      parts.push(`<h2>Lights and plugs</h2>${body}`);
     }
     if (!parts.length) return page(200, none, refresh);
-    return page(200, top + parts.join(""), refresh);
+    return page(200, top([...nest.thermostats, ...lights.devices].map((x) => x.key)) + parts.join("") + vol, refresh);
   }
 
   // A tap.
@@ -276,5 +290,5 @@ export async function handleHousePage(request: Request, env: Env, pathname: stri
     result = { ok: false, code: "unavailable" };
   }
   console.log(JSON.stringify({ home: kind, outcome: result.ok ? "ok" : result.code, writer: "person", via: "page" }));
-  return back(result.ok ? null : result.code);
+  return back(result.ok ? null : result.code === "unavailable" ? "unsure" : result.code, key);
 }
