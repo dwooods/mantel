@@ -1,0 +1,268 @@
+/**
+ * Home (/app/), Family (/app/family) and Settings (/app/more) in workerd, against fake Skylight and fake Access, and
+ * the pages for no sign-in and no connection. Nothing real is read or written.
+ *
+ * What matters: Home says what is next and leaves out what has nothing to say; one part failing never takes the page
+ * down and is never shown as empty; an event's id is never in an address; family text is escaped; a phone with no
+ * connection gets a page that says so, and a change is never sent again.
+ */
+import { webcrypto } from "node:crypto";
+import type { Miniflare } from "miniflare";
+import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import { toLocalIso } from "../worker/google-events";
+import { greeting, untilText } from "../worker/home-words";
+import { PUSH_WORKER_JS } from "../worker/push-script";
+import { SHELL_JS } from "../worker/shell-script";
+import { ACCESS_HOST, build, FakeSkylight, start, type Built } from "./helpers/workerd";
+
+/** A zone where it is about noon now, so "40 minutes from now" and "two hours ago" are always today. */
+const shift = 12 - new Date().getUTCHours();
+const ZONE = shift === 0 ? "Etc/GMT" : `Etc/GMT${shift > 0 ? "-" : "+"}${Math.abs(shift)}`;
+const AUD = "test-audience-tag";
+const ORIGIN = "http://mantel.test";
+const DISPLAY_ID = "0123456789abcdef0123456789abcdef.access";
+const BASE = { SKYLIGHT_FRAME_ID: "1234567", SKYLIGHT_TIMEZONE: ZONE, ACCESS_TEAM_DOMAIN: ACCESS_HOST, ACCESS_AUD: AUD, DISPLAY_CLIENT_ID: DISPLAY_ID, WRITE_BACKEND: "skylight" };
+const PEOPLE = {
+  data: [
+    { id: "31", type: "category", attributes: { label: "Mom", color: "#1f4fd1", linked_to_profile: true } },
+    { id: "32", type: "category", attributes: { label: "Gran", color: "#0b8f4a", linked_to_profile: true } },
+    { id: "33", type: "category", attributes: { label: "Alex", color: "#a0306f", linked_to_profile: true } },
+    { id: "36", type: "category", attributes: { label: "Family", color: "#444444", linked_to_profile: true } },
+  ],
+};
+
+let built: Built;
+let mf: Miniflare | undefined;
+let logs: string[];
+let keys: { privateKey: webcrypto.CryptoKey; jwk: Record<string, unknown> };
+const b64url = (data: Uint8Array | string): string => Buffer.from(data).toString("base64url");
+
+beforeAll(async () => {
+  built = build("tests/fixtures/wrangler.harness.jsonc");
+  const pair = await webcrypto.subtle.generateKey({ name: "RSASSA-PKCS1-v1_5", modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256" }, true, ["sign", "verify"]);
+  const jwk = (await webcrypto.subtle.exportKey("jwk", pair.publicKey)) as Record<string, unknown>;
+  keys = { privateKey: pair.privateKey, jwk: { ...jwk, kid: "test-key-1", alg: "RS256", use: "sig" } };
+}, 120_000);
+
+afterEach(async () => {
+  await mf?.dispose();
+  mf = undefined;
+});
+
+/** A person's Access user id, or the display. */
+type Who = string;
+const DISPLAY = "display";
+async function accessToken(who: Who): Promise<string> {
+  const now = Math.floor(Date.now() / 1000);
+  const header = b64url(JSON.stringify({ alg: "RS256", kid: "test-key-1", typ: "JWT" }));
+  const claims = who === DISPLAY ? { sub: "", common_name: DISPLAY_ID } : { sub: who };
+  const payload = b64url(JSON.stringify({ iss: `https://${ACCESS_HOST}`, aud: [AUD], exp: now + 300, iat: now, nbf: now - 5, ...claims }));
+  const sig = await webcrypto.subtle.sign("RSASSA-PKCS1-v1_5", keys.privateKey, new TextEncoder().encode(`${header}.${payload}`));
+  return `${header}.${payload}.${b64url(new Uint8Array(sig))}`;
+}
+
+let sky: FakeSkylight;
+async function boot(): Promise<void> {
+  sky = new FakeSkylight();
+  sky.accessKeys = { keys: [keys.jwk] };
+  sky.categories = PEOPLE;
+  logs = [];
+  mf = start(built, { fake: sky, bindings: BASE, sessionClass: "TestSession", logs });
+  await op("seed", [sky.credential(60 * 60 * 1000)]);
+}
+
+async function op(name: string, args: unknown[] = []): Promise<any> {
+  const res = await mf!.dispatchFetch(`${ORIGIN}/__test`, { method: "POST", body: JSON.stringify({ op: name, args }) });
+  return ((await res.json()) as any).result;
+}
+
+async function get(path: string, who: Who = "sub-mom"): Promise<{ status: number; html: string; location: string | null }> {
+  const res = await mf!.dispatchFetch(`${ORIGIN}${path}`, { headers: { "Cf-Access-Jwt-Assertion": await accessToken(who) }, redirect: "manual" });
+  return { status: res.status, html: await res.text(), location: res.headers.get("Location") };
+}
+async function post(path: string, fields: Record<string, string | string[]>, who: Who = "sub-mom", origin = ORIGIN): Promise<{ status: number; html: string; location: string | null }> {
+  const body = new URLSearchParams();
+  for (const [k, v] of Object.entries(fields)) for (const x of Array.isArray(v) ? v : [v]) body.append(k, x);
+  const res = await mf!.dispatchFetch(`${ORIGIN}${path}`, {
+    method: "POST",
+    headers: { "Cf-Access-Jwt-Assertion": await accessToken(who), "Content-Type": "application/x-www-form-urlencoded", Origin: origin },
+    body: body.toString(),
+    redirect: "manual",
+  });
+  return { status: res.status, html: await res.text(), location: res.headers.get("Location") };
+}
+
+const MIN = 60_000;
+const event = (id: string, title: string, fromMin: number, toMin: number, extra: Record<string, unknown> = {}, cats: string[] = []) => ({
+  id,
+  type: "calendar_event",
+  attributes: { summary: title, starts_at: toLocalIso(Date.now() + fromMin * MIN, ZONE), ends_at: toLocalIso(Date.now() + toMin * MIN, ZONE), all_day: false, location: null, recurring: false, editable: true, source: "skylight", ...extra },
+  relationships: { categories: { data: cats.map((c) => ({ id: c })) } },
+});
+function day(n: number): string {
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: ZONE, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+  return new Date(Date.parse(`${today}T12:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+}
+const meal = (title: string) => ({ data: [{ id: "901", type: "meal_sitting", attributes: { summary: title, instances: [day(0)], recurring: false }, relationships: { meal_category: { data: { id: "31" } }, meal_recipe: { data: null } } }] });
+
+describe("Home (David's brief, 2026-12-22)", () => {
+  it("puts the next event first, then the rest of today, and folds away what is over", async () => {
+    await boot();
+    sky.events = { data: [event("701", "Breakfast", -180, -120), event("702", "Dentist <b>", 40, 70, { location: "12 <i>Main" }, ["31"]), event("703", "Practice", 120, 180, {}, ["33"])] };
+    const { status, html } = await get("/app/");
+    expect(status).toBe(200);
+    expect(html).toMatch(/<button type="submit" class="next"><small>Next, in (39|40) minutes<\/small><b>Dentist &lt;b&gt;<\/b>/);
+    expect(html).toContain("12 &lt;i&gt;Main");
+    expect(html).not.toContain("<i>Main");
+    const at = (w: string) => html.indexOf(w);
+    expect(at("Dentist")).toBeLessThan(at("<h2>Also today</h2>"));
+    expect(at("<h2>Also today</h2>")).toBeLessThan(at("Practice"));
+    expect(at("Practice")).toBeLessThan(at("<summary>Earlier today, 1</summary>"));
+    expect(at("<summary>Earlier today, 1</summary>")).toBeLessThan(at("Breakfast"));
+    expect(html).toMatch(/Breakfast<\/b><small>[^<]*\. Ended</);
+  });
+
+  it("opens an event by POST with its id, date and version, never in an address; a linked calendar's event opens nothing", async () => {
+    await boot();
+    sky.events = { data: [event("702", "Dentist", 40, 70), event("704", "School day", 90, 95, { source: "ics_link" })] };
+    const { html } = await get("/app/");
+    expect(html).toContain('action="/app/calendar/event"');
+    expect(html).toContain('name="id" value="702"');
+    expect(html).not.toMatch(/href="[^"]*70[24]/);
+    expect(html).not.toContain('value="704"');
+    expect(html).toContain("School day");
+    const f = /name="id" value="702"><input type="hidden" name="date" value="([^"]+)"><input type="hidden" name="version" value="([^"]+)"/.exec(html)!;
+    const open = await post("/app/calendar/event", { id: "702", date: f[1]!, version: f[2]! });
+    expect(open.status, open.html).toBe(200);
+    expect(open.html).toContain("Dentist");
+  });
+
+  it("an event under way is Now, and an all-day one is never next", async () => {
+    await boot();
+    sky.events = { data: [event("705", "Holiday", 0, 0, { all_day: true, starts_at: `${day(0)}T00:00:00Z`, ends_at: `${day(1)}T00:00:00Z` }), event("706", "Party", -30, 60)] };
+    const { html } = await get("/app/");
+    expect(html).toMatch(/class="next"><small>Now<\/small><b>Party/);
+    expect(html).toMatch(/<b>Holiday<\/b><small>All day</);
+  });
+
+  it("a free day offers Add and an unplanned dinner offers Plan, both on today; parts with nothing to say are left out", async () => {
+    await boot();
+    sky.events = { data: [] };
+    sky.mealSittings = { data: [] };
+    const { html } = await get("/app/");
+    expect(html).toContain(`<a class="ev plan" href="/app/add?date=${day(0)}"><span class="none">Nothing planned today</span><b>Add</b></a>`);
+    expect(html).toContain(`<a class="ev plan" href="/app/meal-plan/add?date=${day(0)}&amp;kind=Dinner"><span class="none">Nothing planned</span><b>Plan</b></a>`);
+    for (const none of ["<h2>Notes</h2>", "<h2>Open polls</h2>", "<h2>Coming up</h2>", "Trivia is on", "couldn't be read", "Couldn't read"]) expect(html, none).not.toContain(none);
+  });
+
+  it("shows tomorrow under its day, the nearest countdowns and an open poll", async () => {
+    await boot();
+    sky.events = { data: [event("710", "Concert", 24 * 60, 25 * 60)] };
+    await post("/app/countdowns/add", { name: "Lake <trip", date: day(9), look: "trip", unit: "sleeps" });
+    await post("/app/more/name", { name: "Mom" });
+    const asked = await post("/app/polls/add", { question: "Pizza <or>?", choice: ["Yes", "No", "", "", "", ""], close: "tomorrow" });
+    expect(asked.status, asked.html).toBe(303);
+    const { html } = await get("/app/");
+    expect(html).toMatch(/<h2>Coming up<\/h2><p class="when">Tomorrow<\/p>[^]*Concert/);
+    expect(html).toContain("Lake &lt;trip");
+    expect(html).toContain("9 sleeps, ");
+    expect(html).toMatch(/<h2>Open polls<\/h2>[^]*Pizza &lt;or&gt;\?<\/span><span class="item-meta">0 of \d+ voted</);
+    const family = (await get("/app/family")).html;
+    for (const w of ["Lake &lt;trip", "Pizza &lt;or&gt;?", "Played on the wall, under Apps"]) expect(family, w).toContain(w);
+  });
+
+  it("one part failing names itself and leaves the rest; it is never shown as an empty day (fails if one failed read took the page down)", async () => {
+    await boot();
+    sky.mealSittings = meal("Tacos");
+    sky.events = "not json" as unknown as typeof sky.events;
+    let html = (await get("/app/")).html;
+    expect(html).toContain("The calendar couldn't be read just now.");
+    expect(html).not.toContain("Nothing planned today");
+    expect(html).toContain("Tacos");
+    sky.events = { data: [event("702", "Dentist", 40, 70)] };
+    sky.failing.add("/meals/sittings");
+    html = (await get("/app/")).html;
+    expect(html).toContain("Dinner couldn't be read just now.");
+    expect(html).not.toContain(">Nothing planned<");
+    expect(html).toContain("Dentist");
+  });
+
+  it("greets by the name this phone picked, and the display's token gets no Home, Family or Settings", async () => {
+    await boot();
+    expect((await get("/app/")).html).toMatch(/<h1>Good afternoon<\/h1>|<h1>Good morning<\/h1>/);
+    const named = await post("/app/more/name", { name: "Mom" });
+    expect([named.status, named.location]).toEqual([303, "/app/more"]);
+    expect((await get("/app/")).html).toMatch(/<h1>Good (afternoon|morning), Mom<\/h1>/);
+    expect((await get("/app/more")).html).toContain('<span class="item-name">Mom</span>');
+    expect((await get("/app/", "sub-other")).html).not.toContain("Mom<");
+    for (const path of ["/app/", "/app/family", "/app/more", "/app/more/name"]) expect((await get(path, DISPLAY)).status, path).toBe(403);
+  });
+
+  it("a phone's name is one of Skylight's people, sent from this site", async () => {
+    await boot();
+    expect((await post("/app/more/name", { name: "<b>Nobody" })).status).toBe(400);
+    expect((await post("/app/more/name", { name: "Mom" }, "sub-mom", "https://evil.example.com")).status).toBe(403);
+    expect((await get("/app/more")).html).toContain("Who are you?");
+  });
+
+  it("words", () => {
+    expect([3, 4, 11, 12, 16, 17, 23].map(greeting)).toEqual(["Good evening", "Good morning", "Good morning", "Good afternoon", "Good afternoon", "Good evening", "Good evening"]);
+    expect([0, 1, 40, 60, 135].map(untilText)).toEqual(["Now", "Next, in 1 minute", "Next, in 40 minutes", "Next, in 1 hour", "Next, in 2 hours 15 minutes"]);
+  });
+});
+
+describe("no sign-in and no connection", () => {
+  it("a phone whose sign-in ended gets a page with a way back in; anything else still gets JSON", async () => {
+    await boot();
+    const page = await mf!.dispatchFetch(`${ORIGIN}/app/calendar`, { headers: { Accept: "text/html,application/xhtml+xml" }, redirect: "manual" });
+    const html = await page.text();
+    expect([page.status, page.headers.get("Location")]).toEqual([401, null]);
+    expect(html).toContain('<a href="/app/">Sign In</a>');
+    expect(html).not.toMatch(/<script|<nav/);
+    const api = await mf!.dispatchFetch(`${ORIGIN}/app/week`);
+    expect(api.status).toBe(401);
+    expect(api.headers.get("Content-Type")).toContain("application/json");
+    const send = await mf!.dispatchFetch(`${ORIGIN}/app/add/preview`, { method: "POST", headers: { Accept: "text/html", Origin: ORIGIN }, body: "x" });
+    expect(send.status).toBe(401);
+    expect(send.headers.get("Content-Type")).toContain("application/json");
+  });
+
+  type Handler = (e: any) => void;
+  function worker(fetchFn: () => Promise<Response>): Handler {
+    const on: Record<string, Handler> = {};
+    const self = { addEventListener: (n: string, f: Handler) => (on[n] = f), location: { origin: ORIGIN } };
+    new Function("self", "fetch", "Response", PUSH_WORKER_JS)(self, fetchFn, Response);
+    return on["fetch"]!;
+  }
+  const opening = (method: string, mode = "navigate") => {
+    let answer: Promise<Response> | undefined;
+    return { event: { request: { method, mode }, respondWith: (p: Promise<Response>) => (answer = p) }, answer: () => answer };
+  };
+
+  it("opening a page with no connection says so, with no family data; the network's own answer passes untouched", async () => {
+    const gone = opening("GET");
+    worker(() => Promise.reject(new TypeError("offline")))(gone.event);
+    const res = await gone.answer()!;
+    expect(res.status).toBe(503);
+    const html = await res.text();
+    expect(html).toContain("<h1>No connection</h1>");
+    expect(html).toContain("Try Again");
+    const ok = opening("GET");
+    const real = new Response("server error", { status: 500 });
+    worker(() => Promise.resolve(real))(ok.event);
+    expect(await ok.answer()).toBe(real);
+  });
+
+  it("a change being sent is left alone: never answered for, never sent again (fails if the worker handled a POST)", () => {
+    let calls = 0;
+    for (const e of [opening("POST"), opening("GET", "cors")]) {
+      worker(() => (calls++, Promise.reject(new Error("no"))))(e.event);
+      expect(e.answer()).toBeUndefined();
+    }
+    expect(calls).toBe(0);
+  });
+
+  it("the shell script only registers the worker and rests a sent form: no reads, no storage, no markup", () => {
+    expect(SHELL_JS).not.toMatch(/fetch\(|XMLHttpRequest|localStorage|indexedDB|innerHTML|insertAdjacentHTML/);
+  });
+});

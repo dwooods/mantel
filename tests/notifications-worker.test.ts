@@ -404,6 +404,6 @@ describe("the page and its scripts", () => {
       expect(() => new Function(js)).not.toThrow();
       expect(js).not.toMatch(/innerHTML|insertAdjacentHTML/);
     }
-    expect(PUSH_WORKER_JS).not.toMatch(/"fetch"|caches/);
+    expect(PUSH_WORKER_JS).not.toMatch(/caches|indexedDB/);
   });
 });

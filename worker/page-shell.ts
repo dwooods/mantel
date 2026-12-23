@@ -1,20 +1,18 @@
 /**
  * One website for the phone (David, 2026-12-04: "a full website with a home page and all the pages we can do
  * actions on the wall"; "make sure there is consistency"). Every page under /app/* that a person opens is drawn
- * by `renderPage`, so they share one head, one set of headers, one look and one navigation. Since 2026-12-05 there
- * is no home page: /app/ opens Calendar. Pages keep their own words and forms; only the frame is shared.
+ * by `renderPage`, so they share one head, one set of headers, one look and one navigation. /app/ is Home
+ * (home-page.ts). Pages keep their own words and forms; only the frame is shared.
  *
- * Rules every page follows (ux-standards section 12, rewritten 2026-12-04):
- * - No script, with two exceptions. The CSP allows none; choices are real form controls drawn as the wall's chips and
- *   joined controls. The first (David, 2026-12-06: "the wall suggests addresses as you type a location, and the
- *   phone page doesn't yet"): a page with a Where field may load the one same-origin script /app/where.js
- *   (where-script.ts), never inline, and may call only its own origin. The page works the same without it.
- *   The second (David, 2026-12-22) is the Notifications page, which cannot work without one (push-script.ts).
- * - The action sits right under the data it acts on, never pinned to the bottom of the screen. The main action
- *   comes first, then any other action, and Back (or Cancel) last.
+ * Rules every page follows (ux-standards section 12, redesigned 2026-12-22 to David's brief):
+ * - Every page works with no script. Small scripts from this Worker's own address may add to one, never inline:
+ *   /app/shell.js on every page (shell-script.ts), Where's type-ahead (where-script.ts) and the Notifications page's
+ *   (push-script.ts). The settings pages, where keys and sign-ins are typed, load none and their CSP allows none.
+ * - One filled button per view. Back (or Cancel) is quiet and last. A delete is red.
  * - Family-typed text is escaped with `escape` before it reaches the page.
  * - Every page carries the Home Screen tags (web-app.ts). img-src is open for data: only, which is how the icon travels.
  */
+import { escape } from "./html";
 import { PAGE_STYLE } from "./page-style";
 import { WEB_APP_TAGS } from "./web-app";
 
@@ -27,14 +25,21 @@ export const PAGE_HEADERS: Readonly<Record<string, string>> = {
   "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; font-src 'self'; img-src data:; manifest-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
 };
 
-export const escape = (text: string): string =>
-  text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+export { escape };
 
 /** The sections of the site, as the home page and the top bar name them. */
-export type Section = "home" | "calendar" | "meals" | "photos" | "house" | "polls" | "trivia" | "countdowns" | "notifications" | "setup" | "more";
+export type Section = "home" | "calendar" | "meals" | "family" | "photos" | "house" | "polls" | "trivia" | "countdowns" | "notifications" | "setup" | "more";
 
 /** Line icons in the wall's rail style (24-unit box, drawn with the current colour). Decorative: a word is always beside them. */
 export const NAV_ICONS = {
+  home: `<path d="M3 11.5 12 4l9 7.5M5.5 9.5V20h13V9.5"/>`,
+  family: `<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-4 3-6 6.5-6s6.5 2 6.5 6M16 5a3.5 3.5 0 0 1 0 6.5M18 14.5c2.2.8 3.5 2.7 3.5 5.5"/>`,
+  person: `<circle cx="12" cy="12" r="9.5"/><circle cx="12" cy="10" r="3"/><path d="M6.3 19.4c.8-2.9 2.9-4.4 5.7-4.4s4.9 1.5 5.7 4.4"/>`,
+  photos: `<rect x="3" y="4" width="18" height="16" rx="2"/><path d="m4 18 5-6 4 4 3-3 4 4"/>`,
+  note: `<path d="M4 4h16v11l-5 5H4zM15 20v-5h5"/>`,
+  wall: `<rect x="3" y="4" width="18" height="12" rx="1.5"/><path d="M12 16v4M8 20h8"/>`,
+  add: `<path d="M12 5v14M5 12h14"/>`,
+  back: `<path d="m15 5-7 7 7 7"/>`,
   calendar: `<path d="M3 10h18M8 3v4M16 3v4"/><rect x="3" y="5" width="18" height="16" rx="2"/>`,
   meals: `<path d="M7 3v8M5 3v5a2 2 0 0 0 4 0V3M7 11v10M17 21V3c-2 1-3 4-3 8h3"/>`,
   house: `<path d="M14 14.8V4a2 2 0 0 0-4 0v10.8a4 4 0 1 0 4 0z"/><path d="M12 10v6"/>`,
@@ -45,7 +50,8 @@ export const NAV_ICONS = {
   trivia: `<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6V14M12 17.5h0"/>`,
   more: `<circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/>`,
 } as const;
-const icon = (name: keyof typeof NAV_ICONS): string => `<svg viewBox="0 0 24 24" aria-hidden="true">${NAV_ICONS[name]}</svg>`;
+export type IconName = keyof typeof NAV_ICONS;
+export const icon = (name: IconName): string => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${NAV_ICONS[name]}</svg>`;
 
 export interface PageOptions {
   /** The browser tab's title; "Mantel" is added after it. */
@@ -56,11 +62,13 @@ export interface PageOptions {
   section: Section;
   /** Already-escaped HTML for the page's content. */
   body: string;
-  /** Already-escaped links or buttons for the page's main actions, shown beside the heading on wide screens. */
-  actions?: string;
+  /** One quiet line under the heading (Home's date). Escaped here. */
+  sub?: string;
+  /** The page's Add: a round button above the tabs on a phone, a button by the heading on a wide screen. */
+  add?: { href: string; label: string };
   /** Extra CSS this page alone needs. */
   style?: string;
-  /** Load one of the site's own scripts: true for Where's type-ahead (/app/where.js), or the Notifications page's. The CSP then opens for this origin alone. */
+  /** Load one more of the site's own scripts: true for Where's type-ahead (/app/where.js), or the Notifications page's. */
   script?: boolean | "/app/notifications.js";
   /** Reload the page after this many seconds (a meta refresh, no script): trivia's phone page follows the game this way. */
   refresh?: number;
@@ -73,67 +81,74 @@ export const SCRIPT_PAGE_HEADERS: Readonly<Record<string, string>> = {
 };
 
 /**
- * The site's navigation (David, 2026-12-05: "it still doesn't feel like it has great navigation I would expect on an
- * admin-like portal"). Both are drawn on every page and CSS shows one:
- * - Wide screens: a sidebar on the left, sections grouped, the current one filled.
- * - Phones: a tab bar fixed to the bottom with Calendar, Meals, House and More (David's card, 2026-12-05; Home dropped
- *   the same day: "there is a section for calendar and meal and house, so what value is it adding"). It is
- *   navigation, not an action, so it is the one thing allowed to stay on screen (ux-standards section 12); actions
- *   still sit under their data. Set up lives under More on a phone.
- * - Each settings page has one way in, its row on Set up (David's card, 2026-12-05: "Yes, Set up only"): Texts left the
- *   sidebar and More, and More lists only Photos and Set up.
+ * The site's navigation (David's brief, 2026-12-22): five tabs at the bottom of a phone, Home first, and settings behind
+ * the profile button at the top right, so they are one tap away and never in the way. On a wide screen a sidebar takes
+ * their place and lists the family's activities too. Both are drawn on every page and CSS shows one.
  */
 type NavKey = Exclude<Section, "photos">;
-const SIDEBAR: { group: string; items: [NavKey, string, keyof typeof NAV_ICONS, string][] }[] = [
-  { group: "Family", items: [["calendar", "/app/calendar", "calendar", "Calendar"], ["meals", "/app/meal-plan", "meals", "Meals"], ["polls", "/app/polls", "polls", "Polls"], ["trivia", "/app/trivia", "trivia", "Trivia"], ["countdowns", "/app/countdowns", "countdowns", "Countdowns"]] },
-  { group: "House", items: [["house", "/app/house", "house", "Heat and lights"]] },
-  { group: "Settings", items: [["notifications", "/app/notifications", "notifications", "Notifications"], ["setup", "/app/setup", "setup", "Manage"]] },
-];
-const TABS: [NavKey | "more", string, keyof typeof NAV_ICONS, string][] = [
+type Nav = [NavKey, string, IconName, string];
+const TABS: Nav[] = [
+  ["home", "/app/", "home", "Home"],
   ["calendar", "/app/calendar", "calendar", "Calendar"],
   ["meals", "/app/meal-plan", "meals", "Meals"],
+  ["family", "/app/family", "family", "Family"],
   ["house", "/app/house", "house", "House"],
-  ["more", "/app/more", "more", "More"],
 ];
+const SIDEBAR: { group: string; items: Nav[] }[] = [
+  { group: "", items: TABS },
+  { group: "Family activities", items: [["polls", "/app/polls", "polls", "Polls"], ["trivia", "/app/trivia", "trivia", "Trivia"], ["countdowns", "/app/countdowns", "countdowns", "Countdowns"]] },
+  { group: "Settings", items: [["more", "/app/more", "person", "Settings"], ["notifications", "/app/notifications", "notifications", "Notifications"], ["setup", "/app/setup", "setup", "Manage"]] },
+];
+/** Sections one level down: the page they sit under, which a phone's tab bar marks and the link above the heading opens. */
+const UNDER: Partial<Record<Section, { tab: Section | null; href: string; name: string }>> = {
+  polls: { tab: "family", href: "/app/family", name: "Family" },
+  trivia: { tab: "family", href: "/app/family", name: "Family" },
+  countdowns: { tab: "family", href: "/app/family", name: "Family" },
+  notifications: { tab: null, href: "/app/more", name: "Settings" },
+  setup: { tab: null, href: "/app/more", name: "Settings" },
+};
 const here = (on: boolean): string => (on ? ` aria-current="page"` : "");
 
 /** The wide-screen sidebar. */
-export function sideNav(section: Section | "more"): string {
+export function sideNav(section: Section): string {
   const groups = SIDEBAR.map(
     (g) =>
       (g.group ? `<p class="nav-grp">${escape(g.group)}</p>` : "") +
       g.items.map(([key, href, ic, name]) => `<a class="nav-link" href="${href}"${here(key === section)}>${icon(ic)}<span>${escape(name)}</span></a>`).join(""),
   ).join("");
-  return `<aside class="side"><a class="brand" href="/app/calendar">Mantel</a><nav aria-label="Site">${groups}</nav></aside>`;
+  return `<aside class="side"><a class="brand" href="/app/">Mantel</a><nav aria-label="Site">${groups}</nav></aside>`;
 }
 
-/** The phone's bottom tab bar. Set up, Polls and Trivia count as More. */
-export function tabBar(section: Section | "more"): string {
-  const on = section === "setup" || section === "polls" || section === "trivia" || section === "countdowns" || section === "notifications" ? "more" : section;
+/** The phone's bottom tab bar. Settings pages mark no tab: they sit behind the profile button. */
+export function tabBar(section: Section): string {
+  const under = UNDER[section];
+  const on = under ? under.tab : section;
   const tabs = TABS.map(([key, href, ic, name]) => `<a class="tab" href="${href}"${here(key === on)}>${icon(ic)}<span>${escape(name)}</span></a>`).join("");
   return `<nav class="tabs" aria-label="Sections">${tabs}</nav>`;
 }
 
-/** The phone's top line: the site's name, which opens Calendar (there is no home page). Hidden where the sidebar shows. */
-export function topBar(section: Section | "more"): string {
-  return `<header class="top"><div class="top-in"><a class="top-home" href="/app/calendar">Mantel</a></div></header>`;
-}
-
-/** The page's heading, with its main actions beside it on a wide screen and under it on a phone. */
-function head(options: PageOptions): string {
-  const h1 = options.heading ? `<h1>${escape(options.heading)}</h1>` : "";
-  return options.actions ? `<div class="head">${h1}<div class="acts">${options.actions}</div></div>` : h1;
+/** The way up, the heading, Add on a wide screen, and the profile button on a phone. */
+function head(o: PageOptions): string {
+  const under = UNDER[o.section];
+  const up = under ? `<a class="up" href="${under.href}">${icon("back")}${escape(under.name)}</a>` : "";
+  const text = `<div class="head-text">${o.heading ? `<h1>${escape(o.heading)}</h1>` : ""}${o.sub ? `<p>${escape(o.sub)}</p>` : ""}</div>`;
+  const add = o.add ? `<a class="btn main wide-add" href="${escape(o.add.href)}">${escape(o.add.label)}</a>` : "";
+  const profile = under || o.section === "more" ? "" : `<a class="round" href="/app/more" aria-label="You and settings">${icon("person")}</a>`;
+  return `${up}<header class="head">${text}${add}${profile}</header>`;
 }
 
 export function renderPage(status: number, options: PageOptions): Response {
   const title = options.title ? `${escape(options.title)} · Mantel` : "Mantel";
+  // Keys and sign-ins are typed on the settings pages: no script runs there.
+  const scripts = options.section === "setup" ? [] : ["/app/shell.js", ...(options.script ? [options.script === true ? "/app/where.js" : options.script] : [])];
+  const fab = options.add ? `<a class="fab" href="${escape(options.add.href)}" aria-label="${escape(options.add.label)}">${icon("add")}</a>` : "";
   const html =
     `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="robots" content="noindex"><title>${title}</title>${WEB_APP_TAGS}` +
     (options.refresh !== undefined && Number.isInteger(options.refresh) && options.refresh > 0 ? `<meta http-equiv="refresh" content="${Math.min(options.refresh, 600)}">` : "") +
     `<style>${PAGE_STYLE}${options.style ?? ""}</style>` +
-    (options.script ? `<script src="${options.script === true ? "/app/where.js" : options.script}" defer></script>` : "") +
-    `</head><body>${sideNav(options.section)}<div class="page">${topBar(options.section)}<main>${head(options)}${options.body}</main></div>${tabBar(options.section)}</body></html>`;
-  return new Response(html, { status, headers: options.script ? SCRIPT_PAGE_HEADERS : PAGE_HEADERS });
+    scripts.map((src) => `<script src="${src}" defer></script>`).join("") +
+    `</head><body>${sideNav(options.section)}<div class="page"><main>${head(options)}${options.body}</main></div>${fab}${tabBar(options.section)}</body></html>`;
+  return new Response(html, { status, headers: scripts.length ? SCRIPT_PAGE_HEADERS : PAGE_HEADERS });
 }
 
 /** How a connection stands, in the same words and colours on every page (ux-standards section 12). */

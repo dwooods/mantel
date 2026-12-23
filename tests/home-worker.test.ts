@@ -588,7 +588,7 @@ describe("the phone's House page (/app/house, David 2026-12-04)", () => {
     return home();
   }
 
-  it("shows the thermostats and lights in the site's frame, names escaped, no script and no secrets", async () => {
+  it("shows the thermostats and lights in the site's frame, names escaped, no inline script and no secrets", async () => {
     boot();
     await seedConnected();
     fake.tuyaDevices[0].name = "Porch <b>lights</b>";
@@ -596,8 +596,8 @@ describe("the phone's House page (/app/house, David 2026-12-04)", () => {
     expect(page.status).toBe(200);
     noSecrets(page.text);
     expect(page.headers.get("Content-Security-Policy")).toContain("default-src 'none'");
-    expect(page.text).not.toContain("<script");
-    expect(page.text).toContain('<a class="top-home" href="/app/calendar"');
+    expect(page.text.match(/<script[^>]*>[^<]*/g)).toEqual(['<script src="/app/shell.js" defer>']);
+    expect(page.text).toContain('<a class="tab" href="/app/house" aria-current="page"');
     expect(page.text).toContain("Upstairs");
     expect(page.text).toContain("Inside ");
     expect(page.text).toContain("Porch &lt;b&gt;lights&lt;/b&gt;");
@@ -607,9 +607,9 @@ describe("the phone's House page (/app/house, David 2026-12-04)", () => {
     expect(page.text).toMatch(/name="on" value="on" class="switch"[^>]*>ON</);
     expect(page.text).not.toContain("switch main");
     expect(page.text).toMatch(/<span class="item-meta">Lights are (on|off)<\/span>/);
-    expect(page.text).toMatch(/\.switch\{[^}]*background:var\(--accent\);color:#fff/);
-    // The + and - buttons are filled blue like every button (David's card, 2026-12-06).
-    expect(page.text).toMatch(/\.step\{[^}]*background:var\(--accent\);color:#fff/);
+    expect(page.text).toMatch(/\.switch\{[^}]*background:var\(--fill\);color:var\(--on-fill\)/);
+    // The + and - buttons are filled: they are the control itself.
+    expect(page.text).toMatch(/\.step\{[^}]*background:var\(--fill\);color:var\(--on-fill\)/);
     // An offline plug says what to check, not a bare "Offline" (Gemini review, 2026-12-05).
     expect(page.text).toContain("Offline: check it's plugged in and on Wi-Fi");
   });

@@ -327,13 +327,14 @@ describe("JSON routes", () => {
 describe("/app/add", () => {
   const FORM = { title: "Book club", date: "2026-11-13", startTime: "19:00", endTime: "20:00", location: "" };
 
-  it("shows a form with no script, a strict CSP and same-origin referrer", async () => {
+  it("shows a form with no inline script, a strict CSP and same-origin referrer", async () => {
     await boot([]);
     const res = await request("GET", "/app/add");
     expect(res.status).toBe(200);
     expect(res.text).toContain('action="/app/add/preview"');
-    expect(res.text).not.toContain("<script");
-    expect(res.headers.get("Content-Security-Policy")).toContain("default-src 'none'");
+    // The site's own shell script only, by address (redesign, 2026-12-22).
+    expect(res.text.match(/<script[^>]*>[^<]*/g)).toEqual(['<script src="/app/shell.js" defer>']);
+    expect(res.headers.get("Content-Security-Policy")).toContain("default-src 'none'; script-src 'self'; connect-src 'self'; style-src");
     expect(res.headers.get("Referrer-Policy")).toBe("same-origin");
     expect(res.headers.get("Cache-Control")).toBe("no-store");
   });
@@ -343,7 +344,7 @@ describe("/app/add", () => {
     // width injected (old styles: fields to 868px on a 390px screen; new: none past the edge).
     await boot([]);
     const res = await request("GET", "/app/add");
-    expect(res.text).toMatch(/input\[type=text\],input\[type=password\],input\[type=date\],input\[type=time\]\{[^}]*min-width:0/);
+    expect(res.text).toMatch(/input\[type=text\],input\[type=password\],input\[type=date\],input\[type=time\][^{]*\{[^}]*min-width:0/);
     expect(res.text).toContain(".row>*{flex:1;min-width:0}");
   });
 

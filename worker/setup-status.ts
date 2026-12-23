@@ -34,18 +34,20 @@ export interface Row {
 }
 
 const STYLE =
-  `.build{margin:1.6rem 0 0;color:var(--soft);font-size:.75rem}` +
+  `.build{margin:1.6rem 0 0;color:var(--soft);font-size:var(--t-small)}` +
   // Status sits in one box with its Refresh button, the tiles spread across the full width (David, 2026-12-06:
   // "spread this out across the screen", "put a box around them, inside the box is the refresh button").
   `.st-box{padding:.7rem 1rem .9rem}.st-top{display:flex;align-items:center;justify-content:space-between;gap:.75rem}` +
   `.st-top h2{margin:0;font-size:1rem}.st-top .btn{width:auto;margin:0;min-height:2.75rem;padding:0 1rem}` +
   // One row of tiles: colour, a symbol and the name, never colour alone (WCAG 1.4.1).
-  `.tiles{display:flex;gap:.5rem;list-style:none;margin:.7rem 0 .5rem;padding:0}` +
-  `.tile{flex:1 1 0;min-width:0;min-height:4.6rem;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.15rem;border-radius:.6em;border:2px solid transparent;text-align:center;padding:.2rem}` +
-  `.tile .sym{font-size:1.3rem;font-weight:700;line-height:1}.tile .nm{font-size:.68rem;font-weight:700;line-height:1.1;overflow-wrap:anywhere}` +
-  `.tile.ok{background:#2e7d4f;color:#fff}.tile.warn{background:#f0b13c;color:#2b1d00;border-color:#7a4a00}.tile.bad{background:var(--bad);color:#fff}.tile.off{background:var(--card);color:var(--soft);border-color:var(--soft)}` +
+  // Three to a row on a phone, so every name is whole words at a size people can read.
+  `.tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:.5rem;list-style:none;margin:.7rem 0 .5rem;padding:0}` +
+  `.tile{min-width:0;min-height:4.6rem;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.15rem;border-radius:.6em;border:2px solid transparent;text-align:center;padding:.2rem}` +
+  `.tile .sym{font-size:1.3rem;font-weight:700;line-height:1}.tile .nm{font-size:var(--t-small);font-weight:700;line-height:1.1;overflow-wrap:anywhere}` +
+  `.tile.ok{background:var(--ok-fill);color:var(--on-fill)}.tile.warn{background:var(--flame);color:var(--on-flame);border-color:var(--flame-ink)}.tile.bad{background:var(--bad-fill);color:var(--on-fill)}.tile.off{background:var(--card);color:var(--soft);border-color:var(--soft)}` +
   `.st-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}` +
-  `.checked{margin:0;color:var(--soft);font-size:.8rem}.issues{list-style:none;margin:.4rem 0 0;padding:0;font-size:.9rem}.issues li{margin:.2rem 0}`;
+  `@media (min-width:40rem){.tiles{grid-template-columns:repeat(auto-fit,minmax(5rem,1fr))}}` +
+  `.checked{margin:0;color:var(--soft);font-size:var(--t-small)}.issues{list-style:none;margin:.4rem 0 0;padding:0;font-size:.9rem}.issues li{margin:.2rem 0}`;
 
 /** The tile's short name; the full name stays in the words a screen reader hears. */
 const SHORT: Record<string, string> = {
@@ -199,8 +201,8 @@ export async function attention(env: Env, now: number): Promise<{ name: string; 
 }
 
 /**
- * The red strip at the top of the Calendar and Meals pages when a Set up check fails, and nothing when all is well
- * (David, 2026-12-05: Home dropped; its Needs attention strip moves to the pages people open). Never throws.
+ * The red strip at the top of Home when a Manage check fails, and nothing when all is well. Calendar and Meals show it
+ * only when their own read failed, to say why (2026-12-22). Never throws.
  */
 export async function attentionStrip(env: Env): Promise<string> {
   let items: { name: string; words: string }[];

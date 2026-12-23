@@ -38,7 +38,7 @@ export const LIST_STYLE =
   // .list itself is shared (page-style.ts).
   `.count{color:var(--soft);font-weight:400}` +
   `.list li.row{display:block;padding:.6rem 1rem .5rem}.row-form{display:flex;width:100%;gap:.5rem;align-items:center}.row-form select{flex:1;min-width:0;font-weight:700}` +
-  `.row-form:has(option[selected]:checked) .save{display:none}.save{flex:none;min-height:3rem;padding:0 1.1rem;border-radius:.6em;border:1px solid var(--accent);background:var(--accent);color:#fff;font:inherit;font-weight:700}.link.danger{color:var(--bad)}` +
+  `.row-form:has(option[selected]:checked) .save{display:none}.save{flex:none;min-height:3rem;padding:0 1.1rem;border-radius:.6em;border:1px solid var(--accent);background:var(--fill);color:var(--on-fill);font:inherit;font-weight:700}.link.danger{color:var(--bad)}` +
   `.row-meta{display:flex;align-items:center;justify-content:space-between;gap:.5rem;color:var(--soft);font-size:.9rem;margin-top:.15rem}` +
   `.row-meta form{margin:0}.link{min-height:2.75rem;padding:0 .2rem;border:0;background:none;color:var(--accent);font:inherit;font-weight:700}` +
   `.save:focus-visible,.link:focus-visible{outline:.15rem solid var(--accent);outline-offset:.1rem}` +

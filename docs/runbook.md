@@ -765,7 +765,7 @@ Once, before deploying the change that adds polls. `wrangler.local.jsonc` is a f
 `ROOM` binding (`{ "name": "ROOM", "class_name": "FamilyRoom" }`) and the `v5` migration (`{ "tag": "v5",
 "new_sqlite_classes": ["FamilyRoom"] }`) exactly as `wrangler.example.jsonc` has them, then deploy the Worker as
 usual. Without them the Worker still deploys and `/app/polls` says "Polls are not set up yet". Then deploy the Pi
-(`npm run deploy:pi`). Each phone picks who it is on its first visit to Polls (under More).
+(`npm run deploy:pi`). Each phone picks who it is on its first visit to Polls (under Family), or in Settings.
 
 ### Phone notifications: set up
 
@@ -773,7 +773,7 @@ Once, before deploying the change that adds them. In `wrangler.local.jsonc` add 
 "class_name": "PushBox" }`) and the `v6` migration (`{ "tag": "v6", "new_sqlite_classes": ["PushBox"] }`) exactly as
 `wrangler.example.jsonc` has them, then deploy the Worker as usual. There is no key to make or paste: the Worker makes
 its own. Without the binding, Notifications says "not set up" and nothing is sent. Then each phone turns them on under
-More, Notifications. If a phone gets nothing, **Send Test** there tells whether the push service took it; the Worker's
+Settings (the person at the top right), Notifications. If a phone gets nothing, **Send Test** there tells whether the push service took it; the Worker's
 log has `{"push":"refused","status":...}` when one did not.
 
 ### Home control: set up (thermostats and lights)

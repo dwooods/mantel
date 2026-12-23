@@ -589,35 +589,43 @@ Durable Objects:
 
 The phone site can have an address of its own on a domain you keep in Cloudflare (2026-12-17): a custom domain on
 the Worker, added as a second hostname on the same Access application, so the token and its audience do not change;
-the bare address and `/app` open the calendar. Point the Pi's `MANTEL_WORKER_URL` at it so the wall's QR codes use it.
+the bare address and `/app` open Home. Point the Pi's `MANTEL_WORKER_URL` at it so the wall's QR codes use it.
 The `workers.dev` address keeps working. Steps in [docs/deploy.md](docs/deploy.md), step 7.
 
 The pages a person opens on a phone are one website (David, 2026-12-04): every page under `/app/` shares one frame
-(`worker/page-shell.ts`) and the wall's font and colours (`worker/page-style.ts`). There is no home page (David,
-2026-12-05: Calendar, Meals and House already are the sections, so a Home added nothing): `/app/` and the "Mantel"
-link open Calendar. Navigation (redesigned 2026-12-05): on a wide screen a fixed left sidebar with the sections
-grouped (Family: Calendar, Meals, Texts; House: Heat and lights; Settings: Manage); on a phone a bottom tab bar
-(Calendar, Meals, House, More), with Texts, Photos and the settings pages on **More** (`/app/more`). The current page
-is marked `aria-current`. A page's main actions sit in its heading (beside the title on a wide screen, under it on a
-phone). Calendar and Meals, the pages people land on, start with a red **Needs attention** strip only when one of the
-Manage checks fails (its reads skip the timed Skylight read, so the list pages stay quick); other pages leave it out
-to avoid reading Nest and Smart Life on every tap. A failed calendar read says so in one sentence, never "Nothing
-planned". Navigation is the only thing pinned on screen; every other
-action sits right under what it acts on, main action first and Back last. Every delete or remove confirm uses the one
-red button style (`btn main danger`). The pages run no script, with two exceptions: Notifications (below), and the add
-and change forms, which load `/app/where.js` for Where's type-ahead when address search is set up (below); their CSP
-opens for that one file and their own origin only, and they work the same without it.
+(`worker/page-shell.ts`) and one set of design tokens, light and dark (`worker/design-tokens.ts`; contrast is worked out
+in `tests/design-tokens.test.ts`). The styles are in `worker/page-style.ts`, and no page has a colour of its own.
+
+- **Home** (`/app/`, `worker/home-page.ts`; 2026-12-22, reversing 2026-12-05's "no home page"): the next event, the rest
+  of today, tonight's dinner, notes, open polls, and what is coming up. Every part is read at once with its own time
+  limit, and one that fails is named while the rest shows. A part with nothing to say is left out.
+- **Navigation:** five tabs on a phone (Home, Calendar, Meals, Family, House), with settings behind the person button at
+  the top right. On a wide screen a left sidebar has the same five, the family's activities and the settings. A page one
+  level down has a link up to where it sits. The current page is marked `aria-current`.
+- **Family** (`/app/family`): notes, polls, countdowns, photos, trivia, and the games played on the wall.
+- **Settings** (`/app/more`, the old More address): the name this phone uses, Notifications, Calendars, Who can text the
+  wall, Manage, and Sign Out (Cloudflare Access's own address; Mantel has no session of its own).
+- **Buttons:** one filled button per view, the rest outlined, a delete red. A list's Add is a round button above the tabs
+  on a phone. Navigation and Add are the only things pinned; other actions sit under what they act on, Back last.
+- **What needs attention** shows at the top of Home when a Manage check fails, waiting at most 2.5 seconds for the
+  checks. Calendar and Meals run them only when their own read fails, to say why.
+- **Scripts:** every page works with none. `/app/shell.js` (`worker/shell-script.ts`) rests a form's buttons once it is
+  sent and registers the service worker. The add and change forms add `/app/where.js`, and Notifications its own. All
+  come from this Worker and the CSP allows nothing inline. The settings pages, where keys are typed, run no script.
+- **No sign-in** answers a person's browser with a page that has a Sign In button (still a 401); everything else gets
+  JSON as before (`worker/plain-page.ts`).
 
 **On the Home Screen** (2026-12-22): every page links a web app manifest (`/app/manifest.webmanifest`,
-`worker/web-app.ts`), so Add to Home Screen gives a Mantel icon that opens full screen on Calendar
+`worker/web-app.ts`), so Add to Home Screen gives a Mantel icon that opens full screen on Home
 ([steps](docs/setup.md#8-the-phone-site)). Everything stays behind Access, the manifest included, so its link sends the
 Access cookie (`crossorigin="use-credentials"`) and the icons travel inside the page and the manifest as `data:`
 images: an iPhone fetches an icon file without the cookie and would get the sign-in page. The CSP allows `data:`
-images and the site's own manifest, nothing more. No offline page: the one service worker shows notifications (below)
-and keeps no pages. The icon is
+images and the site's own manifest, nothing more. The one service worker shows notifications (below)
+and, when a page can't be fetched at all, a "No connection" page that is part of the worker file. It keeps no family
+page, so there is never a stale calendar, and it never touches a change being sent. The icon is
 drawn by `scripts/make-app-icon.mjs`. A Home Screen app has no reload button: tapping the current tab reloads it.
 
-**Notifications** (`/app/notifications`, under More; 2026-12-22): each phone turns them on for itself and picks from an
+**Notifications** (`/app/notifications`, in Settings; 2026-12-22): each phone turns them on for itself and picks from an
 event in 30 minutes, a new note on the wall, and a poll vote. On an iPhone they work only in the Home Screen app (iOS
 16.4 or later). It is standard Web Push, sent by the Worker itself with no push company in between
 (`worker/web-push.ts`: RFC 8291 encryption and VAPID on WebCrypto).
@@ -1162,7 +1170,7 @@ the family types in counts down; holidays and calendar birthdays never do by the
 - **Phone page** (`worker/countdowns-page.ts`, a signed-in person only, no script): `GET /app/countdowns` lists each
   countdown as a row with its days left and **Change**, then an "Add a countdown" card (name, day, look, unit).
   `GET /app/countdowns/change?id=` is one countdown's page: every field plus the time and milestones, Save, and Delete
-  at the bottom. POSTs `add`, `save`, `delete` (asks first) and `delete/commit`, same-origin, 303 back to the list. On More and in the sidebar's Family
+  at the bottom. POSTs `add`, `save`, `delete` (asks first) and `delete/commit`, same-origin, 303 back to the list. On the Family page and in the sidebar's Family activities
   group. The audit line never carries the name or the date.
 - **`GET /app/room?parts=countdowns`** (a signed-in person or the display's token): `{ status, countdowns: [{ id, name, date, look, unit }] }`, nearest first.
 

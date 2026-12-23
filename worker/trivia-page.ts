@@ -37,9 +37,9 @@ export const TRIVIA_STYLE =
   `.qhead{color:var(--soft);font-weight:700;margin:.6rem 0 .2rem}.qtext{font-size:1.35rem;font-weight:700;margin:.2rem 0 .6rem;line-height:1.3}` +
   `.ans{display:flex;flex-direction:column;gap:.6rem;margin:.4rem 0 0}.ans form{margin:0}` +
   `.ans .btn{justify-content:flex-start;gap:.7rem;min-height:4rem;margin:0;font-size:1.1rem;text-align:left}` +
-  `.ans .btn b{display:inline-flex;align-items:center;justify-content:center;flex:0 0 2rem;height:2rem;border-radius:50%;background:#fff;color:var(--ink)}` +
-  `.ans .a0{background:#2f5d8a;border-color:#2f5d8a}.ans .a1{background:#8a4b2f;border-color:#8a4b2f}.ans .a2{background:#2f7a4f;border-color:#2f7a4f}.ans .a3{background:#6a3f8a;border-color:#6a3f8a}` +
-  `.locked{font-size:1.2rem;font-weight:700;margin:.8rem 0 .2rem}.result{font-size:1.4rem;font-weight:700;margin:.8rem 0 .2rem}.result.good{color:#0b7a3f}.result.bad{color:var(--bad)}` +
+  `.ans .btn b{display:inline-flex;align-items:center;justify-content:center;flex:0 0 2rem;height:2rem;border-radius:50%;background:#fff;color:#20292b}` +
+  `.ans .btn{color:#fff}.ans .a0{background:#2f5d8a;border-color:#2f5d8a}.ans .a1{background:#8a4b2f;border-color:#8a4b2f}.ans .a2{background:#2f7a4f;border-color:#2f7a4f}.ans .a3{background:#6a3f8a;border-color:#6a3f8a}` +
+  `.locked{font-size:1.2rem;font-weight:700;margin:.8rem 0 .2rem}.result{font-size:1.4rem;font-weight:700;margin:.8rem 0 .2rem}.result.good{color:var(--ok)}.result.bad{color:var(--bad)}` +
   `.scores{list-style:none;margin:.4rem 0 0;padding:0}.scores li{display:flex;justify-content:space-between;gap:.5rem;padding:.55rem 0;border-bottom:1px solid var(--line);font-weight:700}.scores .me{color:var(--accent)}` +
   `.right{font-weight:700;margin:.3rem 0 0}`;
 

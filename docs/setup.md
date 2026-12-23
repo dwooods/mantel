@@ -357,7 +357,7 @@ Screen app; nothing comes from an app store.
    - Android: Chrome's menu, Add to Home screen, Install.
    The icon is a white mantelpiece on blue, named Mantel, and opens full screen on Calendar. An iPhone older than iOS 26
    shows a letter instead of the picture; the rest works.
-3. Optional: on each phone, open the Home Screen app, More, Notifications, pick what to hear about, **Turn On**, Allow,
+3. Optional: on each phone, open the Home Screen app, tap the person at the top right, Notifications, pick what to hear about, **Turn On**, Allow,
    then **Send Test**. This needs the `PUSH` binding and the `v6` migration in `wrangler.local.jsonc`.
 4. Check Calendar and Meals match Skylight, and that Manage shows the wall as green once the Pi has checked in.
 

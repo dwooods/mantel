@@ -2,7 +2,7 @@
 // Writes worker/app-icon.ts: the phone app's Home Screen icon as base64 PNGs, so the Worker can carry it inside the
 // page and the manifest (worker/web-app.ts says why it is never a file of its own). Run after changing the drawing:
 //   node scripts/make-app-icon.mjs            (add a folder to also write the PNGs there, to look at)
-// sharp comes with miniflare. The art is a mantelpiece with a fire, in the site's accent blue: square, with no
+// sharp comes with miniflare. The art is a picture standing on a mantelpiece with a fire (David, 2026-12-22: an image above the mantel), in the site's own teal: square, with no
 // transparency and no rounded corners (the phone rounds them), and everything inside the middle 80% circle that
 // Android may crop to.
 import fs from "node:fs";
@@ -10,12 +10,13 @@ import path from "node:path";
 import sharp from "sharp";
 
 const SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-<rect width="512" height="512" fill="#2f5d8a"/>
-<g fill="#fff"><rect x="98" y="150" width="316" height="42" rx="10"/><path d="M126 206h260v178h-56v-62a74 74 0 0 0-148 0v62h-56z"/></g>
-<path fill="#ffc857" d="M256 270c6 26 40 42 40 76a40 40 0 0 1-80 0c0-18 9-28 18-38 2 10 6 15 11 17 4-18 3-36 11-55z"/>
+<rect width="512" height="512" fill="#1f5a66"/>
+<g fill="#fffdf8"><rect x="98" y="236" width="316" height="36" rx="9"/><path d="M126 284h260v136h-60v-38a70 70 0 0 0-140 0v38h-60z"/><rect x="168" y="82" width="176" height="130" rx="10"/></g>
+<path fill="#f2b04a" d="M256 322c5 22 36 36 36 64a36 34 0 0 1-72 0c0-15 8-24 16-32 2 8 5 13 10 14 3-15 3-30 10-46z"/>
+<rect x="186" y="100" width="140" height="94" fill="#a9d3d8"/><circle cx="290" cy="128" r="13" fill="#f2b04a"/><path fill="#173f48" d="M186 194v-22l42-42 38 38 20-18 40 34v10z"/>
 </svg>`;
 
-const png = async (size) => sharp(Buffer.from(SVG), { density: 288 }).resize(size, size).flatten({ background: "#2f5d8a" }).png({ palette: true, colours: 32, compressionLevel: 9 }).toBuffer();
+const png = async (size) => sharp(Buffer.from(SVG), { density: 288 }).resize(size, size).flatten({ background: "#1f5a66" }).png({ palette: true, colours: 32, compressionLevel: 9 }).toBuffer();
 const sizes = [180, 192, 512];
 const made = await Promise.all(sizes.map(png));
 const out =

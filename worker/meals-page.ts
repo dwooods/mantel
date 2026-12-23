@@ -27,6 +27,7 @@ import { backendOf, message, peopleOf, readBody, sameOrigin, todayIn } from "./e
 import { addDays, parseDate } from "./google-events";
 import { runMealWrite, type MealInput } from "./meals";
 import { attentionStrip } from "./setup-status";
+import { EVENT_STYLE } from "./event-row";
 import { escape, renderPage } from "./page-shell";
 import { sessionFor } from "./session";
 
@@ -58,18 +59,12 @@ const OWN_MESSAGES: Record<string, string> = {
 const say = (code: string): string => OWN_MESSAGES[code] ?? message(code);
 
 const STYLE =
-  `.day{margin:1.2rem 0 .3rem;color:var(--soft);font-weight:700;font-size:.9rem}` +
-  `.ev-form{margin:0}` +
-  `.ev{display:flex;gap:.8rem;align-items:center;width:100%;min-height:3.2rem;padding:.5rem .9rem;margin:.4rem 0;background:var(--card);border:1px solid var(--line);border-radius:.7em;color:var(--ink);font:inherit;text-align:left;cursor:pointer}` +
-  `.ev:focus-visible{outline:.15rem solid var(--accent);outline-offset:.1rem}` +
-  `.ev .t{flex:none;min-width:4.6rem;color:var(--soft);font-size:.9rem}.ev b{flex:1;min-width:0;overflow-wrap:anywhere;font-weight:400}.ev::after{content:"\\203A";color:var(--soft);font-size:1.4rem}` +
-  `.ev.fixed{cursor:default}.ev.fixed::after{content:none}` +
-  `.ev.plan{text-decoration:none;border-style:dashed;background:transparent}.ev.plan .none{flex:1;color:var(--soft)}.ev.plan b{flex:none;color:var(--accent)}` +
-  `.long{white-space:pre-wrap;overflow-wrap:anywhere}` +
-  ``;
+  EVENT_STYLE +
+  `.day{margin:1.3rem 0 .3rem;color:var(--soft);font-weight:700;font-size:var(--t-small)}.day.now b{display:inline-block;padding:.1rem .6rem;border-radius:1rem;background:var(--flame);color:var(--on-flame)}` +
+  `.long{white-space:pre-wrap;overflow-wrap:anywhere}`;
 
-function page(status: number, body: string, heading = "Meals", actions?: string): Response {
-  return renderPage(status, { title: "Meals", heading, section: "meals", body, style: STYLE, actions });
+function page(status: number, body: string, heading = "Meals", add = false): Response {
+  return renderPage(status, { title: "Meals", heading, section: "meals", body, style: STYLE, ...(add ? { add: { href: `${BASE}/add`, label: "Add Meal" } } : {}) });
 }
 
 interface Ref {
@@ -182,20 +177,19 @@ function done(verb: string, title: string, what: string, heading: string): Respo
 }
 
 async function list(env: Env): Promise<Response> {
-  const strip = await attentionStrip(env);
-  // The list's main actions sit beside the heading (redesign 2026-12-05), above the list as before on a phone.
-  const acts = `<a class="btn main" href="${BASE}/add">Add Meal</a>`;
+  // The connection checks are Home's; here they run only when the meals can't be read, to say why.
+  const failed = async () => page(503, `${await attentionStrip(env)}<p class="error">The meals couldn't be read right now.</p><a class="btn main" href="${BASE}">Try Again</a>`, undefined, true);
   const session = sessionFor(env);
   const today = todayIn(env.SKYLIGHT_TIMEZONE ?? "");
-  if (!session || !today) return page(200, `${strip}<p>Meals aren't set up yet.</p>`, undefined, acts);
+  if (!session || !today) return page(200, `<p>Meals aren't set up yet.</p>`);
   const last = addDays(today, DAYS - 1);
   let meals: MealSittingDto[];
   try {
     const result = await session.mealSittings({ from: today, to: last });
-    if (!result.ok) return page(503, `${strip}<p class="error">The meals couldn't be read right now.</p><a class="btn" href="${BASE}">Try Again</a>`, undefined, acts);
+    if (!result.ok) return failed();
     meals = result.data;
   } catch {
-    return page(503, `${strip}<p class="error">The meals couldn't be read right now.</p><a class="btn" href="${BASE}">Try Again</a>`, undefined, acts);
+    return failed();
   }
   const days: string[] = [];
   for (let d = today; d <= last; d = addDays(d, 1)) days.push(d);
@@ -206,18 +200,19 @@ async function list(env: Env): Promise<Response> {
       const that = meals.filter((m) => m.dates.includes(d)).sort((a, b) => kindOrder(a.category) - kindOrder(b.category));
       const rows = that
         .map((m) => {
-          const kind = (m.category ?? "").toLowerCase() === "dinner" ? "" : `<span class="t">${escape(m.category ?? "Meal")}</span>`;
-          const t = `${kind}<b>${escape(m.title || "Untitled")}</b>`;
+          const dinner = (m.category ?? "").toLowerCase() === "dinner";
+          const t = `<span class="ev-text"><b>${escape(m.title || "Untitled")}</b>${dinner ? "" : `<small>${escape(m.category ?? "Meal")}</small>`}</span>`;
+          const cls = d === today && dinner ? "ev meal" : "ev";
           return ID.test(m.id) && VERSION.test(m.version)
-            ? `<form method="post" action="${BASE}/meal" class="ev-form">${hiddenRef({ id: m.id, date: d, version: m.version })}<button type="submit" class="ev">${t}</button></form>`
-            : `<div class="ev fixed">${t}</div>`;
+            ? `<form method="post" action="${BASE}/meal" class="ev-form">${hiddenRef({ id: m.id, date: d, version: m.version })}<button type="submit" class="${cls}">${t}</button></form>`
+            : `<div class="${cls} fixed">${t}</div>`;
         })
         .join("");
       const empty = that.length ? "" : `<a class="ev plan" href="${BASE}/add?date=${d}&amp;kind=Dinner"><span class="none">Nothing planned</span><b>Plan</b></a>`;
-      return `<p class="day">${d === today ? `Today, ${dayWords(d)}` : dayWords(d)}</p>${rows}${empty}`;
+      return `<p class="day${d === today ? " now" : ""}">${d === today ? `<b>Today, ${dayWords(d)}</b>` : dayWords(d)}</p>${rows}${empty}`;
     })
     .join("");
-  return page(200, `${strip}${body}`, undefined, acts);
+  return page(200, body, undefined, true);
 }
 
 // ----- the add form -----

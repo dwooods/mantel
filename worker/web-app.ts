@@ -1,6 +1,6 @@
 /**
  * The phone site on the Home Screen (David, 2026-12-22: "lets do 1", a Home Screen web app instead of the App Store).
- * With these tags and the manifest, Add to Home Screen gives an icon named Mantel that opens full screen on Calendar.
+ * With these tags and the manifest, Add to Home Screen gives an icon named Mantel that opens full screen on Home.
  *
  * Every address on the site sits behind Cloudflare Access, which shapes two choices:
  * - The manifest link says `crossorigin="use-credentials"`. Browsers fetch a manifest without cookies unless told to,
@@ -13,9 +13,10 @@
  * `scope` is the whole host, not /app/: after a sign-in Access comes back through /cdn-cgi/access/authorized, and an
  * address outside the scope opens in a browser sheet over the app.
  *
- * The one service worker shows notifications (push-script.ts) and nothing else: no page is kept on the phone, so there
- * is no offline page and no stale calendar.
+ * The one service worker (push-script.ts) shows notifications, and Mantel's own page when the phone has no connection.
+ * No family page is kept on the phone, so there is never a stale calendar.
  */
+import { DARK, LIGHT } from "./design-tokens";
 import { ICON_180, ICON_192, ICON_512 } from "./app-icon";
 
 export const MANIFEST_PATH = "/app/manifest.webmanifest";
@@ -26,17 +27,17 @@ export const WEB_APP_TAGS =
   `<link rel="manifest" href="${MANIFEST_PATH}" crossorigin="use-credentials">` +
   `<link rel="apple-touch-icon" sizes="180x180" href="${png(ICON_180)}">` +
   `<meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes">` +
-  `<meta name="apple-mobile-web-app-title" content="Mantel"><meta name="theme-color" content="#ffffff">`;
+  `<meta name="apple-mobile-web-app-title" content="Mantel"><meta name="theme-color" content="${LIGHT.paper}" media="(prefers-color-scheme:light)"><meta name="theme-color" content="${DARK.paper}" media="(prefers-color-scheme:dark)">`;
 
 const MANIFEST = JSON.stringify({
   id: "/app/",
   name: "Mantel",
   short_name: "Mantel",
-  start_url: "/app/calendar",
+  start_url: "/app/",
   scope: "/",
   display: "standalone",
-  background_color: "#eceef2",
-  theme_color: "#ffffff",
+  background_color: LIGHT.paper,
+  theme_color: LIGHT.paper,
   icons: [
     { src: png(ICON_192), sizes: "192x192", type: "image/png", purpose: "any" },
     { src: png(ICON_512), sizes: "512x512", type: "image/png", purpose: "any" },

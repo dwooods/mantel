@@ -1,29 +1,73 @@
 /**
- * More (`/app/more`): the phone tab bar's fifth tab (David's card, 2026-12-05). The tab bar holds the four things the
- * family does most; the rest is one tap further, here: Photos and Set up, which leads to every settings page. On a wide screen
- * the sidebar has Set up directly.
+ * You and settings: /app/more, behind the profile button (David's brief, 2026-12-22; it was the More tab before). First
+ * what is about this person and this phone, then what is about the household, then signing out. The address is the old
+ * one, so nothing that links here breaks.
+ *
+ * Who this phone is (/app/more/name) is the family room's `who:<sub>`, the same name Polls and Trivia use. Signing out is
+ * Cloudflare Access's own address: Mantel keeps no session of its own to end.
  */
 import type { Env } from "./env";
-import { uploadUrl } from "./home-words";
-import { escape, renderPage } from "./page-shell";
+import { readBody, sameOrigin } from "./events";
+import { roomFor } from "./family-room";
+import { escape, icon, renderPage, type IconName } from "./page-shell";
+import { skylightNames } from "./texts-people";
 
-function item(href: string, name: string, meta: string): string {
-  return `<li><a class="item" href="${escape(href)}"><span class="item-text"><span class="item-name">${escape(name)}</span><span class="item-meta">${escape(meta)}</span></span></a></li>`;
+const BASE = "/app/more";
+export const SIGN_OUT = "/cdn-cgi/access/logout";
+
+const item = (href: string, ic: IconName, name: string, meta: string): string =>
+  `<li><a class="item" href="${escape(href)}">${icon(ic)}<span class="item-text"><span class="item-name">${escape(name)}</span><span class="item-meta">${escape(meta)}</span></span></a></li>`;
+const page = (status: number, heading: string, body: string): Response => renderPage(status, { title: heading, heading, section: "more", body });
+const error = (words: string): string => `<p class="error">${escape(words)}</p>`;
+
+function nameForm(names: string[], current: string | null, problem = ""): string {
+  if (!names.length) return `${error("Mantel could not read Skylight's people just now. Try again in a minute.")}<a class="btn" href="${BASE}">Back</a>`;
+  return (
+    `${problem ? error(problem) : ""}<form method="post" action="${BASE}/name"><fieldset><legend class="field-label">This phone belongs to</legend><div class="chips">` +
+    names.map((n) => `<label class="chip"><input type="radio" name="name" value="${escape(n)}"${n === current ? " checked" : ""} required>${escape(n)}</label>`).join("") +
+    `</div></fieldset><p class="note">Polls and trivia use this name.</p><button type="submit" class="btn main">Save</button></form><a class="btn" href="${BASE}">Back</a>`
+  );
 }
 
-export function handleMorePage(request: Request, env: Env): Response {
-  if (request.method !== "GET") return new Response("Method not allowed", { status: 405, headers: { Allow: "GET" } });
-  const photos = uploadUrl(env.PHOTOS_UPLOAD_URL);
-  // One way into each settings page, its row on Set up (David's card, 2026-12-05: "Yes, Set up only"). Photos stays
-  // here because it is not a setting and opens the Pi's own page.
-  const body =
-    `<ul class="list">` +
-    item("/app/polls", "Polls", "Ask the family a question; the wall shows the results") +
-    item("/app/trivia", "Trivia", "Answer the wall's trivia game from your phone") +
-    item("/app/countdowns", "Countdowns", "Count down to a day; the wall shows it beside today") +
-    (photos ? item(photos, "Photos", "Add photos to the wall, home Wi-Fi only") : "") +
-    item("/app/notifications", "Notifications", "Events, notes and poll votes, on this phone") +
-    item("/app/setup", "Manage", "Status, Skylight, home control, calendars and texts") +
-    `</ul>`;
-  return renderPage(200, { title: "More", heading: "More", section: "more", body });
+export async function handleMorePage(request: Request, env: Env, pathname: string, user: string | null): Promise<Response> {
+  const naming = pathname === `${BASE}/name`;
+  if (request.method !== "GET" && !(naming && request.method === "POST")) return new Response("Method not allowed", { status: 405, headers: { "Cache-Control": "no-store", Allow: naming ? "GET, POST" : "GET" } });
+  if (!user) return page(403, "Settings", error("Settings are for a signed-in family member."));
+  const room = roomFor(env);
+  let me: string | null = null;
+  try {
+    me = (await room?.whoIs(user)) ?? null;
+  } catch {
+    // The page still opens; the row says no one is picked.
+  }
+  if (naming) {
+    if (!room) return page(503, "Who are you?", `${error("Names are not set up on this Mantel yet.")}<a class="btn" href="${BASE}">Back</a>`);
+    if (request.method === "GET") return page(200, "Who are you?", nameForm(await skylightNames(env), me));
+    if (!sameOrigin(request)) return page(403, "Who are you?", error("Request refused. Open this page again and retry."));
+    const text = await readBody(request);
+    const names = await skylightNames(env);
+    const want = new URLSearchParams(text ?? "").get("name") ?? "";
+    const name = names.find((n) => n === want);
+    if (!name) return page(names.length ? 400 : 503, "Who are you?", nameForm(names, me, "Pick one of the people from Skylight."));
+    let saved = false;
+    try {
+      saved = (await room.setName(user, name)) === "ok";
+    } catch {
+      saved = false;
+    }
+    if (!saved) return page(503, "Who are you?", nameForm(names, me, "That could not be saved. Try again in a minute."));
+    return new Response(null, { status: 303, headers: { Location: BASE, "Cache-Control": "no-store" } });
+  }
+  return page(
+    200,
+    "Settings",
+    `<h2>You</h2><ul class="list">` +
+      item(`${BASE}/name`, "person", me ?? "Who are you?", me ? "The name this phone uses" : "Pick your name for this phone") +
+      item("/app/notifications", "notifications", "Notifications", "Events, notes and poll votes, on this phone") +
+      `</ul><h2>Household</h2><ul class="list">` +
+      item("/app/setup?tab=calendars", "calendar", "Calendars", "Subscribe to one, and where new events go") +
+      item("/app/setup?tab=texts", "note", "Who can text the wall", "Names and numbers") +
+      item("/app/setup", "setup", "Manage", "Status, Skylight, home control and photo backup") +
+      `</ul><a class="btn" href="${SIGN_OUT}">Sign Out</a>`,
+  );
 }
