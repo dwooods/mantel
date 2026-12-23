@@ -76,7 +76,7 @@ export interface ViewerOptions {
   playerPage?: string;
   /** Unpacked extension folders loaded into the viewer (the guard, and the ad blocker when installed). */
   extensions?: () => readonly string[];
-  spawn?: (url: string, profileDir: string, extensions: readonly string[], userAgent?: string) => ViewerProcess;
+  spawn?: (url: string, profileDir: string, extensions: readonly string[], userAgent?: string, music?: boolean) => ViewerProcess;
   /** Ends the viewer's whole process group. */
   kill?: (pid: number, signal: NodeJS.Signals) => void;
   now?: () => number;
@@ -108,7 +108,7 @@ export interface ViewerStatus {
  */
 export const CHROMEBOOK_UA = "Mozilla/5.0 (X11; CrOS aarch64 15359.58.0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36";
 
-export function viewerArgs(url: string, profileDir: string, extensions: readonly string[] = [], userAgent?: string): string[] {
+export function viewerArgs(url: string, profileDir: string, extensions: readonly string[] = [], userAgent?: string, music = false): string[] {
   // Only these extensions, nothing else that may have found its way into the profile. A comma in a path would split it.
   const ext = extensions.filter((e) => e.startsWith("/") && !e.includes(","));
   const load = ext.length ? [`--load-extension=${ext.join(",")}`, `--disable-extensions-except=${ext.join(",")}`] : [];
@@ -124,7 +124,11 @@ export function viewerArgs(url: string, profileDir: string, extensions: readonly
     "--noerrdialogs",
     "--overscroll-history-navigation=0",
     "--password-store=basic",
-    "--autoplay-policy=user-gesture-required",
+    // A tap for every play, so a recipe page's ads never start talking on their own. Not for a music app: Pandora
+    // plays the next song without a tap, and under that rule Chromium refuses each new song's player, so the
+    // music stopped after one song (David, 2026-12-22; scripts/music-next-song-chrome.mjs). There, one tap on the
+    // page is enough, which is how desktop Chrome treats every site.
+    `--autoplay-policy=${music ? "document-user-activation-required" : "user-gesture-required"}`,
     // No web notifications or push (David, 2026-12-03): a YouTube notification popped up over the Close bar and
     // the keyboard arrow. This removes the Notification and Push APIs in the viewer only, even for a site that
     // was allowed them earlier in this profile.
@@ -137,8 +141,8 @@ export function viewerArgs(url: string, profileDir: string, extensions: readonly
 /** How long the sheet's own Pause or Play is the answer to "is it playing?" (a paused Chromium's stream lingers). */
 export const ASKED_TRUST_MS = 15_000;
 
-const chromium = (url: string, profileDir: string, extensions: readonly string[], userAgent?: string): ViewerProcess => {
-  const child: ChildProcess = nodeSpawn("chromium", viewerArgs(url, profileDir, extensions, userAgent), { detached: true, stdio: "ignore" });
+const chromium = (url: string, profileDir: string, extensions: readonly string[], userAgent?: string, music?: boolean): ViewerProcess => {
+  const child: ChildProcess = nodeSpawn("chromium", viewerArgs(url, profileDir, extensions, userAgent, music), { detached: true, stdio: "ignore" });
   child.on("error", () => undefined);
   child.unref();
   return child;
@@ -175,7 +179,7 @@ export class Viewer {
   private quietTimer: ReturnType<typeof setTimeout> | null = null;
   private lastTouch: number;
   private readonly opts: ViewerOptions;
-  private readonly spawnFn: (url: string, profileDir: string, extensions: readonly string[], userAgent?: string) => ViewerProcess;
+  private readonly spawnFn: (url: string, profileDir: string, extensions: readonly string[], userAgent?: string, music?: boolean) => ViewerProcess;
   private readonly killFn: (pid: number, signal: NodeJS.Signals) => void;
   private readonly now: () => number;
   private readonly log: (line: string) => void;
@@ -234,7 +238,7 @@ export class Viewer {
     this.proc = null;
     let proc: ViewerProcess;
     try {
-      proc = this.spawnFn(target, profile, this.opts.extensions?.() ?? [], userAgent);
+      proc = this.spawnFn(target, profile, this.opts.extensions?.() ?? [], userAgent, app !== null && music);
     } catch {
       this.unpark();
       return { ok: false, reason: "failed" };
