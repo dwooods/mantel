@@ -695,7 +695,8 @@ two weeks at a time, tonight's dinner first and whole, with arrows to earlier an
 `?date=`) and **Add Meal**; a day ahead with nothing says "Nothing planned" with **Plan**, which opens
 Add with that day and Dinner filled in (only a valid date and one of the four kinds are taken from the address). The
 kind shows only when it isn't Dinner. A meal opens with its instructions and note as plain text, a button for
-each https link in them that names the site it opens (three at most, in the phone's own browser), then **Change**, **Delete**, Back. Change covers the name, kind and who; Add covers the name, day, kind, who, and Every week
+each https link in them that names the site it opens (three at most, in the phone's own browser), then **Change**, **Delete**, Back. Change covers the name, kind, who, the instructions (a recipe link, steps), and for a one-off the day;
+Add covers the name, day, kind, who, instructions, and Every week
 until an end date at most a year after the first day (the wall's fuller repeat form stays on the wall). A repeating
 meal asks which ones (only this day, this day and later, all) with nothing picked. Every write is a preview, then a
 commit through the library's meal writes, Skylight backend only, signed-in person only; the meal's id, date and version
