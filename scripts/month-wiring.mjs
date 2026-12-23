@@ -35,7 +35,7 @@ const week = (k) => ({
 });
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 // How the other weeks answer: at once (default), slowly, or not at all (a network blip).
-const atMode = { delay: 0, fail: false };
+const atMode = { delay: 0, fail: false, partial: false };
 const minute = new Date().getHours() * 60 + new Date().getMinutes();
 
 async function load(view, sleep) {
@@ -60,6 +60,10 @@ async function load(view, sleep) {
     if (u.startsWith("/api/settings")) return reply({ settings, persistent: true });
     if (u.startsWith("/api/week/at") && atMode.fail) return reply({ state: "unavailable", fetchedAt: null, data: null });
     if (u.startsWith("/api/week/at") && atMode.delay) await wait(atMode.delay);
+    if (u.startsWith("/api/week/at") && atMode.partial) {
+      const d = week(Number(new URL(u, "http://x").searchParams.get("offset")));
+      return reply({ state: "ok", fetchedAt: new Date().toISOString(), data: { ...d, events: { ...d.events, status: "partial" } } });
+    }
     if (u.startsWith("/api/week/at")) return reply({ state: "ok", fetchedAt: new Date().toISOString(), data: week(Number(new URL(u, "http://x").searchParams.get("offset"))) });
     if (u.startsWith("/api/week")) return reply({ state: "ok", fetchedAt: new Date().toISOString(), data: week(0) });
     // dayMode.fail: the first reads of a day fail as a network error does (UI review F4, 2026-12-02).
@@ -159,6 +163,25 @@ const atReads = (calls) => calls.filter((c) => c.startsWith("GET /api/week/at"))
   await p.tap('[data-cal-view="month"]');
   await wait(200);
   check(/November 2026/.test(bar()), `from this week, Month is this month: "${bar()}"`);
+  check(p.errors.length === 0, `no page errors (${p.errors.join("; ")})`);
+  p.close();
+}
+
+// Weeks that came without Skylight's events (2026-12-22): the month says so, asks again after 10 s, and stops saying it.
+{
+  atMode.partial = true;
+  const p = await load("month", { enabled: false, from: 1200, to: 420 });
+  await wait(300);
+  const line = () => p.$("#pbanner").textContent;
+  check(/Some events could not be read just now/.test(line()), `Month warns when a week is short of events: "${line()}"`);
+  check(!!p.$(".month") && /Week -1 game/.test(p.$(".month").textContent), "and still shows what was read");
+  const n = atReads(p.calls).length;
+  await wait(2000);
+  check(atReads(p.calls).length === n, "it does not ask again at once");
+  atMode.partial = false;
+  await wait(9000);
+  check(atReads(p.calls).length > n, "it asks again after 10 seconds");
+  check(line() === "", `and the line goes once every week is whole: "${line()}"`);
   check(p.errors.length === 0, `no page errors (${p.errors.join("; ")})`);
   p.close();
 }

@@ -11,6 +11,8 @@
  * - A failed read never replaces a good one. The last good week is kept (marked with why the
  *   newest read failed) until it is too old to trust, then dropped. It never falls back to any
  *   other credential.
+ * - A week with only Skylight's events missing ("partial") is shown at once, with Skylight's events
+ *   from the last full read of those days (`heldAt` says when), and read again soon like a failure.
  * - Until the first read finishes the state is "starting", not a failure.
  * - A failed read is logged as one line: which week, the state, and the HTTP status or the error
  *   name. Never the host, the token, an error message or anything from the reply. The same failure
@@ -26,6 +28,8 @@ export const WEEKS_BACK = 4;
 export const WEEKS_FORWARD = 52; // a year ahead (David, 2026-11-21); was 8
 /** A week read on demand is kept this long. */
 const AT_TTL_MS = 5 * 60_000;
+/** A week read on demand that came back partial is kept only this long. */
+const AT_PARTIAL_TTL_MS = 60_000;
 /** A wake reads only if the last read began more than this long ago (longer than the two minutes the timer resumes before the screen wakes, so the morning wake never reads twice). */
 const WAKE_MIN_GAP_MS = 3 * 60_000;
 /** "Read now" may be tapped again and again; Skylight is asked at most once in this long. */
@@ -85,7 +89,8 @@ export interface WeekData {
   range: { from: string; to: string };
   sources: { skylight: string; google: string };
   profiles: { status: string; items: WeekProfile[] };
-  events: { status: string; items: WeekEvent[] };
+  /** `heldAt`: when Skylight's events were last read, set only when they are kept from that read. */
+  events: { status: string; items: WeekEvent[]; heldAt?: string };
   meals: { status: string; items: WeekMeal[] };
 }
 
@@ -320,6 +325,32 @@ export function parseWeek(body: unknown): WeekData | null {
   };
 }
 
+/**
+ * Skylight's events failed but Google's were read. Signed out is not this: another try soon cannot fix
+ * it, and the wall says that only Mantel's own calendar is shown.
+ */
+export function isPartial(data: WeekData): boolean {
+  return data.events.status === "partial" && data.sources.skylight !== "signed_out";
+}
+
+/** Same title and time, however the time is written: the Worker's rule for one event in both calendars. */
+function sameEventKey(e: WeekEvent): string {
+  const title = e.title.trim();
+  return e.allDay ? `day|${e.start.slice(0, 10)}|${title}` : `at|${Date.parse(e.start)}|${Date.parse(e.end ?? "")}|${title}`;
+}
+
+/**
+ * A partial week with Skylight's events from an earlier full read put back. Google's events are always
+ * the new ones (`editable` marks them: the Worker sets it on Google's list only), so one deleted there
+ * does not come back. Both reads must cover the same days.
+ */
+export function holdEvents(data: WeekData, good: WeekData, goodAt: number): WeekData {
+  const have = new Set(data.events.items.map(sameEventKey));
+  const held = good.events.items.filter((e) => !e.editable && !have.has(sameEventKey(e)));
+  const items = [...data.events.items, ...held].sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
+  return { ...data, events: { ...data.events, items, heldAt: new Date(goodAt).toISOString() } };
+}
+
 function ymd(d: Date): string {
   const p = (n: number): string => String(n).padStart(2, "0");
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
@@ -360,6 +391,22 @@ export class WeekService implements WeekSource {
     } catch {
       return "unknown";
     }
+  }
+
+  /** The last full read of each two weeks, by first day, for a later read that comes back partial. */
+  private readonly good = new Map<string, { readAt: number; data: WeekData }>();
+
+  /** Remembers a full read; gives a partial one Skylight's last known events, while they are recent enough to show. */
+  private hold(from: Date, data: WeekData): WeekData {
+    const key = ymd(from);
+    const now = this.now();
+    for (const [k, g] of this.good) if (now - g.readAt > this.maxAgeMs) this.good.delete(k);
+    if (data.events.status === "ok") {
+      this.good.set(key, { readAt: now, data });
+      return data;
+    }
+    const good = isPartial(data) ? this.good.get(key) : undefined;
+    return good ? holdEvents(data, good.data, good.readAt) : data;
   }
 
   /** Hands a reading to `onData`; a failure there never touches the reading. */
@@ -453,7 +500,8 @@ export class WeekService implements WeekSource {
     // (Sunday or Monday, as set on the screen). Fourteen is the most the Worker gives.
     const n = ++this.started;
     this.lastStartedAt = this.now();
-    const r = await this.read(this.weekStartDate(0));
+    const from = this.weekStartDate(0);
+    const r = await this.read(from);
     // A newer read already landed: this one may be from before a change, so it must not replace it.
     if (n < this.kept) return;
     this.kept = n;
@@ -462,7 +510,7 @@ export class WeekService implements WeekSource {
     this.note("this week", r);
     this.state = r.state;
     if (r.data) {
-      this.data = r.data;
+      this.data = this.hold(from, r.data);
       this.readAt = this.now();
       this.seen(r.data);
     }
@@ -470,23 +518,23 @@ export class WeekService implements WeekSource {
 
   /** The regular reading's log: a failure once per kind, then the recovery once. */
   private note(which: string, r: Read): void {
-    if (r.data) {
+    if (r.data && !isPartial(r.data)) {
       if (this.failed > 0) this.log(`week: ${which} read ok again after ${this.failed} failed`);
       this.failed = 0;
       this.lastLogged = "";
       return;
     }
     this.failed++;
-    const line = `week: ${which} read failed (${r.state}, ${r.detail})`;
+    const line = r.data ? `week: ${which} read without Skylight's events` : `week: ${which} read failed (${r.state}, ${r.detail})`;
     if (line !== this.lastLogged) this.log(line);
     this.lastLogged = line;
   }
 
-  private readonly at = new Map<string, { readAt: number; reading: Promise<WeekReading> }>();
+  private readonly at = new Map<string, { readAt: number; ttl: number; reading: Promise<WeekReading> }>();
 
   /**
    * The two weeks starting `offset` weeks from this one: 0 is the regular reading; -4 to 52 are read
-   * on demand and kept five minutes. A failure is returned, not kept, and never touches the
+   * on demand and kept five minutes (one minute when partial). A failure is returned, not kept, and never touches the
    * regular reading. Two asks at once share one read.
    */
   async weekAt(offset: number): Promise<WeekReading | { state: "bad_range"; fetchedAt: null; data: null }> {
@@ -495,7 +543,7 @@ export class WeekService implements WeekSource {
     const from = this.weekStartDate(offset);
     const key = ymd(from);
     const kept = this.at.get(key);
-    if (kept && this.now() - kept.readAt <= AT_TTL_MS) return kept.reading;
+    if (kept && this.now() - kept.readAt <= kept.ttl) return kept.reading;
     const readAt = this.now();
     const reading = this.read(from).then((r): WeekReading => {
       if (!r.data) {
@@ -504,9 +552,14 @@ export class WeekService implements WeekSource {
         return { state: r.state, fetchedAt: null, data: null };
       }
       this.seen(r.data);
-      return { state: "ok", fetchedAt: new Date(readAt).toISOString(), data: r.data };
+      if (isPartial(r.data)) {
+        entry.ttl = AT_PARTIAL_TTL_MS;
+        this.log(`week: ${offset > 0 ? "+" : ""}${offset} read without Skylight's events`);
+      }
+      return { state: "ok", fetchedAt: new Date(readAt).toISOString(), data: this.hold(from, r.data) };
     });
-    this.at.set(key, { readAt, reading });
+    const entry = { readAt, ttl: AT_TTL_MS, reading };
+    this.at.set(key, entry);
     // Old entries go, so the map never holds more than the weeks the wall can reach.
     for (const [k, v] of this.at) if (this.now() - v.readAt > AT_TTL_MS) this.at.delete(k);
     return reading;
@@ -530,7 +583,7 @@ export class WeekService implements WeekSource {
   }
 
   /**
-   * Reads now, then every `everyMs`. After a failed read, with or without a week already shown, it
+   * Reads now, then every `everyMs`. After a failed or partial read, with or without a week already shown, it
    * tries again sooner: 10 s, 20 s, 40 s, then every `retryMs`, until a read works (2026-11-22: two
    * overnight failures each took the full five minutes to clear). The last good week stays shown.
    * The timer does not keep the process alive.

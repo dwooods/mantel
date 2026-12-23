@@ -363,6 +363,21 @@ describe("the line above the calendar", () => {
   it("says so when Skylight is signed out but Mantel's calendar still shows", () => {
     expect(R.banner({ state: "ok", fetchedAt: "x", data: { ...data, sources: { skylight: "signed_out", google: "ok" } } })).toContain("Skylight is signed out");
   });
+  const reading = (events: object, state = "ok") => ({ state, fetchedAt: "2026-11-11T20:00:00.000Z", data: { ...data, events: { ...data.events, ...events } } });
+  const lost = reading({ status: "partial" });
+  const held = reading({ status: "partial", heldAt: "2026-11-11T18:42:00.000Z" });
+  it("says when Skylight's events are kept from an earlier read, and only then", () => {
+    expect(R.banner(held)).toContain("Some events could not be read just now. Showing them as they were at 10:42 AM.");
+    expect(R.banner(lost)).toContain("Some events could not be read just now.<");
+  });
+  it("shows over the month when any of its weeks is short of events, a failed read first, never claiming kept events a week lacks", () => {
+    const ok = reading({});
+    expect(R.monthBanner([null, ok, ok])).toBe("");
+    expect(R.monthBanner([ok, held])).toContain("as they were at 10:42 AM");
+    expect(R.monthBanner([ok, held, lost])).toBe(R.banner(lost));
+    expect(R.monthBanner([lost, { state: "unavailable", fetchedAt: null, data: null }])).toContain("Can't reach");
+    expect(R.monthBanner([{ ...ok, data: { ...data, sources: { skylight: "signed_out" } } }])).toContain("signed out");
+  });
 });
 
 describe("the corner of the slideshow", () => {

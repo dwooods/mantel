@@ -1301,9 +1301,31 @@ export function banner(reading) {
   } else if (reading.data) {
     const s = reading.data.sources || {};
     if (s.skylight === "signed_out") parts.push(`<div class="banner banner-stale">Skylight is signed out, so only Mantel's own calendar is shown.</div>`);
-    else if (reading.data.events.status !== "ok") parts.push(`<div class="banner banner-stale">Some events could not be read just now.</div>`);
+    else if (reading.data.events.status !== "ok") {
+      const held = reading.data.events.heldAt;
+      const since = held ? ` Showing them as they were at ${esc(clockAt(held, reading.data.timezone))}.` : "";
+      parts.push(`<div class="banner banner-stale">Some events could not be read just now.${since}</div>`);
+    }
   }
   return parts.join("");
+}
+
+/** Only Skylight's events are missing: worth asking again soon. Signed out is not, since waiting cannot fix it. */
+export function isPartial(reading) {
+  const d = reading && reading.state === "ok" ? reading.data : null;
+  return !!d && d.events.status === "partial" && (d.sources || {}).skylight !== "signed_out";
+}
+
+/**
+ * The line above the month, from all the readings it is drawn from. A failed one comes first; then one whose
+ * events are missing outright, before one that still shows its last known events, so the line never claims more
+ * than every week on screen has.
+ */
+export function monthBanner(readings) {
+  const have = readings.filter(Boolean);
+  const short = have.filter((r) => r.state === "ok" && banner(r));
+  const worst = have.find((r) => r.state !== "ok") || short.find((r) => !r.data.events.heldAt) || short[0];
+  return worst ? banner(worst) : "";
 }
 
 /** How long a can't-reach may last before the wall says so: a restart or a reload is shorter. */
