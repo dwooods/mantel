@@ -83,6 +83,59 @@ describe("no home page: /app/ opens Calendar (David, 2026-12-05: \"drop it\")", 
   });
 });
 
+describe("the phone site as a Home Screen app (David, 2026-12-22)", () => {
+  /** A PNG's size and whether it can be see-through, read from its own bytes. */
+  function pngFacts(src: string): { size: string; seeThrough: boolean } {
+    const b64 = /^data:image\/png;base64,([A-Za-z0-9+/=]+)$/.exec(src)?.[1];
+    if (!b64) throw new Error(`not a PNG inside the page: ${src.slice(0, 60)}`);
+    const bytes = Buffer.from(b64, "base64");
+    expect(bytes.subarray(0, 8).toString("hex")).toBe("89504e470d0a1a0a");
+    const colourType = bytes[25]!;
+    return { size: `${bytes.readUInt32BE(16)}x${bytes.readUInt32BE(20)}`, seeThrough: colourType === 4 || colourType === 6 || bytes.includes("tRNS") };
+  }
+
+  it("every page asks for the manifest with the Access cookie and carries the iPhone icon inside itself", async () => {
+    await boot({ WRITE_BACKEND: "skylight" });
+    for (const path of ["/app/calendar", "/app/meal-plan", "/app/more", "/app/setup", "/app/add", "/app/countdowns"]) {
+      const { text, headers } = await get(path);
+      const head = text.slice(0, text.indexOf("</head>"));
+      // Without use-credentials the browser leaves the cookie out and Access answers with its sign-in page.
+      expect(head, path).toContain('<link rel="manifest" href="/app/manifest.webmanifest" crossorigin="use-credentials">');
+      // An iPhone fetches an icon file with no cookie: it must never be an address.
+      const icons = [...head.matchAll(/<link rel="apple-touch-icon"[^>]*href="([^"]*)"/g)].map((m) => m[1]!);
+      expect(icons, path).toHaveLength(1);
+      expect(pngFacts(icons[0]!), path).toEqual({ size: "180x180", seeThrough: false });
+      expect(head, path).toContain('<meta name="apple-mobile-web-app-title" content="Mantel">');
+      expect(head, path).toContain("viewport-fit=cover");
+      const csp = headers.get("Content-Security-Policy")!;
+      expect(csp, path).toContain("manifest-src 'self'");
+      // data: only, so a page still can't load a picture from anywhere.
+      expect(csp, path).toContain("img-src data:;");
+    }
+  });
+
+  it("the manifest opens Calendar full screen, and Access's way back after a sign-in stays inside the app", async () => {
+    await boot({ WRITE_BACKEND: "skylight" });
+    const { status, text, headers } = await get("/app/manifest.webmanifest");
+    expect(status).toBe(200);
+    expect(headers.get("Content-Type")).toContain("application/manifest+json");
+    const m = JSON.parse(text) as { name: string; start_url: string; scope: string; display: string; icons: { src: string; sizes: string; purpose: string }[] };
+    expect(m.name).toBe("Mantel");
+    expect(m.display).toBe("standalone");
+    expect((await get(m.start_url)).status).toBe(200);
+    for (const inside of [m.start_url, "/app/more", "/cdn-cgi/access/authorized"]) expect(inside.startsWith(m.scope), inside).toBe(true);
+    expect(m.icons.map((i) => `${i.sizes} ${i.purpose}`)).toEqual(["192x192 any", "512x512 any", "512x512 maskable"]);
+    for (const i of m.icons) expect(pngFacts(i.src)).toEqual({ size: i.sizes, seeThrough: false });
+  });
+
+  it("the manifest is behind Access like everything else, and read only", async () => {
+    await boot();
+    expect((await mf!.dispatchFetch(`${ORIGIN}/app/manifest.webmanifest`)).status).toBe(401);
+    const post = await mf!.dispatchFetch(`${ORIGIN}/app/manifest.webmanifest`, { method: "POST", headers: { "Cf-Access-Jwt-Assertion": await accessToken() } });
+    expect(post.status).toBe(405);
+  });
+});
+
 describe("what needs attention shows at the top of Calendar and Meals", () => {
   it("names a failing check and links to Set up when Skylight is signed out", async () => {
     await boot({ WRITE_BACKEND: "skylight" }, false);

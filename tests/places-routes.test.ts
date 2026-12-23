@@ -343,7 +343,7 @@ describe("Where's type-ahead on /app/add (David, 2026-12-06: the wall suggests a
     await boot(BASE);
     const off = await mf!.dispatchFetch(`${ORIGIN}/app/add`, { headers: { "Cf-Access-Jwt-Assertion": await accessToken() } });
     expect(await off.text()).not.toContain("<script");
-    expect(off.headers.get("Content-Security-Policy")).toBe("default-src 'none'; style-src 'unsafe-inline'; font-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'");
+    expect(off.headers.get("Content-Security-Policy")).toBe("default-src 'none'; style-src 'unsafe-inline'; font-src 'self'; img-src data:; manifest-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'");
   });
 
   it("a title that spells the marker does not turn the script on (fails if family text could open the CSP)", async () => {
