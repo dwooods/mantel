@@ -334,7 +334,7 @@ export class FakeSkylight {
       list.push(next);
       return MfResponse.json({ data: [found, next] });
     }
-    found.attributes = { ...found.attributes, ...attrs };
+    found.attributes = { ...found.attributes, ...attrs, ...(!found.attributes.rrule && body.date ? { instances: [body.date] } : {}) };
     found.relationships = { ...found.relationships, ...rel };
     return MfResponse.json({ data: [found] });
   }
