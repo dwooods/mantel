@@ -1,7 +1,8 @@
 /**
- * The phone's Meals page: /app/meal-plan (David, 2026-12-04: "all the pages we can do actions on the wall"). The next
- * two weeks of meals, and the same actions the wall offers: add a meal, change it, delete it. (/app/meals stays the
- * JSON route the wall reads.)
+ * The phone's Meals page: /app/meal-plan (David, 2026-12-04: "all the pages we can do actions on the wall"). Two weeks
+ * of meals at a time, tonight's dinner first, turned back or ahead by the date in the address (David's brief,
+ * 2026-12-22), and the same actions the wall offers: add a meal, change it, delete it. (/app/meals stays the JSON
+ * route the wall reads.)
  *
  * Rules (project rules, the meal contract in claude/skylight-mcp-1.27.0-meals.md, ux-standards sections 6, 7 and 12):
  * - Skylight backend only, through runMealWrite: every write is a preview, then a commit that checks again, writes and
@@ -14,7 +15,8 @@
  * - Adding: a one-off, or every week until an end date (at most a year after the first day; daily and weekly need an
  *   end, David 2026-11-24). The preview shows the library's own first and last days; Mantel works no dates out. The
  *   wall's fuller repeat form (every other week, monthly) stays on the wall for now.
- * - Only what was changed is sent. Titles, instructions, notes and names are family-typed: escaped, links as text.
+ * - Only what was changed is sent. Titles, instructions, notes and names are family-typed: escaped, links as text. An https link in
+ *   them is also offered as a button that names its site (meal-links.ts).
  * - The main action sits under the data, Back last. Add a meal sits above the list (ux-standards section 12's list
  *   exception, as on Calendar).
  */
@@ -28,11 +30,14 @@ import { addDays, parseDate } from "./google-events";
 import { runMealWrite, type MealInput } from "./meals";
 import { attentionStrip } from "./setup-status";
 import { EVENT_STYLE } from "./event-row";
-import { escape, renderPage } from "./page-shell";
+import { linkButtons } from "./meal-links";
+import { escape, icon, renderPage } from "./page-shell";
 import { sessionFor } from "./session";
 
 const BASE = "/app/meal-plan";
 const DAYS = 14;
+/** How far from today the meals can be turned, in days, as on Calendar. */
+const FAR = 365;
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
 const VERSION = /^[A-Za-z0-9_+/=:.-]{1,128}$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -61,6 +66,7 @@ const say = (code: string): string => OWN_MESSAGES[code] ?? message(code);
 const STYLE =
   EVENT_STYLE +
   `.day{margin:1.3rem 0 .3rem;color:var(--soft);font-weight:700;font-size:var(--t-small)}.day.now b{display:inline-block;padding:.1rem .6rem;border-radius:1rem;background:var(--flame);color:var(--on-flame)}` +
+  `.tonight{border:2px solid var(--flame);padding-top:1rem}.tonight h2{margin:0;font-size:var(--t-title);overflow-wrap:anywhere}.tonight .note{margin:0}` +
   `.long{white-space:pre-wrap;overflow-wrap:anywhere}`;
 
 function page(status: number, body: string, heading = "Meals", add = false): Response {
@@ -167,52 +173,72 @@ function problem(status: number, code: string): Response {
   return page(status, `<p class="error">${escape(say(code))}</p>${seeMeals}`);
 }
 
+/** The list with this day on it: the first two weeks, or two weeks from a day outside them. */
+const listAt = (date: string, today: string): string => (today && (date < today || date > addDays(today, DAYS - 1)) ? `${BASE}?date=${date}` : BASE);
+
 /** A done page that names the meal and ends the same way every time: the list first, then Add a meal. */
-function done(verb: string, title: string, what: string, heading: string): Response {
+function done(verb: string, title: string, what: string, heading: string, date: string, today: string): Response {
   return page(
     200,
-    `<p class="done">${escape(verb)} ${escape(title || "the meal")}</p><p>${escape(what)}</p>${seeMeals}<a class="btn" href="${BASE}/add">Add Meal</a>`,
+    `<p class="done">${escape(verb)} ${escape(title || "the meal")}</p><p>${escape(what)}</p><a class="btn main" href="${listAt(date, today)}">View Meals</a><a class="btn" href="${BASE}/add">Add Meal</a>`,
     heading,
   );
 }
 
-async function list(env: Env): Promise<Response> {
-  // The connection checks are Home's; here they run only when the meals can't be read, to say why.
-  const failed = async () => page(503, `${await attentionStrip(env)}<p class="error">The meals couldn't be read right now.</p><a class="btn main" href="${BASE}">Try Again</a>`, undefined, true);
+async function list(request: Request, env: Env): Promise<Response> {
   const session = sessionFor(env);
   const today = todayIn(env.SKYLIGHT_TIMEZONE ?? "");
   if (!session || !today) return page(200, `<p>Meals aren't set up yet.</p>`);
-  const last = addDays(today, DAYS - 1);
+  const inReach = (d: string): boolean => d >= addDays(today, -FAR) && d <= addDays(today, FAR);
+  const asked = new URL(request.url).searchParams.get("date") ?? "";
+  const first = DATE.test(asked) && parseDate(asked) !== null && inReach(asked) ? asked : today;
+  const last = addDays(first, DAYS - 1);
+  const to = (d: string): string => (d === today ? BASE : `${BASE}?date=${d}`);
+  // The connection checks are Home's; here they run only when the meals can't be read, to say why.
+  const failed = async () => page(503, `${await attentionStrip(env)}<p class="error">The meals couldn't be read right now.</p><a class="btn main" href="${to(first)}">Try Again</a>`, undefined, true);
   let meals: MealSittingDto[];
   try {
-    const result = await session.mealSittings({ from: today, to: last });
+    const result = await session.mealSittings({ from: first, to: last });
     if (!result.ok) return failed();
     meals = result.data;
   } catch {
     return failed();
   }
+  const isDinner = (m: MealSittingDto): boolean => (m.category ?? "").toLowerCase() === "dinner";
+  const opens = (m: MealSittingDto, d: string, cls: string, inner: string): string =>
+    ID.test(m.id) && VERSION.test(m.version)
+      ? `<form method="post" action="${BASE}/meal" class="ev-form">${hiddenRef({ id: m.id, date: d, version: m.version })}<button type="submit" class="${cls}">${inner}</button></form>`
+      : cls === "btn" ? "" : `<div class="${cls} fixed">${inner}</div>`;
+  const plan = (d: string): string => `<a class="ev plan" href="${BASE}/add?date=${d}&amp;kind=Dinner"><span class="none">Nothing planned</span><b>Plan</b></a>`;
+  const forWhom = (m: MealSittingDto): string => (m.profiles.length ? `For ${m.profiles.join(", ")}` : "");
+  // Tonight's dinner is the reason most people open this page, so it is whole: its recipe opens from here.
+  const tonight = (m: MealSittingDto): string =>
+    `<div class="card tonight"><p class="note">${escape(["Dinner tonight", forWhom(m)].filter(Boolean).join(". "))}</p><h2>${escape(m.title || "Untitled")}</h2>${linkButtons(m.description, m.note)}${opens(m, today, "btn", "View Meal")}</div>`;
+  const row = (m: MealSittingDto, d: string): string => {
+    const small = [isDinner(m) ? "" : (m.category ?? "Meal"), forWhom(m)].filter(Boolean).join(". ");
+    return opens(m, d, "ev", `<span class="ev-text"><b>${escape(m.title || "Untitled")}</b>${small ? `<small>${escape(small)}</small>` : ""}</span>`);
+  };
   const days: string[] = [];
-  for (let d = today; d <= last; d = addDays(d, 1)) days.push(d);
+  for (let d = first; d <= last; d = addDays(d, 1)) days.push(d);
   // Every day shows, empty ones too, because the gaps are what planning looks for (design review finding 6). The kind
-  // shows only when it isn't Dinner (finding 18).
+  // shows only when it isn't Dinner (finding 18). A day that is over has nothing left to plan.
   const body = days
     .map((d) => {
       const that = meals.filter((m) => m.dates.includes(d)).sort((a, b) => kindOrder(a.category) - kindOrder(b.category));
-      const rows = that
-        .map((m) => {
-          const dinner = (m.category ?? "").toLowerCase() === "dinner";
-          const t = `<span class="ev-text"><b>${escape(m.title || "Untitled")}</b>${dinner ? "" : `<small>${escape(m.category ?? "Meal")}</small>`}</span>`;
-          const cls = d === today && dinner ? "ev meal" : "ev";
-          return ID.test(m.id) && VERSION.test(m.version)
-            ? `<form method="post" action="${BASE}/meal" class="ev-form">${hiddenRef({ id: m.id, date: d, version: m.version })}<button type="submit" class="${cls}">${t}</button></form>`
-            : `<div class="${cls} fixed">${t}</div>`;
-        })
-        .join("");
-      const empty = that.length ? "" : `<a class="ev plan" href="${BASE}/add?date=${d}&amp;kind=Dinner"><span class="none">Nothing planned</span><b>Plan</b></a>`;
-      return `<p class="day${d === today ? " now" : ""}">${d === today ? `<b>Today, ${dayWords(d)}</b>` : dayWords(d)}</p>${rows}${empty}`;
+      const rows = d === today ? that.filter(isDinner).map(tonight).join("") + that.filter((m) => !isDinner(m)).map((m) => row(m, d)).join("") : that.map((m) => row(m, d)).join("");
+      // Tonight's gap shows even when there was a breakfast.
+      const gap = d === today ? !that.some(isDinner) : !that.length;
+      const empty = !gap ? "" : d < today ? `<p class="note">Nothing planned.</p>` : d === today ? plan(d).replace("Nothing planned", "Dinner: nothing planned") : plan(d);
+      return `<p class="day${d === today ? " now" : ""}">${d === today ? `<b>Today, ${dayWords(d)}</b>` : dayWords(d)}</p>${d === today ? empty + rows : rows + empty}`;
     })
     .join("");
-  return page(200, body, undefined, true);
+  const turn = (n: number, name: string): string => {
+    const d = addDays(first, n * DAYS);
+    return inReach(d) ? `<a class="${n > 0 ? "fwd" : "bwd"}" href="${to(d)}" aria-label="${name}">${icon("back")}</a>` : "";
+  };
+  const short = (d: string): string => dayWords(d).slice(5);
+  const nav = `<div class="turn">${turn(-1, "Earlier two weeks")}<h2>${short(first)} to ${short(last)}</h2>${first === today ? "" : `<a href="${BASE}">Today</a>`}${turn(1, "Later two weeks")}</div>`;
+  return page(200, nav + body, undefined, true);
 }
 
 // ----- the add form -----
@@ -327,7 +353,7 @@ async function handleAdd(request: Request, env: Env, route: string, user: string
     if (code === "outcome_unknown" || code === "not_confirmed") return page(502, `<p class="error">${escape(say(code))}</p>${seeMeals}`, "Not sure it was added");
     return again(code, result.status);
   }
-  return done("Added", v.title, `${dayWords(v.date)}${v.weekly && DATE.test(v.until) ? `, every week until ${dayWords(v.until)}` : ""}.`, "Added");
+  return done("Added", v.title, `${dayWords(v.date)}${v.weekly && DATE.test(v.until) ? `, every week until ${dayWords(v.until)}` : ""}.`, "Added", v.date, today);
 }
 
 // ----- change and delete -----
@@ -361,9 +387,10 @@ export async function handleMealsPage(request: Request, env: Env, pathname: stri
   if (!allowed.includes(request.method)) return new Response("Method not allowed", { status: 405, headers: { "Cache-Control": "no-store", Allow: allowed.join(", ") } });
   if (user === null) return problem(403, "person_required");
   if (backendOf(env) !== "skylight") return page(200, `<p class="note">Meals on the phone work with the Skylight calendar only.</p>`);
-  if (route === "") return list(env);
+  if (route === "") return list(request, env);
   if (route.startsWith("/add")) return handleAdd(request, env, route, user);
 
+  const today = todayIn(env.SKYLIGHT_TIMEZONE ?? "") ?? "";
   if (!sameOrigin(request)) return problem(403, "bad_origin");
   const text = await readBody(request);
   if (text === null) return problem(413, "too_large");
@@ -378,9 +405,10 @@ export async function handleMealsPage(request: Request, env: Env, pathname: stri
     return page(
       200,
       facts(shown(m, ref.date)) +
+        linkButtons(m.description, m.note) +
         `<form method="post" action="${BASE}/change">${hiddenRef(ref)}<button type="submit" class="btn main">Change</button></form>` +
         `<form method="post" action="${BASE}/delete">${hiddenRef(ref)}<button type="submit" class="btn danger">Delete</button></form>` +
-        back(BASE),
+        back(listAt(ref.date, today)),
       "Meal",
     );
   }
@@ -419,7 +447,7 @@ export async function handleMealsPage(request: Request, env: Env, pathname: stri
       if (code === "outcome_unknown" || code === "not_confirmed") return page(502, `<p class="error">${escape(say(code))}</p>${seeMeals}`, "Not sure it saved");
       return again(code, result.status);
     }
-    return done("Changed", after.title, `${scopeWords(chosen, ref.date) ?? dayWords(ref.date)}.`, "Changed");
+    return done("Changed", after.title, `${scopeWords(chosen, ref.date) ?? dayWords(ref.date)}.`, "Changed", ref.date, today);
   }
 
   // Delete: a repeating meal asks which ones first, as its own step, with nothing chosen.
@@ -447,7 +475,7 @@ export async function handleMealsPage(request: Request, env: Env, pathname: stri
     if (code === "outcome_unknown" || code === "not_confirmed") return page(502, `<p class="error">${escape(say(code))}</p>${seeMeals}`, "Not sure it was deleted");
     return problem(result.status, code);
   }
-  return done("Deleted", m.title ?? "", `${scopeWords(chosen, ref.date) ?? dayWords(ref.date)}.`, "Deleted");
+  return done("Deleted", m.title ?? "", `${scopeWords(chosen, ref.date) ?? dayWords(ref.date)}.`, "Deleted", ref.date, today);
 }
 
 async function deletePreview(env: Env, m: MealSittingDto, ref: Ref, scope: Scope | null, user: string): Promise<Response> {

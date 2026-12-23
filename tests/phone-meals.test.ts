@@ -162,7 +162,8 @@ describe("the phone's Meals page (/app/meal-plan)", () => {
     const res = await send("GET", "/app/meal-plan");
     expect(res.status, res.text).toBe(200);
     expect((res.text.match(/<p class="day(?: now)?">/g) ?? []).length).toBe(14);
-    expect((res.text.match(/>Nothing planned</g) ?? []).length).toBe(14);
+    expect((res.text.match(/>Nothing planned</g) ?? []).length).toBe(13);
+    expect((res.text.match(/>Dinner: nothing planned</g) ?? []).length).toBe(1);
     expect(res.text).toContain(`href="/app/meal-plan/add?date=${TODAY}&amp;kind=Dinner"`);
   });
 
@@ -193,13 +194,64 @@ describe("the phone's Meals page (/app/meal-plan)", () => {
     expect(res.text).not.toContain("when Every week is on");
   });
 
+  const add = (id: string, summary: string, date: string, description: string | null = null, kind = "31", who: string[] = []) =>
+    (fake.mealSittings as any).data.push({
+      id,
+      type: "meal_sitting",
+      attributes: { summary, instances: [date], recurring: false, rrule: null, description, note: null },
+      relationships: { meal_category: { data: { id: kind } }, meal_recipe: { data: null }, profiles: { data: who.map((w) => ({ id: w, type: "category" })) } },
+    });
+  const from = (n: number) => new Date(Date.parse(`${TODAY}T00:00:00Z`) + n * 24 * HOUR).toISOString().slice(0, 10);
+
+  it("tonight's dinner comes first, names who it is for, and opens its recipe; a breakfast doesn't hide a missing dinner", async () => {
+    await boot();
+    (fake.mealSittings as any).data = [];
+    add("810", "Eggs", TODAY, null, "30");
+    const gap = await send("GET", "/app/meal-plan");
+    order(gap.text, "Dinner: nothing planned", "Eggs");
+    add("811", "Soup", TODAY, "https://www.example.com/soup?a=1&b=2", "31", ["11"]);
+    const res = await send("GET", "/app/meal-plan");
+    expect(res.text).not.toContain("Dinner: nothing planned");
+    expect(res.text).toMatch(/Dinner tonight\. For [^<]+<\/p><h2>Soup<\/h2>/);
+    expect(res.text).toContain('href="https://www.example.com/soup?a=1&amp;b=2" target="_blank" rel="noopener noreferrer">Open example.com</a>');
+    order(res.text, "<h2>Soup</h2>", "Eggs");
+  });
+
+  it("turns two weeks at a time, within a year; a day that is over offers no Plan", async () => {
+    await boot();
+    (fake.mealSittings as any).data = [];
+    add("812", "Old stew", from(-3));
+    add("813", "Far pie", from(20));
+    const now = (await send("GET", "/app/meal-plan")).text;
+    expect(now).toContain(`href="/app/meal-plan?date=${from(14)}" aria-label="Later two weeks"`);
+    expect(now).toContain(`href="/app/meal-plan?date=${from(-14)}" aria-label="Earlier two weeks"`);
+    expect(now).not.toMatch(/Old stew|Far pie/);
+    const before = (await send("GET", `/app/meal-plan?date=${from(-14)}`)).text;
+    expect(before).toContain("Old stew");
+    expect(before).not.toContain("kind=Dinner");
+    expect(before).toContain('href="/app/meal-plan">Today</a>');
+    expect(before).toContain('href="/app/meal-plan" aria-label="Later two weeks"');
+    expect((await send("GET", `/app/meal-plan?date=${from(14)}`)).text).toContain("Far pie");
+    expect((await send("GET", `/app/meal-plan?date=${from(360)}`)).text).not.toContain("Later two weeks");
+    for (const bad of [from(366), from(-366), "2026-13-40", "x%22%3E"]) expect((await send("GET", `/app/meal-plan?date=${bad}`)).text, bad).toContain(`<b>Today, `);
+  });
+
+  it("after a meal outside the first two weeks is added, View Meals opens on its day", async () => {
+    await boot();
+    const day = from(30);
+    const res = await post("/app/meal-plan/add/commit", { title: "Late pie", mealDate: day, category: "Dinner", repeat: "off", until: "" });
+    expect(res.text).toContain("Added Late pie");
+    expect(res.text).toContain(`href="/app/meal-plan?date=${day}">View Meals</a>`);
+  });
+
   it("a meal's page shows its instructions as text, then Change, Delete, Back", async () => {
     await boot();
     const res = await post("/app/meal-plan/meal", await ref("801"));
     expect(res.status, res.text).toBe(200);
     expect(res.text).toContain("Brown the beef.");
-    expect(res.text).not.toMatch(/<a [^>]*example\.com\/tacos/);
-    order(res.text, "Tacos", ">Change<", ">Delete<", ">Back<");
+    // The words stay words; the link in them is a button that names its site.
+    expect(res.text).toContain("Brown the beef.\nhttps://www.example.com/tacos</dd>");
+    order(res.text, "Tacos", ">Open example.com<", ">Change<", ">Delete<", ">Back<");
   });
 
   it("a change previews without writing, then Save sends only what changed", async () => {
