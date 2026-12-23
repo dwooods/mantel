@@ -97,7 +97,7 @@ const WRONG: Record<Exclude<AskCode, "answered" | "cut_short">, string> = {
   bad_key: "Mantel’s Claude key isn’t working. Whoever set up Ask Mantel needs to replace it.",
   not_taken: "Claude didn’t take the question. If this keeps happening, the Claude account may be out of credit.",
 };
-const NOT_ON = "Ask Mantel isn’t turned on for you yet. Someone who has it can turn it on in Settings.";
+const NOT_ON = "Ask Mantel isn’t turned on for you yet. Someone who has it can turn it on: the profile icon at the top right, then Ask Mantel.";
 
 function links(list: AskLink[], colours: Map<string, string>): string {
   if (!list.length) return "";
@@ -178,7 +178,7 @@ async function peoplePage(env: Env, user: string, problem = "", done = false): P
       `<p>Ask Mantel sends questions, and the events and meals they are about, to an AI. Anthropic has extra rules for anyone under 18, so keep it to adults for now.</p>` +
       (nobody ? `<p class="note">Nobody has it yet. Once someone does, only the people who have it can change this list.</p>` : "") +
       `<form method="post" action="${PEOPLE}">${rows}<button type="submit" class="btn main">Save</button></form>` +
-      `<p class="note">Someone missing? They show here after they open Mantel on their phone and pick their name in Settings.</p>` +
+      `<p class="note">Someone missing? They show here after they open Mantel on their phone and pick their name: the profile icon at the top right, then Who are you?</p>` +
       `<h2>This month</h2><p>${got.asked} ${got.asked === 1 ? "question" : "questions"}, about $${spent}. It stops at $${MONTH_MICRO / 1e6}.</p>`,
   );
 }
