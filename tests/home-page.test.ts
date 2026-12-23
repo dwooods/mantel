@@ -277,7 +277,9 @@ describe("Home (David's brief, 2026-12-22)", () => {
     expect(html).toContain("9 sleeps, ");
     expect(html).toMatch(/<h2>Open polls<\/h2>[^]*Pizza &lt;or&gt;\?<\/span><span class="item-meta">0 of \d+ voted</);
     const family = (await get("/app/family")).html;
-    for (const w of ["Lake &lt;trip", "Pizza &lt;or&gt;?", "Played on the wall, under Apps"]) expect(family, w).toContain(w);
+    for (const w of ["Lake &lt;trip", "Pizza &lt;or&gt;?", 'href="/app/house"']) expect(family, w).toContain(w);
+    // Only what a phone can do: no wall-only games, and no trivia until the wall starts one (David, 2026-12-23).
+    for (const w of ["Lightkeeper", "Duck Dash", "Chess", "Daily word", "Trivia"]) expect(family, w).not.toContain(w);
   });
 
   it("one part failing names itself and leaves the rest; it is never shown as an empty day (fails if one failed read took the page down)", async () => {

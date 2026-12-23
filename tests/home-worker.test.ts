@@ -620,7 +620,7 @@ describe("the phone's House page (/app/house, David 2026-12-04)", () => {
     noSecrets(page.text);
     expect(page.headers.get("Content-Security-Policy")).toContain("default-src 'none'");
     expect(page.text.match(/<script[^>]*>[^<]*/g)).toEqual(['<script src="/app/shell.js" defer>']);
-    expect(page.text).toContain('<a class="tab" href="/app/house" aria-current="page"');
+    expect(page.text).toContain('<a class="tab" href="/app/family" aria-current="page"');
     expect(page.text).toContain("Upstairs");
     expect(page.text).toContain("Inside ");
     expect(page.text).toContain("Porch &lt;b&gt;lights&lt;/b&gt;");
@@ -703,8 +703,9 @@ describe("the phone's House page (/app/house, David 2026-12-04)", () => {
     expect(page).not.toContain('<span class="target">70°</span>');
   });
 
-  it("every page links to House when home control is bound", async () => {
+  it("Family opens House, and House goes back to it (David, 2026-12-23)", async () => {
     boot();
-    expect((await call("GET", "/app/calendar")).text).toContain('<a class="tab" href="/app/house"');
+    expect((await call("GET", "/app/family")).text).toContain('<a class="item" href="/app/house">');
+    expect((await call("GET", "/app/house")).text).toContain('<a class="up" href="/app/family">');
   });
 });

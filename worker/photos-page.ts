@@ -17,7 +17,8 @@
  */
 import type { Env } from "./env";
 import { sameOrigin, todayIn } from "./events";
-import { escape, renderPage } from "./page-shell";
+import { uploadUrl } from "./home-words";
+import { backTo, escape, renderPage } from "./page-shell";
 import { isBackupName } from "./photo-backup";
 import { ORIGINAL_STATUS, originalAsked, takeOriginal } from "./photo-originals";
 import { stampOf } from "./photo-name";
@@ -139,6 +140,9 @@ export async function handlePhotos(request: Request, env: Env, pathname: string,
   const bucket = env.PHOTO_BACKUP;
   const timezone = env.SKYLIGHT_TIMEZONE ?? "";
   const today = todayIn(timezone);
+  // With no photo storage, the wall's own upload page still works on the home Wi-Fi.
+  const upload = uploadUrl(env.PHOTOS_UPLOAD_URL);
+  if (!bucket && upload && !adding) return page(200, `<p>Photos can be added on the home Wi-Fi only.</p><a class="btn main" href="${escape(upload)}">Add Photos to the Wall</a>`);
   if (!bucket || !today) return adding ? json(503, "not_set_up") : page(200, `<p>Photos aren't set up yet. Whoever looks after Mantel can connect the photo storage.</p>`);
   if (whole) return original(request, bucket, whole[1]!);
   if (adding) return add(request, bucket, timezone);
@@ -176,7 +180,7 @@ export async function handlePhotos(request: Request, env: Env, pathname: string,
   if (viewing) {
     const at = photos.findIndex((p) => p.name === viewing[1]);
     const p = photos[at];
-    if (!p) return page(404, `<p>That photo isn't here. It may have been deleted on the wall.</p><a class="btn main" href="${PHOTOS_PAGE}">All Photos</a>`);
+    if (!p) return page(404, `<p>That photo isn't here. It may have been deleted on the wall.</p>${backTo(PHOTOS_PAGE, "Photos")}`);
     const side = (q: ShownPhoto | undefined, word: string): string => (q ? `<a class="btn" href="${PHOTOS_PAGE}/view/${q.name}">${word}</a>` : "");
     return page(
       200,
@@ -184,8 +188,7 @@ export async function handlePhotos(request: Request, env: Env, pathname: string,
         `<p><b>${escape(addedWords(p.name))}</b></p>` +
         (p.waiting ? `<p>The wall hasn't picked this one up yet.</p>` : "") +
         `<div class="sides">${side(photos[at - 1], "Newer")}${side(photos[at + 1], "Older")}</div>` +
-        `<a class="btn" href="${PHOTOS_PAGE}">All Photos</a>` +
-        `<p class="note">To take it down, delete it on the wall, under Photos.</p>`,
+        `<p class="note">To take it down, delete it on the wall, under Photos.</p>${backTo(PHOTOS_PAGE, "Photos")}`,
       { heading: "Photo" },
     );
   }
@@ -196,7 +199,7 @@ export async function handlePhotos(request: Request, env: Env, pathname: string,
   const last = shown[shown.length - 1];
   const paged = older !== photos;
   const body =
-    (paged ? `<a class="btn" href="${PHOTOS_PAGE}">Newest Photos</a>` : ADD) +
+    (paged ? backTo(PHOTOS_PAGE, "Photos") : ADD) +
     (shown.length ? grid(shown, today) : `<p id="p-none">${paged ? "No older photos." : "No photos yet. Add the first one, and it shows on the wall."}</p>`) +
     (last && older.length > shown.length ? `<a class="btn" href="${PHOTOS_PAGE}?before=${last.name}">Older Photos</a>` : "") +
     `<p class="note">Photos the family added. The wall may show others that are kept at home. To take one down, delete it on the wall, under Photos.</p>`;

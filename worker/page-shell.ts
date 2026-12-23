@@ -95,19 +95,20 @@ export const PHOTO_PAGE_HEADERS: Readonly<Record<string, string>> = {
 /**
  * The site's navigation (David's brief, 2026-12-22): five tabs at the bottom of a phone, Home first, and settings behind
  * the profile button at the top right, so they are one tap away and never in the way. On a wide screen a sidebar takes
- * their place and lists the family's activities too. Both are drawn on every page and CSS shows one.
+ * their place and lists what is in Family too. Both are drawn on every page and CSS shows one. Photos is a tab and House
+ * is in Family (David, 2026-12-23). Trivia is in neither: it starts on the wall, so Home and Family show it while one is on.
  */
 type Nav = [Section, string, IconName, string];
 const TABS: Nav[] = [
   ["home", "/app/", "home", "Home"],
   ["calendar", "/app/calendar", "calendar", "Calendar"],
   ["meals", "/app/meal-plan", "meals", "Meals"],
+  ["photos", "/app/photos", "photos", "Photos"],
   ["family", "/app/family", "family", "Family"],
-  ["house", "/app/house", "house", "House"],
 ];
 const SIDEBAR: { group: string; items: Nav[] }[] = [
   { group: "", items: TABS },
-  { group: "Family activities", items: [["notes", "/app/notes", "note", "Notes"], ["polls", "/app/polls", "polls", "Polls"], ["trivia", "/app/trivia", "trivia", "Trivia"], ["countdowns", "/app/countdowns", "countdowns", "Countdowns"], ["photos", "/app/photos", "photos", "Photos"]] },
+  { group: "In Family", items: [["house", "/app/house", "house", "House"], ["notes", "/app/notes", "note", "Notes"], ["polls", "/app/polls", "polls", "Polls"], ["countdowns", "/app/countdowns", "countdowns", "Countdowns"]] },
   { group: "Settings", items: [["more", "/app/more", "person", "Settings"], ["notifications", "/app/notifications", "notifications", "Notifications"], ["setup", "/app/setup", "setup", "Manage"]] },
 ];
 /** Sections one level down: the page they sit under, which a phone's tab bar marks and the link above the heading opens. */
@@ -116,7 +117,7 @@ const UNDER: Partial<Record<Section, { tab: Section | null; href: string; name: 
   polls: { tab: "family", href: "/app/family", name: "Family" },
   trivia: { tab: "family", href: "/app/family", name: "Family" },
   countdowns: { tab: "family", href: "/app/family", name: "Family" },
-  photos: { tab: "family", href: "/app/family", name: "Family" },
+  house: { tab: "family", href: "/app/family", name: "Family" },
   notifications: { tab: null, href: "/app/more", name: "Settings" },
   setup: { tab: null, href: "/app/more", name: "Settings" },
 };

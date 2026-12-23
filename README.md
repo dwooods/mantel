@@ -599,8 +599,8 @@ in `tests/design-tokens.test.ts`). The styles are in `worker/page-style.ts`, and
 - **Home** (`/app/`, `worker/home-page.ts`; 2026-12-22, reversing 2026-12-05's "no home page"): the next event, the rest
   of today, tonight's dinner, notes, open polls, and what is coming up. Every part is read at once with its own time
   limit, and one that fails is named while the rest shows. A part with nothing to say is left out.
-- **Navigation:** five tabs on a phone (Home, Calendar, Meals, Family, House), with settings behind the person button at
-  the top right. On a wide screen a left sidebar has the same five, the family's activities and the settings. The current
+- **Navigation:** five tabs on a phone (Home, Calendar, Meals, Photos, Family), with settings behind the person button at
+  the top right. On a wide screen a left sidebar has the same five, what is in Family, and the settings. The current
   page is marked `aria-current`. A page one level down has Back at the top left, naming where it goes (2026-12-23). A job
   (adding, changing, deleting) has Cancel there instead and no tabs; Cancel asks before it drops something typed.
 - **iPhone patterns** (David, 2026-12-23) come from Apple's Human Interface Guidelines, the same on every page: Add is a
@@ -612,7 +612,8 @@ in `tests/design-tokens.test.ts`). The styles are in `worker/page-style.ts`, and
   address, the person as a place in Skylight's list and never a name. It turns up to a year either way.
   Tonight's dinner opens that meal. An event, a meal or the add form opened from here or from Home remembers the page it
   was opened from (`worker/came-from.ts`, in the address): Back returns there, and View Calendar opens the same view and day.
-- **Family** (`/app/family`): notes, polls, countdowns, photos, trivia, and the games played on the wall.
+- **Family** (`/app/family`): the house, notes, polls and countdowns, and trivia while a game is on. Games
+  that play only on the wall are not listed (David, 2026-12-23).
 - **Settings** (`/app/more`, the old More address): the name this phone uses, Notifications, Calendars, Who can text the
   wall, Manage, and Sign Out (Cloudflare Access's own address; Mantel has no session of its own).
 - **Buttons:** one filled button per view, the rest outlined. Only the navigation is pinned; other actions sit under what they

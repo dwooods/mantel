@@ -162,6 +162,13 @@ describe("playing", () => {
     expect((await read()).game).toBeNull();
   });
 
+  it("Family shows trivia only while a game is on: a phone can't start one (David, 2026-12-23)", async () => {
+    await boot();
+    expect((await get("/app/family")).html).not.toContain("Trivia");
+    await wall({ action: "new", cat: "mix", count: 10 });
+    expect((await get("/app/family")).html).toContain('<a class="item" href="/app/trivia">');
+  });
+
   it("the right answer is never read while the question is open, by the wall or a phone", async () => {
     await lobby();
     await wall({ action: "start" });
