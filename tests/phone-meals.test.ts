@@ -244,6 +244,74 @@ describe("the phone's Meals page (/app/meal-plan)", () => {
     expect(res.text).toContain(`href="/app/meal-plan?date=${day}">View Meals</a>`);
   });
 
+  it("a recipe link and steps are added with the meal, shown first, and sent as typed", async () => {
+    await boot();
+    const form = { title: "Pie", mealDate: DAY, category: "Dinner", repeat: "off", until: "", text: "https://www.example.com/pie\r\nBake <b>30</b> min\r\n" };
+    const box = await send("GET", "/app/meal-plan/add");
+    expect(box.text).toContain('<textarea id="text" name="text" rows="4" maxlength="5000">');
+    const pre = await post("/app/meal-plan/add/preview", form);
+    expect(pre.status, pre.text).toBe(200);
+    expect(pre.text).toContain("https://www.example.com/pie\nBake &lt;b&gt;30&lt;/b&gt; min</dd>");
+    expect(fake.mealCreates).toHaveLength(0);
+    const done = await post("/app/meal-plan/add/commit", form);
+    expect(done.status, done.text).toBe(200);
+    expect(fake.mealCreates).toHaveLength(1);
+    expect((fake.mealCreates[0] as any).description).toBe("https://www.example.com/pie\nBake <b>30</b> min");
+    const long = await post("/app/meal-plan/add/commit", { ...form, title: "Long", text: "x".repeat(5001) });
+    expect(long.status).toBe(400);
+    expect(long.text).toContain("Keep the instructions under 5000 characters.");
+    expect(fake.mealCreates).toHaveLength(1);
+    expect(logs.join("\n")).not.toMatch(/example\.com\/pie|Bake/);
+  });
+
+  it("instructions change, clear, or stay: only an emptied box clears them, and Back keeps what was typed", async () => {
+    await boot();
+    const r = await ref("801");
+    const same = { ...r, title: "Tacos", mealDate: DAY, category: "Dinner", people: "Parent One" };
+    // A form without the box leaves them, and Skylight's text back again with a browser's line ends is no change.
+    for (const f of [same, { ...same, text: "Brown the beef.\r\nhttps://www.example.com/tacos" }]) expect((await post("/app/meal-plan/change/preview", f)).text).toContain("Nothing was changed.");
+    const pre = await post("/app/meal-plan/change/preview", { ...same, text: "Use turkey." });
+    expect(pre.text).toContain('Use turkey.<span class="tag">Changed</span>');
+    const again = await post("/app/meal-plan/change", { ...same, text: "Use turkey." });
+    expect(again.text).toContain(">\nUse turkey.</textarea>");
+    expect(fake.mealUpdates).toHaveLength(0);
+    const cleared = await post("/app/meal-plan/change/preview", { ...same, text: " " });
+    expect(cleared.text).toContain('<dt>Instructions</dt><dd>None<span class="tag">Changed</span></dd>');
+    expect((await post("/app/meal-plan/change/commit", { ...same, text: "" })).text).toContain("Changed Tacos");
+    expect((fake.mealUpdates[0] as any).body.description || null).toBeNull();
+    expect((fake.mealUpdates[0] as any).body.summary).toBe("Tacos");
+  });
+
+  it("a one-off moves to another day, never onto its twin; a repeating meal offers no day", async () => {
+    await boot();
+    const r = await ref("801");
+    const form = { ...r, title: "Tacos", mealDate: "2026-11-14", category: "Dinner", people: "Parent One", text: "Brown the beef.\nhttps://www.example.com/tacos" };
+    const pre = await post("/app/meal-plan/change/preview", form);
+    expect(pre.text).toContain('Sat, Nov 14<span class="tag">Changed</span>');
+    add("820", "tacos", "2026-11-14");
+    for (const step of ["preview", "commit"]) expect((await post(`/app/meal-plan/change/${step}`, form)).text).toContain("already planned for that day");
+    expect(fake.mealUpdates).toHaveLength(0);
+    (fake.mealSittings as any).data.pop();
+    expect((await post("/app/meal-plan/change/preview", { ...form, mealDate: "2026-02-31" })).text).toContain("Check the day.");
+    const done = await post("/app/meal-plan/change/commit", form);
+    expect(done.text).toContain("Changed Tacos");
+    expect(done.text).toContain("Sat, Nov 14.");
+    expect((fake.mealUpdates[0] as any)).toMatchObject({ id: "801", date: DAY, body: { date: "2026-11-14" } });
+    const series = await post("/app/meal-plan/change", await ref("802"));
+    expect(series.text).toContain('name="text"');
+    expect(series.text).not.toContain('name="mealDate"');
+  });
+
+  it("the wall's own route still can't write instructions or move a meal", async () => {
+    await boot();
+    const r = await ref("801");
+    for (const changes of [{ description: "x" }, { date: "2026-11-14" }]) {
+      const res = await send("POST", "/app/meals/commit", { display: true, json: { action: "update", ref: r, changes } });
+      expect(res.status, res.text).toBe(400);
+    }
+    expect(fake.mealUpdates).toHaveLength(0);
+  });
+
   it("a meal's page shows its instructions as text, then Change, Delete, Back", async () => {
     await boot();
     const res = await post("/app/meal-plan/meal", await ref("801"));

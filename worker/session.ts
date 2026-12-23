@@ -19,7 +19,7 @@ import { traceOn } from "./trace-window";
 import { DurableObject } from "cloudflare:workers";
 import { createSkylight } from "@davidwoods/skylight-mcp";
 import type {
-  CreateEventInput, CreateMealInput, CreatePreview, MealOccurrences, MealRepeat, MealRepeatInput, RepeatNotice, DeleteEventInput, DeleteMealInput, DeletePreview, EventDto, MealSittingDto, Skylight, UpdateEventInput, UpdateMealInput, UpdatePreview,
+  CreateEventInput, CreateMealInput, CreatePreview, MealOccurrences, MealRepeat, MealRepeatInput, RepeatNotice, DeleteEventInput, DeleteMealInput, DeletePreview, EventDto, MealSittingDto, Skylight, UpdateEventInput, UpdateMealInput, UpdateMealPreview, UpdatePreview,
 } from "@davidwoods/skylight-mcp";
 import { beginLogin, completeLogin } from "@davidwoods/skylight-mcp/setup";
 import type { Env } from "./env";
@@ -219,6 +219,8 @@ export interface MealWish {
   /** YYYY-MM-DD. */
   date: string;
   category: string;
+  /** The meal's "Instructions or ingredients", often a recipe link. Plain text. */
+  description?: string;
   people?: string[];
   /**
    * "weekly", or Skylight's full options (library 1.28.0): every N day, week, month or year; weekdays;
@@ -290,13 +292,17 @@ function seriesShown(p: CreatePreview): EventSeriesShown | null {
 }
 
 /** The fields a meal add may carry. Instructions and the note are not offered from Mantel's screens. */
-const MEAL_ADD_KEYS = new Set(["title", "date", "category", "people", "repeat"]);
+const MEAL_ADD_KEYS = new Set(["title", "date", "category", "description", "people", "repeat"]);
 
 /** What a meal edit from Mantel's screens may change. Category and people by name; absent means unchanged. */
 export interface MealChange {
   title?: string;
   /** A meal category's name as Skylight shows it ("Dinner"). Ids are never accepted. */
   category?: string;
+  /** The instructions; "" clears them. */
+  description?: string;
+  /** YYYY-MM-DD. Moves a one-off meal to another day; the library refuses it for a repeating one. */
+  date?: string;
   /** People by name; an empty list means nobody. */
   people?: string[];
 }
@@ -325,7 +331,7 @@ export interface ShownMeal {
 export interface MealEditPreview {
   meal: ShownMeal;
   /** What will be written, by name. */
-  changes: { title?: string; category?: string; profiles?: string[] };
+  changes: { title?: string; category?: string; description?: string | null; date?: string; profiles?: string[] };
   scope: "one" | "future" | "all" | null;
 }
 
@@ -334,8 +340,8 @@ export interface MealRemovePreview {
   scope: "one" | "future" | "all" | null;
 }
 
-/** The fields a meal edit may carry. Text (instructions, note) and moving a meal are not offered from the wall yet. */
-const MEAL_EDITABLE = new Set(["title", "category", "people"]);
+/** The fields a meal edit may carry. The wall's JSON route (meals.ts) passes on only the title, kind and people. */
+const MEAL_EDITABLE = new Set(["title", "category", "description", "date", "people"]);
 
 function shownMeal(m: MealSittingDto): ShownMeal {
   return { title: m.title ?? "", category: m.category, recurring: m.recurring, detached: m.detached, description: m.description, note: m.note, profiles: m.profiles };
@@ -830,6 +836,7 @@ export class SkylightSession extends DurableObject<Env> {
     if (typeof wish !== "object" || wish === null || Array.isArray(wish)) throw refused("bad_input");
     for (const key of Object.keys(wish)) if (!MEAL_ADD_KEYS.has(key)) throw refused("bad_input");
     if (typeof wish.title !== "string" || typeof wish.date !== "string") throw refused("bad_input");
+    if (wish.description !== undefined && typeof wish.description !== "string") throw refused("bad_input");
     const rep = repeatArg(wish.repeat);
     const category = await this.#categoryId(skylight, wish.category);
     const people = await this.#people(skylight, wish.people);
@@ -837,16 +844,20 @@ export class SkylightSession extends DurableObject<Env> {
       title: wish.title,
       date: wish.date,
       category,
+      ...(wish.description ? { description: wish.description } : {}),
       ...(people.ids.length ? { profileIds: people.ids } : {}),
       ...(rep.repeat !== undefined ? { repeat: rep.repeat } : {}),
     };
     const preview = await skylight.meals.previewCreate(args);
-    const same = (t: string | null) => String(t ?? "").trim().toLowerCase() === preview.title.trim().toLowerCase();
-    const that = await readBeforeWrite(() => skylight.meals.sittings({ from: preview.date, to: preview.date }));
-    if (that.some((m) => m.dates.includes(preview.date) && same(m.title) && String(m.category ?? "").toLowerCase() === preview.category.name.toLowerCase())) {
-      throw refused("duplicate");
-    }
+    await this.#noSameMeal(skylight, preview.date, preview.title, preview.category.name);
     return { args, names: people.names };
+  }
+
+  /** Refuses when that day already has a meal with the same name and kind. */
+  async #noSameMeal(skylight: Skylight, date: string, title: string, category: string): Promise<void> {
+    const plain = (t: string | null) => String(t ?? "").trim().toLowerCase();
+    const that = await readBeforeWrite(() => skylight.meals.sittings({ from: date, to: date }));
+    if (that.some((m) => m.dates.includes(date) && plain(m.title) === plain(title) && plain(m.category) === plain(category))) throw refused("duplicate");
   }
 
   /** Changes nothing. What createMeal would add, by name, or why it would be refused. */
@@ -888,16 +899,23 @@ export class SkylightSession extends DurableObject<Env> {
     if (typeof wish !== "object" || wish === null || typeof wish.changes !== "object" || wish.changes === null || Array.isArray(wish.changes)) throw refused("bad_input");
     const changes = wish.changes as Record<string, unknown>;
     for (const key of Object.keys(changes)) if (!MEAL_EDITABLE.has(key)) throw refused("bad_input");
-    if (changes.title !== undefined && typeof changes.title !== "string") throw refused("bad_input");
+    for (const key of ["title", "description", "date"]) if (changes[key] !== undefined && typeof changes[key] !== "string") throw refused("bad_input");
     const resolved = changes.people === undefined ? undefined : await this.#people(skylight, changes.people);
     const category = changes.category === undefined ? undefined : await this.#categoryId(skylight, changes.category);
     const out: UpdateMealInput["changes"] = {};
     if (changes.title !== undefined) out.title = changes.title as string;
     if (category !== undefined) out.category = category;
+    if (changes.description !== undefined) out.description = changes.description as string;
+    if (changes.date !== undefined) out.date = changes.date as string;
     if (resolved) out.profileIds = resolved.ids;
     if (Object.keys(out).length === 0) throw refused("bad_input");
     const args: UpdateMealInput = { id: wish.id, date: wish.date, version: wish.version, ...(wish.scope !== undefined ? { scope: wish.scope } : {}), changes: out };
     return { args, names: resolved?.names };
+  }
+
+  /** A meal moved to another day must not land on its twin there. An edit that stays on its day is not checked, as before. */
+  async #noSameMealAfter(skylight: Skylight, p: UpdateMealPreview<MealSittingDto>): Promise<void> {
+    if (p.changes.date !== undefined) await this.#noSameMeal(skylight, p.changes.date, p.changes.title ?? p.meal.title ?? "", p.changes.category?.name ?? p.meal.category ?? "");
   }
 
   /** Changes nothing. The meal as it is and what would change, by name, or why it would be refused. */
@@ -905,10 +923,13 @@ export class SkylightSession extends DurableObject<Env> {
     return this.#read(async (s) => {
       const { args, names } = await this.#planMealUpdate(s, wish);
       const preview = await s.meals.previewUpdate(args);
+      await this.#noSameMealAfter(s, preview);
       const c = preview.changes;
       const changes: MealEditPreview["changes"] = {};
       if (c.title !== undefined) changes.title = c.title;
       if (c.category !== undefined) changes.category = c.category.name;
+      if (c.description !== undefined) changes.description = c.description;
+      if (c.date !== undefined) changes.date = c.date;
       if (c.profiles !== undefined) changes.profiles = names ?? c.profiles;
       return { meal: shownMeal(preview.meal), changes, scope: preview.scope };
     });
@@ -923,7 +944,7 @@ export class SkylightSession extends DurableObject<Env> {
     return this.#commit(async (s) => {
       const { args } = await this.#planMealUpdate(s, wish);
       // The library's own check first, so a stale or refused edit does not count against the limit.
-      await s.meals.previewUpdate(args);
+      await this.#noSameMealAfter(s, await s.meals.previewUpdate(args));
       this.#spend();
       return { meal: shownMeal(await s.meals.update(args)), confirmed: true as const };
     });
