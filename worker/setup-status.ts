@@ -237,10 +237,8 @@ function clockIn(now: number, timezone: string): string {
   }
 }
 
-/** Set up's tabs, in order; the first is open when ?tab= names none of them. */
+/** Manage's tabs, in order; the first is open when ?tab= names none of them. */
 const TABS = [
-  { id: "calendars", label: "Calendars" },
-  { id: "texts", label: "Texts" },
   { id: "home", label: "Home" },
   { id: "skylight", label: "Skylight" },
   { id: "photos", label: "Photos" },
@@ -250,14 +248,12 @@ const TABS = [
  * CSS-only tabs: one radio per tab before the strip and the panels, so ~ shows the checked tab's panel and marks its
  * label with no script (the strict CSP allows none). Radios stay in the tab order, so arrow keys switch tabs.
  */
+const PART_STYLE = `.part{margin-top:2rem;padding-top:1rem;border-top:1px solid var(--line)}`;
 const TAB_STYLE =
   `.st-tabs>.st-radio{position:absolute;opacity:0;pointer-events:none}` +
   `.tab-strip{display:flex;gap:.3rem;margin:1.6rem 0 .4rem;border-bottom:1px solid var(--line);overflow-x:auto}` +
-  `.tab-strip label{flex:1 1 0;min-height:2.75rem;display:flex;align-items:center;justify-content:center;padding:0 .15rem;font-size:.85rem;font-weight:700;color:var(--soft);border-bottom:3px solid transparent;cursor:pointer;white-space:nowrap}` +
-  // Five tabs fit a 390 px phone without scrolling at .85rem (2026-12-06, Photos added; at 1rem the last was cut).
-  `.panel{display:none}.panel>h2:first-child{margin-top:1rem}.part{margin-top:2rem;padding-top:1rem;border-top:1px solid var(--line)}` +
-  // The calendar list's one-line, cut-off address must not cut the status words short.
-  `.st-status .item-meta{white-space:normal;overflow:visible}` +
+  `.tab-strip label{flex:1 1 0;min-height:2.75rem;display:flex;align-items:center;justify-content:center;padding:0 .15rem;font-size:var(--t-small);font-weight:700;color:var(--soft);border-bottom:3px solid transparent;cursor:pointer;white-space:nowrap}` +
+  `.panel{display:none}.panel>h2:first-child{margin-top:1rem}` +
   TABS.map(
     (t) =>
       `#tab-${t.id}:checked~.panel-${t.id}{display:block}` +
@@ -267,8 +263,12 @@ const TAB_STYLE =
 
 /**
  * Set up (David, 2026-12-05: "Status should be a display ... then a separate section for action ... all on the same
- * page"; card: "Tabs"). Status is read-only rows with no links; every action sits in one of four tabs below it, all
+ * page"; card: "Tabs"). Status is read-only rows with no links; every action sits in a tab below it, all
  * rendered in this one load so switching tabs reads nothing more. The old settings pages' addresses open their tab.
+ *
+ * Calendars and Who can text the wall are the family's own settings, so each is a page of its own at its old address
+ * (?tab=calendars, ?tab=texts; David's brief, 2026-12-22: "Do not expose sensitive infrastructure configuration to
+ * ordinary family members"). They show no status, keys or sign-ins, and run none of the connection checks.
  */
 export async function handleSetupStatus(request: Request, env: Env, user: string | null): Promise<Response> {
   if (request.method !== "GET") return new Response("Method not allowed", { status: 405, headers: { "Cache-Control": "no-store", Allow: "GET" } });
@@ -276,21 +276,20 @@ export async function handleSetupStatus(request: Request, env: Env, user: string
   if (!user) return renderPage(403, { title: "Manage", heading: "Manage", section: "setup", body: "<p>Manage is for a signed-in family member.</p>" });
   const now = Date.now();
   const asked = new URL(request.url).searchParams.get("tab");
+  // Each panel catches its own failures; one that can't be read must not take the page down.
+  const safe = (p: Promise<string>) => p.catch(() => `<p class="error">This couldn't be read just now.</p>`);
+  if (asked === "calendars") {
+    const [newEvents, subscribed] = await Promise.all([safe(newEventsPanel(env)), safe(subscribedPanel(env, user))]);
+    return renderPage(200, { title: "Calendars", heading: "Calendars", section: "setup", body: `<h2>New events go to</h2>${newEvents}<div class="part">${subscribed}</div>`, style: PART_STYLE + CAL_STYLE });
+  }
+  if (asked === "texts") return renderPage(200, { title: "Who can text the wall", heading: "Who can text the wall", section: "setup", body: await safe(textsPanel(env, user)), style: TEXT_STYLE });
   const open = TABS.find((t) => t.id === asked)?.id ?? TABS[0].id;
   const [sky, home, backup] = await Promise.all([
     skylightRows(env, now),
     homeRows(env, now),
     backupStatus(env).catch(() => ({ state: "unreadable" }) as const),
   ]);
-  // Each panel catches its own failures; one that can't be read must not take the page down.
-  const safe = (p: Promise<string>) => p.catch(() => `<p class="error">This couldn't be read just now.</p>`);
-  const [newEvents, subscribed, texts, homeTab, skylight] = await Promise.all([
-    safe(newEventsPanel(env)),
-    safe(subscribedPanel(env, user)),
-    safe(textsPanel(env, user)),
-    safe(homePanel(request, env, home)),
-    safe(skylightPanel(env)),
-  ]);
+  const [homeTab, skylight] = await Promise.all([safe(homePanel(request, env, home)), safe(skylightPanel(env))]);
   const health = await (sessionFor(env)?.wallHealth() as Promise<StoredHealth | null> | undefined)?.catch(() => null) ?? null;
   const rows = [...sky, ...home, photosRow(photoBackupRow(backup, now), health, now)];
   const problems = rows.filter((r) => r.level === "bad").length;
@@ -308,8 +307,6 @@ export async function handleSetupStatus(request: Request, env: Env, user: string
   const v = env.CF_VERSION_METADATA;
   const build = v?.id ? `Worker build ${escape(v.tag || v.id.slice(0, 8))}${v.timestamp ? `, deployed ${escape(v.timestamp.slice(0, 16).replace("T", " "))} UTC` : ""}. ` : "";
   const panels: Record<(typeof TABS)[number]["id"], string> = {
-    calendars: `<h2>New events go to</h2>${newEvents}<div class="part">${subscribed}</div>`,
-    texts: `<h2>Who can text the wall</h2>${texts}`,
     home: homeTab,
     skylight: `<h2>Skylight sign-in</h2>${skylight}`,
     photos: photoBackupPanel(backup, now, new URL(request.url).searchParams.get("m") === "photo_saved"),
@@ -333,6 +330,6 @@ export async function handleSetupStatus(request: Request, env: Env, user: string
     // "small font somewhere, no need to say advance or have to click on it").
     (build ? `<p class="build">${build}</p>` : "");
   // Composed here, not at module top: home-setup.ts imports this module, so its exports aren't ready at load time.
-  const style = STYLE + TAB_STYLE + HOME_STYLE + CAL_STYLE + TEXT_STYLE;
+  const style = STYLE + TAB_STYLE + HOME_STYLE;
   return renderPage(200, { title: "Manage", heading: "Manage", section: "setup", body, style });
 }

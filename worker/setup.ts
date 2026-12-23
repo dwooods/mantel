@@ -150,7 +150,7 @@ export async function skylightPanel(env: Env): Promise<string> {
   }
 }
 
-/** The new-events default, as Set up's Calendars tab shows it. Empty when Skylight can't be asked. */
+/** The new-events default, as the Calendars page under Settings shows it. Empty when Skylight can't be asked. */
 export async function newEventsPanel(env: Env): Promise<string> {
   const stub = sessionFor(env);
   if (!stub) return "";

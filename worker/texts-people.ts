@@ -30,7 +30,7 @@ import { MAX_SENDERS, normalizeNumber, textsBase, validName } from "./texts-mail
 import { textsFor, type Sender, type SenderList } from "./texts";
 
 const BASE = "/app/texts/people";
-/** The list lives on Set up's Texts tab (David's card, 2026-12-05: "Tabs"). */
+/** The list lives on its own page under Settings. */
 const LIST = "/app/setup?tab=texts";
 const MAX_BODY = 4096;
 
@@ -186,7 +186,7 @@ function row(s: Sender, list: Sender[], names: string[]): string {
   );
 }
 
-/** The list and the add form, as Set up's Texts tab shows them (David's card, 2026-12-05: "Tabs"). */
+/** The list and the add form, as their page under Settings shows them (David's card, 2026-12-05: "Tabs"). */
 export async function textsPanel(env: Env, user: string | null): Promise<string> {
   const r = ready(env, user);
   if ("code" in r) return errorBox(r.code);
