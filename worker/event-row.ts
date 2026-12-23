@@ -3,10 +3,10 @@
  * do on the wall, with each person's initial beside it, so colour never stands alone. Titles, places and names are
  * family-typed: escaped here. A colour that is not six-digit hex never reaches a style.
  */
-import type { EventDto } from "@davidwoods/skylight-mcp";
+import type { EventDto, MealSittingDto } from "@davidwoods/skylight-mcp";
 import { localDate } from "./events";
 import { addDays } from "./google-events";
-import { escape } from "./page-shell";
+import { escape, icon } from "./page-shell";
 
 const HEX = /^#[0-9a-fA-F]{6}$/;
 const NO_COLOR = "#8a8f98";
@@ -101,17 +101,31 @@ export function covers(e: EventDto, tz: string): { from: string; to: string } | 
 /** Whether Mantel can change this event at all. */
 export const canChange = (e: EventDto): boolean => e.editable && (e.source === "skylight" || e.source === "google");
 
-/** An event as a button that opens its page, or a plain block when Mantel can't change it. `day` is its first day. */
-export function opens(e: EventDto, day: string, cls: string, attrs: string, inner: string): string {
+/** An event as a button that opens its page, or a plain block when Mantel can't change it. `day` is its first day; `from` is
+ * the page it is on (came-from.ts), so Back can return there. */
+export function opens(e: EventDto, day: string, cls: string, attrs: string, inner: string, from: string): string {
   return canChange(e) && ID.test(e.id) && VERSION.test(e.version)
-    ? `<form method="post" action="/app/calendar/event" class="ev-form">${hidden("id", e.id)}${hidden("date", day)}${hidden("version", e.version)}<button type="submit" class="${cls}"${attrs}>${inner}</button></form>`
+    ? `<form method="post" action="/app/calendar/event?${escape(from)}" class="ev-form">${hidden("id", e.id)}${hidden("date", day)}${hidden("version", e.version)}<button type="submit" class="${cls}"${attrs}>${inner}</button></form>`
     : `<div class="${cls} fixed"${attrs}>${inner}</div>`;
 }
 
 /** One event in a list. A row that opens nothing says where it comes from (review finding 4). */
-export function eventRow(e: EventDto, day: string, colours: Map<string, string>, past = false): string {
+export function eventRow(e: EventDto, day: string, colours: Map<string, string>, from: string, past = false): string {
   const line = [span(e), e.location ?? ""].filter(Boolean).join(", ");
   const w = past ? "" : wash(e, colours);
-  const from = canChange(e) ? "" : `<small>${e.source === "feed" ? "From a subscribed calendar" : "From another calendar"}, read only</small>`;
-  return opens(e, day, `ev${w ? " own" : ""}${past ? " past" : ""}`, w, `<span class="ev-text"><b>${escape(e.title)}</b><small>${escape(line)}${past ? ". Ended" : ""}</small>${from}</span>${faces(e, colours)}`);
+  const source = canChange(e) ? "" : `<small>${e.source === "feed" ? "From a subscribed calendar" : "From another calendar"}, read only</small>`;
+  return opens(e, day, `ev${w ? " own" : ""}${past ? " past" : ""}`, w, `<span class="ev-text"><b>${escape(e.title)}</b><small>${escape(line)}${past ? ". Ended" : ""}</small>${source}</span>${faces(e, colours)}`, from);
+}
+
+/** A day's dinners, each one opening its own meal, on Home and on Calendar. */
+export function dinnerRows(dinners: MealSittingDto[], day: string, from: string, small: (m: MealSittingDto) => string): string {
+  return dinners
+    .map((m) => {
+      const line = small(m);
+      const inner = `${icon("meals")}<span class="ev-text"><b>${escape(m.title || "Untitled")}</b>${line ? `<small>${escape(line)}</small>` : ""}</span>`;
+      return ID.test(m.id) && VERSION.test(m.version)
+        ? `<form method="post" action="/app/meal-plan/meal?${escape(from)}" class="ev-form">${hidden("id", m.id)}${hidden("date", day)}${hidden("version", m.version)}<button type="submit" class="ev meal">${inner}</button></form>`
+        : `<div class="ev meal fixed">${inner}</div>`;
+    })
+    .join("");
 }

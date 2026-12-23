@@ -706,7 +706,7 @@ describe("the phone's Calendar page (/app/calendar, David 2026-12-04)", () => {
     expect(res.status, res.text).toBe(200);
     expect(res.text).toContain("Soccer &lt;b&gt;");
     expect(res.text.indexOf(">Add Event<")).toBeLessThan(res.text.indexOf("Soccer"));
-    expect(res.text).toContain('<form method="post" action="/app/calendar/event"');
+    expect(res.text).toContain('<form method="post" action="/app/calendar/event?from=calendar"');
     expect(res.text).toContain('name="id" value="702"');
     expect(res.text).not.toMatch(/href="[^"]*702/);
   });
