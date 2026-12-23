@@ -31,7 +31,7 @@ const SEND_TIMEOUT_MS = 10_000;
 /** Who sends, as push services want it: the software's public page, never the household's address or an email. */
 const SUBJECT = "https://github.com/dwooods/mantel";
 /** How long a push service keeps trying a phone that is off. A reminder is no use once its event starts. */
-const TTL_S: Record<Kind, number> = { event: LEAD_MS / 1000, note: 24 * 60 * 60, vote: 6 * 60 * 60 };
+const TTL_S: Record<Kind, number> = { event: LEAD_MS / 1000, note: 24 * 60 * 60, vote: 6 * 60 * 60, plan: 3 * 24 * 60 * 60 };
 
 interface Phone {
   id: string;
@@ -74,8 +74,8 @@ export function pushFor(env: Env): DurableObjectStub<PushBox> | null {
   return env.PUSH ? env.PUSH.get(env.PUSH.idFromName("push")) : null;
 }
 
-/** Tell every phone that wants `kind`, except the phones of the person who did it. Never throws: the note or vote stands either way. */
-export async function tellPhones(env: Env, kind: Kind, words: PushWords, by: string): Promise<void> {
+/** Tell every phone that wants `kind`, except the phones of the person who did it (`by`). Never throws: the note or vote stands either way. */
+export async function tellPhones(env: Env, kind: Kind, words: PushWords, by?: string): Promise<void> {
   try {
     await pushFor(env)?.tell(kind, words, by);
   } catch {

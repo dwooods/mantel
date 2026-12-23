@@ -217,10 +217,11 @@ describe("home setup page", () => {
     }
   });
 
-  it("keeps Tuya's free-plan end date and warns two weeks before it", async () => {
+  it("keeps Tuya's free-plan end date and warns in yellow, never red, from one week before it", async () => {
     boot();
     const soon = new Date(Date.now() + 5 * 86_400_000).toISOString().slice(0, 10);
     const later = new Date(Date.now() + 60 * 86_400_000).toISOString().slice(0, 10);
+    const day = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
     expect((await call("POST", "/app/setup/home/tuya-renew", { form: { renewBy: "2020-01-01" } })).headers.get("Location")).toBe("/app/setup?tab=home&m=bad_date");
     await call("POST", "/app/setup/home/tuya-renew", { form: { renewBy: later } });
     // Dates in words, the same as Set up's status line ("Jan 2, 2027"), never the stored YYYY-MM-DD.
@@ -234,11 +235,33 @@ describe("home setup page", () => {
     expect((await home("person")).lights.renewSoon).toBe(false);
     await call("POST", "/app/setup/home/tuya-renew", { form: { renewBy: soon } });
     page = await call("GET", "/app/setup?tab=home");
-    expect(page.text).toContain(`<span class="state bad">Needs attention.</span> Free plan ends on ${words(soon)} (in 5 days).`);
+    expect(page.text).toContain(`<span class="dot warn" aria-hidden="true"></span><span class="state">Renew soon.</span> Free plan ends on ${words(soon)} (in 5 days).`);
     expect(page.text).toContain("open IoT Core and apply to extend");
     const h = await home("person");
     expect(h.lights.renewSoon).toBe(true);
     expect(h.lights.renewBy).toBe(soon);
+    // The edge: seven days warns, eight does not.
+    await op("put", ["tuya-renew-by", day(8)]);
+    expect((await home("person")).lights.renewSoon).toBe(false);
+    await op("put", ["tuya-renew-by", day(7)]);
+    expect((await home("person")).lights.renewSoon).toBe(true);
+    // The date itself, and past it while the lights still answer, stay yellow too.
+    for (const n of [0, -1]) {
+      await op("put", ["tuya-renew-by", day(n)]);
+      expect((await call("GET", "/app/setup?tab=home")).text).toMatch(/<span class="state">Renew soon\.<\/span> Free plan end/);
+    }
+  });
+
+  it("the plan's last week is a yellow tile on Manage and no red strip on the phone's Home", async () => {
+    boot();
+    await seedConnected();
+    await op("put", ["tuya-renew-by", new Date(Date.now() + 5 * 86_400_000).toISOString().slice(0, 10)]);
+    const manage = (await call("GET", "/app/setup?tab=home")).text;
+    expect(manage).toMatch(/<li class="tile warn" title="Lights and plugs \(Smart Life\): Renew soon\. /);
+    expect(manage).toMatch(/<span class="dot warn" aria-hidden="true"><\/span><span class="state">Renew soon\.<\/span> Lights and plugs \(Smart Life\): /);
+    expect(manage).not.toContain('<li class="tile bad" title="Lights');
+    expect((await call("GET", "/app/")).text).not.toContain("Lights and plugs (Smart Life):");
+    // A plan that has really ended, so the lights don't work, is still a fault.
   });
 });
 

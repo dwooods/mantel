@@ -822,15 +822,16 @@ Wrangler var.
    project and on this page, and connect again; or publish the app.
 4. **Tuya.** Fill in the Access ID and Access secret from the Tuya Cloud project's overview, **Save Tuya keys** (it
    checks them with Tuya first). Then save the date the free plan ends (Tuya site: Cloud, Cloud Services, IoT Core,
-   My Subscriptions). The setup page and the wall's House screen warn two weeks before it.
+   My Subscriptions). Two weeks before it, phones that ticked **Smart Life plan ending** in Settings,
+   Notifications get one notification; one week before it, Manage and the wall's House screen warn in yellow.
 5. **Extending Tuya's free plan (do it early).** IoT Core's free tier is a *trial*, not a standing free plan: it ends
    on its date unless you extend it by hand, and Tuya reviews each extension before it applies. On
    [platform.tuya.com](https://platform.tuya.com/): **Cloud**, **Cloud Services**, **IoT Core**, **My Subscriptions**,
    **Extend Trial Period**. Choose **6 Months**, **Individual Developer** and **Less than 50 devices**, and give a short
    overview of personal use (for example "Personal home use: a family wall calendar that switches my own Smart Life
    lights and plugs"). The request then shows as "being reviewed" until Tuya approves it; others report anything
-   from minutes to days, so apply weeks before the end date, not in its last days. Don't wait for Mantel's two-week
-   warning: it may leave too little time for the review. If the plan lapses, the lights stop working on the wall
+   from minutes to days, so apply weeks before the end date, not in its last days. Mantel's notification comes two weeks before, so
+   act on it that day; the yellow warning a week later may leave too little time for the review. If the plan lapses, the lights stop working on the wall
    (it says the free plan has ended). Once approved, save the new end date on Manage, Home. Repeat every 6 months.
 
 ### Doorbell: set up (the Ring popup)

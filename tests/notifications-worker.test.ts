@@ -382,6 +382,63 @@ describe("a note and a vote", () => {
   });
 });
 
+describe("two weeks before the Smart Life plan ends", () => {
+  const DAY = 24 * 60 * MIN;
+  const date = (days: number) => new Date(Date.now() + days * DAY).toISOString().slice(0, 10);
+  const local = (ms: number) => new Intl.DateTimeFormat("en-CA", { timeZone: TZ, dateStyle: "short", timeStyle: "short", hourCycle: "h23" }).format(new Date(ms));
+
+  it("sets its own wake for 9 AM at home, 14 days ahead, and moves it when a new date is saved", async () => {
+    await boot();
+    for (const days of [60, 200]) {
+      await op("home:setTuyaRenewBy", [date(days)]);
+      expect(local(await op("home:alarmAt"))).toBe(`${date(days - 14)}, 09:00`);
+    }
+  });
+
+  it("tells only the phones that asked, once per end date, even when two wakes overlap", async () => {
+    await boot();
+    const mom = new Phone("mom");
+    const gran = new Phone("gran", "fcm.googleapis.com");
+    await turnOn(mom, ["plan"]);
+    await turnOn(gran, ["event", "note", "vote"], "sub-gran");
+    // Saved before this feature existed: a read of the lights sets the wake.
+    await op("home:put", ["tuya-renew-by", date(13)]);
+    expect(await op("home:alarmAt")).toBeNull();
+    await op("home:home");
+    const wake = await op("home:alarmAt");
+    expect(wake).not.toBeNull();
+    expect(wake - Date.now()).toBeLessThan(5000);
+    await op("home:wakeTwice");
+    await op("home:wakeTwice");
+    const [, m, d] = date(13).split("-").map(Number);
+    const month = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][m! - 1];
+    expect(push.to(mom)).toEqual([{ title: "Renew the Smart Life plan", body: `The lights stop working on ${month} ${d}. Ask Tuya for more time, then save the new date in Mantel.`, navigate: `${ORIGIN}/app/setup?tab=home` }]);
+    expect(push.to(gran)).toEqual([]);
+    await op("home:home");
+    expect(await op("home:alarmAt")).toBeNull();
+    // Renewed: the next end date gets its own.
+    await op("home:setTuyaRenewBy", [date(190)]);
+    expect(await op("home:alarmAt")).not.toBeNull();
+  });
+
+  it("says nothing when it wakes for a date that has since moved or passed", async () => {
+    await boot();
+    await turnOn(new Phone("mom"), ["plan"]);
+    for (const days of [100, -1]) {
+      await op("home:put", ["tuya-renew-by", date(days)]);
+      await op("home:wakeTwice");
+    }
+    expect(push.got).toHaveLength(0);
+  });
+
+  it("is on the page, unticked: it is for whoever looks after Mantel", async () => {
+    await boot();
+    const page = (await call("/app/notifications", "sub-mom")).text;
+    expect(page).toContain('<input type="checkbox" name="kind" value="plan">Smart Life plan ending');
+    expect(page).toContain('<input type="checkbox" name="kind" value="vote" checked>');
+  });
+});
+
 describe("the page and its scripts", () => {
   it("lists devices by person and removes one after asking", async () => {
     await boot();

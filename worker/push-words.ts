@@ -5,10 +5,12 @@
  */
 import type { WallPoll } from "./family-room";
 
-/** The three things a phone can be told about, each its own switch. */
-export const KINDS = ["event", "note", "vote"] as const;
+/** The things a phone can be told about, each its own switch. */
+export const KINDS = ["event", "note", "vote", "plan"] as const;
 export type Kind = (typeof KINDS)[number];
-export const KIND_WORDS: Record<Kind, string> = { event: "Event in 30 minutes", note: "New note", vote: "Poll vote" };
+export const KIND_WORDS: Record<Kind, string> = { event: "Event in 30 minutes", note: "New note", vote: "Poll vote", plan: "Smart Life plan ending" };
+/** Not ticked until someone picks it: upkeep, for whoever looks after Mantel (David, 2026-12-23). */
+export const OFF_AT_FIRST: readonly Kind[] = ["plan"];
 
 export interface PushWords {
   title: string;
@@ -51,6 +53,11 @@ export function eventWords(e: Upcoming, now: number, tz: string): PushWords {
 
 export function noteWords(note: { from: string; text: string }): PushWords {
   return { title: `Note from ${cut(note.from, 60)}`, body: cut(note.text, 300), path: "/app/notes" };
+}
+
+/** Two weeks before Tuya's free plan ends (home.ts). `on` is the day, as "Jul 2". */
+export function planWords(on: string): PushWords {
+  return { title: "Renew the Smart Life plan", body: `The lights stop working on ${on}. Ask Tuya for more time, then save the new date in Mantel.`, path: "/app/setup?tab=home" };
 }
 
 /** A vote just cast by `name`. `changed`: they had voted for something else. The last vote also says how it ended. */

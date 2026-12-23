@@ -12,7 +12,7 @@
  *   keeps. That address is then replaced by /app/setup/home, so the code does not stay in the address bar.
  */
 import { escape, renderPage, statusLine, type Level } from "./page-shell";
-import { homeRows, type Row } from "./setup-status";
+import { homeRows, RENEW_SOON, type Row } from "./setup-status";
 import { shortDate } from "./home-words";
 import type { Env } from "./env";
 import { homeFor, RENEW_WARN_DAYS, type HomeSetupStatus } from "./home";
@@ -70,7 +70,7 @@ function see(code: string): Response {
  */
 function stateOf(rows: Row[], name: string, fallback: [Level, string]): string {
   const row = rows.find((r) => r.name === name);
-  return row ? statusLine(row.level, row.words) : statusLine(...fallback);
+  return row ? statusLine(row.level, row.words, row.state) : statusLine(...fallback);
 }
 
 function nestCard(status: HomeSetupStatus, uri: string, rows: Row[]): string {
@@ -107,9 +107,9 @@ function tuyaCard(status: HomeSetupStatus, today: string, rows: Row[]): string {
     status.tuya.renewBy === null
       ? `<p class="note"><strong>No end date saved.</strong> Tuya's free plan ends every few months. Save the date the Tuya site shows, so the wall can warn you.</p>`
       : days !== null && days < 0
-        ? statusLine("bad", `Free plan ended on ${on}.`)
+        ? statusLine("warn", `Free plan ended on ${on}.`, RENEW_SOON)
         : days !== null && days <= RENEW_WARN_DAYS
-          ? statusLine("bad", `Free plan ends on ${on} (${days === 0 ? "today" : days === 1 ? "tomorrow" : `in ${days} days`}).`)
+          ? statusLine("warn", `Free plan ends on ${on} (${days === 0 ? "today" : days === 1 ? "tomorrow" : `in ${days} days`}).`, RENEW_SOON)
           : `<p>Free plan ends on ${escape(on)}${days !== null ? ` (in ${days} days)` : ""}.</p>`;
   return (
     `<h2>Lights and plugs (Smart Life)</h2>${state}` +
