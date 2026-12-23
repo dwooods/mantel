@@ -98,7 +98,7 @@ async function listOf(env: Env, box: Box): Promise<{ list: SenderList; bad: bool
  * Skylight profiles that are not a person and have no phone (David, 2026-12-05: "drop Special Occasion and family as
  * they do not have a phone number and not a real user"). Left out of this page only; other forms still offer them.
  */
-const NOT_PEOPLE = new Set(["family", "special occasion"]);
+export const NOT_PEOPLE = new Set(["family", "special occasion"]);
 
 /** Skylight's people, offered as names (a name written as Skylight has it gives the notes that person's colour). */
 export async function skylightNames(env: Env): Promise<string[]> {

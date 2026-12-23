@@ -459,7 +459,7 @@ describe("Calendar shows who and every day (rubric re-score 2026-12-05)", () => 
     await boot({ WRITE_BACKEND: "skylight" });
     fake.events = { data: [event("701", 2, "Swim", [])] };
     const { text } = await get("/app/calendar");
-    expect(text.match(/<p class="day(?: now)?">/g)).toHaveLength(14);
+    expect(text.match(/<p class="day(?: now)?" id/g)).toHaveLength(14);
     expect(text.match(/class="ev plan"/g)).toHaveLength(13);
     expect(text).toContain(`<a class="ev plan" href="/app/add?date=${ymd(1)}"><span class="none">Nothing planned</span><b>Add</b></a>`);
     expect(text).not.toContain(`href="/app/add?date=${ymd(2)}"`);
@@ -482,7 +482,7 @@ describe("Calendar shows who and every day (rubric re-score 2026-12-05)", () => 
     let text = (await get("/app/calendar")).text;
     expect(text).toMatch(/<a class="ev meal" href="\/app\/meal-plan">.*?<b>&lt;b&gt;Tacos&lt;\/b&gt;<\/b><small>Dinner<\/small><\/span><\/a>/);
     expect(text.indexOf("Swim")).toBeLessThan(text.indexOf('class="ev meal"'));
-    expect(text.indexOf('class="ev meal"')).toBeLessThan(text.indexOf(`<p class="day">`, text.indexOf("Today,") + 1));
+    expect(text.indexOf('class="ev meal"')).toBeLessThan(text.indexOf(`<p class="day" `, text.indexOf("Today,") + 1));
     expect(text).not.toContain("chili");
     fake.mealSittings = { data: [] };
     text = (await get("/app/calendar")).text;

@@ -4,6 +4,8 @@
  * family-typed: escaped here. A colour that is not six-digit hex never reaches a style.
  */
 import type { EventDto } from "@davidwoods/skylight-mcp";
+import { localDate } from "./events";
+import { addDays } from "./google-events";
 import { escape } from "./page-shell";
 
 const HEX = /^#[0-9a-fA-F]{6}$/;
@@ -79,4 +81,37 @@ export function span(e: Pick<EventDto, "allDay" | "start" | "end">): string {
   const to = clock(e.end);
   if (!to || to === from) return from;
   return `${from.slice(-2) === to.slice(-2) ? from.slice(0, -3) : from} to ${to}`;
+}
+
+export const ID = /^[A-Za-z0-9_-]{1,64}$/;
+export const VERSION = /^[A-Za-z0-9_+/=:.-]{1,128}$/;
+export const hidden = (n: string, v: string): string => `<input type="hidden" name="${n}" value="${escape(v)}">`;
+
+/** The days an event covers in the household's zone, both included. An all-day event's end is the day after its last. */
+export function covers(e: EventDto, tz: string): { from: string; to: string } | null {
+  const from = e.allDay ? (e.start ?? "").slice(0, 10) : localDate(e.start, tz);
+  if (!from) return null;
+  // A timed event that ends at midnight does not reach into the next day.
+  const until = e.end === null ? null : new Date(Math.max(Date.parse(e.end) - 1, Date.parse(e.start ?? e.end)));
+  const end = e.allDay ? (e.end ?? "").slice(0, 10) : until && !Number.isNaN(until.getTime()) ? localDate(until.toISOString(), tz) : null;
+  const to = !end || end < from ? from : e.allDay && end > from ? addDays(end, -1) : end;
+  return { from, to };
+}
+
+/** Whether Mantel can change this event at all. */
+export const canChange = (e: EventDto): boolean => e.editable && (e.source === "skylight" || e.source === "google");
+
+/** An event as a button that opens its page, or a plain block when Mantel can't change it. `day` is its first day. */
+export function opens(e: EventDto, day: string, cls: string, attrs: string, inner: string): string {
+  return canChange(e) && ID.test(e.id) && VERSION.test(e.version)
+    ? `<form method="post" action="/app/calendar/event" class="ev-form">${hidden("id", e.id)}${hidden("date", day)}${hidden("version", e.version)}<button type="submit" class="${cls}"${attrs}>${inner}</button></form>`
+    : `<div class="${cls} fixed"${attrs}>${inner}</div>`;
+}
+
+/** One event in a list. A row that opens nothing says where it comes from (review finding 4). */
+export function eventRow(e: EventDto, day: string, colours: Map<string, string>, past = false): string {
+  const line = [span(e), e.location ?? ""].filter(Boolean).join(", ");
+  const w = past ? "" : wash(e, colours);
+  const from = canChange(e) ? "" : `<small>${e.source === "feed" ? "From a subscribed calendar" : "From another calendar"}, read only</small>`;
+  return opens(e, day, `ev${w ? " own" : ""}${past ? " past" : ""}`, w, `<span class="ev-text"><b>${escape(e.title)}</b><small>${escape(line)}${past ? ". Ended" : ""}</small>${from}</span>${faces(e, colours)}`);
 }

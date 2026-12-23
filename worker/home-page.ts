@@ -14,7 +14,7 @@ import type { EventDto, MealSittingDto } from "@davidwoods/skylight-mcp";
 import { byDate, daysBetween, leftText, LOOK_EMOJI, type Countdown } from "./countdowns";
 import type { Env } from "./env";
 import { localDate, todayIn } from "./events";
-import { EVENT_STYLE, faces, span, wash } from "./event-row";
+import { covers, EVENT_STYLE, eventRow, faces, hidden, ID, opens, span, VERSION } from "./event-row";
 import { roomFor, wallPoll, type WallPoll } from "./family-room";
 import { addDays, toLocalIso } from "./google-events";
 import { dayWords, greeting, untilText } from "./home-words";
@@ -31,8 +31,6 @@ const AHEAD_DAYS = 7;
 const MAX_AHEAD = 4;
 const MAX_NOTES = 2;
 const MAX_COUNTDOWNS = 2;
-const ID = /^[A-Za-z0-9_-]{1,64}$/;
-const VERSION = /^[A-Za-z0-9_+/=:.-]{1,128}$/;
 
 export const NOTE_STYLE = `.wnote{background:var(--flame-wash);border-radius:.25rem var(--r-m) var(--r-m);padding:.7rem 1rem;margin:.5rem 0}.wnote p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}.wnote small{display:block;margin-top:.15rem;color:var(--ink);font-size:var(--t-small)}`;
 
@@ -63,31 +61,6 @@ const read = async <T>(r: Promise<{ ok: true; data: T } | { ok: false; error: un
   if (!v.ok) throw new Error("read failed");
   return v.data;
 };
-
-/** The days an event covers in the household's zone, both included. An all-day event's end is the day after its last. */
-function covers(e: EventDto, tz: string): { from: string; to: string } | null {
-  const from = e.allDay ? (e.start ?? "").slice(0, 10) : localDate(e.start, tz);
-  if (!from) return null;
-  const end = e.allDay ? (e.end ?? "").slice(0, 10) : localDate(e.end, tz);
-  const to = !end || end < from ? from : e.allDay && end > from ? addDays(end, -1) : end;
-  return { from, to };
-}
-
-const canOpen = (e: EventDto): boolean => e.editable && (e.source === "skylight" || e.source === "google") && ID.test(e.id) && VERSION.test(e.version);
-const hidden = (n: string, v: string): string => `<input type="hidden" name="${n}" value="${escape(v)}">`;
-
-/** An event as a button that opens it, or a plain block when Mantel can't change it. */
-function opens(e: EventDto, day: string, cls: string, attrs: string, inner: string): string {
-  return canOpen(e)
-    ? `<form method="post" action="/app/calendar/event" class="ev-form">${hidden("id", e.id)}${hidden("date", day)}${hidden("version", e.version)}<button type="submit" class="${cls}"${attrs}>${inner}</button></form>`
-    : `<div class="${cls} fixed"${attrs}>${inner}</div>`;
-}
-
-function eventRow(e: EventDto, day: string, colours: Map<string, string>, past = false): string {
-  const line = [span(e), e.location ?? ""].filter(Boolean).join(", ");
-  const w = past ? "" : wash(e, colours);
-  return opens(e, day, `ev${w ? " own" : ""}${past ? " past" : ""}`, w, `<span class="ev-text"><b>${escape(e.title)}</b><small>${escape(line)}${past ? ". Ended" : ""}</small></span>${faces(e, colours)}`);
-}
 
 function nextCard(e: EventDto, day: string, minutes: number, colours: Map<string, string>): string {
   const place = e.location ? `<span class="at">${escape(e.location)}</span>` : "";
