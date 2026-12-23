@@ -152,16 +152,50 @@ describe("voting at the wall (David, 2026-12-13: no vote on the phone; tap Vote,
     expect(p.choices.map((c: any) => c.who)).toEqual([["Gran"], ["Mom"], ["Alex"]]);
   });
 
-  it("only the display votes: a signed-in phone is refused, and the phone page has no vote", async () => {
+  it("a phone votes as the person it picked, never as a name it sends, and the wall's route stays the display's", async () => {
     const id = await setUp();
-    const phone = await wallVote({ id, choice: 0, name: "Gran" }, "sub-gran");
-    expect(phone.http).toBe(403);
+    expect((await wallVote({ id, choice: 0, name: "Gran" }, "sub-gran")).http).toBe(403);
     expect((await room()).polls[0].voted).toBe(0);
-    const page = await get("/app/polls", "sub-gran");
-    expect(page.html).not.toContain("/app/polls/vote");
-    expect(page.html).not.toContain(">Vote</button>");
-    expect(page.html).toContain("Vote on the wall");
-    expect((await post("/app/polls/vote", { id, choice: "0" }, "sub-gran")).status).toBe(404);
+    expect((await get("/app/polls", "sub-gran")).html.match(/action="\/app\/polls\/vote"/g)).toHaveLength(3);
+    const r = await post("/app/polls/vote", { id, choice: "1", name: "Alex" }, "sub-gran");
+    expect([r.status, r.location]).toEqual([303, `/app/polls?m=voted&d=${id}#p-${id}`]);
+    const poll = (await room()).polls[0];
+    expect(poll.choices.map((c: any) => c.who)).toEqual([[], ["Gran"], []]);
+    // Gran's phone says which is Gran's and offers the others; Mom's offers all three.
+    const mine = (await get(`/app/polls?m=voted&d=${id}`, "sub-gran")).html;
+    expect(mine).toContain("✓ Your vote");
+    expect(mine.match(/>Vote<\/button>/g)).toHaveLength(2);
+    expect(mine.match(/Vote saved\./g)).toHaveLength(1);
+    expect((await get("/app/polls", "sub-mom")).html.match(/>Vote<\/button>/g)).toHaveLength(3);
+  });
+
+  it("the phone and the wall share one vote a person: the later one counts, and the last person's closes the poll", async () => {
+    const id = await setUp();
+    await wallVote({ id, choice: 0, name: "Gran" });
+    await post("/app/polls/vote", { id, choice: "2" }, "sub-gran");
+    expect((await room()).polls[0].choices.map((c: any) => c.votes)).toEqual([0, 0, 1]);
+    await Promise.all([post("/app/polls/vote", { id, choice: "2" }, "sub-mom"), post("/app/polls/vote", { id, choice: "2" }, "sub-mom"), wallVote({ id, choice: 1, name: "Alex" })]);
+    const done = (await room()).polls[0];
+    expect([done.open, done.voted, done.winners]).toEqual([false, 3, [2]]);
+    expect((await post("/app/polls/vote", { id, choice: "0" }, "sub-mom")).location).toBe(`/app/polls?m=closed&d=${id}#p-${id}`);
+    const page = (await get("/app/polls", "sub-mom")).html;
+    expect(page).not.toContain("/app/polls/vote");
+    expect((await room()).polls[0].choices.map((c: any) => c.votes)).toEqual([0, 1, 2]);
+  });
+
+  it("no vote from a phone with no name, from the display, from another site, for no choice, or by someone not asked", async () => {
+    const id = await setUp();
+    expect((await post("/app/polls/vote", { id, choice: "0" }, "sub-new")).location).toBe("/app/polls?m=no_name");
+    expect((await post("/app/polls/vote", { id, choice: "0" }, DISPLAY)).status).toBe(403);
+    expect((await post("/app/polls/vote", { id, choice: "0" }, "sub-gran", "https://evil.example")).status).toBe(403);
+    for (const choice of ["", "3", "-1", "1.5", "01"]) expect((await post("/app/polls/vote", { id, choice }, "sub-gran")).location, choice).toMatch(/m=bad_input/);
+    expect((await post("/app/polls/vote", { id: "gone", choice: "0" }, "sub-gran")).location).toBe("/app/polls?m=not_found");
+    await op("room:setName", ["sub-new", "Cousin"]);
+    expect((await post("/app/polls/vote", { id, choice: "0" }, "sub-new")).location).toBe(`/app/polls?m=not_asked&d=${id}#p-${id}`);
+    const page = (await get("/app/polls", "sub-new")).html;
+    expect(page).toContain("asked before you were on the calendar");
+    expect(page).not.toContain("/app/polls/vote");
+    expect((await room()).polls[0].voted).toBe(0);
   });
 
   it("a choice that is not on the poll, a name not on the calendar, or a bad body is refused", async () => {

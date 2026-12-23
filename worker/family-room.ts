@@ -4,9 +4,9 @@
  * One Durable Object for the things the family does together from their phones and sees on the wall. It holds:
  * - who is who: the Cloudflare Access user id (`sub`) of each phone and the Skylight person they picked, once
  *   (`who:<sub>`). Every phone write goes through `asPerson`, which turns the caller into that name or refuses.
- * - polls (`polls`): a question and two to six choices, voted on at the wall only: tap a choice's Vote, then your
- *   name; one vote per person, changeable until it closes (David, 2026-12-13: "no vote on the phone, just on Mantel";
- *   "clicking vote ask you to sleect your name"; "1 vote per person"; "Mantel cant validate who votes"; "max votes per
+ * - polls (`polls`): a question and two to six choices, voted on at the wall (tap a choice's Vote, then your
+ *   name) or from a phone as the person it picked (David, 2026-12-23: "Vote on phones and wall"); one vote per person
+ *   wherever it is cast, changeable until it closes (David, 2026-12-13: "clicking vote ask you to sleect your name"; "1 vote per person"; "Mantel cant validate who votes"; "max votes per
  *   people on calendar"). Honour system: the wall cannot tell who taps. A poll closes at its time or once every person
  *   on the calendar has voted, whichever comes first.
  * - trivia (the games thread, David 2026-12-12/13) under its own `trivia:*` keys: the game in play (`trivia:game`),
@@ -55,13 +55,13 @@ export interface Poll {
   closesAt: number | null;
   /** The people asked: Skylight's people when it was added. "Everyone has voted" means each of these. */
   of: string[];
-  /** Person's name (one of `of`) to the index of the choice they voted for, at the wall. */
+  /** Person's name (one of `of`) to the index of the choice they voted for, at the wall or on their phone. */
   votes: Record<string, number>;
   /** When it closed, by time, by the last person's vote, or by someone's Close Now. Null while open. */
   closedAt: number | null;
 }
 
-export type RoomOutcome = "ok" | "not_found" | "closed" | "bad_input" | "too_many_open" | "no_name";
+export type RoomOutcome = "ok" | "not_found" | "closed" | "bad_input" | "too_many_open" | "no_name" | "not_asked";
 
 const POLLS = "polls";
 /** Family countdowns (countdowns.ts), nearest first. */
@@ -212,6 +212,15 @@ export class FamilyRoom extends DurableObject<Env> {
     if (poll.of.every((n) => n in poll.votes)) poll.closedAt = now;
     this.#kv.put(POLLS, all);
     return { outcome: "ok", poll, was };
+  }
+
+  /** A vote from a phone: as the person that phone picked, and nobody else. Otherwise the wall's own rules. */
+  async phoneVote(sub: string, id: string, choice: number, now = Date.now()): Promise<{ outcome: RoomOutcome; poll?: Poll; was?: number | null; name?: string }> {
+    const name = this.#name(sub);
+    if (!name) return { outcome: "no_name" };
+    const poll = this.#polls(now).find((p) => p.id === id);
+    if (poll && poll.closedAt === null && !poll.of.includes(name)) return { outcome: "not_asked", poll };
+    return { ...(await this.wallVote(id, choice, name, now)), name };
   }
 
   /** Close a poll now. Anyone may (David, 2026-12-03: everyone can do everything). */
@@ -482,8 +491,9 @@ export async function handleRoom(request: Request, env: Env, reader: string | nu
 }
 
 /**
- * POST /app/room/vote: a vote from the wall (David, 2026-12-13: "no vote on the phone, just on Mantel"; "clicking vote
- * ask you to sleect your name"). The display's service token only; a signed-in phone is refused. Body:
+ * POST /app/room/vote: a vote from the wall (David, 2026-12-13: "clicking vote
+ * ask you to sleect your name"). The display's service token only; a signed-in phone is refused, because here a name is
+ * taken on trust; phones vote through /app/polls/vote. Body:
  * {"id", "choice", "name"}, JSON, at most 300 bytes. Answers {"status": outcome, "poll": the poll as the wall reads it},
  * so the wall shows the new count at once.
  */

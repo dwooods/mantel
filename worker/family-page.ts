@@ -44,7 +44,7 @@ export async function handleFamilyPage(request: Request, env: Env, user: string 
   const pollBody =
     polls.status === "rejected"
       ? failed("Polls")
-      : `<ul class="list">${open.map(pollRow).join("")}${link("/app/polls", "polls", open.length ? "All polls" : "Ask the family something", open.length ? "Add one, or see the closed ones" : "Everyone votes on the wall")}</ul>`;
+      : `<ul class="list">${open.map(pollRow).join("")}${link("/app/polls", "polls", open.length ? "All polls" : "Ask the family something", open.length ? "Add one, or see the closed ones" : "Everyone votes here or on the wall")}</ul>`;
   const list = countdowns.status === "fulfilled" && countdowns.value && today ? [...countdowns.value].sort(byDate) : [];
   const countBody =
     countdowns.status === "rejected"
