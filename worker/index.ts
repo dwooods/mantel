@@ -46,7 +46,8 @@ import { handleNotes } from "./notes-page";
 import { handlePolls } from "./polls-page";
 import { handleCountdowns } from "./countdowns-page";
 import { handleNotifications } from "./notifications-page";
-import { signInPage } from "./plain-page";
+import { renderPage } from "./page-shell";
+import { brokenPage, signInPage } from "./plain-page";
 import { SHELL_JS } from "./shell-script";
 import { NOTIFY_JS, PUSH_WORKER_JS } from "./push-script";
 import { handleManifest, MANIFEST_PATH } from "./web-app";
@@ -63,118 +64,149 @@ function plain(status: number, body: string): Response {
   return new Response(body, { status, headers: { "Cache-Control": "no-store" } });
 }
 
+/** True for a page a person's browser is opening or a form it is sending, not a script's or the wall's call. */
+const wantsPage = (request: Request): boolean => (request.headers.get("Accept") ?? "").includes("text/html");
+
+/**
+ * The Home Screen app has no address bar and no Back, so a bare "Not found" there is a dead end. A person's browser gets
+ * a page with the way out instead. One way to land on one: the sign-in ended while a form was being sent, and signing
+ * in again opens the form's own address with GET.
+ */
+function lostPage(status: number): Response {
+  return renderPage(status, {
+    title: "Page not found",
+    heading: "That page isn't here",
+    section: "more",
+    body: `<p>If you were saving something, look for it before you save it again.</p><a class="btn main" href="/app/">Go Home</a>`,
+  });
+}
+
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+    if (!wantsPage(request)) return route(request, env, ctx);
     const { pathname } = new URL(request.url);
-    // The bare host and /app open Home too (David, 2026-12-17: the short address should just work). Behind the
-    // same Access check as every page, so a caller without a token learns nothing from the redirect.
-    const home = pathname === "/" || pathname === "/app";
-    if (!home && !pathname.startsWith("/app/")) return plain(404, "Not found");
-
-    const access = await requireAccess(request, env);
-    if (!access.ok) {
-      // A person's phone gets words and a way back in, not JSON. Access itself normally asks first.
-      if (request.method === "GET" && (request.headers.get("Accept") ?? "").includes("text/html")) return signInPage(access.status);
-      return new Response(JSON.stringify({ error: access.code }), {
-        status: access.status,
-        headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" },
-      });
+    try {
+      const response = await route(request, env, ctx);
+      const bare = (response.status === 404 || response.status === 405) && !(response.headers.get("Content-Type") ?? "").includes("text/html");
+      return bare && request.method === "GET" && pathname.startsWith("/app/") ? lostPage(response.status) : response;
+    } catch (e) {
+      // The kind of error only: its message could carry family words.
+      console.error(JSON.stringify({ mantel: "crash", path: pathname, method: request.method, error: e instanceof Error ? e.name : "unknown" }));
+      return brokenPage(request.method !== "GET");
     }
-
-    // The wall's last call, for Set up's status (setup-status.ts). At most one note a minute from this isolate.
-    if (isDisplay(env, access.service)) await noteWall(env);
-    if (home) return new Response(null, { status: 302, headers: { Location: "/app/", "Cache-Control": "no-store" } });
-    // Home (David's brief, 2026-12-22; dropped 2026-12-05, back because the phone is for acting on today).
-    if (pathname === "/app/") return handleHomePage(request, env, access.user);
-    if (pathname === "/app/family") return handleFamilyPage(request, env, access.user);
-    if (pathname === "/app/week") {
-      if (request.method !== "GET") return plain(405, "Method not allowed");
-      return handleWeek(request, env);
-    }
-    // Set up's settings moved into its tabs (David's card, 2026-12-05: "Tabs"). The old addresses, opened with GET, go
-    // to their tab; everything after a form is sent (POST and the pages it leads to) stays where it was. A person only:
-    // anyone else falls through to the old handler, which refuses them as before.
-    if (request.method === "GET" && access.user) {
-      const tab = SETUP_TABS[pathname];
-      if (tab) {
-        const m = new URL(request.url).searchParams.get("m");
-        const to = `/app/setup?tab=${tab}${m && /^[a-z_]{1,40}$/.test(m) ? `&m=${m}` : ""}`;
-        return new Response(null, { status: 302, headers: { Location: to, "Cache-Control": "no-store" } });
-      }
-    }
-    // The off-site copy of the Pi's own photos: the wall's service token only (photo-backup.ts).
-    // The wall's own health, once a minute, for Manage's Wall and Photos tiles (wall-health.ts). The display only.
-    if (pathname === "/app/wall-health") return handleWallHealth(request, env, isDisplay(env, access.service));
-    // The wall's volume: a phone's ask, read by the wall every 10 seconds, and the wall's report (wall-volume.ts).
-    if (pathname === "/app/wall-volume") return handleWallVolume(request, env, isDisplay(env, access.service));
-    if (pathname === "/app/photo-backup" || pathname.startsWith("/app/photo-backup/")) {
-      return handlePhotoBackup(request, env, pathname, isDisplay(env, access.service));
-    }
-    // Who may write: a signed-in person, or the one service token named as the display's.
-    const writer = access.user ?? (isDisplay(env, access.service) ? DISPLAY : null);
-    if (pathname === "/app/events" || pathname.startsWith("/app/events/")) return handleEvents(request, env, pathname, writer);
-    if (pathname === "/app/meals" || pathname.startsWith("/app/meals/")) return handleMeals(request, env, pathname, writer);
-    if (pathname === "/app/home" || pathname.startsWith("/app/home/")) return handleHome(request, env, pathname, writer);
-    // The phone's House page (house-page.ts): changes need a signed-in person, never the display's token.
-    if (pathname === "/app/house" || pathname.startsWith("/app/house/")) return handleHousePage(request, env, pathname, access.user);
-    // Calendars from a link: a signed-in person only, never the display's service token.
-    if (pathname === "/app/calendar-links" || pathname.startsWith("/app/calendar-links/")) return handleCalendarLinks(request, env, pathname, access.user);
-    // The phone's Calendar page (calendar-page.ts): a signed-in person only.
-    if (pathname === "/app/calendar" || pathname.startsWith("/app/calendar/")) return handleCalendarPage(request, env, pathname, access.user);
-    // The phone's Meals page (meals-page.ts): a signed-in person only.
-    if (pathname === "/app/meal-plan" || pathname.startsWith("/app/meal-plan/")) return handleMealsPage(request, env, pathname, access.user);
-    if (pathname === "/app/calendars") return handleCalendars(request, env, writer);
-    if (pathname === "/app/places") return handlePlaces(request, env, writer);
-    // Who may text the wall: a signed-in person only, never the display's service token.
-    if (pathname === "/app/texts/people" || pathname.startsWith("/app/texts/people/")) return handleTextsPeople(request, env, pathname, access.user);
-    if (pathname === "/app/texts" || pathname.startsWith("/app/texts/")) return handleTexts(request, env, pathname, writer, isDisplay(env, access.service));
-    // Writing a note for the wall (notes-page.ts): a signed-in person only.
-    if (pathname === "/app/notes" || pathname.startsWith("/app/notes/")) return handleNotes(request, env, pathname, access.user);
-    // Family polls (polls-page.ts): a signed-in person only. The wall reads them, and later trivia, from /app/room.
-    if (pathname === "/app/polls" || pathname.startsWith("/app/polls/")) return handlePolls(request, env, pathname, access.user);
-    // Family countdowns (countdowns-page.ts): a signed-in person only. The wall reads them from /app/room too.
-    if (pathname === "/app/countdowns" || pathname.startsWith("/app/countdowns/")) return handleCountdowns(request, env, pathname, access.user);
-    if (pathname === "/app/room") return handleRoom(request, env, writer);
-    // Today in history (history.ts): the wall's screensaver card, pulled live and kept in the family room.
-    if (pathname === "/app/history") return handleHistory(request, env, writer);
-    // Jokes and quotes (smiles.ts): they take turns with the history line on the same card.
-    if (pathname === "/app/smiles") return handleSmiles(request, env, writer);
-    if (pathname === "/app/room/vote") return handleRoomVote(request, env, isDisplay(env, access.service), ctx);
-    // Family trivia (trivia-page.ts): phones join and answer as a signed-in person; the wall's buttons use its own token.
-    if (pathname === "/app/trivia" || pathname.startsWith("/app/trivia/")) return handleTrivia(request, env, pathname, access.user);
-    if (pathname === "/app/room/trivia") return handleRoomTrivia(request, env, isDisplay(env, access.service));
-    if (pathname === "/app/font/400.woff2" || pathname === "/app/font/700.woff2") {
-      if (request.method !== "GET") return plain(405, "Method not allowed");
-      return font(pathname === "/app/font/700.woff2" ? FONT_700 : FONT_400);
-    }
-    // The Home Screen app's name, icon and first page (web-app.ts).
-    if (pathname === MANIFEST_PATH) return handleManifest(request);
-    // Phone notifications (notifications-page.ts): each device turns them on for itself. A signed-in person only.
-    if (pathname === "/app/notifications" || pathname.startsWith("/app/notifications/")) return handleNotifications(request, env, pathname, access.user);
-    // The phone site's scripts: Where's type-ahead (where-script.ts), the Notifications page's, and the service worker
-    // that shows a notification (push-script.ts).
-    const script = SCRIPTS[pathname];
-    if (script !== undefined) {
-      if (request.method !== "GET") return plain(405, "Method not allowed");
-      return new Response(script, { headers: { "Content-Type": "text/javascript; charset=utf-8", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" } });
-    }
-    if (pathname === "/app/add/edit") return handleAddEdit(request, env);
-    if (pathname === "/app/add" || pathname.startsWith("/app/add/")) return handleAdd(request, env, pathname, access.user);
-    // Set up: every connection's status, checked live, and every setting in tabs (setup-status.ts). A person only.
-    if (pathname === "/app/setup") return handleSetupStatus(request, env, access.user);
-    // You and settings, behind the profile button (more-page.ts).
-    if (pathname === "/app/more" || pathname === "/app/more/name") return handleMorePage(request, env, pathname, access.user);
-    if (pathname === "/app/setup/home" || pathname.startsWith("/app/setup/home/")) return handleHomeSetup(request, env, pathname);
-    if (pathname === "/app/setup/skylight" || pathname.startsWith("/app/setup/skylight/")) return handleSetup(request, env, pathname);
-    if (pathname === "/app/setup/new-events") return handleNewEvents(request, env);
-    if (pathname === PHOTO_BACKUP_SETUP) return handlePhotoBackupSetup(request, env, access.user);
-    return plain(404, "Not found");
   },
 
   async email(message: ForwardableEmailMessage, env: Env): Promise<void> {
     await handleTextEmail(message, env);
   },
 };
+
+async function route(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+  const { pathname } = new URL(request.url);
+  // The bare host and /app open Home too (David, 2026-12-17: the short address should just work). Behind the
+  // same Access check as every page, so a caller without a token learns nothing from the redirect.
+  const home = pathname === "/" || pathname === "/app";
+  if (!home && !pathname.startsWith("/app/")) return plain(404, "Not found");
+
+  const access = await requireAccess(request, env);
+  if (!access.ok) {
+    // A person's phone gets words and a way back in, not JSON. Access itself normally asks first.
+    if (wantsPage(request)) return signInPage(access.status);
+    return new Response(JSON.stringify({ error: access.code }), {
+      status: access.status,
+      headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" },
+    });
+  }
+
+  // The wall's last call, for Set up's status (setup-status.ts). At most one note a minute from this isolate.
+  if (isDisplay(env, access.service)) await noteWall(env);
+  if (home) return new Response(null, { status: 302, headers: { Location: "/app/", "Cache-Control": "no-store" } });
+  // Home (David's brief, 2026-12-22; dropped 2026-12-05, back because the phone is for acting on today).
+  if (pathname === "/app/") return handleHomePage(request, env, access.user);
+  if (pathname === "/app/family") return handleFamilyPage(request, env, access.user);
+  if (pathname === "/app/week") {
+    if (request.method !== "GET") return plain(405, "Method not allowed");
+    return handleWeek(request, env);
+  }
+  // Set up's settings moved into its tabs (David's card, 2026-12-05: "Tabs"). The old addresses, opened with GET, go
+  // to their tab; everything after a form is sent (POST and the pages it leads to) stays where it was. A person only:
+  // anyone else falls through to the old handler, which refuses them as before.
+  if (request.method === "GET" && access.user) {
+    const tab = SETUP_TABS[pathname];
+    if (tab) {
+      const m = new URL(request.url).searchParams.get("m");
+      const to = `/app/setup?tab=${tab}${m && /^[a-z_]{1,40}$/.test(m) ? `&m=${m}` : ""}`;
+      return new Response(null, { status: 302, headers: { Location: to, "Cache-Control": "no-store" } });
+    }
+  }
+  // The off-site copy of the Pi's own photos: the wall's service token only (photo-backup.ts).
+  // The wall's own health, once a minute, for Manage's Wall and Photos tiles (wall-health.ts). The display only.
+  if (pathname === "/app/wall-health") return handleWallHealth(request, env, isDisplay(env, access.service));
+  // The wall's volume: a phone's ask, read by the wall every 10 seconds, and the wall's report (wall-volume.ts).
+  if (pathname === "/app/wall-volume") return handleWallVolume(request, env, isDisplay(env, access.service));
+  if (pathname === "/app/photo-backup" || pathname.startsWith("/app/photo-backup/")) {
+    return handlePhotoBackup(request, env, pathname, isDisplay(env, access.service));
+  }
+  // Who may write: a signed-in person, or the one service token named as the display's.
+  const writer = access.user ?? (isDisplay(env, access.service) ? DISPLAY : null);
+  if (pathname === "/app/events" || pathname.startsWith("/app/events/")) return handleEvents(request, env, pathname, writer);
+  if (pathname === "/app/meals" || pathname.startsWith("/app/meals/")) return handleMeals(request, env, pathname, writer);
+  if (pathname === "/app/home" || pathname.startsWith("/app/home/")) return handleHome(request, env, pathname, writer);
+  // The phone's House page (house-page.ts): changes need a signed-in person, never the display's token.
+  if (pathname === "/app/house" || pathname.startsWith("/app/house/")) return handleHousePage(request, env, pathname, access.user);
+  // Calendars from a link: a signed-in person only, never the display's service token.
+  if (pathname === "/app/calendar-links" || pathname.startsWith("/app/calendar-links/")) return handleCalendarLinks(request, env, pathname, access.user);
+  // The phone's Calendar page (calendar-page.ts): a signed-in person only.
+  if (pathname === "/app/calendar" || pathname.startsWith("/app/calendar/")) return handleCalendarPage(request, env, pathname, access.user);
+  // The phone's Meals page (meals-page.ts): a signed-in person only.
+  if (pathname === "/app/meal-plan" || pathname.startsWith("/app/meal-plan/")) return handleMealsPage(request, env, pathname, access.user);
+  if (pathname === "/app/calendars") return handleCalendars(request, env, writer);
+  if (pathname === "/app/places") return handlePlaces(request, env, writer);
+  // Who may text the wall: a signed-in person only, never the display's service token.
+  if (pathname === "/app/texts/people" || pathname.startsWith("/app/texts/people/")) return handleTextsPeople(request, env, pathname, access.user);
+  if (pathname === "/app/texts" || pathname.startsWith("/app/texts/")) return handleTexts(request, env, pathname, writer, isDisplay(env, access.service));
+  // Writing a note for the wall (notes-page.ts): a signed-in person only.
+  if (pathname === "/app/notes" || pathname.startsWith("/app/notes/")) return handleNotes(request, env, pathname, access.user);
+  // Family polls (polls-page.ts): a signed-in person only. The wall reads them, and later trivia, from /app/room.
+  if (pathname === "/app/polls" || pathname.startsWith("/app/polls/")) return handlePolls(request, env, pathname, access.user);
+  // Family countdowns (countdowns-page.ts): a signed-in person only. The wall reads them from /app/room too.
+  if (pathname === "/app/countdowns" || pathname.startsWith("/app/countdowns/")) return handleCountdowns(request, env, pathname, access.user);
+  if (pathname === "/app/room") return handleRoom(request, env, writer);
+  // Today in history (history.ts): the wall's screensaver card, pulled live and kept in the family room.
+  if (pathname === "/app/history") return handleHistory(request, env, writer);
+  // Jokes and quotes (smiles.ts): they take turns with the history line on the same card.
+  if (pathname === "/app/smiles") return handleSmiles(request, env, writer);
+  if (pathname === "/app/room/vote") return handleRoomVote(request, env, isDisplay(env, access.service), ctx);
+  // Family trivia (trivia-page.ts): phones join and answer as a signed-in person; the wall's buttons use its own token.
+  if (pathname === "/app/trivia" || pathname.startsWith("/app/trivia/")) return handleTrivia(request, env, pathname, access.user);
+  if (pathname === "/app/room/trivia") return handleRoomTrivia(request, env, isDisplay(env, access.service));
+  if (pathname === "/app/font/400.woff2" || pathname === "/app/font/700.woff2") {
+    if (request.method !== "GET") return plain(405, "Method not allowed");
+    return font(pathname === "/app/font/700.woff2" ? FONT_700 : FONT_400);
+  }
+  // The Home Screen app's name, icon and first page (web-app.ts).
+  if (pathname === MANIFEST_PATH) return handleManifest(request);
+  // Phone notifications (notifications-page.ts): each device turns them on for itself. A signed-in person only.
+  if (pathname === "/app/notifications" || pathname.startsWith("/app/notifications/")) return handleNotifications(request, env, pathname, access.user);
+  // The phone site's scripts: Where's type-ahead (where-script.ts), the Notifications page's, and the service worker
+  // that shows a notification (push-script.ts).
+  const script = SCRIPTS[pathname];
+  if (script !== undefined) {
+    if (request.method !== "GET") return plain(405, "Method not allowed");
+    return new Response(script, { headers: { "Content-Type": "text/javascript; charset=utf-8", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" } });
+  }
+  if (pathname === "/app/add/edit") return handleAddEdit(request, env);
+  if (pathname === "/app/add" || pathname.startsWith("/app/add/")) return handleAdd(request, env, pathname, access.user);
+  // Set up: every connection's status, checked live, and every setting in tabs (setup-status.ts). A person only.
+  if (pathname === "/app/setup") return handleSetupStatus(request, env, access.user);
+  // You and settings, behind the profile button (more-page.ts).
+  if (pathname === "/app/more" || pathname === "/app/more/name") return handleMorePage(request, env, pathname, access.user);
+  if (pathname === "/app/setup/home" || pathname.startsWith("/app/setup/home/")) return handleHomeSetup(request, env, pathname);
+  if (pathname === "/app/setup/skylight" || pathname.startsWith("/app/setup/skylight/")) return handleSetup(request, env, pathname);
+  if (pathname === "/app/setup/new-events") return handleNewEvents(request, env);
+  if (pathname === PHOTO_BACKUP_SETUP) return handlePhotoBackupSetup(request, env, access.user);
+  return plain(404, "Not found");
+}
 
 /**
  * The wall's font for the phone's Add event page (rubric tracker row 22), behind Access like every /app route.

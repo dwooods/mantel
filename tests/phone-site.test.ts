@@ -263,7 +263,7 @@ describe("one frame on every page (navigation redesign, David 2026-12-05)", () =
       expect(text, path).toMatch(/<body><aside class="side"><a class="brand" href="\/app\/">/);
       expect(links(text, "nav-link"), path).toEqual(SIDEBAR);
       expect(links(text, "tab"), path).toEqual(TABS);
-      expect(text, path).toMatch(/<\/div>(?:<a class="fab"[^>]*>.*?<\/a>)?<nav class="tabs" aria-label="Sections">.*<\/nav><\/body><\/html>$/);
+      expect(text, path).toMatch(/<\/main><\/div><nav class="tabs" aria-label="Sections">.*<\/nav><\/body><\/html>$/);
       expect(current(text, "nav-link").length, path).toBeLessThanOrEqual(1);
       expect(current(text, "tab").length, path).toBeLessThanOrEqual(1);
       expect(text, path).toMatch(/<title>(?:[^<]+ · )?Mantel<\/title>/);
@@ -517,5 +517,58 @@ describe("Calendar shows who and every day (rubric re-score 2026-12-05)", () => 
     expect(text).toContain('<div class="tab-strip"><label for="tab-home">Home</label>');
     expect(text).toContain('<a class="btn" href="/app/setup">Refresh</a>');
     expect(text).not.toContain("Check again");
+  });
+});
+
+describe("no dead ends in an app with no address bar (David's brief, 2026-12-22)", () => {
+  const page = async (path: string, init: { method?: string; headers?: Record<string, string>; body?: string } = {}, signedIn = true) => {
+    const res = await mf!.dispatchFetch(`${ORIGIN}${path}`, { ...init, redirect: "manual", headers: { Accept: "text/html,application/xhtml+xml", ...(signedIn ? { "Cf-Access-Jwt-Assertion": await accessToken() } : {}), ...init.headers } });
+    return { status: res.status, type: res.headers.get("Content-Type") ?? "", text: await res.text() };
+  };
+
+  it("a person who opens an address that isn't there, or a form's own address, gets a page with the way Home", async () => {
+    await boot();
+    for (const [path, status] of [["/app/nope", 404], ["/app/calendar/change/commit", 405], ["/app/week/x", 404]] as const) {
+      const got = await page(path);
+      expect(got.status, path).toBe(status);
+      expect(got.type, path).toMatch(/^text\/html/);
+      expect(got.text, path).toContain('<a class="btn main" href="/app/">Go Home</a>');
+      expect(got.text, path).toContain('<nav class="tabs"');
+    }
+  });
+
+  it("a script or the wall still gets the short answer, and nobody without a sign-in learns which pages exist", async () => {
+    await boot();
+    expect(await get("/app/nope")).toMatchObject({ status: 404, text: "Not found" });
+    expect(await get("/app/nope", true)).toMatchObject({ status: 404, text: "Not found" });
+    for (const path of ["/app/nope", "/app/calendar"]) {
+      const got = await page(path, {}, false);
+      expect(got.status, path).toBe(401);
+      expect(got.text, path).toContain("Your sign-in has ended.");
+      expect(got.text, path).not.toContain("<nav");
+    }
+  });
+
+  it("a form sent after the sign-in ended gets the Sign In page, and nothing is saved", async () => {
+    await boot({ WRITE_BACKEND: "skylight" });
+    const got = await page("/app/polls/add", { method: "POST", headers: { Origin: ORIGIN, "Content-Type": "application/x-www-form-urlencoded" }, body: "question=Pizza%3F&choice=Yes&choice=No&closes=all" }, false);
+    expect(got.status).toBe(401);
+    expect(got.text).toContain('<a href="/app/">Sign In</a>');
+    expect((await get("/app/polls")).text).not.toContain("Pizza?");
+  });
+
+  it("a page that breaks says so with a way out, never what broke, and after a save never claims nothing was saved", async () => {
+    await boot({ WRITE_BACKEND: "skylight" });
+    const broken = { "X-Test-Break": "ROOM" };
+    const got = await page("/app/polls", { headers: broken });
+    expect(got.status).toBe(500);
+    expect(got.type).toMatch(/^text\/html/);
+    expect(got.text).toContain("<h1>Something went wrong</h1>");
+    expect(got.text).toContain('href="/app/"');
+    expect(got.text).not.toMatch(/family words|RangeError|saved/);
+    const save = await page("/app/polls/add", { method: "POST", headers: { ...broken, Origin: ORIGIN, "Content-Type": "application/x-www-form-urlencoded" }, body: "question=Pizza%3F&choice=Yes&choice=No&closes=all" });
+    expect(save.status, save.text).toBe(500);
+    expect(save.text).toContain("This may or may not have been saved. Look for it before you try again.");
+    expect(save.text).not.toMatch(/family words|RangeError/);
   });
 });
