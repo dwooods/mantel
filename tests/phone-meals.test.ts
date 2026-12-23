@@ -153,7 +153,7 @@ describe("the phone's Meals page (/app/meal-plan)", () => {
     expect(res.text).toContain('name="id" value="805"');
     expect(res.text).not.toMatch(/href="[^"]*805/);
     // Only the navigation is pinned (tab bar, sidebar); the page's own actions never are.
-    expect(res.text).not.toMatch(/\.(bar|btn|acts|head)[^{}]*\{[^}]*position:(fixed|sticky)/);
+    expect(res.text).not.toMatch(/\.(bar|btn|acts)[^{}]*\{[^}]*position:(fixed|sticky)/);
   });
 
   it("every one of the 14 days shows; an empty day says so and offers Plan for that day's dinner (review finding 6)", async () => {
@@ -319,7 +319,7 @@ describe("the phone's Meals page (/app/meal-plan)", () => {
     expect(res.text).toContain("Brown the beef.");
     // The words stay words; the link in them is a button that names its site.
     expect(res.text).toContain("Brown the beef.\nhttps://www.example.com/tacos</dd>");
-    order(res.text, "Tacos", ">Open example.com<", ">Change<", ">Delete<", ">Back<");
+    order(res.text, "Tacos", ">Open example.com<", ">Change<", ">Delete<");
   });
 
   it("a change previews without writing, then Save sends only what changed", async () => {
@@ -329,7 +329,7 @@ describe("the phone's Meals page (/app/meal-plan)", () => {
     const preview = await post("/app/meal-plan/change/preview", values);
     expect(preview.status, preview.text).toBe(200);
     expect(preview.text).toContain("<h1>Save this change?</h1>");
-    order(preview.text, "Fish tacos", ">Save<", ">Back<");
+    order(preview.text, "Fish tacos", ">Save<");
     // Only the line that changed is marked (design review fix 5).
     expect(preview.text).toContain('<dd>Fish tacos<span class="tag">Changed</span></dd>');
     expect(preview.text.match(/class="tag"/g)).toHaveLength(1);
@@ -382,7 +382,7 @@ describe("the phone's Meals page (/app/meal-plan)", () => {
     expect((await post("/app/meal-plan/delete/commit", r)).status).toBe(400);
     const preview = await post("/app/meal-plan/delete/preview", { ...r, scope: "all" });
     expect(preview.text).toContain("<h1>Delete this meal?</h1>");
-    order(preview.text, ">Delete<", ">Back<");
+    expect(preview.text).toContain(">Delete<");
     expect(fake.mealDeletes).toEqual([]);
     const done = await post("/app/meal-plan/delete/commit", { ...r, scope: "all" });
     expect(done.text, done.text).toContain('<p class="done">Deleted Oatmeal</p><p>All repeats.</p>');
@@ -407,7 +407,7 @@ describe("the phone's Meals page (/app/meal-plan)", () => {
     const preview = await post("/app/meal-plan/add/preview", values);
     expect(preview.status, preview.text).toBe(200);
     expect(preview.text).toContain("<h1>Add this meal?</h1>");
-    order(preview.text, "Chili", ">Add<", ">Back<");
+    order(preview.text, "Chili", ">Add<");
     expect(fake.mealCreates).toEqual([]);
     const back = await post("/app/meal-plan/add", values);
     expect(back.text).toContain('value="Chili"');

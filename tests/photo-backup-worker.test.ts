@@ -135,7 +135,7 @@ describe("/app/photo-backup", () => {
 
 describe("Set up's Photos tab", () => {
   const PERSON_ORIGIN = ORIGIN;
-  async function person(method: string, path: string, form?: Record<string, string>, origin: string | null = PERSON_ORIGIN, who: Who = "person") {
+  async function person(method: string, path: string, form?: Record<string, string> | [string, string][], origin: string | null = PERSON_ORIGIN, who: Who = "person") {
     const headers: Record<string, string> = { "Cf-Access-Jwt-Assertion": await accessToken(who) };
     let body: string | undefined;
     if (form) {
@@ -185,14 +185,16 @@ describe("Set up's Photos tab", () => {
     expect(await switchSaved()).toEqual({ on: false });
     const shown = panel((await person("GET", off.location!)).text);
     expect(shown).toContain("Saved.");
-    expect(shown).toMatch(/value="off" checked/);
+    expect(shown).toMatch(/<input type="hidden" name="on" value="off"><div class="card"><label class="switch-row"><span>[^<]+<\/span><input type="checkbox" role="switch" class="tog" name="on" value="on"><\/label>/);
 
     const refused = await call("PUT", `/app/photo-backup/usb-20261201-080000-abcdef.jpg`, { body: JPEG });
     expect(refused.status).toBe(409);
     expect(JSON.parse((await call("GET", "/app/photo-backup")).text)).toEqual({ names: [NAME], thumbs: [], on: false });
     expect((await call("GET", `/app/photo-backup/${NAME}`)).status).toBe(200);
 
-    expect((await person("POST", "/app/setup/photo-backup", { on: "on" })).status).toBe(303);
+    // The form as a browser sends it with the switch on: the hidden Off, then On. The last one counts.
+    expect((await person("POST", "/app/setup/photo-backup", [["on", "off"], ["on", "on"]])).status).toBe(303);
+    expect(await switchSaved()).toEqual({ on: true });
     expect((await call("PUT", `/app/photo-backup/usb-20261201-080000-abcdef.jpg`, { body: JPEG })).status).toBe(201);
   });
 

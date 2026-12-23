@@ -19,18 +19,22 @@ export const FROM_HOME = "from=home";
 export const fromCalendar = (view: string, at: string, who: number): string =>
   new URLSearchParams({ from: "calendar", ...(view === "list" ? {} : { view }), ...(at ? { at } : {}), ...(who ? { who: String(who) } : {}) }).toString();
 
+/** The same for Meals. `at` is the first day on screen ("" for today). */
+export const fromMeals = (at: string): string => new URLSearchParams({ from: "meals", ...(at ? { at } : {}) }).toString();
+
 /** What to carry on, where Back goes, and what View Calendar opens; null when the address says nothing usable. */
-export function cameFrom(url: URL): { carry: string; back: string; calendar: string } | null {
+export function cameFrom(url: URL): { carry: string; back: string; name: string; calendar: string } | null {
   const q = url.searchParams;
-  if (q.get("from") === "home") return { carry: FROM_HOME, back: "/app/", calendar: CALENDAR };
-  if (q.get("from") !== "calendar") return null;
-  const view = ["week", "month"].find((v) => v === q.get("view")) ?? "list";
+  if (q.get("from") === "home") return { carry: FROM_HOME, back: "/app/", name: "Home", calendar: CALENDAR };
   const asked = q.get("at") ?? "";
   const at = DATE.test(asked) && parseDate(asked) !== null ? asked : "";
+  if (q.get("from") === "meals") return { carry: fromMeals(at), back: `/app/meal-plan${at ? `?date=${at}` : ""}`, name: "Meals", calendar: CALENDAR };
+  if (q.get("from") !== "calendar") return null;
+  const view = ["week", "month"].find((v) => v === q.get("view")) ?? "list";
   const who = WHO.test(q.get("who") ?? "") ? Number(q.get("who")) : 0;
   const place = new URLSearchParams({ ...(view === "list" ? {} : { view }), ...(at ? { date: at } : {}), ...(who ? { who: String(who) } : {}) }).toString();
   const calendar = `${CALENDAR}${place ? `?${place}` : ""}`;
-  return { carry: fromCalendar(view, at, who), back: calendar, calendar };
+  return { carry: fromCalendar(view, at, who), back: calendar, name: "Calendar", calendar };
 }
 
 /**
@@ -44,7 +48,8 @@ export async function keepPlace(request: Request, page: Response): Promise<Respo
   const attr = (s: string): string => s.replaceAll("&", "&amp;");
   const html = (await page.text())
     .replace(/((?:form)?action="\/app\/(?:calendar|meal-plan|add)\/[a-z/]+)"/g, `$1?${attr(came.carry)}"`)
-    .replace(/(<a class="btn" href=")[^"]*(">Back<\/a>)/g, `$1${attr(came.back)}$2`)
+    .replace(/(<div class="nav-bar"><a class="up" href=")[^"]*("><svg.*?<\/svg><span class="sr">Back to <\/span><span>)[^<]*/, `$1${attr(came.back)}$2${came.name}`)
+    .replace(/(<div class="nav-bar"><a class="up cancel" href=")[^"]*/, `$1${attr(came.back)}`)
     .replace(/(<a class="btn(?: main)?" href=")\/app\/calendar(")/g, `$1${attr(came.calendar)}$2`)
     .replace(/(<a class="btn" href="\/app\/add)(")/g, `$1?${attr(came.carry)}$2`);
   return new Response(html, page);

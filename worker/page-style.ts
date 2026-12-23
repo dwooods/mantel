@@ -20,12 +20,16 @@ export const PAGE_STYLE =
   `html{-webkit-text-size-adjust:100%;text-size-adjust:100%}` +
   `body{margin:0;min-height:100vh;min-height:100dvh;background:var(--paper);color:var(--ink);font:var(--t-body)/1.4 "Mantel",-apple-system,system-ui,sans-serif}` +
   `main{max-width:36rem;margin:0 auto;padding:var(--s3) var(--s4) var(--s6)}` +
-  `h1{font-size:var(--t-title);line-height:1.15;margin:0;overflow-wrap:anywhere;text-wrap:balance}h2{font-size:var(--t-head);line-height:1.25;margin:var(--s5) 0 var(--s2)}p{margin:.4rem 0}` +
+  // Words a phone's largest Text Size would push off a narrow screen stop growing at a share of its width.
+  `h1{font-size:min(var(--t-title),11vw);line-height:1.15;margin:0;overflow-wrap:anywhere;text-wrap:balance}h2{font-size:var(--t-head);line-height:1.25;margin:var(--s5) 0 var(--s2)}p{margin:.4rem 0}` +
   `.note{color:var(--soft);font-size:var(--t-small)}` +
+  `[id]{scroll-margin-top:5rem}` +
   `p a:not([class]),dd a:not([class]){color:var(--accent);text-underline-offset:.15em}` +
   `:focus-visible{${FOCUS}}` +
   // ----- surfaces -----
   `.card{background:var(--card);border:1px solid var(--line);border-radius:var(--r-m);padding:.4rem 1rem 1rem;margin:.8rem 0}.card>h2:first-child{margin-top:var(--s2)}` +
+  // A form's parts are sections on the page with a thin line between them, not a stack of boxes (David's review, 2026-12-23).
+  `form>.card{background:none;border:0;border-radius:0;padding:0 0 1.1rem;margin:0}form>.card~.card{border-top:1px solid var(--line);padding-top:.2rem}` +
   // ----- fields -----
   `.field{display:block;margin:.8rem 0 0}.field-label{display:block;color:var(--soft);font-size:var(--t-small);font-weight:700;margin:0 0 .3rem}` +
   `fieldset{border:0;padding:0;margin:.8rem 0 0;min-width:0}legend{padding:0}` +
@@ -33,14 +37,20 @@ export const PAGE_STYLE =
   `input[type=date],input[type=time]{-webkit-appearance:none;appearance:none}input::-webkit-date-and-time-value{text-align:left;min-height:1.5em}` +
   `::placeholder{color:var(--soft);opacity:1}` +
   `.chip:has(input:focus-visible),.seg-btn:has(input:focus-visible){${FOCUS}}` +
+  // On or off is a switch at the end of its row, as on an iPhone: a real checkbox in a form, or a button that sends at once
+  // (House). The knob's side says it, not the colour alone.
+  `.switch-row{display:flex;align-items:center;justify-content:space-between;gap:var(--s3);min-height:48px;margin:.6rem 0 0;font-weight:700}` +
+  `.tog{-webkit-appearance:none;appearance:none;position:relative;flex:none;width:52px;height:var(--tap);margin:0;padding:0;border:0;background:none;cursor:pointer}` +
+  `.tog::before{content:"";position:absolute;inset:6px 0;border-radius:16px;background:var(--edge)}.tog::after{content:"";position:absolute;top:9px;left:3px;width:26px;height:26px;border-radius:50%;background:var(--on-fill);transition:transform .15s}` +
+  `.tog:checked::before,.tog[aria-checked=true]::before{background:var(--fill)}.tog:checked::after,.tog[aria-checked=true]::after{transform:translateX(20px)}` +
   // The keyboard covers half the screen: a focused field keeps clear of the header and the tab bar.
   `input,select,textarea,button{scroll-margin:5rem 0 7rem}` +
   `.row{display:flex;gap:.75rem}.row>*{flex:1;min-width:0}` +
   // Chips: pick from the family's lists (people, calendars). Seg: one of a few fixed words (All day Off / On).
   `.chips{display:flex;flex-wrap:wrap;gap:.5rem}` +
-  `.chip{display:inline-flex;align-items:center;gap:.4rem;min-height:var(--tap);padding:0 1rem;border:1px solid var(--edge);border-radius:1.4rem;background:var(--card);color:var(--ink);font-weight:700}` +
-  `.seg{display:inline-flex;border:1px solid var(--edge);border-radius:var(--r-s);overflow:hidden;background:var(--card)}` +
-  `.seg-btn{display:inline-flex;align-items:center;justify-content:center;min-height:var(--tap);min-width:4.2rem;padding:0 1rem;font-weight:700;color:var(--ink)}.seg-btn+.seg-btn{border-left:1px solid var(--edge)}` +
+  `.chip{display:inline-flex;align-items:center;gap:.4rem;min-height:var(--tap);max-width:100%;padding:0 min(1rem,5vw);border:1px solid var(--edge);border-radius:1.4rem;background:var(--card);color:var(--ink);font-weight:700}` +
+  `.seg{display:inline-flex;max-width:100%;border:1px solid var(--edge);border-radius:var(--r-s);overflow:hidden;background:var(--card)}` +
+  `.seg-btn{display:inline-flex;align-items:center;justify-content:center;min-height:var(--tap);min-width:min(4.2rem,20vw);padding:0 min(1rem,5vw);font-weight:700;color:var(--ink)}.seg-btn+.seg-btn{border-left:1px solid var(--edge)}` +
   `.chip input,.seg-btn input{position:absolute;opacity:0;width:1px;height:1px;margin:0}` +
   // A field that only applies to a repeat hides while the repeat is Off (no script: the form's own radio decides).
   `.card:has(input[name=repeat][value=off]:checked) .if-repeat{display:none}` +
@@ -51,12 +61,13 @@ export const PAGE_STYLE =
   `form:has(input[name=allDay][value=on]:checked) .times{display:none}` +
   // No calendar's note shows only while No calendar is picked (2026-11-28); without :has() it shows always.
   `.cal-note{margin:.4rem 0 0}.chips:not(:has(input[data-kind=skylight]:checked))+.cal-note{display:none}` +
-  // ----- buttons: one filled per view (.main), quiet ones beside it, red for a delete -----
+  // ----- buttons: one filled per view (.main), quiet ones beside it, red words for a delete -----
   `.btn{display:flex;align-items:center;justify-content:center;width:100%;min-height:3.125rem;padding:0 1rem;margin:.75rem 0 0;border-radius:var(--r-m);border:1px solid var(--edge);background:transparent;color:var(--accent);font:inherit;font-weight:700;text-decoration:none;text-align:center;cursor:pointer}` +
   `.btn.main{background:var(--fill);border-color:var(--fill);color:var(--on-fill)}` +
-  // One look for everything that deletes or removes: red words at the entry, a red fill on the confirm.
-  `.danger{color:var(--bad)}.btn.main.danger{background:var(--bad-fill);border-color:var(--bad-fill);color:var(--on-fill)}` +
-  `.btn:active,.ev:active,.item:active,.tab:active,.fab:active,.round:active{filter:brightness(.92)}` +
+  // One look for everything that deletes or removes: red words at the entry, red words on a red tint on
+  // the confirm. Never the filled look: people tap a filled button without reading it (Apple's guidelines, 2026-12-23).
+  `.danger{color:var(--bad)}.btn.main.danger{background:var(--bad-wash);border-color:var(--bad);color:var(--bad)}` +
+  `.btn:active,.ev:active,.item:active,.tab:active,.round:active,.chip:active,.seg-btn:active,.tog:active{filter:brightness(.92)}` +
   `button:disabled{opacity:.6;cursor:default}.busy{cursor:progress}.btn.busy::after{content:"";width:1rem;height:1rem;margin-left:.6rem;border:.15rem solid currentColor;border-right-color:transparent;border-radius:50%;animation:turn .8s linear infinite}@keyframes turn{to{transform:rotate(1turn)}}` +
   `.bar{margin:0}` +
   `.find{width:auto;min-height:var(--tap);margin:.5rem 0 0}` +
@@ -75,26 +86,31 @@ export const PAGE_STYLE =
   `dl{margin:.4rem 0 0}dt{color:var(--soft);font-size:var(--t-small);font-weight:700;margin:.7rem 0 .1rem}dd{margin:0;overflow-wrap:anywhere}` +
   // ----- the frame: heading and profile on top, five tabs at the bottom, a sidebar on wide screens -----
   `svg.ic{width:1.5rem;height:1.5rem;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}` +
-  `.head{display:flex;align-items:center;gap:var(--s2);min-height:var(--tap);margin:0 0 var(--s3)}.head-text{flex:1;min-width:0}.head-text p{margin:.1rem 0 0;color:var(--soft)}` +
-  `.round{display:grid;place-items:center;flex:none;width:var(--tap);height:var(--tap);border-radius:50%;color:var(--accent);text-decoration:none}` +
-  `.up{display:inline-flex;align-items:center;gap:.15rem;min-height:var(--tap);margin:0 0 0 -.4rem;padding:0 .6rem 0 0;color:var(--accent);font-weight:700;text-decoration:none}.up svg{width:1.3rem;height:1.3rem}` +
+  `.head{display:flex;align-items:center;gap:var(--s2);min-height:var(--tap);margin:0 0 var(--s3)}.head-text{flex:1;min-width:0}.head:has(+.sub){margin-bottom:0}.sub{margin:0 0 var(--s3);color:var(--soft)}` +
+  `.round{display:grid;place-items:center;flex:none;width:var(--tap);height:var(--tap);border-radius:50%;color:var(--accent);text-decoration:none}.plus{background:var(--fill);color:var(--on-fill)}` +
+  `.up{display:inline-flex;align-items:center;gap:.15rem;min-height:var(--tap);margin:0 0 0 -.4rem;padding:0 .6rem 0 0;color:var(--accent);font-weight:700;text-decoration:none}.up svg{width:1.3rem;height:1.3rem}button.up{border:0;background:none;font:inherit;font-weight:700;cursor:pointer}.up:active{filter:brightness(.92)}.up.cancel{margin-left:0}` +
+  // The way back stays in reach on a long page, as an iPhone's navigation bar does. It covers the notch too.
+  `.nav-bar{position:sticky;top:0;z-index:2;background:var(--paper);margin:calc(-1*(var(--s3) + env(safe-area-inset-top))) calc(-1*var(--s4)) 0;padding:calc(env(safe-area-inset-top) + var(--s2)) var(--s4) 0;display:flex;align-items:center;gap:var(--s2)}.nav-bar form{margin:0}.nav-bar .up{flex:none}` +
+  // The page's name moves up into the bar once the big one has scrolled away. Drawn by the scroll itself, with no script;
+  // a browser without scroll timelines leaves it out.
+  `.bar-title{display:none}@supports (animation-timeline:scroll()){.bar-title{display:block;flex:1;min-width:0;padding-right:var(--tap);text-align:center;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;opacity:0;animation:arrive linear both;animation-timeline:scroll(root);animation-range:28px 56px}@keyframes arrive{to{opacity:1}}}` +
+  // The five tabs' own pages keep their heading, Add and the profile button in reach the same way.
+  `.head.top{position:sticky;top:0;z-index:2;background:var(--paper);margin:calc(-1*(var(--s3) + env(safe-area-inset-top))) calc(-1*var(--s4)) 0;padding:calc(env(safe-area-inset-top) + var(--s2)) var(--s4) var(--s2)}` +
   // The page runs to the screen's edges (viewport-fit=cover, for the Home Screen app): keep clear of the notch, sideways too.
-  `body{padding:env(safe-area-inset-top) env(safe-area-inset-right) calc(4.75rem + env(safe-area-inset-bottom)) env(safe-area-inset-left)}body:has(.fab){padding-bottom:calc(8.75rem + env(safe-area-inset-bottom))}` +
+  `body{padding:env(safe-area-inset-top) env(safe-area-inset-right) calc(76px + env(safe-area-inset-bottom)) env(safe-area-inset-left)}body.task{padding-bottom:env(safe-area-inset-bottom)}` +
   `.tabs{position:fixed;left:0;right:0;bottom:0;z-index:3;display:flex;background:var(--card);border-top:1px solid var(--line);padding:0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}` +
-  `.tab{flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.1rem;min-height:3.9rem;color:var(--soft);font-size:var(--t-tab);text-decoration:none}` +
-  `.tab .ic{box-sizing:content-box;padding:.2rem .85rem;border-radius:1rem}` +
+  `.tab{flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.1rem;min-height:62px;color:var(--soft);font-size:13px;text-decoration:none}` +
+  `.tab .ic{width:24px;height:24px;box-sizing:content-box;padding:3px 14px;border-radius:1rem}` +
   `.tab[aria-current=page]{color:var(--accent);font-weight:700}.tab[aria-current=page] .ic{background:var(--sunk)}` +
-  // Add: always under the thumb, above the tabs (David's brief, 2026-12-22). On a wide screen it is a button by the heading.
-  `.fab{position:fixed;z-index:2;right:calc(1rem + env(safe-area-inset-right));bottom:calc(4.9rem + env(safe-area-inset-bottom));display:grid;place-items:center;width:3.625rem;height:3.625rem;border-radius:var(--r-l);background:var(--fill);color:var(--on-fill);box-shadow:var(--lift)}.fab .ic{width:1.9rem;height:1.9rem}` +
   `.side,.wide-add{display:none}` +
   `@media (min-width:60rem){` +
-  `body,body:has(.fab){padding-bottom:0}.tabs,.fab,.head>.round{display:none}` +
+  `body{padding-bottom:0}.tabs,.head>.round{display:none}` +
   `.side{display:block;position:fixed;top:0;bottom:0;left:0;width:15rem;overflow-y:auto;background:var(--card);border-right:1px solid var(--line);padding:1rem .75rem}` +
   `.brand{display:inline-flex;align-items:center;min-height:var(--tap);color:var(--accent);font-weight:700;text-decoration:none;font-size:1.2rem;padding:0 .6rem;margin:0 0 1rem}` +
   `.nav-grp{margin:1.2rem .6rem .3rem;color:var(--soft);font-size:var(--t-tab);font-weight:700}` +
   `.nav-link{display:flex;align-items:center;gap:.7rem;min-height:var(--tap);padding:0 .6rem;border-radius:var(--r-s);color:var(--ink);text-decoration:none}` +
   `.nav-link:hover{background:var(--paper)}.nav-link[aria-current=page]{background:var(--sunk);color:var(--accent);font-weight:700}` +
-  `.page{margin-left:15rem}main{max-width:52rem;margin:0;padding:2rem 2.5rem 3rem}` +
+  `.page{margin-left:15rem}main{max-width:52rem;margin:0;padding:2rem 2.5rem 3rem}.nav-bar,.head.top{position:static;margin:0;padding:0}.head.top{margin-bottom:var(--s3)}.bar-title{display:none}` +
   `.wide-add{display:flex;width:auto;margin:0;padding:0 1.1rem;min-height:var(--tap)}` +
   `}` +
   // ----- one status language: a dot that repeats the word (rubric re-score 2026-12-05) -----
@@ -103,11 +119,14 @@ export const PAGE_STYLE =
   `.state{font-weight:700;color:var(--ink)}.state.bad{color:var(--bad)}.status-line{margin:.3rem 0 .6rem}` +
   `.alert{display:block;background:var(--bad-wash);border-radius:var(--r-m);padding:.7rem 1rem;margin:.6rem 0;color:var(--ink);text-decoration:none}` +
   `.alert b{color:var(--bad)}.alert ul{margin:.3rem 0 0;padding-left:1.1rem}.alert .go{display:block;margin-top:.3rem;color:var(--accent);font-weight:700}` +
+  // ----- a sheet from the bottom: pick one of a few, or answer one question. A tap outside, a swipe down or Escape closes it -----
+  // It floats clear of the screen's edges, round at every corner, as in Apple's iOS 27 kit.
+  `.sheet{border:0;background:var(--card);color:var(--ink);width:calc(100% - 16px);max-width:36rem;box-shadow:var(--lift);border-radius:var(--r-l);padding:var(--s4) var(--s4) max(var(--s4),env(safe-area-inset-bottom));inset:auto 0 8px;margin:0 auto;max-height:80dvh;overflow-y:auto;overscroll-behavior:contain}.sheet::backdrop{background:rgb(0 0 0/.4)}.sheet h2{margin:0}` +
   // ----- lists -----
-  `.list{list-style:none;margin:.5rem 0;padding:0;background:var(--card);border:1px solid var(--line);border-radius:var(--r-m);overflow:hidden}` +
+  `.list{list-style:none;margin:.5rem 0;padding:0}` +
   `.list li+li{border-top:1px solid var(--line)}.list form{margin:0}` +
-  `.item{display:flex;align-items:center;gap:.75rem;width:100%;min-height:3.75rem;padding:.55rem 1rem;margin:0;border:0;background:none;color:var(--ink);font:inherit;text-align:left;text-decoration:none;cursor:pointer}` +
-  `.item:focus-visible{outline-offset:-.2rem}.item>.ic{color:var(--accent)}` +
+  `.item{display:flex;align-items:center;gap:.75rem;width:100%;min-height:3.75rem;padding:.55rem 0;margin:0;border:0;background:none;color:var(--ink);font:inherit;text-align:left;text-decoration:none;cursor:pointer}` +
+  `.item:focus-visible{outline-offset:0}.item>.ic{color:var(--accent)}` +
   `.item-text{flex:1;min-width:0}.item-name{display:block;font-weight:700;overflow-wrap:anywhere}` +
   `.item-meta{display:block;color:var(--soft);font-size:var(--t-small)}` +
   `.item::after{content:"\\203A";color:var(--soft);font-size:1.5rem;line-height:1}.item.fixed{cursor:default}.item.fixed::after{content:none}` +

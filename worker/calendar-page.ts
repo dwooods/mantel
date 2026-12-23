@@ -24,7 +24,7 @@ import { addDays, parseDate, toLocalIso } from "./google-events";
 import { calendarView } from "./calendar-view";
 import { canChange, EVENT_STYLE, ID, VERSION } from "./event-row";
 import { dayWords } from "./home-words";
-import { escape, renderPage } from "./page-shell";
+import { backTo, backWith, cancelWith, escape, renderPage, switchRow } from "./page-shell";
 import { sessionFor } from "./session";
 
 const BASE = "/app/calendar";
@@ -41,9 +41,9 @@ const OWN_MESSAGES: Record<string, string> = {
 };
 const say = (code: string): string => OWN_MESSAGES[code] ?? message(code);
 
-function page(status: number, body: string, heading = "Calendar"): Response {
+function page(status: number, body: string, heading = "Calendar", sub = ""): Response {
   // The change form loads Where's type-ahead (where-script.ts) when its Where can search; no other page does.
-  return renderPage(status, { title: "Calendar", heading, section: "calendar", body, style: EVENT_STYLE, script: body.includes(WHERE_ATTRS) });
+  return renderPage(status, { title: "Calendar", heading, section: "calendar", body, sub, style: EVENT_STYLE, script: body.includes(WHERE_ATTRS) });
 }
 
 interface Ref {
@@ -76,10 +76,7 @@ function readValues(form: URLSearchParams): FormValues {
   return readForm(copy.toString());
 }
 
-const back = (to: string, ref?: Ref, label = "Back"): string =>
-  ref
-    ? `<form method="post" action="${to}">${hiddenRef(ref)}<button type="submit" class="btn">${label}</button></form>`
-    : `<a class="btn" href="${to}">${label}</a>`;
+const back = (to: string, name: string, ref?: Ref): string => (ref ? backWith(to, hiddenRef(ref), name) : backTo(to, name));
 
 /** The scope step's own words for the choice made, for the preview. */
 function scopeWords(scope: string | null, date: string): string | null {
@@ -157,7 +154,6 @@ function problem(status: number, code: string): Response {
 
 function editForm(e: EventDto, ref: Ref, v: FormValues, people: string[], error?: string, find = false): string {
   const val = (x: string) => `value="${escape(x)}"`;
-  const seg = (value: "off" | "on", word: string, on: boolean) => `<label class="seg-btn"><input type="radio" name="allDay" value="${value}"${on ? " checked" : ""}>${word}</label>`;
   const picker = people.length
     ? `<fieldset><legend class="field-label">For (optional)</legend><div class="chips">${people.map((n) => `<label class="chip"><input type="checkbox" name="people" value="${escape(n)}"${v.people.includes(n) ? " checked" : ""}>${escape(n)}</label>`).join("")}</div></fieldset>`
     : "";
@@ -170,15 +166,15 @@ function editForm(e: EventDto, ref: Ref, v: FormValues, people: string[], error?
     (error ? `<p class="error">${escape(error)}</p>` : "") +
     `<p class="note">You will see the change before it is saved.</p>` +
     `<form method="post" action="${BASE}/change/preview">${hiddenRef(ref)}` +
-    `<div class="card"><label class="field" for="title"><span class="field-label">Title</span></label><input type="text" id="title" name="title" maxlength="200" required ${val(v.title)}>` +
-    `<label class="field" for="location"><span class="field-label">Where (optional)</span></label><input type="text" id="location" name="location" maxlength="200" ${val(v.location)}${find ? WHERE_ATTRS : ""}></div>` +
+    `<div class="card"><label class="field" for="title"><span class="field-label">Title</span></label><input type="text" id="title" name="title" maxlength="200" required ${val(v.title)}>${picker}</div>` +
     `<div class="card"><label class="field" for="date2"><span class="field-label">Date</span></label><input type="date" id="date2" name="date2" required ${val(v.date)}>` +
-    `<fieldset><legend class="field-label">All day</legend><div class="seg">${seg("off", "Off", !v.allDay)}${seg("on", "On", v.allDay)}</div></fieldset>` +
+    switchRow("allDay", "All day", v.allDay) +
     `<div class="row times"><div><label class="field" for="startTime"><span class="field-label">Starts</span></label><input type="time" id="startTime" name="startTime" ${val(v.startTime)}></div>` +
     `<div><label class="field" for="endTime"><span class="field-label">Ends</span></label><input type="time" id="endTime" name="endTime" ${val(v.endTime)}></div></div></div>` +
-    (picker || scope ? `<div class="card">${picker}${scope}</div>` : "") +
+    `<div class="card"><label class="field" for="location"><span class="field-label">Where (optional)</span></label><input type="text" id="location" name="location" maxlength="200" ${val(v.location)}${find ? WHERE_ATTRS : ""}></div>` +
+    (scope ? `<div class="card">${scope}</div>` : "") +
     `<button type="submit" class="btn main">Preview</button></form>` +
-    back(`${BASE}/event`, ref)
+    cancelWith(`${BASE}/event`, hiddenRef(ref))
   );
 }
 
@@ -237,24 +233,25 @@ export async function handleCalendarPage(request: Request, env: Env, pathname: s
   const timezone = env.SKYLIGHT_TIMEZONE ?? "";
 
   if (route === "/event") {
-    if (!canChange(e)) return page(200, `${facts(e)}<p class="note">${escape(say("not_editable"))}</p>${back(BASE)}`, "Event");
+    if (!canChange(e)) return page(200, `${facts(e)}<p class="note">${escape(say("not_editable"))}</p>${back(BASE, "Calendar")}`, "Event");
     return page(
       200,
       `${facts(e)}` +
         `<form method="post" action="${BASE}/change">${hiddenRef(ref)}<button type="submit" class="btn main">Change</button></form>` +
         `<form method="post" action="${BASE}/delete">${hiddenRef(ref)}<button type="submit" class="btn danger">Delete</button></form>` +
-        back(BASE),
+        back(BASE, "Calendar"),
       "Event",
     );
   }
   if (!canChange(e)) return problem(409, "not_editable");
 
-  if (route === "/change") return page(200, editForm(e, ref, valuesOf(e, ref, timezone), await peopleOf(env), undefined, placesReady(env)), "Change the event");
+  // Back from the preview brings what was typed with it.
+  if (route === "/change") return page(200, editForm(e, ref, form.has("title") ? readValues(form) : valuesOf(e, ref, timezone), await peopleOf(env), undefined, placesReady(env)), "Change the event", dayWords(ref.date));
 
   if (route === "/change/preview" || route === "/change/commit") {
     const after = readValues(form);
     const scope = form.get("scope");
-    const again = async (code: string, status: number) => page(status, editForm(e, ref, after, await peopleOf(env), say(code), placesReady(env)), "Change the event");
+    const again = async (code: string, status: number) => page(status, editForm(e, ref, after, await peopleOf(env), say(code), placesReady(env)), "Change the event", dayWords(ref.date));
     if (repeating(e) && scope !== "one" && scope !== "all") return again("scope_required", 400);
     if (toInput(after, timezone) === null) return again("invalid_time", 400);
     const changes = changesOf(valuesOf(e, ref, timezone), after);
@@ -279,7 +276,7 @@ export async function handleCalendarPage(request: Request, env: Env, pathname: s
         200,
         `${facts(next, scopeWords(scope, ref.date), changed)}` +
           `<form method="post" action="${BASE}/change/commit">${carry}<button type="submit" class="btn main">Save</button></form>` +
-          `<form method="post" action="${BASE}/change">${hiddenRef(ref)}<button type="submit" class="btn">Back</button></form>`,
+          backWith(`${BASE}/change`, carry, "Edit"),
         "Save this change?",
       );
     }
@@ -307,7 +304,7 @@ export async function handleCalendarPage(request: Request, env: Env, pathname: s
         `<label class="chip"><input type="radio" name="scope" value="future" required>${escape(dayWords(ref.date))} and later repeats</label>` +
         `<label class="chip"><input type="radio" name="scope" value="all" required>All repeats</label></div></fieldset></div>` +
         `<button type="submit" class="btn main">Preview</button></form>` +
-        back(`${BASE}/event`, ref),
+        cancelWith(`${BASE}/event`, hiddenRef(ref)),
       "Delete which ones?",
     );
   }
@@ -329,7 +326,7 @@ async function deletePreview(env: Env, e: EventDto, ref: Ref, scope: "one" | "fu
     200,
     `${facts(e, scopeWords(scope, ref.date))}` +
       `<form method="post" action="${BASE}/delete/commit">${hiddenRef(ref)}${scope ? `<input type="hidden" name="scope" value="${scope}">` : ""}<button type="submit" class="btn main danger">Delete</button></form>` +
-      back(`${BASE}/event`, ref),
+      cancelWith(`${BASE}/event`, hiddenRef(ref)),
     "Delete this event?",
   );
 }

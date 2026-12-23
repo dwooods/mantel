@@ -23,6 +23,7 @@
  *   exception, as on Calendar).
  */
 import type { MealRepeat, MealSittingDto, OtherRepeat } from "@davidwoods/skylight-mcp";
+import { fromMeals } from "./came-from";
 import { dayWords, repeatWords } from "./home-words";
 
 export { dayWords };
@@ -33,7 +34,7 @@ import { runMealWrite, type MealInput } from "./meals";
 import { attentionStrip } from "./setup-status";
 import { EVENT_STYLE } from "./event-row";
 import { linkButtons } from "./meal-links";
-import { escape, icon, renderPage } from "./page-shell";
+import { backTo, backWith, cancelTo, cancelWith, escape, icon, renderPage } from "./page-shell";
 import { sessionFor } from "./session";
 
 const BASE = "/app/meal-plan";
@@ -74,10 +75,14 @@ const STYLE =
   EVENT_STYLE +
   `.day{margin:1.3rem 0 .3rem;color:var(--soft);font-weight:700;font-size:var(--t-small)}.day.now b{display:inline-block;padding:.1rem .6rem;border-radius:1rem;background:var(--flame);color:var(--on-flame)}` +
   `.tonight{border:2px solid var(--flame);padding-top:1rem}.tonight h2{margin:0;font-size:var(--t-title);overflow-wrap:anywhere}.tonight .note{margin:0}` +
+  // A meal's row opens it; Change beside it goes straight to the form.
+  `.pair{display:flex;align-items:stretch;margin:.4rem 0;background:var(--card);border:1px solid var(--line);border-radius:var(--r-m)}.pair>:first-child{flex:1;min-width:0}.pair .ev{margin:0;border:0;background:none;height:100%}` +
+  `.quick{min-width:var(--tap);height:100%;min-height:var(--tap);padding:0 1rem;border:0;border-radius:var(--r-m);background:none;color:var(--accent);font:inherit;font-weight:700;cursor:pointer}.quick:active{filter:brightness(.92)}` +
+  `.two{display:flex;flex-wrap:wrap;gap:0 var(--s3)}.two>*{flex:1 1 7rem;min-width:0}` +
   `.long{white-space:pre-wrap;overflow-wrap:anywhere}`;
 
-function page(status: number, body: string, heading = "Meals", add = false): Response {
-  return renderPage(status, { title: "Meals", heading, section: "meals", body, style: STYLE, ...(add ? { add: { href: `${BASE}/add`, label: "Add Meal" } } : {}) });
+function page(status: number, body: string, heading = "Meals", add = false, sub = ""): Response {
+  return renderPage(status, { title: "Meals", heading, section: "meals", body, sub, style: STYLE, ...(add ? { add: { href: `${BASE}/add`, label: "Add Meal" } } : {}) });
 }
 
 interface Ref {
@@ -96,8 +101,7 @@ function readRef(form: URLSearchParams): Ref | null {
 const hidden = (name: string, value: string): string => `<input type="hidden" name="${name}" value="${escape(value)}">`;
 const hiddenRef = (r: Ref): string => hidden("id", r.id) + hidden("date", r.date) + hidden("version", r.version);
 
-const back = (to: string, ref?: Ref, label = "Back"): string =>
-  ref ? `<form method="post" action="${to}">${hiddenRef(ref)}<button type="submit" class="btn">${label}</button></form>` : `<a class="btn" href="${to}">${label}</a>`;
+const back = (to: string, name: string, ref?: Ref): string => (ref ? backWith(to, hiddenRef(ref), name) : backTo(to, name));
 
 
 /** The last day a weekly repeat may end: a year after the first day (David, 2026-11-21). */
@@ -223,14 +227,20 @@ async function list(request: Request, env: Env): Promise<Response> {
     ID.test(m.id) && VERSION.test(m.version)
       ? `<form method="post" action="${BASE}/meal" class="ev-form">${hiddenRef({ id: m.id, date: d, version: m.version })}<button type="submit" class="${cls}">${inner}</button></form>`
       : cls === "btn" ? "" : `<div class="${cls} fixed">${inner}</div>`;
+  const here = fromMeals(first === today ? "" : first);
+  const change = (m: MealSittingDto, d: string, cls: string): string =>
+    ID.test(m.id) && VERSION.test(m.version)
+      ? `<form method="post" action="${BASE}/change?${escape(here)}" class="ev-form">${hiddenRef({ id: m.id, date: d, version: m.version })}<button type="submit" class="${cls}" aria-label="Change ${escape(m.title || "Untitled")}">Change</button></form>`
+      : "";
   const plan = (d: string): string => `<a class="ev plan" href="${BASE}/add?date=${d}&amp;kind=Dinner"><span class="none">Nothing planned</span><b>Plan</b></a>`;
   const forWhom = (m: MealSittingDto): string => (m.profiles.length ? `For ${m.profiles.join(", ")}` : "");
   // Tonight's dinner is the reason most people open this page, so it is whole: its recipe opens from here.
   const tonight = (m: MealSittingDto): string =>
-    `<div class="card tonight"><p class="note">${escape(["Dinner tonight", forWhom(m)].filter(Boolean).join(". "))}</p><h2>${escape(m.title || "Untitled")}</h2>${linkButtons(m.description, m.note)}${opens(m, today, "btn", "View Meal")}</div>`;
+    `<div class="card tonight"><p class="note">${escape(["Dinner tonight", forWhom(m)].filter(Boolean).join(". "))}</p><h2>${escape(m.title || "Untitled")}</h2>${linkButtons(m.description, m.note)}<div class="two">${opens(m, today, "btn", "View Meal")}${change(m, today, "btn")}</div></div>`;
   const row = (m: MealSittingDto, d: string): string => {
     const small = [isDinner(m) ? "" : (m.category ?? "Meal"), forWhom(m)].filter(Boolean).join(". ");
-    return opens(m, d, "ev", `<span class="ev-text"><b>${escape(m.title || "Untitled")}</b>${small ? `<small>${escape(small)}</small>` : ""}</span>`);
+    const opener = opens(m, d, "ev", `<span class="ev-text"><b>${escape(m.title || "Untitled")}</b>${small ? `<small>${escape(small)}</small>` : ""}</span>`);
+    return `<div class="pair">${opener}${change(m, d, "quick")}</div>`;
   };
   const days: string[] = [];
   for (let d = first; d <= last; d = addDays(d, 1)) days.push(d);
@@ -312,7 +322,7 @@ function addForm(v: AddValues, people: string[], error?: string): string {
     // Hidden by CSS while Every week is Off (ux-standards section 6: a field that does not apply is left out).
     `<div class="if-repeat"><label class="field" for="until"><span class="field-label">Repeats until</span></label><input type="date" id="until" name="until" value="${escape(v.until)}"></div></div>` +
     `<button type="submit" class="btn main">Preview</button></form>` +
-    back(BASE)
+    cancelTo(BASE)
   );
 }
 
@@ -362,7 +372,7 @@ async function handleAdd(request: Request, env: Env, route: string, user: string
       200,
       facts({ title: p.title, date: p.date, category: p.category, profiles: p.profiles, recurring: false, description: v.text }, null, days) +
         `<form method="post" action="${BASE}/add/commit">${hiddenAdd(v)}<button type="submit" class="btn main">Add</button></form>` +
-        `<form method="post" action="${BASE}/add">${hiddenAdd(v)}<button type="submit" class="btn">Back</button></form>`,
+        backWith(`${BASE}/add`, hiddenAdd(v), "Edit"),
       "Add this meal?",
     );
   }
@@ -380,7 +390,7 @@ async function handleAdd(request: Request, env: Env, route: string, user: string
 /** Only a one-off moves to another day: the library refuses an occurrence of a series, detached or not. */
 const movable = (m: MealSittingDto): boolean => !m.recurring && !m.detached;
 
-function editForm(m: MealSittingDto, ref: Ref, v: { title: string; date: string; category: string; text: string; people: string[] }, people: string[], error?: string): string {
+function editForm(m: MealSittingDto, ref: Ref, v: { title: string; date: string; category: string; text: string; people: string[] }, people: string[], error?: string, direct = false): string {
   const scope = repeating(m)
     ? `<fieldset><legend class="field-label">Which ones?</legend><div class="chips">` +
       `<label class="chip"><input type="radio" name="scope" value="one" required>Only ${escape(dayWords(ref.date))}</label>` +
@@ -397,7 +407,8 @@ function editForm(m: MealSittingDto, ref: Ref, v: { title: string; date: string;
     textBox(v.text) +
     (scope ? `<div class="card">${scope}</div>` : "") +
     `<button type="submit" class="btn main">Preview</button></form>` +
-    back(`${BASE}/meal`, ref)
+    // Opened from its row, Back is the list (came-from.ts fills in which weeks); from the meal's page, that page.
+    (direct ? cancelTo(BASE) : cancelWith(`${BASE}/meal`, hiddenRef(ref)))
   );
 }
 
@@ -432,7 +443,7 @@ export async function handleMealsPage(request: Request, env: Env, pathname: stri
         linkButtons(m.description, m.note) +
         `<form method="post" action="${BASE}/change">${hiddenRef(ref)}<button type="submit" class="btn main">Change</button></form>` +
         `<form method="post" action="${BASE}/delete">${hiddenRef(ref)}<button type="submit" class="btn danger">Delete</button></form>` +
-        back(listAt(ref.date, today)),
+        back(listAt(ref.date, today), "Meals"),
       "Meal",
     );
   }
@@ -446,10 +457,13 @@ export async function handleMealsPage(request: Request, env: Env, pathname: stri
       text: form.has("text") ? typed(form.get("text")) : before.text,
       category: (form.get("category") ?? "").slice(0, 60), people: form.getAll("people").slice(0, 10).map((p) => p.slice(0, 60)),
     };
+    // Which meal this is stays in sight above the fields: the day matters as much as the name.
+    const on = `${m.category || "Meal"}, ${dayWords(ref.date)}`;
+    const direct = new URL(request.url).searchParams.get("from") === "meals";
     // Back from the preview brings what was typed with it.
-    if (route === "/change") return page(200, editForm(m, ref, form.has("title") ? after : before, await peopleOf(env)), "Change the meal");
+    if (route === "/change") return page(200, editForm(m, ref, form.has("title") ? after : before, await peopleOf(env), undefined, direct), "Change the meal", false, on);
     const scope = form.get("scope");
-    const again = async (code: string, status: number) => page(status, editForm(m, ref, after, await peopleOf(env), say(code)), "Change the meal");
+    const again = async (code: string, status: number) => page(status, editForm(m, ref, after, await peopleOf(env), say(code), direct), "Change the meal", false, on);
     if (repeating(m) && scope !== "one" && scope !== "future" && scope !== "all") return again("scope_required", 400);
     if (after.date !== before.date && (!DATE.test(after.date) || parseDate(after.date) === null)) return again("invalid_date", 400);
     if (after.text !== before.text && after.text.length > TEXT_MAX) return again("text_too_long", 400);
@@ -471,7 +485,7 @@ export async function handleMealsPage(request: Request, env: Env, pathname: stri
         200,
         facts(next, scopeWords(chosen, ref.date), "", new Set(Object.keys(changes))) +
           `<form method="post" action="${BASE}/change/commit">${carry}<button type="submit" class="btn main">Save</button></form>` +
-          `<form method="post" action="${BASE}/change">${carry}<button type="submit" class="btn">Back</button></form>`,
+          backWith(`${BASE}/change`, carry, "Edit"),
         "Save this change?",
       );
     }
@@ -497,7 +511,7 @@ export async function handleMealsPage(request: Request, env: Env, pathname: stri
         `<label class="chip"><input type="radio" name="scope" value="future" required>${escape(dayWords(ref.date))} and later repeats</label>` +
         `<label class="chip"><input type="radio" name="scope" value="all" required>All repeats</label></div></fieldset></div>` +
         `<button type="submit" class="btn main">Preview</button></form>` +
-        back(`${BASE}/meal`, ref),
+        cancelWith(`${BASE}/meal`, hiddenRef(ref)),
       "Delete which ones?",
     );
   }
@@ -519,7 +533,7 @@ async function deletePreview(env: Env, m: MealSittingDto, ref: Ref, scope: Scope
     200,
     facts(shown(m, ref.date), scopeWords(scope, ref.date)) +
       `<form method="post" action="${BASE}/delete/commit">${hiddenRef(ref)}${scope ? hidden("scope", scope) : ""}<button type="submit" class="btn main danger">Delete</button></form>` +
-      back(`${BASE}/meal`, ref),
+      cancelWith(`${BASE}/meal`, hiddenRef(ref)),
     "Delete this meal?",
   );
 }

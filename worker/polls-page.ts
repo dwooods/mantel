@@ -28,7 +28,7 @@ import type { Env } from "./env";
 import { readBody, sameOrigin } from "./events";
 import { MAX_CHOICE, MAX_CHOICES, MAX_OPEN, MAX_QUESTION, MIN_CHOICES, roomFor, wallPoll, type Poll, type RoomOutcome, type WallPoll } from "./family-room";
 import { localDate, wallTimeToIso } from "./google-events";
-import { escape, renderPage } from "./page-shell";
+import { backTo, cancelTo, escape, renderPage } from "./page-shell";
 import { tellPhones } from "./push-box";
 import { voteWords } from "./push-words";
 import { skylightNames } from "./texts-people";
@@ -46,10 +46,10 @@ export const POLLS_STYLE =
   `.poll h2{margin:.6rem 0 .1rem}.poll .done{margin:.2rem 0;font-size:var(--t-body);color:var(--ok)}.meta{color:var(--soft);font-size:.9rem;margin:0 0 .4rem}` +
   `.res{list-style:none;margin:.4rem 0 0;padding:0}.res li{margin:.55rem 0}.res .line{display:flex;justify-content:space-between;gap:.5rem;font-weight:700}` +
   `.res .track{display:block;height:.6rem;border-radius:.3rem;background:var(--line);overflow:hidden;margin:.25rem 0 .15rem}.res .fill{display:block;height:100%;background:var(--fill)}` +
-  `.res .can{display:grid;grid-template-columns:1fr auto;gap:0 .9rem;align-items:center}.res form{margin:0}.res .can .btn{margin:0;width:auto;min-width:5.5rem;min-height:var(--tap)}.res .mine{min-width:5.5rem;text-align:center;font-weight:700;color:var(--ok)}` +
+  `.res .can{display:flex;flex-wrap:wrap;gap:0 var(--s3);align-items:center}.res .can>:first-child{flex:1 1 9rem;min-width:0}.res form{margin:0}.res .can .btn{margin:0;width:auto;min-width:5.5rem;min-height:var(--tap)}.res .mine{min-width:5.5rem;text-align:center;font-weight:700;color:var(--ok)}` +
   `.res .won .fill{background:var(--ok)}.res .names{color:var(--soft);font-size:.85rem}` +
   `.winner{font-weight:700;margin:.5rem 0 0}.pick{display:flex;flex-direction:column;gap:.5rem;margin:.5rem 0 0}.pick .chip{justify-content:flex-start}` +
-  `.row2{display:flex;gap:.5rem}.row2 form{flex:1 1 0;margin:0}.row2 .btn{min-height:2.9rem}`;
+  `.row2{display:flex;flex-wrap:wrap;gap:.5rem}.row2 form{flex:1 1 7rem;min-width:0;margin:0}.row2 .btn{min-height:2.9rem}`;
 
 function page(status: number, body: string, heading = "Polls", title = "Polls", add?: { href: string; label: string }): Response {
   return renderPage(status, { title, heading, section: "polls", body, style: POLLS_STYLE, ...(add ? { add } : {}) });
@@ -183,7 +183,7 @@ async function listPage(env: Env, user: string, room: Room, url: URL): Promise<R
   }
   const names = await skylightNames(env);
   if (!me || url.searchParams.get("name") === "1") {
-    return page(names.length ? 200 : 503, nameForm(names, me) + (me ? `<a class="btn" href="${BASE}">Back</a>` : ""), me ? "Who are you?" : "Polls");
+    return page(names.length ? 200 : 503, nameForm(names, me) + (me ? backTo(BASE, "Polls") : ""), me ? "Who are you?" : "Polls");
   }
   const m = url.searchParams.get("m") ?? "";
   const tz = zoneOf(env);
@@ -226,7 +226,7 @@ function addForm(env: Env, draft: Draft = { question: "", choices: [], close: "t
     `<details class="more-choices"${extra ? " open" : ""}><summary>More choices</summary>${fields.slice(MIN_CHOICES).join("")}</details>` +
     `<fieldset class="field"><legend class="field-label">Closes</legend><div class="chips">` +
     choices.map((c) => `<label class="chip"><input type="radio" name="close" value="${c.key}"${c.key === close ? " checked" : ""} required>${escape(c.label)}</label>`).join("") +
-    `</div></fieldset><button type="submit" class="btn main">Add Poll</button></form><a class="btn" href="${BASE}">Back</a>`
+    `</div></fieldset><button type="submit" class="btn main">Add Poll</button></form>${cancelTo(BASE)}`
   );
 }
 
@@ -316,7 +316,7 @@ export async function handlePolls(request: Request, env: Env, pathname: string, 
           `<div class="card"><h2>${escape(poll.question)}</h2><p class="meta">Asked by ${escape(poll.by)} · ${Object.keys(poll.votes).length} voted</p></div>` +
             `<p>It goes from every phone and from the wall. This can't be undone.</p>` +
             `<form method="post" action="${BASE}/delete/commit">${hidden("id", poll.id)}<button type="submit" class="btn main danger">Delete</button></form>` +
-            `<a class="btn" href="${BASE}">Keep It</a>`,
+            cancelTo(BASE),
           "Delete this poll?",
           "Delete poll",
         );

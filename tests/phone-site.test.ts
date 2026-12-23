@@ -260,10 +260,14 @@ describe("one frame on every page (navigation redesign, David 2026-12-05)", () =
     for (const path of ["/app/", "/app/family", "/app/more/name", "/app/add", "/app/setup/skylight", "/app/setup/new-events", "/app/setup/home", "/app/texts/people", "/app/calendar-links", "/app/calendar", "/app/meal-plan", "/app/meal-plan/add", "/app/setup", "/app/more"]) {
       const { status, text } = await get(path);
       expect(status, path).toBe(200);
-      expect(text, path).toMatch(/<body><aside class="side"><a class="brand" href="\/app\/">/);
+      // Adding is a job with an end: Cancel at the top left, and no tabs to lose it by.
+      const job = path.endsWith("/add");
+      expect(text.includes('<body class="task">'), path).toBe(job);
+      expect(/<div class="nav-bar"><a class="up cancel" href="[^"]+">Cancel<\/a>/.test(text), path).toBe(job);
+      expect(text, path).toMatch(/<body(?: class="task")?><aside class="side"><a class="brand" href="\/app\/">/);
       expect(links(text, "nav-link"), path).toEqual(SIDEBAR);
-      expect(links(text, "tab"), path).toEqual(TABS);
-      expect(text, path).toMatch(/<\/main><\/div><nav class="tabs" aria-label="Sections">.*<\/nav><\/body><\/html>$/);
+      expect(links(text, "tab"), path).toEqual(job ? [] : TABS);
+      expect(text, path).toMatch(job ? /<\/main><\/div><\/body><\/html>$/ : /<\/main><\/div><nav class="tabs" aria-label="Sections">.*<\/nav><\/body><\/html>$/);
       expect(current(text, "nav-link").length, path).toBeLessThanOrEqual(1);
       expect(current(text, "tab").length, path).toBeLessThanOrEqual(1);
       expect(text, path).toMatch(/<title>(?:[^<]+ · )?Mantel<\/title>/);
@@ -379,17 +383,19 @@ describe("one frame on every page (navigation redesign, David 2026-12-05)", () =
     expect(res.status).toBe(405);
   });
 
-  it("only navigation and the one Add button are pinned; actions sit with the page", () => {
+  it("only navigation is pinned; actions sit with the page", () => {
     const rules = [...PAGE_STYLE.matchAll(/([^{}]+)\{[^}]*position:fixed/g)].map((m) => m[1]!.trim());
-    expect(rules.sort()).toEqual([".fab", ".side", ".tabs"]);
-    expect(PAGE_STYLE).not.toMatch(/\.(bar|btn|head)[^{]*\{[^}]*position:(fixed|sticky)/);
+    expect(rules.sort()).toEqual([".side", ".tabs"]);
+    expect(PAGE_STYLE).not.toMatch(/\.(bar|btn|acts)[^{]*\{[^}]*position:(fixed|sticky)/);
   });
 
   it("a view has one filled button at most; the rest are outlined, and a delete is red (redesign, 2026-12-22)", async () => {
     const btn = PAGE_STYLE.match(/(?:^|[}`])\.btn\{([^}]*)\}/)![1]!;
     expect(btn).not.toContain("var(--fill)");
     expect(PAGE_STYLE).toMatch(/\.btn\.main\{[^}]*background:var\(--fill\)/);
-    expect(PAGE_STYLE).toMatch(/\.btn\.main\.danger\{[^}]*background:var\(--bad-fill\)/);
+    // Red words on a tint, never the solid fill: Apple never gives a destructive action the prominent style.
+    expect(PAGE_STYLE).toMatch(/\.btn\.main\.danger\{[^}]*color:var\(--bad\)/);
+    expect(PAGE_STYLE).not.toMatch(/\.btn\.main\.danger\{[^}]*background:var\(--bad-fill\)/);
     await boot({ WRITE_BACKEND: "skylight" });
     for (const path of ["/app/", "/app/calendar", "/app/meal-plan", "/app/family", "/app/more", "/app/add", "/app/meal-plan/add", "/app/polls", "/app/countdowns"]) {
       expect(((await get(path)).text.match(/class="btn main[^"]*"/g) ?? []).length, path).toBeLessThanOrEqual(1);
@@ -401,7 +407,7 @@ describe("one frame on every page (navigation redesign, David 2026-12-05)", () =
     for (const [path, href, label] of [["/app/", "/app/add", "Add Event"], ["/app/calendar", "/app/add?from=calendar", "Add Event"], ["/app/meal-plan", "/app/meal-plan/add", "Add Meal"]]) {
       const { text } = await get(path!);
       expect(text, path).toContain(`<a class="btn main wide-add" href="${href}">${label}</a>`);
-      expect(text, path).toContain(`<a class="fab" href="${href}" aria-label="${label}">`);
+      expect(text, path).toContain(`<a class="round plus" href="${href}" aria-label="${label}">`);
     }
   });
 });

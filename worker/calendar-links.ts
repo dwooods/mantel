@@ -33,7 +33,7 @@
 import type { Env } from "./env";
 import { isSignedOut } from "./errors";
 import { backendOf, readBody, sameOrigin } from "./events";
-import { escape, renderPage } from "./page-shell";
+import { backTo, backWith, cancelTo, escape, renderPage } from "./page-shell";
 import { sessionFor, type AddFeedOutcome, type AddFeedShown, type FeedShown, type ListedCalendar, type OnceKind, type Result, type SessionError } from "./session";
 
 const BASE = "/app/calendar-links";
@@ -257,7 +257,7 @@ async function addPreview(env: Env, user: string | null, form: URLSearchParams):
   const p = await run<AddFeedShown>(() => r.session.previewAddFeed(link, picked), false);
   if (!p.ok) return page(statusOf(p.error.code), addForm((await peopleOf(r.session)) ?? [], link, picked, errorKey(p.error)));
   const facts = `<div class="card"><dl><dt>From</dt><dd>${escape(site(p.data.host))}</dd><dt>For</dt><dd>${whose(p.data.people)}</dd></dl></div>`;
-  const back = `<form method="post" action="${BASE}/add/edit"><input type="hidden" name="link" value="${escape(link)}">${hiddenPeople(picked)}<button type="submit" class="btn">Back</button></form>`;
+  const back = backWith(`${BASE}/add/edit`, `<input type="hidden" name="link" value="${escape(link)}">${hiddenPeople(picked)}`, "Edit");
   if (p.data.alreadySynced) {
     const ex = p.data.existing;
     const there = ex
@@ -319,7 +319,7 @@ function peopleForm(f: FeedShown, all: string[], picked: string[], error?: strin
     `<form method="post" action="${BASE}/people/preview" class="card">${error ? errorBox(error) : ""}` +
     `<input type="hidden" name="id" value="${escape(f.id)}"><fieldset><legend class="field-label">Who is it for?</legend>${chips(all, picked)}</fieldset>` +
     `<button type="submit" class="btn main">Preview</button></form>` +
-    `<a class="btn danger" href="${BASE}/remove?id=${encodeURIComponent(f.id)}">Unsubscribe</a><a class="btn" href="${LIST}">Back</a>`
+    `<a class="btn danger" href="${BASE}/remove?id=${encodeURIComponent(f.id)}">Unsubscribe</a>${cancelTo(LIST)}`
   );
 }
 
@@ -335,7 +335,7 @@ async function peopleStart(env: Env, user: string | null, id: string | null): Pr
   if ("code" in r) return page(statusOf(r.code), errorBox(r.code));
   if (id === null) return page(404, errorBox("not_found"));
   const f = await feedById(r.session, id);
-  if (!f.ok) return page(statusOf(f.error.code), `${errorBox(f.error.code)}<a class="btn" href="${LIST}">Back</a>`);
+  if (!f.ok) return page(statusOf(f.error.code), `${errorBox(f.error.code)}${backTo(LIST, "Calendars")}`);
   return page(200, peopleForm(f.data, (await peopleOf(r.session)) ?? [], f.data.people), f.data.name);
 }
 
@@ -348,7 +348,7 @@ async function peoplePreview(env: Env, user: string | null, form: URLSearchParam
   const p = await run(() => r.session.previewSetFeedPeople(id, picked), false);
   if (!p.ok) {
     const f = await feedById(r.session, id);
-    if (!f.ok) return page(statusOf(p.error.code), `${errorBox(p.error.code)}<a class="btn" href="${LIST}">Back</a>`);
+    if (!f.ok) return page(statusOf(p.error.code), `${errorBox(p.error.code)}${backTo(LIST, "Calendars")}`);
     return page(statusOf(p.error.code), peopleForm(f.data, (await peopleOf(r.session)) ?? [], picked, p.error.code), f.data.name);
   }
   const { feed, people, changes } = p.data;
@@ -357,7 +357,7 @@ async function peoplePreview(env: Env, user: string | null, form: URLSearchParam
   return page(
     200,
     `${facts}<form method="post" action="${BASE}/people/commit"><input type="hidden" name="id" value="${escape(id)}">${hiddenPeople(picked)}<div class="bar"><button type="submit" class="btn main">Save</button></div></form>` +
-      `<a class="btn" href="${BASE}/people?id=${encodeURIComponent(id)}">Back</a>`,
+      backTo(`${BASE}/people?id=${encodeURIComponent(id)}`, "Edit"),
     "Change who it is for?",
   );
 }
@@ -378,14 +378,14 @@ async function removeStart(env: Env, user: string | null, id: string | null): Pr
   if ("code" in r) return page(statusOf(r.code), errorBox(r.code));
   if (id === null) return page(404, errorBox("not_found"));
   const p = await run(() => r.session.previewRemoveFeed(id), false);
-  if (!p.ok) return page(statusOf(p.error.code), `${errorBox(p.error.code)}<a class="btn" href="${LIST}">Back</a>`);
+  if (!p.ok) return page(statusOf(p.error.code), `${errorBox(p.error.code)}${backTo(LIST, "Calendars")}`);
   const once = await ticketField(r.session, "feed-remove");
-  if (once === null) return page(503, `${errorBox("SKYLIGHT_UNAVAILABLE")}<a class="btn" href="${LIST}">Back</a>`);
+  if (once === null) return page(503, `${errorBox("SKYLIGHT_UNAVAILABLE")}${backTo(LIST, "Calendars")}`);
   return page(
     200,
     `<div class="card"><h2>${escape(p.data.name)}</h2><dl><dt>From</dt><dd>${escape(site(p.data.host))}</dd><dt>For</dt><dd>${whose(p.data.people)}</dd></dl></div>` +
       `<p>Its events leave the wall and Skylight. To get them back, subscribe again.</p>` +
-      `<form method="post" action="${BASE}/remove/commit">${once}<input type="hidden" name="id" value="${escape(id)}"><div class="bar"><button type="submit" class="btn main danger">Unsubscribe</button></div></form><a class="btn" href="${LIST}">Back</a>`,
+      `<form method="post" action="${BASE}/remove/commit">${once}<input type="hidden" name="id" value="${escape(id)}"><div class="bar"><button type="submit" class="btn main danger">Unsubscribe</button></div></form>${cancelTo(LIST)}`,
     "Unsubscribe from this calendar?",
   );
 }

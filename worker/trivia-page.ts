@@ -23,7 +23,7 @@
 import type { Env } from "./env";
 import { readBody, sameOrigin } from "./events";
 import { roomFor } from "./family-room";
-import { escape, renderPage } from "./page-shell";
+import { backTo, escape, renderPage } from "./page-shell";
 import { skylightNames } from "./texts-people";
 import { pickedName, whoForm, whoLine, WHO_STYLE } from "./who";
 import { gameBody } from "./trivia-words";
@@ -85,7 +85,7 @@ export async function handleTrivia(request: Request, env: Env, pathname: string,
     }
     if (!state.me || url.searchParams.get("name") === "1") {
       const names = await skylightNames(env);
-      return page(names.length ? 200 : 503, nameForm(names, state.me) + (state.me ? `<a class="btn" href="${BASE}">Back</a>` : ""), undefined, state.me ? "Who are you?" : "Trivia");
+      return page(names.length ? 200 : 503, nameForm(names, state.me) + (state.me ? backTo(BASE, "Trivia") : ""), undefined, state.me ? "Who are you?" : "Trivia");
     }
     const m = url.searchParams.get("m") ?? "";
     const { body, refresh } = gameBody(state.game, state.me, state.mine);

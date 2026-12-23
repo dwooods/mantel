@@ -23,7 +23,7 @@ import { LOOK_EMOJI, LOOK_GROUPS, LOOK_TABLE, LOOKS, MAX_AHEAD_DAYS, MAX_MILESTO
 import type { Env } from "./env";
 import { readBody, sameOrigin } from "./events";
 import { roomFor, todayIn } from "./family-room";
-import { escape, renderPage } from "./page-shell";
+import { cancelTo, escape, renderPage } from "./page-shell";
 
 const BASE = "/app/countdowns";
 const MAX_BODY = 4096;
@@ -160,7 +160,7 @@ function changeBody(c: Countdown, today: string, draft?: Draft, error?: string):
     // Save on its own; Delete smaller, below it (David 2026-12-17: side by side, a slip hits Delete). It still asks first.
     `<div class="row2"><button type="submit" class="btn main">Save</button></div>` +
     `<div class="row-del"><button type="submit" class="btn danger" formaction="${BASE}/delete" formnovalidate>Delete</button></div></form>` +
-    `<a class="btn" href="${BASE}">Back</a>`
+    cancelTo(BASE)
   );
 }
 
@@ -169,7 +169,7 @@ function addBody(today: string, draft?: Draft, error?: string): string {
   return (
     `<form method="post" action="${BASE}/add">${error ? errorBox(error) : ""}<div class="card cd">${fields(d, today)}</div>` +
     `<p class="note">You can add a time and milestones once it is saved.</p>` +
-    `<button type="submit" class="btn main">Add</button></form><a class="btn" href="${BASE}">Back</a>`
+    `<button type="submit" class="btn main">Add</button></form>${cancelTo(BASE)}`
   );
 }
 const addPage = (status: number, today: string, draft?: Draft, error?: string): Response => page(status, addBody(today, draft, error), "Add a countdown", "Add countdown");
@@ -263,7 +263,7 @@ export async function handleCountdowns(request: Request, env: Env, pathname: str
           `<div class="card cd"><h2>${LOOK_EMOJI[c.look]} ${escape(c.name)}</h2><p class="meta">${metaLine(c, today)}</p></div>` +
             `<p>It goes from every phone and from the wall. This can't be undone.</p>` +
             `<form method="post" action="${BASE}/delete/commit">${hidden("id", c.id)}<button type="submit" class="btn main danger">Delete</button></form>` +
-            `<a class="btn" href="${BASE}">Keep It</a>`,
+            cancelTo(BASE),
           "Delete this countdown?",
           "Delete countdown",
         );

@@ -37,11 +37,11 @@ const STYLE =
   `.build{margin:1.6rem 0 0;color:var(--soft);font-size:var(--t-small)}` +
   // Status sits in one box with its Refresh button, the tiles spread across the full width (David, 2026-12-06:
   // "spread this out across the screen", "put a box around them, inside the box is the refresh button").
-  `.st-box{padding:.7rem 1rem .9rem}.st-top{display:flex;align-items:center;justify-content:space-between;gap:.75rem}` +
+  `.st-box{padding:.7rem 1rem .9rem}.st-top{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.75rem}` +
   `.st-top h2{margin:0;font-size:1rem}.st-top .btn{width:auto;margin:0;min-height:2.75rem;padding:0 1rem}` +
   // One row of tiles: colour, a symbol and the name, never colour alone (WCAG 1.4.1).
   // Three to a row on a phone, so every name is whole words at a size people can read.
-  `.tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:.5rem;list-style:none;margin:.7rem 0 .5rem;padding:0}` +
+  `.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(max(28%,4.6rem),1fr));gap:.5rem;list-style:none;margin:.7rem 0 .5rem;padding:0}` +
   `.tile{min-width:0;min-height:4.6rem;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.15rem;border-radius:.6em;border:2px solid transparent;text-align:center;padding:.2rem}` +
   `.tile .sym{font-size:1.3rem;font-weight:700;line-height:1}.tile .nm{font-size:var(--t-small);font-weight:700;line-height:1.1;overflow-wrap:anywhere}` +
   `.tile.ok{background:var(--ok-fill);color:var(--on-fill)}.tile.warn{background:var(--flame);color:var(--on-flame);border-color:var(--flame-ink)}.tile.bad{background:var(--bad-fill);color:var(--on-fill)}.tile.off{background:var(--card);color:var(--soft);border-color:var(--soft)}` +
@@ -251,8 +251,8 @@ const TABS = [
 const PART_STYLE = `.part{margin-top:2rem;padding-top:1rem;border-top:1px solid var(--line)}`;
 const TAB_STYLE =
   `.st-tabs>.st-radio{position:absolute;opacity:0;pointer-events:none}` +
-  `.tab-strip{display:flex;gap:.3rem;margin:1.6rem 0 .4rem;border-bottom:1px solid var(--line);overflow-x:auto}` +
-  `.tab-strip label{flex:1 1 0;min-height:2.75rem;display:flex;align-items:center;justify-content:center;padding:0 .15rem;font-size:var(--t-small);font-weight:700;color:var(--soft);border-bottom:3px solid transparent;cursor:pointer;white-space:nowrap}` +
+  `.tab-strip{display:flex;flex-wrap:wrap;gap:.3rem;margin:1.6rem 0 .4rem;border-bottom:1px solid var(--line)}` +
+  `.tab-strip label{flex:1 1 auto;min-height:2.75rem;display:flex;align-items:center;justify-content:center;padding:0 .15rem;font-size:var(--t-small);font-weight:700;color:var(--soft);border-bottom:3px solid transparent;cursor:pointer;white-space:nowrap}` +
   `.panel{display:none}.panel>h2:first-child{margin-top:1rem}` +
   TABS.map(
     (t) =>

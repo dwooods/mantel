@@ -602,12 +602,11 @@ describe("the phone's House page (/app/house, David 2026-12-04)", () => {
     expect(page.text).toContain("Inside ");
     expect(page.text).toContain("Porch &lt;b&gt;lights&lt;/b&gt;");
     expect(page.text).not.toContain("<b>lights</b>");
-    // Each switchable light says what a tap will do, in a filled button, and its state in words (David 2026-12-06:
-    // "It should say 'lights are on'", "the button needs to be a different color than white").
-    expect(page.text).toMatch(/name="on" value="on" class="switch"[^>]*>ON</);
-    expect(page.text).not.toContain("switch main");
+    // Each switchable light is an iPhone switch that says how it stands, and a tap sends the other way; its state is
+    // in words too (David 2026-12-06: "It should say 'lights are on'").
+    expect(page.text).toMatch(/name="on" value="on" class="tog" role="switch" aria-checked="false" aria-label="[^"]+"><\/button>/);
+    expect(page.text).not.toMatch(/name="on" value="on" class="tog" role="switch" aria-checked="true"/);
     expect(page.text).toMatch(/<span class="item-meta">Lights are (on|off)<\/span>/);
-    expect(page.text).toMatch(/\.switch\{[^}]*background:var\(--fill\);color:var\(--on-fill\)/);
     // The + and - buttons are filled: they are the control itself.
     expect(page.text).toMatch(/\.step\{[^}]*background:var\(--fill\);color:var\(--on-fill\)/);
     // An offline plug says what to check, not a bare "Offline" (Gemini review, 2026-12-05).

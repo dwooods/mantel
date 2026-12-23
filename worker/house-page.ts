@@ -82,10 +82,10 @@ function status(t: ThermostatView): string {
 }
 
 /** One tap, one form: the key and the single change it sends. */
-function tap(action: string, key: string, field: string, value: string, label: string, cls: string, aria?: string, disabled = false): string {
+function tap(action: string, key: string, field: string, value: string, label: string, cls: string, aria?: string, disabled = false, checked?: boolean): string {
   return (
     `<form method="post" action="${BASE}/${action}" class="tap"><input type="hidden" name="key" value="${escape(key)}">` +
-    `<button type="submit" name="${field}" value="${escape(value)}" class="${cls}"${aria ? ` aria-label="${escape(aria)}"` : ""}${disabled ? " disabled" : ""}>${label}</button></form>`
+    `<button type="submit" name="${field}" value="${escape(value)}" class="${cls}"${aria ? ` aria-label="${escape(aria)}"` : ""}${checked === undefined ? "" : ` role="switch" aria-checked="${checked}"`}${disabled ? " disabled" : ""}>${label}</button></form>`
   );
 }
 
@@ -125,7 +125,7 @@ function thermostatCard(t: ThermostatView, timezone: string | undefined, now: nu
     rows.push(`<div class="more-row"><span class="field-label">Mode</span><div class="seg${t.modes.length === 4 ? " four" : ""}">${t.modes.map((m) => tap("thermostat", t.key, "mode", m, MODE_WORDS[m] ?? m, `seg-btn${m === t.mode ? " on" : ""}`)).join("")}</div></div>`);
   }
   if (t.canEco) {
-    rows.push(`<div class="more-row"><span class="field-label">Eco</span><div class="seg">${tap("thermostat", t.key, "eco", "off", "Off", `seg-btn${!t.eco ? " on" : ""}`)}${tap("thermostat", t.key, "eco", "on", "On", `seg-btn${t.eco ? " on" : ""}`)}</div></div>`);
+    rows.push(`<div class="switch-row"><span>Eco</span>${tap("thermostat", t.key, "eco", t.eco ? "off" : "on", "", "tog", `Eco, ${t.label}`, false, t.eco === true)}</div>`);
   }
   if (t.fan) {
     rows.push(
@@ -144,7 +144,7 @@ function lightRow(d: LightView, said: Said): string {
   const next = d.on === true ? "off" : "on";
   return (
     `<li id="d-${escape(d.key)}"><form method="post" action="${BASE}/switch" class="item fixed light${d.on === true ? " lit" : ""}"><input type="hidden" name="key" value="${escape(d.key)}">${name}` +
-    `<button type="submit" name="on" value="${next}" class="switch" aria-label="${escape(d.label)}: turn ${next}">${next.toUpperCase()}</button></form>${wrong(d.key, said)}</li>`
+    `<button type="submit" name="on" value="${next}" class="tog" role="switch" aria-checked="${d.on === true}" aria-label="${escape(d.label)}"></button></form>${wrong(d.key, said)}</li>`
   );
 }
 
@@ -156,8 +156,8 @@ const HOUSE_STYLE =
   `.dev h3{margin:0;font-size:var(--t-head);overflow-wrap:anywhere}.dev-head{display:flex;align-items:baseline;justify-content:space-between;gap:.75rem;margin:.5rem 0 0}.dev-state{color:var(--soft);font-weight:700;font-size:var(--t-small)}` +
   // What it is on the left, the control on the right, so three thermostats and the lights fit on a phone's screen or so.
   `.hero{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.3rem .75rem;margin:.3rem 0}.hero>:last-child{margin-left:auto}.hero .word{flex:1 1 7rem}.hero.both{display:block}.inside{flex:none;color:var(--soft);font-size:var(--t-small);margin:0;white-space:nowrap}.word{font-size:var(--t-title);font-weight:700;margin:.2rem 0;text-align:right}.word .note{display:block;font-size:var(--t-small);font-weight:400}` +
-  `.dial{display:flex;align-items:center;justify-content:flex-end;gap:.3rem}.target{font-size:2rem;font-weight:700;min-width:3.6rem;text-align:center;font-variant-numeric:tabular-nums}` +
-  `.step{flex:none;width:3rem;height:3rem;border-radius:50%;border:0;background:var(--fill);color:var(--on-fill);font:inherit;font-size:1.6rem;font-weight:700;line-height:1}.step:disabled{background:var(--paper);color:var(--soft)}` +
+  `.dial{display:flex;align-items:center;justify-content:flex-end;gap:.3rem}.target{font-size:min(2rem,10vw);font-weight:700;min-width:min(3.6rem,18vw);text-align:center;font-variant-numeric:tabular-nums}` +
+  `.step{flex:none;width:48px;height:48px;border-radius:50%;border:0;background:var(--fill);color:var(--on-fill);font:inherit;font-size:26px;font-weight:700;line-height:1}.step:disabled{background:var(--paper);color:var(--soft)}` +
   `.dev:has(>.more){padding-bottom:.3rem}.pair .setpoint{display:flex;align-items:center;justify-content:space-between;margin-top:.5rem}.pair .field-label{margin:0;font-size:var(--t-body)}` +
   `.more{border-top:1px solid var(--line);margin-top:.6rem}.more summary{display:flex;align-items:center;justify-content:space-between;gap:.75rem;min-height:3rem;cursor:pointer;list-style:none}.more summary::-webkit-details-marker{display:none}` +
   `.summary-text{color:var(--soft)}.more-word::after{content:"More";color:var(--accent);font-weight:700}.more[open] .more-word::after{content:"Less"}` +
@@ -167,8 +167,7 @@ const HOUSE_STYLE =
   `.more .seg-btn{width:100%;border:0;background:var(--card);font:inherit;font-weight:700;color:var(--ink);cursor:pointer}.more .seg-btn.on{background:var(--fill);color:var(--on-fill)}` +
   `.fan-on{display:flex;align-items:center;justify-content:space-between;gap:.75rem}.more .fan-on .stop{width:auto;padding:0 1.2rem;border:1px solid var(--edge);border-radius:var(--r-s)}` +
   `.light{gap:.75rem}.light.lit .item-meta{color:var(--ink);font-weight:700}` +
-  `.switch{flex:none;min-height:2.75rem;min-width:6.5rem;padding:0 1rem;border-radius:var(--r-s);border:0;background:var(--fill);color:var(--on-fill);font:inherit;font-weight:700}` +
-  `.step:active,.switch:active,.more .seg-btn:active{filter:brightness(.92)}.step:focus-visible,.switch:focus-visible,.more summary:focus-visible,.more .seg-btn:focus-visible{outline:.15rem solid var(--accent);outline-offset:.1rem}`;
+  `.step:active,.more .seg-btn:active{filter:brightness(.92)}.step:focus-visible,.more summary:focus-visible,.more .seg-btn:focus-visible{outline:.15rem solid var(--accent);outline-offset:.1rem}`;
 
 function page(status: number, body: string, refresh?: number): Response {
   return renderPage(status, { title: "House", heading: "House", section: "house", body, style: HOUSE_STYLE, ...(refresh ? { refresh } : {}) });

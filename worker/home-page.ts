@@ -15,7 +15,7 @@ import { byDate, daysBetween, leftText, LOOK_EMOJI, type Countdown } from "./cou
 import type { Env } from "./env";
 import { localDate, todayIn } from "./events";
 import { FROM_HOME } from "./came-from";
-import { covers, dinnerRows, EVENT_STYLE, eventRow, faces, opens, span } from "./event-row";
+import { covers, dinnerRows, EVENT_STYLE, eventRow, named, opens, span } from "./event-row";
 import { roomFor, wallPoll, type WallPoll } from "./family-room";
 import { addDays, toLocalIso } from "./google-events";
 import { dayWords, greeting, untilText } from "./home-words";
@@ -23,6 +23,7 @@ import { escape, icon, renderPage } from "./page-shell";
 import { sessionFor } from "./session";
 import { attentionStrip } from "./setup-status";
 import { textsFor, type Note } from "./texts";
+import { textsBase } from "./texts-mail";
 
 /** How long any one part may take before the page goes on without it. */
 const PART_MS = 6000;
@@ -40,8 +41,11 @@ const STYLE =
   NOTE_STYLE +
   `.next{display:block;width:100%;background:var(--deep);color:var(--on-deep);border:0;border-radius:var(--r-l);padding:1.1rem 1.2rem 1.2rem;margin:0;font:inherit;text-align:left}button.next{cursor:pointer}` +
   `.next small{display:block;color:var(--flame);font-weight:700;font-size:var(--t-body)}.next b{display:block;font-size:var(--t-title);line-height:1.15;margin:.2rem 0 .35rem;overflow-wrap:anywhere}.next span.at{display:block;color:var(--on-deep-soft);overflow-wrap:anywhere}` +
-  `.next .foot{display:flex;align-items:flex-end;justify-content:space-between;gap:.75rem}` +
-  `.earlier summary{display:flex;align-items:center;min-height:var(--tap);color:var(--accent);font-weight:700;cursor:pointer;list-style:none}.earlier summary::-webkit-details-marker{display:none}.earlier summary::after{content:"\\203A";margin-left:.4rem;font-size:1.3rem;line-height:1}.earlier[open] summary::after{transform:rotate(90deg)}` +
+  `.next .names{display:flex;flex-wrap:wrap;gap:.35rem .9rem;margin-top:.6rem;font-weight:700}.next .names>span{display:inline-flex;align-items:center;gap:.45rem;min-width:0;overflow-wrap:anywhere}` +
+  // On Home the heading says Dinner, so its row needs no box; on Calendar the amber edge tells it from the events.
+  `.ev.meal{border:0;background:none;padding:.55rem 0;margin:0}.ev.meal::after{content:"\\203A";color:var(--soft);font-size:1.5rem;line-height:1}.ev.meal.fixed::after{content:none}` +
+  `.earlier summary{display:flex;align-items:center;min-height:var(--tap);color:var(--accent);font-weight:700;cursor:pointer;list-style:none}.earlier summary::-webkit-details-marker{display:none}.earlier summary::after{content:"\\203A";margin:0 .7rem 0 .8rem;font-size:1.3rem;line-height:1;transform:rotate(90deg)}.earlier[open] summary::after{transform:rotate(-90deg)}` +
+  `.with{display:flex;align-items:baseline;justify-content:space-between;gap:.75rem;margin:var(--s4) 0 0}.with h2{margin:0}.with a{display:inline-flex;align-items:center;min-height:var(--tap);color:var(--accent);font-weight:700;text-decoration:none}` +
   `.when{color:var(--soft);font-weight:700;font-size:var(--t-small);margin:.8rem 0 0}`;
 
 type Got<T> = { ok: true; value: T } | { ok: false };
@@ -65,7 +69,7 @@ const read = async <T>(r: Promise<{ ok: true; data: T } | { ok: false; error: un
 
 function nextCard(e: EventDto, day: string, minutes: number, colours: Map<string, string>): string {
   const place = e.location ? `<span class="at">${escape(e.location)}</span>` : "";
-  return opens(e, day, "next", "", `<small>${untilText(minutes)}</small><b>${escape(e.title)}</b><span class="foot"><span><span class="at">${escape(span(e))}</span>${place}</span>${faces(e, colours)}</span>`, FROM_HOME);
+  return opens(e, day, "next", "", `<small>${untilText(minutes)}</small><b>${escape(e.title)}</b><span class="at">${escape(span(e))}</span>${place}${named(e, colours)}`, FROM_HOME);
 }
 
 function dinnerRow(meals: Got<MealSittingDto[]>, today: string): string {
@@ -164,6 +168,8 @@ export async function handleHomePage(request: Request, env: Env, user: string | 
   const game = trivia.ok && trivia.value?.game && trivia.value.game.phase !== "done";
   const joinable = game ? `<li><a class="item" href="/app/trivia">${icon("trivia")}<span class="item-text"><span class="item-name">Trivia is on</span><span class="item-meta">Answer from this phone</span></span></a></li>` : "";
   const fresh = notes.ok && notes.value ? notes.value.slice(0, MAX_NOTES) : [];
+  // The way to write one is here even with none showing: it is the quickest thing a phone can say to the wall.
+  const canWrite = notes.ok && notes.value !== null && textsBase(env) !== null;
   const missing = [[countdowns, "countdowns"], [polls, "polls"], [trivia, "trivia"], [notes, "notes"]].filter(([g]) => !(g as Got<unknown>).ok).map(([, n]) => n as string);
 
   const body =
@@ -172,7 +178,8 @@ export async function handleHomePage(request: Request, env: Env, user: string | 
     (joinable ? `<ul class="list">${joinable}</ul>` : "") +
     day +
     `<h2>Dinner</h2>${dinnerRow(meals, today)}` +
-    (fresh.length ? `<h2>Notes</h2>${fresh.map((n) => noteCard(n, now, tz, "/app/notes")).join("")}` : "") +
+    (canWrite ? `<div class="with"><h2>Notes</h2><a href="/app/notes">Write a Note</a></div>` : fresh.length ? `<h2>Notes</h2>` : "") +
+    (fresh.length ? `${fresh.map((n) => noteCard(n, now, tz, "/app/notes")).join("")}` : "") +
     (open ? `<h2>Open polls</h2><ul class="list">${open}</ul>` : "") +
     (ahead || soon ? `<h2>Coming up</h2>${ahead}${soon ? `<ul class="list">${soon}</ul>` : ""}` : "") +
     (missing.length ? `<p class="note">Couldn't read ${escape(missing.join(", "))} just now.</p>` : "");

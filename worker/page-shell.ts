@@ -8,7 +8,11 @@
  * - Every page works with no script. Small scripts from this Worker's own address may add to one, never inline:
  *   /app/shell.js on every page (shell-script.ts), Where's type-ahead (where-script.ts) and the Notifications page's
  *   (push-script.ts). The settings pages, where keys and sign-ins are typed, load none and their CSP allows none.
- * - One filled button per view. Back (or Cancel) is quiet and last. A delete is red.
+ * - One filled button per view. A delete is red.
+ * - Back is at the top left and names where it goes, as on an iPhone (David, 2026-12-23, reversing "Back last").
+ *   A page puts backTo or backWith anywhere in its body, and it is drawn there. A job with an end (adding, changing,
+ *   deleting) opens with Cancel there instead (cancelTo, cancelWith) and its later steps with Back to Edit; the tabs are
+ *   put away until it is done, so a stray tap can't lose what was typed (Apple's guidelines on modal tasks).
  * - Family-typed text is escaped with `escape` before it reaches the page.
  * - Every page carries the Home Screen tags (web-app.ts). img-src is open for data: only, which is how the icon travels.
  */
@@ -64,7 +68,7 @@ export interface PageOptions {
   body: string;
   /** One quiet line under the heading (Home's date). Escaped here. */
   sub?: string;
-  /** The page's Add: a round button above the tabs on a phone, a button by the heading on a wide screen. */
+  /** The page's Add: a round + at the top right on a phone, a button by the heading on a wide screen. */
   add?: { href: string; label: string };
   /** Extra CSS this page alone needs. */
   style?: string;
@@ -136,14 +140,30 @@ export function tabBar(section: Section): string {
   return `<nav class="tabs" aria-label="Sections">${tabs}</nav>`;
 }
 
-/** The way up, the heading, Add on a wide screen, and the profile button on a phone. */
-function head(o: PageOptions): string {
+const BACK = /<!--back( task)?-->([^]*?)<!--\/back-->/g;
+const CANCEL = "Cancel";
+/** "Edit" is the step before in a job and "Cancel" its start; either way the page is part of the job. */
+const backHtml = (name: string, inner: string): string => `<!--back${name === CANCEL || name === "Edit" ? " task" : ""}-->${inner}<!--/back-->`;
+const upWords = (name: string): string => (name === CANCEL ? CANCEL : `${icon("back")}<span class="sr">Back to </span><span>${escape(name)}</span>`);
+const upClass = (name: string): string => (name === CANCEL ? "up cancel" : "up");
+/** The page's way back, to an address. */
+export const backTo = (href: string, name: string): string => backHtml(name, `<a class="${upClass(name)}" href="${escape(href)}">${upWords(name)}</a>`);
+/** The same where the page before needs what this one holds: `fields` are its hidden inputs, already escaped. */
+export const backWith = (action: string, fields: string, name: string): string =>
+  backHtml(name, `<form method="post" action="${escape(action)}">${fields}<button type="submit" class="${upClass(name)}">${upWords(name)}</button></form>`);
+/** The way out of a job without doing it. The shell script asks first when something was typed. */
+export const cancelTo = (href: string): string => backTo(href, CANCEL);
+export const cancelWith = (action: string, fields: string): string => backWith(action, fields, CANCEL);
+
+/** The way back, the heading, Add on a wide screen, and the profile button on a phone. */
+function head(o: PageOptions, back: string): string {
   const under = UNDER[o.section];
-  const up = under ? `<a class="up" href="${under.href}">${icon("back")}${escape(under.name)}</a>` : "";
-  const text = `<div class="head-text">${o.heading ? `<h1>${escape(o.heading)}</h1>` : ""}${o.sub ? `<p>${escape(o.sub)}</p>` : ""}</div>`;
+  const up = back || (under ? `<a class="up" href="${under.href}">${upWords(under.name)}</a>` : "");
+  const text = `<div class="head-text">${o.heading ? `<h1>${escape(o.heading)}</h1>` : ""}</div>`;
   const add = o.add ? `<a class="btn main wide-add" href="${escape(o.add.href)}">${escape(o.add.label)}</a>` : "";
-  const profile = under || o.section === "more" ? "" : `<a class="round" href="/app/more" aria-label="You and settings">${icon("person")}</a>`;
-  return `${up}<header class="head">${text}${add}${profile}</header>`;
+  const plus = o.add ? `<a class="round plus" href="${escape(o.add.href)}" aria-label="${escape(o.add.label)}">${icon("add")}</a>` : "";
+  const profile = up || o.section === "more" ? "" : `<a class="round" href="/app/more" aria-label="You and settings">${icon("person")}</a>`;
+  return `${up ? `<div class="nav-bar">${up}<span class="bar-title" aria-hidden="true">${escape(o.heading)}</span></div>` : ""}<header class="head${up ? "" : " top"}">${text}${add}${plus}${profile}</header>${o.sub ? `<p class="sub">${escape(o.sub)}</p>` : ""}`;
 }
 
 export function renderPage(status: number, options: PageOptions): Response {
@@ -152,15 +172,22 @@ export function renderPage(status: number, options: PageOptions): Response {
   const scripts = options.section === "setup" ? [] : ["/app/shell.js", ...(options.script ? [options.script === true ? "/app/where.js" : options.script] : [])];
   const again = options.refresh !== undefined && Number.isInteger(options.refresh) && options.refresh > 0 ? Math.min(options.refresh, 600) : 0;
   if (again && scripts.length) scripts.push("/app/follow.js");
-  const fab = options.add ? `<a class="fab" href="${escape(options.add.href)}" aria-label="${escape(options.add.label)}">${icon("add")}</a>` : "";
+  // A comment can't come from family text (escape leaves no "<"), so only a page's own way back is moved.
+  let back = "";
+  let task = false;
+  const body = options.body.replace(BACK, (_, job: string | undefined, inner: string) => ((back = inner), (task = job !== undefined), ""));
   const html =
     `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="robots" content="noindex"><title>${title}</title>${WEB_APP_TAGS}` +
     (again ? `<noscript><meta http-equiv="refresh" content="${again}"></noscript>` : "") +
     `<style>${PAGE_STYLE}${options.style ?? ""}</style>` +
     scripts.map((src) => `<script src="${src}" defer></script>`).join("") +
-    `</head><body>${sideNav(options.section)}<div class="page"><main${again ? ` data-refresh="${again}"` : ""}>${head(options)}${options.body}${fab}</main></div>${tabBar(options.section)}</body></html>`;
+    `</head><body${task ? ` class="task"` : ""}>${sideNav(options.section)}<div class="page"><main${again ? ` data-refresh="${again}"` : ""}>${head(options, back)}${body}</main></div>${task ? "" : tabBar(options.section)}</body></html>`;
   return new Response(html, { status, headers: !scripts.length ? PAGE_HEADERS : options.photos ? PHOTO_PAGE_HEADERS : SCRIPT_PAGE_HEADERS });
 }
+
+/** One on-or-off choice in a form: the words, and a switch at the end of the row. Sends name=on, or nothing when off. */
+export const switchRow = (name: string, words: string, on: boolean): string =>
+  `<label class="switch-row"><span>${escape(words)}</span><input type="checkbox" role="switch" class="tog" name="${escape(name)}" value="on"${on ? " checked" : ""}></label>`;
 
 /** How a connection stands, in the same words and colours on every page (ux-standards section 12). */
 // "warn" (2026-12-09): working, but struggling (the wall's calls slow or some failing, the NAS missed a run). Amber.
