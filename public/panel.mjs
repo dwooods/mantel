@@ -4184,14 +4184,18 @@ async function openViewer(ask, host) {
   state.viewer = v;
   drawViewer();
   let ok = false;
+  let opened = null;
   try {
     const r = await R.fetchWhole(SCREEN + "/viewer/open", { method: "POST", cache: "no-store", headers: { "Content-Type": "text/plain" }, body: JSON.stringify(ask) });
     ok = r.ok;
+    opened = ok ? await r.json().catch(() => null) : null;
   } catch {
     ok = false;
   }
   if (state.viewer !== v) return; // Closed meanwhile.
   v.status = ok ? "open" : "failed";
+  // What opened (a music app, a video, a page) decides the bar's buttons, so they are there from the start.
+  if (opened) takeViewerStatus(v, opened);
   drawViewer();
   if (!ok) setTimeout(() => { if (state.viewer === v) { state.viewer = null; drawViewer(); } }, 5000);
 }
@@ -4225,6 +4229,7 @@ function takeViewerStatus(v, j) {
   v.hidden = j.hidden === true;
   v.app = Number.isInteger(j.app) ? j.app : null;
   v.music = j.music === true;
+  v.sound = j.sound === true;
   // Held behind a timer's alarm (a recipe, David 2026-12-08): hidden, but not playing.
   v.held = j.held === true;
   if (typeof j.host === "string") v.host = j.host;
@@ -4357,12 +4362,13 @@ setInterval(async () => {
     if (j.open === false) { viewerGone(); return; }
     // The service drops a playing app behind the wall on its own after a while with no touch.
     const was = v.hidden;
+    const had = `${v.music}|${v.sound}`;
     takeViewerStatus(v, j);
     if (v.hidden && !was) {
       state.swallowUntil = Math.max(state.swallowUntil || 0, Date.now() + 500);
       state.lastInput = Date.now();
     }
-    if (v.hidden !== was) drawViewer();
+    if (v.hidden !== was || had !== `${v.music}|${v.sound}`) drawViewer();
   } catch {
     /* The service is down: the bar stays, and Close still clears it. */
   }

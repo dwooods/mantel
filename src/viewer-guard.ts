@@ -6,7 +6,9 @@
  *   "blocked" page, which the wall's Close bar closes;
  * - one tab: any new tab or window (an ad, a target=_blank link, window.open) is closed at once;
  * - no downloads;
- * - no full screen, because it would cover the Close bar and a touch screen has no Esc key;
+ * - no full screen, because it would cover the Close bar and a touch screen has no Esc key. The exception (David,
+ *   2026-12-24): the Apps' own web apps (YouTube, Plex), where a video may go full screen and Mantel adds its own
+ *   "Exit full screen" button over it, shown on every touch. Recipes, docs and video links from a meal never;
  * - window.open does nothing;
  * - Plex Web's own pause/play loop on a first play is broken (see GUARD_PAGE_LIMITS).
  *
@@ -22,8 +24,9 @@ export const GUARD_MANIFEST = {
   manifest_version: 3,
   name: "Mantel viewer guard",
   version: "1.0",
-  description: "Keeps the wall's link viewer on its allowed sites: one tab, no downloads, no full screen.",
-  permissions: ["tabs", "declarativeNetRequest", "downloads"],
+  description: "Keeps the wall's link viewer on its allowed sites: one tab, no downloads, full screen only for Apps.",
+  permissions: ["tabs", "declarativeNetRequest", "downloads", "scripting"],
+  host_permissions: ["<all_urls>"],
   background: { service_worker: "background.js" },
   declarative_net_request: { rule_resources: [{ id: "sites", enabled: true, path: "rules.json" }] },
   content_scripts: [{ matches: ["<all_urls>"], js: ["page-limits.js"], run_at: "document_start", all_frames: true, match_origin_as_fallback: true, world: "MAIN" }],
@@ -40,19 +43,93 @@ chrome.tabs.onCreated.addListener(async () => {
   const keep = Math.min(...tabs.map((t) => t.id));
   for (const t of tabs) if (t.id !== keep) setTimeout(() => chrome.tabs.remove(t.id).catch(() => {}), 250);
 });
+// The first page can load before Chromium has loaded this extension, and then it has no limits and no way out of full
+// screen (seen in Chromium under labwc, 2026-12-24). So the limits go into the pages already open; a page that has
+// them does nothing the second time.
+const cover = async () => {
+  for (const t of await chrome.tabs.query({})) {
+    chrome.scripting.executeScript({ target: { tabId: t.id, allFrames: true }, files: ["page-limits.js"], world: "MAIN", injectImmediately: true }).catch(() => {});
+  }
+};
+chrome.runtime.onInstalled.addListener(cover);
+chrome.runtime.onStartup.addListener(cover);
 // Nothing is saved to the Pi.
 chrome.downloads.onCreated.addListener((d) => { chrome.downloads.cancel(d.id).catch(() => {}); });
 `;
 
-export const GUARD_PAGE_LIMITS = `// In every page and frame the viewer shows.
+/** How long Mantel's "Exit full screen" stays after a touch. */
+export const EXIT_SHOWN_MS = 4000;
+
+/**
+ * The script for every page and frame the viewer shows. `fullScreenHosts` are the Apps' web hosts (and their
+ * subdomains): only a page of theirs, at the top of the window, may go full screen. None by default (fail closed).
+ */
+export const guardPageLimits = (fullScreenHosts: readonly string[] = []): string => `// In every page and frame the viewer shows.
 (() => {
-  // Full screen would cover the wall's Close bar, and a touch screen has no Esc key.
-  const no = function () { return Promise.reject(new TypeError("Full screen is off on Mantel")); };
-  for (const n of ["requestFullscreen", "webkitRequestFullscreen", "webkitRequestFullScreen"]) {
-    try { Object.defineProperty(Element.prototype, n, { value: no }); } catch {}
-  }
-  for (const n of ["fullscreenEnabled", "webkitFullscreenEnabled"]) {
-    try { Object.defineProperty(Document.prototype, n, { get: () => false }); } catch {}
+  // Once a page: the extension's start may add it to a page that already has it.
+  if (window.__mantelGuard) return;
+  try { Object.defineProperty(window, "__mantelGuard", { value: true }); } catch {}
+  const fullScreenHosts = ${JSON.stringify(fullScreenHosts)};
+  const mayFill = window.top === window && fullScreenHosts.some((h) => location.hostname === h || location.hostname.endsWith("." + h));
+  // Full screen covers Mantel's Close bar, and a touch screen has no Esc key. So it is off, except on an Apps page,
+  // where Mantel's own way out goes over the video: at the top right, where Close was, on every touch.
+  if (!mayFill) {
+    const no = function () { return Promise.reject(new TypeError("Full screen is off on Mantel")); };
+    for (const n of ["requestFullscreen", "webkitRequestFullscreen", "webkitRequestFullScreen"]) {
+      try { Object.defineProperty(Element.prototype, n, { value: no }); } catch {}
+    }
+    for (const n of ["fullscreenEnabled", "webkitFullscreenEnabled"]) {
+      try { Object.defineProperty(Document.prototype, n, { get: () => false }); } catch {}
+    }
+  } else {
+    // Kept from before the page's own scripts run, so the page can't replace the way out.
+    const leave = document.exitFullscreen.bind(document);
+    let host = null, timer = 0;
+    const hide = () => { clearTimeout(timer); if (!host) return; host.style.setProperty("display", "none", "important"); if (host.matches(":popover-open")) host.hidePopover(); };
+    const make = () => {
+      // A popover sits in the browser's top layer, above the full-screen video; the closed shadow root keeps the page's
+      // styles out. Built without innerHTML: YouTube's Trusted Types refuse it.
+      host = document.createElement("div");
+      host.popover = "manual";
+      for (const [k, v] of Object.entries({ position: "fixed", inset: "16px 32px auto auto", margin: "0", padding: "0", border: "0", background: "transparent", width: "auto", height: "auto", overflow: "visible" })) host.style.setProperty(k, v, "important");
+      const b = document.createElement("button");
+      b.type = "button";
+      b.textContent = "Exit full screen";
+      Object.assign(b.style, { height: "88px", minWidth: "240px", padding: "0 40px", border: "3px solid #fff", borderRadius: "20px", background: "#2f5d8c", color: "#fff", font: "700 34px system-ui, sans-serif", cursor: "pointer", touchAction: "manipulation" });
+      // Only a touch that began on the button: the one that brought it up may end on it.
+      let began = false;
+      b.addEventListener("pointerdown", () => { began = true; });
+      b.addEventListener("click", (e) => {
+        e.stopPropagation();
+        if (!began) return;
+        began = false;
+        hide();
+        leave().catch(() => {});
+      });
+      // The page must not also take the tap (YouTube pauses on one).
+      for (const t of ["pointerdown", "pointerup", "mousedown", "mouseup", "touchstart", "touchend", "dblclick"]) b.addEventListener(t, (e) => e.stopPropagation(), { passive: true });
+      host.attachShadow({ mode: "closed" }).append(b);
+    };
+    const show = () => {
+      const full = document.fullscreenElement;
+      if (!full) return;
+      if (!host) make();
+      // Inside what is full screen: Chromium takes no touch on anything outside it.
+      if (host.parentNode !== full) full.append(host);
+      host.style.setProperty("display", "block", "important");
+      if (!host.matches(":popover-open")) host.showPopover();
+      clearTimeout(timer);
+      timer = setTimeout(hide, ${EXIT_SHOWN_MS});
+    };
+    document.addEventListener("fullscreenchange", () => {
+      hide();
+      if (!document.fullscreenElement) return;
+      show();
+      // No way out that a finger can reach (a bare video element shows nothing put inside it): no full screen.
+      const r = host.getBoundingClientRect();
+      if (document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) !== host) leave().catch(() => {});
+    }, true);
+    for (const t of ["pointerdown", "pointermove", "keydown"]) window.addEventListener(t, show, { capture: true, passive: true });
   }
   // A page may not open windows of its own (ads, share buttons): window.open does nothing.
   try { Object.defineProperty(window, "open", { value: () => null }); } catch {}
@@ -116,6 +193,9 @@ export const GUARD_PAGE_LIMITS = `// In every page and frame the viewer shows.
 })();
 `;
 
+/** The limits with full screen off everywhere. */
+export const GUARD_PAGE_LIMITS = guardPageLimits();
+
 /**
  * The page-load rules: block every top-level page, then allow the listed hosts (and their subdomains). A YouTube
  * host on the link list is the exception: it allows only the wall's own player page (public/player.html), which
@@ -146,7 +226,7 @@ export function writeGuard(dir: string, sites: readonly LinkSite[], playerPage: 
     "manifest.json": JSON.stringify(GUARD_MANIFEST, null, 2) + "\n",
     "rules.json": JSON.stringify(guardRules(sites, playerPage, youtubePicks, webHosts), null, 2) + "\n",
     "background.js": GUARD_BACKGROUND,
-    "page-limits.js": GUARD_PAGE_LIMITS,
+    "page-limits.js": guardPageLimits(webHosts),
   };
   for (const [name, text] of Object.entries(files)) {
     const tmp = path.join(dir, `.${name}.tmp`);

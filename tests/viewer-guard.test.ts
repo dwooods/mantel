@@ -6,7 +6,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { guardRules, writeGuard } from "../src/viewer-guard.js";
+import { GUARD_BACKGROUND, GUARD_MANIFEST, GUARD_PAGE_LIMITS, guardPageLimits, guardRules, writeGuard } from "../src/viewer-guard.js";
 import { Viewer, viewerArgs } from "../src/viewer.js";
 import { viewerUrl } from "../src/link-sites.js";
 
@@ -104,5 +104,70 @@ describe("a Google Doc opens read-only (David, 2026-12-03: 'most the time we are
   });
   it("only the exact host: a look-alike is not rewritten", () => {
     expect(u("https://docs.google.com.example.org/document/d/1AbCdEfGhIjKlMnOp_q-rs/edit")).toBe("https://docs.google.com.example.org/document/d/1AbCdEfGhIjKlMnOp_q-rs/edit");
+  });
+});
+
+describe("full screen (David, 2026-12-24: \"is there a way to enable full screen?\")", () => {
+  /** Runs the page script on `url`; says whether the page may go full screen. */
+  function allowed(script: string, url: string, top = true): boolean {
+    class Element {}
+    class Document {}
+    const real = () => Promise.resolve();
+    Object.defineProperty(Element.prototype, "requestFullscreen", { value: real, configurable: true });
+    const win: Record<string, unknown> = { addEventListener: () => undefined };
+    win.top = top ? win : {};
+    const doc = { addEventListener: () => undefined, exitFullscreen: () => Promise.resolve() };
+    new Function("window", "document", "location", "Element", "Document", script)(win, doc, new URL(url), Element, Document);
+    return (Element.prototype as unknown as { requestFullscreen: unknown }).requestFullscreen === real;
+  }
+  const script = guardPageLimits(["youtube.com", "192.168.1.50"]);
+  it("is on for an Apps host and its subdomains, at the top of the window", () => {
+    expect(allowed(script, "https://www.youtube.com/watch?v=x")).toBe(true);
+    expect(allowed(script, "http://192.168.1.50:32400/web")).toBe(true);
+  });
+  it("is off everywhere else: a recipe, a look-alike host, YouTube's player in a frame, no Apps", () => {
+    expect(allowed(script, "https://example.org/recipe")).toBe(false);
+    expect(allowed(script, "https://notyoutube.com/")).toBe(false);
+    expect(allowed(script, "https://youtube.com.example.net/")).toBe(false);
+    expect(allowed(script, "https://www.youtube.com/embed/x", false)).toBe(false);
+    expect(allowed(GUARD_PAGE_LIMITS, "https://www.youtube.com/")).toBe(false);
+  });
+  it("the guard on the Pi gets the Apps' web hosts, never the link list's", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "guard-"));
+    writeGuard(dir, [{ host: "example.org", kind: "recipe" }], undefined, false, ["youtube.com"]);
+    const written = fs.readFileSync(path.join(dir, "page-limits.js"), "utf8");
+    expect(allowed(written, "https://www.youtube.com/")).toBe(true);
+    expect(allowed(written, "https://example.org/")).toBe(false);
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+  it("the guard also goes into a page that loaded before it did, and only once", () => {
+    // Chromium can load the first page before the extension (seen under labwc, 2026-12-24): then nothing on it was
+    // limited, and full screen had no way out.
+    const done: { target: unknown; files: string[]; world: string }[] = [];
+    const woken: (() => Promise<void>)[] = [];
+    const on = { addListener: () => undefined };
+    const chrome = {
+      tabs: { onCreated: on, query: async () => [{ id: 7 }] },
+      downloads: { onCreated: on },
+      runtime: { onInstalled: { addListener: (f: () => Promise<void>) => woken.push(f) }, onStartup: { addListener: (f: () => Promise<void>) => woken.push(f) } },
+      scripting: { executeScript: async (x: (typeof done)[number]) => { done.push(x); } },
+    };
+    new Function("chrome", GUARD_BACKGROUND)(chrome);
+    expect(woken).toHaveLength(2);
+    return woken[1]!().then(() => {
+      expect(done).toHaveLength(1);
+      expect(done[0]).toMatchObject({ target: { tabId: 7, allFrames: true }, files: ["page-limits.js"], world: "MAIN" });
+      expect(GUARD_MANIFEST.permissions).toContain("scripting");
+      let listeners = 0;
+      const win: Record<string, unknown> = { addEventListener: () => { listeners++; } };
+      win.top = win;
+      const doc = { addEventListener: () => { listeners++; }, exitFullscreen: () => Promise.resolve() };
+      const run = () => new Function("window", "document", "location", "Element", "Document", script)(win, doc, new URL("https://www.youtube.com/"), class {}, class {});
+      run();
+      const once = listeners;
+      run();
+      expect(once).toBeGreaterThan(0);
+      expect(listeners).toBe(once);
+    });
   });
 });

@@ -4,6 +4,8 @@
 //   - full screen is refused and reported as unavailable;
 //   - a target=_blank link leaves one tab, the original; window.open does nothing;
 //   - a page on another host (127.0.0.1) does not load;
+//   - on an Apps host (apps.localhost) a video may go full screen, with Mantel's Exit full screen over it: it goes after
+//     a few seconds, comes back on a touch, and a tap on it leaves, without the page getting the tap;
 //   - the wall's YouTube player page (public/player.html) loads, holds only the player, without full screen.
 // Exit 0 only if every check holds. This proves the guard in Playwright's Chromium, not on the Pi: whether the
 // Pi's Chromium loads an extension from a folder is checked there.
@@ -31,6 +33,10 @@ const srv = http.createServer((req, res) => {
   res.setHeader("content-type", "text/html");
   const port = srv.address().port;
   if (req.url.startsWith("/player.html")) return res.end(playerHtml);
+  if (req.url === "/app") {
+    res.setHeader("content-security-policy", "require-trusted-types-for 'script'");
+    return res.end(`<style>div,button{display:none!important}#v,#fill{display:block!important}</style><div id=v style="background:#234;color:#fff">video</div><video id=bare></video><button id=fill>fill</button><script>window.taps=0;document.addEventListener("click",()=>window.taps++);document.exitFullscreen=()=>Promise.reject(new Error("no"));document.getElementById("fill").onclick=()=>document.getElementById("v").requestFullscreen();</script>`);
+  }
   res.end(`<p>page ${req.url}</p><a id=blank href="http://localhost:${port}/two" target=_blank>new</a><a id=off href="http://127.0.0.1:${port}/off">off</a><div id=v>v</div>`);
 });
 await new Promise((r) => srv.listen(0, "127.0.0.1", r));
@@ -38,7 +44,7 @@ const port = srv.address().port;
 // YouTube is listed too, so the player-page rule (a regexFilter) is in the ruleset: an invalid rule disables the
 // whole ruleset, and the checks below would then fail.
 const player = `http://127.0.0.1:${port}/player.html`;
-const guard = writeGuard(path.join(tmp, "guard"), [{ host: "localhost", kind: "recipe" }, { host: "youtube.com", kind: "video" }], player);
+const guard = writeGuard(path.join(tmp, "guard"), [{ host: "localhost", kind: "recipe" }, { host: "youtube.com", kind: "video" }], player, false, ["apps.localhost"]);
 
 let failed = 0;
 const check = (name, ok, detail = "") => {
@@ -49,6 +55,8 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const ctx = await chromium.launchPersistentContext(path.join(tmp, "profile"), {
   channel: "chromium",
   headless: true,
+  hasTouch: true,
+  viewport: { width: 1920, height: 960 },
   args: [`--disable-extensions-except=${guard}`, `--load-extension=${guard}`],
 });
 try {
@@ -60,6 +68,32 @@ try {
   check("full screen reads as unavailable", (await page.evaluate(() => document.fullscreenEnabled)) === false);
   const fs1 = await page.evaluate(() => document.getElementById("v").requestFullscreen().then(() => "entered", (e) => e.message));
   check("full screen is refused", fs1 === "Full screen is off on Mantel", fs1);
+  // An Apps page, strict like YouTube's (Trusted Types), whose own exitFullscreen is broken and which counts its taps.
+  await page.goto(`http://apps.localhost:${port}/app`);
+  check("an Apps page may go full screen", (await page.evaluate(() => document.fullscreenEnabled)) === true);
+  await page.click("#fill");
+  await wait(600);
+  // The button is in a closed shadow root, so it is found by what is on top at its place, as a finger finds it.
+  const at = await page.evaluate(() => { const x = innerWidth - 100, y = 60; const e = document.elementFromPoint(x, y); return { x, y, full: !!document.fullscreenElement, top: !!(e && e.popover === "manual"), r: e && e.getBoundingClientRect().toJSON() }; });
+  check("...with Mantel's exit on top at the top right, 88 px tall", at.full && at.top && at.r.height >= 88 && at.r.width >= 240, JSON.stringify(at));
+  if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
+  await wait(4300);
+  const onTop = () => page.evaluate(() => { const e = document.elementFromPoint(innerWidth - 100, 60); return !!(e && e.popover === "manual"); });
+  check("...it goes after a few seconds", !(await onTop()));
+  await page.touchscreen.tap(at.x, at.y);
+  await wait(200);
+  check("...a touch brings it back, and does not leave by itself", (await onTop()) && (await page.evaluate(() => !!document.fullscreenElement)));
+  const taps = await page.evaluate(() => window.taps);
+  await page.touchscreen.tap(at.x, at.y);
+  await wait(600);
+  check("...a tap on it leaves full screen, and it goes too", !(await onTop()) && (await page.evaluate(() => document.fullscreenElement === null)));
+  check("...and the page did not get that tap", (await page.evaluate(() => window.taps)) === taps);
+  // A bare video element can't hold the exit, so it may not stay full screen.
+  await page.evaluate(() => { document.getElementById("fill").onclick = () => document.getElementById("bare").requestFullscreen(); });
+  await page.click("#fill");
+  await wait(800);
+  check("a bare video element, which can't hold the exit, does not stay full screen", (await page.evaluate(() => document.fullscreenElement === null)));
+  await page.goto(`http://localhost:${port}/one`);
   await page.click("#blank");
   await wait(1500);
   check("a target=_blank link leaves one tab, the original", ctx.pages().length === 1 && !page.isClosed(), `${ctx.pages().length} tabs: ${ctx.pages().map((p) => p.url()).join(" ")}; original closed ${page.isClosed()}`);
