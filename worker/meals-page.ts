@@ -57,7 +57,7 @@ const OWN_MESSAGES: Record<string, string> = {
   invalid_title: "Give the meal a name (one line, up to 200 characters).",
   duplicate: "That meal is already planned for that day.",
   unknown_meal_category: "Skylight has no meal kind by that name. Pick another.",
-  ambiguous_category: "Two meal kinds in Skylight share that name, so Mantel cannot tell which you mean.",
+  ambiguous_category: "Two meal kinds in Skylight share that name, so it isn't clear which you mean.",
   invalid_repeat: "Pick an end date after the first day and no more than a year later.",
   stale: "This meal changed since the page opened. Here are the meals as they are now.",
   not_found: "That meal is no longer planned.",
@@ -66,7 +66,7 @@ const OWN_MESSAGES: Record<string, string> = {
   unsupported: "Skylight doesn't allow that change for this meal.",
   nothing: "Nothing was changed.",
   person_required: "Sign in on your own phone to change meals.",
-  not_confirmed: "Sent to Skylight, but Mantel could not see it there afterwards. Check the meals before trying again.",
+  not_confirmed: "Sent to Skylight, but it didn't show there afterwards. Check the meals before trying again.",
   outcome_unknown: "Skylight did not answer clearly. Check the meals before trying again.",
 };
 const say = (code: string): string => OWN_MESSAGES[code] ?? message(code);

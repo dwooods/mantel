@@ -28,7 +28,7 @@
   const isList = !id && /^[A-Za-z0-9_-]{10,64}$/.test(list);
   if (!isVideo && !isList) {
     const p = document.createElement("p");
-    p.textContent = "This video link can't be shown on Mantel.";
+    p.textContent = "This video link can't be shown here.";
     document.body.append(p);
     return;
   }

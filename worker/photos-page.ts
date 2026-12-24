@@ -88,7 +88,7 @@ const ADD =
   `<noscript><p class="error">Adding photos needs scripts, and this browser has them turned off.</p></noscript>` +
   `<div id="add-photos" hidden><label class="btn main pick-photos"><span id="p-pick">Add Photos</span><input type="file" id="p-files" accept="image/*" multiple aria-labelledby="p-pick"></label>` +
   `<section id="p-go" hidden aria-labelledby="p-title"><h2 id="p-title" role="status"></h2><progress id="p-bar" max="1" value="0" aria-labelledby="p-title"></progress>` +
-  `<p class="note" id="p-note"></p><button type="button" class="btn" id="p-stop">Stop</button><button type="button" class="btn" id="p-again" hidden>Try Those Again</button><a class="btn" id="p-done" href="${PHOTOS_PAGE}" hidden>Done</a>` +
+  `<p class="note" id="p-note"></p><button type="button" class="btn" id="p-stop">Stop</button><button type="button" class="btn" id="p-again" hidden>Try Again</button><a class="btn" id="p-done" href="${PHOTOS_PAGE}" hidden>Done</a>` +
   `<ul class="go-list" id="p-list"></ul></section></div>`;
 
 const STATUS: Record<AddOutcome, number> = { added: 201, already: 200, in_progress: 409, off: 409, not_a_photo: 415, too_large: 413, full: 507 };
@@ -142,8 +142,8 @@ export async function handlePhotos(request: Request, env: Env, pathname: string,
   const today = todayIn(timezone);
   // With no photo storage, the wall's own upload page still works on the home Wi-Fi.
   const upload = uploadUrl(env.PHOTOS_UPLOAD_URL);
-  if (!bucket && upload && !adding) return page(200, `<p>Photos can be added on the home Wi-Fi only.</p><a class="btn main" href="${escape(upload)}">Add Photos to Mantel</a>`);
-  if (!bucket || !today) return adding ? json(503, "not_set_up") : page(200, `<p>Photos aren't set up yet. Whoever looks after Mantel can connect the photo storage.</p>`);
+  if (!bucket && upload && !adding) return page(200, `<p>Photos can be added on the home Wi-Fi only.</p><a class="btn main" href="${escape(upload)}">Add Photos</a>`);
+  if (!bucket || !today) return adding ? json(503, "not_set_up") : page(200, `<p>Photos aren't set up yet. Whoever set this up can connect the photo storage.</p>`);
   if (whole) return original(request, bucket, whole[1]!);
   if (adding) return add(request, bucket, timezone);
 
@@ -186,7 +186,7 @@ export async function handlePhotos(request: Request, env: Env, pathname: string,
       200,
       `<img class="whole" src="${PHOTOS_PAGE}/full/${p.name}" alt="${escape(addedWords(p.name))}">` +
         `<p><b>${escape(addedWords(p.name))}</b></p>` +
-        (p.waiting ? `<p>Mantel hasn't picked this one up yet.</p>` : "") +
+        (p.waiting ? `<p>This one isn't in the slideshow yet.</p>` : "") +
         `<div class="sides">${side(photos[at - 1], "Newer")}${side(photos[at + 1], "Older")}</div>` +
         `<p class="note">To take it down, delete it on Mantel itself, under Photos.</p>${backTo(PHOTOS_PAGE, "Photos")}`,
       { heading: "Photo" },
@@ -200,8 +200,8 @@ export async function handlePhotos(request: Request, env: Env, pathname: string,
   const paged = older !== photos;
   const body =
     (paged ? backTo(PHOTOS_PAGE, "Photos") : ADD) +
-    (shown.length ? grid(shown, today) : `<p id="p-none">${paged ? "No older photos." : "No photos yet. Add the first one, and it shows on Mantel."}</p>`) +
+    (shown.length ? grid(shown, today) : `<p id="p-none">${paged ? "No older photos." : "No photos yet. Add the first one, and it joins the slideshow."}</p>`) +
     (last && older.length > shown.length ? `<a class="btn" href="${PHOTOS_PAGE}?before=${last.name}">Older Photos</a>` : "") +
-    `<p class="note">Photos the family added. Mantel may show others that are kept at home. To take one down, delete it on Mantel itself, under Photos.</p>`;
+    `<p class="note">Photos the family added. The slideshow may have others that are kept at home. To take one down, delete it on Mantel itself, under Photos.</p>`;
   return page(200, body, { script: !paged });
 }

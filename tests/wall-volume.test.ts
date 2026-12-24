@@ -60,7 +60,7 @@ describe("the ask and the report (worker/wall-volume.ts)", () => {
     expect(volumeCard(withReport(EMPTY_VOLUME, 10, 0, 1))).toMatch(/aria-label="Quieter" disabled/);
     const never = volumeCard(EMPTY_VOLUME);
     expect(never).toContain("–");
-    expect(never).toContain("hasn't said its volume yet");
+    expect(never).toContain("The volume isn't known yet");
   });
 });
 

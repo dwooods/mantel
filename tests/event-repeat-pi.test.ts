@@ -126,7 +126,7 @@ describe("a repeating event, wall to Worker and back", () => {
 
   it("the Worker's refusals of a repeat reach the wall in words", () => {
     expect(R.addProblem("invalid_repeat")).toBe("That repeat can't be used. Change it and try again.");
-    expect(R.addProblem("repeat_unsupported")).toMatch(/can't add repeating events/);
+    expect(R.addProblem("repeat_unsupported")).toMatch(/Repeating events can't be added/);
   });
 });
 

@@ -62,10 +62,10 @@ The phone site runs on the real clock (`DEMO_DATE` is the wall's only).
    card with its drop. Each visit sends the next of four made-up texts.
 6. **Week to Month and tapping a person.** Calendar, Month, then a person's chip: only their events stay.
 7. **A thermostat tap.** House, then + or − on a thermostat: the set point moves and stays. Lights switch on a tap.
-8. **Music playing behind the calendar.** Apps, Spotify (or Pandora), then Back to Mantel in the bar along the top, then
+8. **Music playing behind the calendar.** Apps, Spotify (or Pandora), then Back in the bar along the top, then
    Calendar: Apps in the side rail says Playing. No music plays and no Spotify window opens in the demo (on the wall the
-   app opens in its own window over the page); between the tap and Back to Mantel the demo shows the wall with only the
-   bar, so start the clip from Back to Mantel, or cut that second.
+   app opens in its own window over the page); between the tap and Back the demo shows the wall with only the
+   bar, so start the clip from Back, or cut that second.
 9. **A holiday theme.** Start with `DEMO_DATE` on a holiday (above). December dates show the season's art in the rail
    anyway; the corner scenes and the border are the holiday's own.
 

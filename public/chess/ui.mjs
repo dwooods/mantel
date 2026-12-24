@@ -122,7 +122,7 @@ export function renderNewGame(s, roster) {
     : `<p class="row-label">Who's playing</p>${chips("human", roster, s.human)}` +
       `<p class="row-label">Plays</p>${seg("human-color", [["w", "White"], ["b", "Black"]], s.humanColor)}` +
       `<p class="row-label">Level</p><div>${seg("level", [["easy", "Easy"], ["medium", "Medium"], ["hard", "Hard"]], s.level)}<p class="level-note">${esc(LEVEL_NOTES[s.level] || "")}</p></div>`;
-  const start = s.start ? `<p class="pos-note">Starting from ${esc(s.start.label)}. <button type="button" class="btn" data-new="clear-start">Use the usual start</button></p>` : "";
+  const start = s.start ? `<p class="pos-note">Starting from ${esc(s.start.label)}. <button type="button" class="btn" data-new="clear-start">Normal start</button></p>` : "";
   return `<div class="veil"><div class="sheet"><div class="sheet-head"><h2>New game</h2><button type="button" class="btn" data-go="home">Back</button></div>` +
     `<div class="setup-grid"><p class="row-label">Game</p>${seg("type", [["two", "Two players"], ["computer", "Against the computer"]], s.type)}${body}</div>${start}` +
     `<div class="sheet-actions"><button type="button" class="btn left" data-go="import">Load a position</button>` +
@@ -267,7 +267,7 @@ export function renderExport(pgn, fen) {
   return `<div class="veil"><div class="sheet"><div class="sheet-head"><h2>This game as text</h2><button type="button" class="btn" data-go="game">Back</button></div>` +
     `<p class="row-label">PGN (the moves)</p><div class="export">${esc(pgn)}</div>` +
     `<p class="row-label">FEN (this position)</p><div class="export">${esc(fen)}</div>` +
-    `<div class="sheet-actions"><button type="button" class="btn" data-copy="fen">Copy FEN</button><button type="button" class="btn btn-primary" data-copy="pgn">Copy PGN</button></div></div></div>`;
+    `<div class="sheet-actions"><button type="button" class="btn" data-copy="fen">Copy position</button><button type="button" class="btn btn-primary" data-copy="pgn">Copy game</button></div></div></div>`;
 }
 
 // ---- The game ----

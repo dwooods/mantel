@@ -163,19 +163,19 @@ check("Try again keeps what was typed", /^\u2022{9}/.test($("#sheet .wifi-pw").t
 for (let i = 0; i < 9; i++) await tap('#sheet [data-key-act="back"]', 1);
 await type("stale list");
 await tap('#sheet [data-wifi="join"]', 120);
-check("a join refused for an old list says nothing changed, not off Wi-Fi", /out of date/.test(sheet().textContent) && /Nothing changed\. Mantel is still on Example Home/.test(sheet().textContent) && !/isn't on Wi-Fi/.test(sheet().textContent) && !!$('#sheet [data-wifi="list"]'), sheet().textContent);
+check("a join refused for an old list says nothing changed, not off Wi-Fi", /out of date/.test(sheet().textContent) && /Nothing changed\. Still on Example Home/.test(sheet().textContent) && !/isn't on Wi-Fi/.test(sheet().textContent) && !!$('#sheet [data-wifi="list"]'), sheet().textContent);
 await tap('#sheet [data-wifi="list"]', 120);
 await tap('#sheet [data-wifi-pick="0"]');
 await type(PASSWORD);
 await tap('#sheet [data-wifi="join"]', 120);
-check("a good password joins and says so", /Mantel is on Example Guest now/.test(sheet().textContent), sheet().textContent);
+check("a good password joins and says so", /Now on Example Guest/.test(sheet().textContent), sheet().textContent);
 check("the second join carried the new password", joins.length === 3 && joins[2].ask.password === PASSWORD);
 await tap('#sheet [data-wifi="close"]', 60);
 check("Done closes the sheet and the Settings line follows", sheet().hidden && /Example Guest/.test($("[data-wifi-open]").textContent), $("[data-wifi-open]").textContent);
 
 await tap("[data-wifi-open]", 60);
 await tap('#sheet [data-wifi-pick="3"]', 120);
-check("an open network joins at once with no password", joins.length === 4 && joins[3].ask.password === "" && /Mantel is on Example <Cafe> now/.test(sheet().textContent), sheet().textContent);
+check("an open network joins at once with no password", joins.length === 4 && joins[3].ask.password === "" && /Now on Example <Cafe>/.test(sheet().textContent), sheet().textContent);
 await tap('#sheet [data-wifi="close"]', 60);
 
 await tap("[data-wifi-open]", 60);
@@ -197,7 +197,7 @@ check("a saved network says Saved, not Password", /Example Home\s*Saved/.test(sh
 await tap('#sheet [data-wifi-pick="1"]', 5);
 check("a saved network joins at once, with no password step", !$("#sheet .wifi-pw") && /Joining Example Home/.test(sheet().textContent), sheet().textContent);
 await tick(80);
-check("the saved join sent no password", joins.at(-1).ask.ssid === "Example Home" && joins.at(-1).ask.password === "" && /Mantel is on Example Home now/.test(sheet().textContent), JSON.stringify(joins.at(-1)));
+check("the saved join sent no password", joins.at(-1).ask.ssid === "Example Home" && joins.at(-1).ask.password === "" && /Now on Example Home/.test(sheet().textContent), JSON.stringify(joins.at(-1)));
 await tap('#sheet [data-wifi="close"]', 60);
 
 current = "Example <Cafe>";
@@ -209,7 +209,7 @@ await tap('#sheet [data-wifi="retry"]');
 check("Try again then asks for the password", !!$("#sheet .wifi-pw") && $('#sheet [data-wifi="join"]').disabled === true);
 await type(PASSWORD);
 await tap('#sheet [data-wifi="join"]', 120);
-check("and joins with the typed password", joins.at(-1).ask.password === PASSWORD && /Mantel is on Example Home now/.test(sheet().textContent), sheet().textContent);
+check("and joins with the typed password", joins.at(-1).ask.password === PASSWORD && /Now on Example Home/.test(sheet().textContent), sheet().textContent);
 await tap('#sheet [data-wifi="close"]', 60);
 
 check("no script error on the way", errors.length === 0, errors.join("; "));

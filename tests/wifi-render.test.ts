@@ -12,7 +12,7 @@ describe("the Wi-Fi sheet", () => {
     expect(html).toContain("&lt;b&gt;Guest&lt;/b&gt;");
     expect(html).not.toContain("<b>Guest");
     expect(html).toMatch(/data-wifi-pick="1" aria-disabled="true">.*On now/);
-    expect(html).toMatch(/data-wifi-pick="2" aria-disabled="true">.*Can't join from Mantel/);
+    expect(html).toMatch(/data-wifi-pick="2" aria-disabled="true">.*Can't join from here/);
     expect(html).toMatch(/Cafe<\/span><span class="wifi-meta">Open · Weak/);
     expect(html).toContain("Now on Example Home.");
   });
@@ -75,16 +75,16 @@ describe("the Wi-Fi sheet", () => {
     const tried = { ok: false, reason: "wrong_password", back: "Example Home", tried: true, previous: "Example Home" };
     const w = { ...R.newWifi("Example Home"), step: "done", pick, result: tried };
     const html = R.renderWifi(w);
-    expect(html).toContain("Mantel couldn't join Example Guest. The password may be wrong, or Mantel can't connect to that network.");
-    expect(html).toContain("Mantel is back on Example Home.");
+    expect(html).toContain("Couldn't join Example Guest. The password may be wrong, or that network can't be used here.");
+    expect(html).toContain("Back on Example Home.");
     expect(html).toContain('data-wifi="retry"');
-    expect(R.renderWifi({ ...w, result: { ...tried, back: "Example Cafe" } })).toContain("Mantel is on Example Cafe now.");
+    expect(R.renderWifi({ ...w, result: { ...tried, back: "Example Cafe" } })).toContain("Now on Example Cafe.");
     const slow = R.renderWifi({ ...w, result: { ...tried, back: null } });
-    expect(slow).toContain("Mantel is still getting back on Example Home.");
+    expect(slow).toContain("Still getting back on Example Home.");
     expect(slow).not.toContain("isn't on Wi-Fi");
     const lost = R.renderWifi({ ...w, result: { ok: false, reason: "failed", back: null, tried: true, previous: null } });
-    expect(lost).toContain("Mantel isn't on Wi-Fi now.");
-    expect(R.renderWifi({ ...w, result: { ok: false, reason: "who knows", back: null } })).toContain("can't reach its Wi-Fi settings");
+    expect(lost).toContain("Not on Wi-Fi now.");
+    expect(R.renderWifi({ ...w, result: { ok: false, reason: "who knows", back: null } })).toContain("Can't reach the Wi-Fi settings");
   });
 
   it("says nothing changed when the wall refused before trying, never that it is off Wi-Fi", () => {
@@ -92,10 +92,10 @@ describe("the Wi-Fi sheet", () => {
     const w = { ...R.newWifi("Example Home"), step: "done", pick, result: { ok: false, reason: "stale", back: null, tried: false, previous: null } };
     const html = R.renderWifi(w);
     expect(html).toContain("This list is out of date. Look again.");
-    expect(html).toContain("Nothing changed. Mantel is still on Example Home.");
+    expect(html).toContain("Nothing changed. Still on Example Home.");
     expect(html).not.toContain("isn't on Wi-Fi");
     expect(html).toContain('data-wifi="list"');
-    expect(R.renderWifi({ ...w, result: { ok: false, reason: "busy", back: null } })).toContain("still on Example Home");
+    expect(R.renderWifi({ ...w, result: { ok: false, reason: "busy", back: null } })).toContain("Still on Example Home");
   });
 
   it("has no Close while joining, so the result is not lost", () => {
@@ -109,7 +109,7 @@ describe("the Wi-Fi sheet", () => {
   it("reads a malformed scan answer as a failure, not a partial list", () => {
     expect(R.wifiResults({ ok: true })).toMatchObject({ status: "failed", reason: "unavailable" });
     expect(R.wifiResults({ ok: false, reason: "not_allowed" })).toMatchObject({ status: "failed", reason: "not_allowed" });
-    expect(R.renderWifi({ ...R.newWifi(null), status: "failed", reason: "not_allowed" })).toContain("isn't set up to change Wi-Fi yet");
+    expect(R.renderWifi({ ...R.newWifi(null), status: "failed", reason: "not_allowed" })).toContain("Changing Wi-Fi isn't set up yet");
   });
 });
 
@@ -129,7 +129,7 @@ describe("the Settings line", () => {
     expect(R.renderSettings(settings, status, "general")).not.toContain("data-wifi-open");
     const on = R.renderSettings(settings, { ...status, wifi: { available: true, current: "A&B", busy: false } }, "general");
     expect(on).toMatch(/data-wifi-open>A&amp;B ›/);
-    expect(R.renderSettings(settings, { ...status, wifi: { available: false, current: null, busy: false } }, "general")).toMatch(/data-wifi-open disabled>No Wi-Fi on Mantel/);
+    expect(R.renderSettings(settings, { ...status, wifi: { available: false, current: null, busy: false } }, "general")).toMatch(/data-wifi-open disabled>Not available/);
     expect(R.wifiLabel({ available: true, current: null, busy: true })).toBe("Joining...");
   });
 });

@@ -4,9 +4,9 @@
  * - Each is drawn again at the wall's size (1920 on its longest side) with a small copy for the grid, so little is sent
  *   and the place and time a phone writes into a photo stay on the phone. An iPhone hands over a JPEG for a HEIC itself.
  * - Each carries its file's print (the same sum the wall keeps, src/photo-ledger.ts), so Mantel knows a file it already
- *   has. That makes Try Those Again safe after a lost answer; nothing is tried again by itself.
+ *   has. That makes Try Again safe after a lost answer; nothing is tried again by itself.
  * - When the answer asks for it (the family has a NAS), the file itself follows, as it is. It goes to the NAS and is shown
- *   nowhere. If it doesn't arrive the photo is still added, the words say so, and Try Those Again sends only what's missing.
+ *   nowhere. If it doesn't arrive the photo is still added, the words say so, and Try Again sends only what's missing.
  * - One photo that fails never stops the others. No connection, a sign-in that ended or a full stop does: the rest wait.
  * - A mark, words and a colour say how each one went. All words are set as text.
  */
@@ -22,7 +22,7 @@ export const PHOTOS_JS = `"use strict";
   root.hidden = false;
 
   var WORDS = {
-    already: "Already added", in_progress: "Still being added. Try again in two minutes.", not_a_photo: "This file isn't a photo Mantel can read.",
+    already: "Already added", in_progress: "Still being added. Try again in two minutes.", not_a_photo: "This file isn't a photo that can be read.",
     too_large: "This photo is too big.", unreadable: "This photo couldn't be opened here."
   };
   var NOT_WHOLE = "Added, but not its full size", NO_ROOM = "Added. No room for its full size just now.";
@@ -31,8 +31,8 @@ export const PHOTOS_JS = `"use strict";
     full: "Photo storage is full. Tap the profile icon at the top right, then Manage, Photos.",
     off: "Adding photos is turned off. To turn it on, tap the profile icon at the top right, then Manage, Photos.",
     not_set_up: "Photo storage isn't set up yet.",
-    lost: "No answer from Mantel. Check the connection, or close and open the app to sign in again. Trying again won't add a photo twice.",
-    refused: "Mantel refused this. Close and open the app, then try again."
+    lost: "No answer. Check the connection, or close and open the app to sign in again. Trying again won't add a photo twice.",
+    refused: "This was refused. Close and open the app, then try again."
   };
   function plural(n) { return n + (n === 1 ? " photo" : " photos"); }
 
@@ -150,7 +150,7 @@ export const PHOTOS_JS = `"use strict";
     working = true; stopping = false;
     root.querySelector(".pick-photos").hidden = true;
     stop.hidden = false; stop.disabled = false; again.hidden = true; done.hidden = true; bar.hidden = false;
-    note.className = "note"; note.textContent = "Keep Mantel open until they're all in.";
+    note.className = "note"; note.textContent = "Keep the app open until they're all in.";
     var step = function (i) {
       if (i >= todo.length || stopping || halted) return Promise.resolve();
       title.textContent = "Adding " + (items.length - todo.length + i + 1) + " of " + items.length;
@@ -163,7 +163,7 @@ export const PHOTOS_JS = `"use strict";
         // Stopped while it was being sent: it may have arrived, so it doesn't claim either way.
         else if (o === "stopped") mark(todo[i], "bad", "Stopped");
         else if (HALT[o]) { halted = HALT[o]; mark(todo[i], "bad", "Not added"); }
-        else mark(todo[i], "bad", WORDS[o] || "Mantel couldn't save this one just now.");
+        else mark(todo[i], "bad", WORDS[o] || "This one couldn't be saved just now.");
         return step(i + 1);
       });
     };
@@ -174,7 +174,7 @@ export const PHOTOS_JS = `"use strict";
       title.textContent = ok ? "Added " + plural(ok) + (bad ? ", " + bad + " not added" : "") : "No photos added";
       progress(0); bar.hidden = true;
       note.className = halted ? "error" : "note";
-      note.textContent = halted || (ok ? "Mantel picks them up in a minute or two." + (part ? " " + plural(part) + (part === 1 ? " is" : " are") + " missing the full size for the NAS. Try again on a good connection." : "") : "");
+      note.textContent = halted || (ok ? "They show in a minute or two." + (part ? " " + plural(part) + (part === 1 ? " is" : " are") + " missing the full size for the NAS. Try again on a good connection." : "") : "");
       if (ok && $("p-none")) $("p-none").hidden = true;
       stop.hidden = true; again.hidden = !bad && !part; done.hidden = false;
       root.querySelector(".pick-photos").hidden = false;
@@ -191,7 +191,7 @@ export const PHOTOS_JS = `"use strict";
     items = picked.slice(0, MAX).map(function (f, i) { return row(f, i + 1); });
     go.hidden = false;
     run();
-    if (over) note.textContent = "Only the first " + MAX + " are being added. Keep Mantel open until they're all in.";
+    if (over) note.textContent = "Only the first " + MAX + " are being added. Keep the app open until they're all in.";
   });
   stop.addEventListener("click", function () { stopping = true; stop.disabled = true; if (request) request.abort(); });
   again.addEventListener("click", function () {

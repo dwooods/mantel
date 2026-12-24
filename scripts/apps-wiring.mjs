@@ -285,7 +285,7 @@ try {
     });
     check(playing.at === "4" && playing.tag === "Playing" && playing.inView && playing.rail === "Playing" && playing.bar && pl.launchFits && !pl.nameCut, `${size}: Spotify playing behind the wall: its tile says Playing, the rail says Playing, no bar, all in view (${JSON.stringify(playing)})`);
     if (SHOTS) await p.screenshot({ path: path.join(SHOTS, `apps-playing-${size}.png`) });
-    // Back to Mantel (David, 2026-12-07): a music app's bar has it beside Close; both fit, neither cut or touching.
+    // Back (David, 2026-12-07): a music app's bar has it beside Close; both fit, neither cut or touching.
     viewerAnswer = { open: true, host: "Spotify", hidden: false, app: 4, music: true };
     await p.reload();
     await p.waitForFunction(() => document.querySelector('#viewerbar [data-viewer="back"]'), null, { timeout: 5000 }).catch(() => {});
@@ -298,7 +298,7 @@ try {
       const cut = (el) => el.scrollWidth > el.clientWidth + 1;
       return { back: b.textContent.trim(), gap: Math.round(rc.left - rb.right), textGap: Math.round(rb.left - rt.right), h: Math.round(rb.height), right: Math.round(rc.right), cut: cut(b) || cut(c) || cut(t), text: t.textContent };
     });
-    check(!!bar && bar.back === "Back to Mantel" && bar.gap >= 12 && bar.textGap >= 0 && bar.h >= 64 && bar.right <= 1920 && !bar.cut, `${size}: a music app's bar shows Back to Mantel beside Close, both whole and apart (${JSON.stringify(bar)})`);
+    check(!!bar && bar.back === "Back" && bar.gap >= 12 && bar.textGap >= 0 && bar.h >= 64 && bar.right <= 1920 && !bar.cut, `${size}: a music app's bar shows Back beside Close, both whole and apart (${JSON.stringify(bar)})`);
     if (SHOTS) await p.screenshot({ path: path.join(SHOTS, `viewer-bar-music-${size}.png`) });
     viewerAnswer = { open: true, host: "YouTube" };
     appsOverride = null;

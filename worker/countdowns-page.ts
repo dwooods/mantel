@@ -44,7 +44,7 @@ function page(status: number, body: string, heading = "Countdowns", title = "Cou
 const MESSAGES: Record<string, string> = {
   person_required: "Only a signed-in person can change countdowns.",
   not_configured: "Countdowns are not set up yet.",
-  store_failed: "Mantel could not reach the countdowns. Try again in a minute.",
+  store_failed: "Couldn't reach the countdowns. Try again in a minute.",
   bad_origin: "Request refused. Open this page again and retry.",
   too_large: "That is too much text.",
   not_found: "That countdown is gone. Someone may have deleted it.",
@@ -56,7 +56,7 @@ const MESSAGES: Record<string, string> = {
   too_many: `There are already ${MAX_COUNTDOWNS} countdowns. Delete one first.`,
 };
 const STATUS: Record<string, number> = { person_required: 403, not_configured: 503, store_failed: 503, bad_origin: 403, too_large: 413, not_found: 404, bad_name: 400, bad_date: 400, bad_input: 400, bad_time: 400, bad_milestone: 400, too_many: 409 };
-const DONE: Record<string, string> = { added: "Countdown added. It shows on Mantel within 5 minutes.", saved: "Saved. Mantel shows it within 5 minutes.", deleted: "Deleted." };
+const DONE: Record<string, string> = { added: "Countdown added. It shows within 5 minutes.", saved: "Saved. It shows within 5 minutes.", deleted: "Deleted." };
 const errorBox = (code: string): string => `<p class="error">${escape(MESSAGES[code] ?? MESSAGES.store_failed!)}</p>`;
 
 /** "Fri, Dec 25" for a YYYY-MM-DD day (read as that calendar day, whatever the zone). */
@@ -185,7 +185,7 @@ function listPage(list: Countdown[], today: string, m: string): Response {
     top +
       (list.length
         ? `<ul class="cds">${list.map((c) => row(c, today)).join("")}</ul>`
-        : `<p>Nothing to count down to yet.</p><p class="note">A birthday, a trip, the last day of school: add one and Mantel counts down to it beside today's date.</p><a class="btn main" href="${BASE}/add">Add Countdown</a>`) +
+        : `<p>Nothing to count down to yet.</p><p class="note">A birthday, a trip, the last day of school: add one and it counts down beside today's date.</p><a class="btn main" href="${BASE}/add">Add Countdown</a>`) +
       (full && m !== "too_many" ? `<p class="note">${escape(MESSAGES.too_many!)}</p>` : ""),
     undefined,
     undefined,

@@ -8,7 +8,7 @@
 //   - with the music behind the wall, the rail's Playing opens the Playing sheet: Pause while it plays, then Play and
 //     the note once paused; its − and + act the same; Open brings the player back and the sheet goes;
 //   - a level set on the bar over a full-screen video reaches the page, which keeps and saves it;
-//   - a video app's bar has the volume too, but no Back to Mantel; a recipe's has neither.
+//   - a video app's bar has the volume too, but no Back; a recipe's has neither.
 // Exit 0 only if every check holds. Touch is proven only in Chrome on the Pi; this checks the wiring.
 //
 // Not part of `npm test` (it needs jsdom):  npm i --no-save jsdom && node scripts/volume-wiring.mjs
@@ -136,7 +136,7 @@ check("− stops at 10, never 0", bar.textContent.includes("10%") && !bar.textCo
 // Behind the wall: the rail's Playing opens the Playing sheet.
 await tap('#viewerbar [data-viewer="back"]', 100);
 const railApps = () => $('#rail button[data-view="apps"]');
-check("Back to Mantel: the rail reads Playing", railApps().textContent.trim() === "Playing");
+check("Back: the rail reads Playing", railApps().textContent.trim() === "Playing");
 // A tap within half a second of the bar going is swallowed (nothing under the finger is pressed).
 await tick(600);
 await tap(railApps(), 150);
@@ -154,7 +154,7 @@ check("Open brings the player back over the wall; the sheet goes, the bar is bac
 await tick(900);
 check("the sheet's tap was saved too (20)", saves.at(-1).volume === 20, JSON.stringify(saves.at(-1)));
 
-// A video app (a fresh page, as after Plex is opened and the wall reloads): the volume, but no Back to Mantel.
+// A video app (a fresh page, as after Plex is opened and the wall reloads): the volume, but no Back.
 music = false;
 hidden = false;
 const fresh = async () => {
@@ -167,7 +167,7 @@ const fresh = async () => {
 };
 const dom2 = await fresh();
 const bar2 = dom2.window.document.querySelector("#viewerbar");
-check("a video app's bar has the volume, and no Back to Mantel", !bar2.hidden && bar2.textContent.includes("Plex") && !!bar2.querySelector('[data-viewer="vol-up"]') && !bar2.querySelector('[data-viewer="back"]'), bar2.innerHTML.slice(0, 200));
+check("a video app's bar has the volume, and no Back", !bar2.hidden && bar2.textContent.includes("Plex") && !!bar2.querySelector('[data-viewer="vol-up"]') && !bar2.querySelector('[data-viewer="back"]'), bar2.innerHTML.slice(0, 200));
 volAsks.length = 0;
 barVolume = 50;
 await tick(2200);

@@ -47,7 +47,7 @@ const MESSAGES: Record<string, string> = {
   no_fan: "That thermostat has no fan control.",
   not_allowed: "Sign in on your own phone to change the house.",
   bad_request: "That didn't work. Try again.",
-  volume_failed: "Couldn't send that to Mantel just now. Try again in a minute.",
+  volume_failed: "Couldn't send that just now. Try again in a minute.",
 };
 
 const SECTION_WORDS = {

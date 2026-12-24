@@ -7,7 +7,7 @@
 //   4. a text that drops onto today's card (the stick-on animation runs);
 //   5. Week to Month, then a person's chip shows only their events;
 //   6. a thermostat's + raises the set point and stays raised;
-//   7. Spotify from Apps, Back to Mantel, and the rail says it is playing while on Calendar;
+//   7. Spotify from Apps, Back, and the rail says it is playing while on Calendar;
 //   8. a holiday theme on a forced date (DEMO_DATE 2027-07-04: the Fourth of July scene shows);
 //   9. the phone site (scripts/demo-phone.ts, the real Worker in workerd): sign in, add an event, see the preview,
 //      add it, and the demo wall's week has it.
@@ -144,7 +144,7 @@ let demo = await startDemoWall({ port: PORT, offsetMs: clockOffset({ DEMO_TIME: 
     await shot(p, "6-house-after");
   }
 
-  // 7. Spotify, Back to Mantel, playing behind the calendar.
+  // 7. Spotify, Back, playing behind the calendar.
   await tap(p, '#rail button[data-view="apps"]', 1200);
   const tiles = await p.$$eval("#pview .app-launch", (ts) => ts.map((t) => t.getAttribute("aria-label")));
   check(tiles.includes("Spotify") && tiles.includes("Pandora"), `7. Apps has the made-up services (${tiles.join(", ")})`);
@@ -152,10 +152,10 @@ let demo = await startDemoWall({ port: PORT, offsetMs: clockOffset({ DEMO_TIME: 
   const spotify = tiles.indexOf("Spotify");
   if (spotify >= 0) {
     await (await p.$$("#pview .app-launch"))[spotify].click();
-    // Back to Mantel comes with the screen service's status (music: true), a second or two after the bar; wait for it.
+    // Back comes with the screen service's status (music: true), a second or two after the bar; wait for it.
     await p.waitForSelector('[data-viewer="back"]', { timeout: 8000 }).catch(() => {});
     const bar = await text(p, "#viewerbar");
-    check(/Back to Mantel/i.test(bar), `7. the viewer bar offers Back to Mantel (${bar.replace(/\s+/g, " ").slice(0, 60)})`);
+    check(/Back/i.test(bar), `7. the viewer bar offers Back (${bar.replace(/\s+/g, " ").slice(0, 60)})`);
     if (await p.$('[data-viewer="back"]')) await tap(p, '[data-viewer="back"]', 1500);
     await tap(p, '#rail button[data-view="calendar"]');
     const rail = await text(p, '#rail button[data-view="apps"]');

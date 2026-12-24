@@ -493,7 +493,7 @@ for p in $(pgrep -f -- '--type=renderer.*mantel-kiosk'); do ls /proc/$p/fd | wc 
 **The warning before it happens (2026-12-22).** The screen service counts the wall page's open files once a minute
 (`src/open-files.ts`) and logs the lowest and highest every hour. It warns when the hour's lowest has risen by 30 or more three
 hours in a row, or at once at three quarters of the limit. The warning is in the log and on the wall (Settings > General
-> Status, "Mantel: Restart it today"), and it goes away once the page has reloaded. On the Pi:
+> Status, "Restart: Needed today"), and it goes away once the page has reloaded. On the Pi:
 ```sh
 journalctl --user -u mantel-screen --since yesterday --no-pager | grep 'page files:'
 ```

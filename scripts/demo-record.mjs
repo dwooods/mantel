@@ -273,7 +273,7 @@ let demo = await startDemoWall({ port: PORT, offsetMs: clockOffset({ DEMO_TIME: 
     siteStill("still-settings-display", "still-settings-display", "scale=1600:900:flags=lanczos");
   }
 
-  if (want(8)) { await wake(p); // 8. Music behind the calendar: from Back to Mantel (the Spotify tap is off camera).
+  if (want(8)) { await wake(p); // 8. Music behind the calendar: from Back (the Spotify tap is off camera).
     await tap(p, '#rail button[data-view="apps"]', 1500);
     const tiles = await p.$$eval("#pview .app-launch", (ts) => ts.map((t) => t.getAttribute("aria-label")));
     await (await p.$$("#pview .app-launch"))[tiles.indexOf("Spotify")].click();
@@ -766,7 +766,7 @@ if (want(15) || want("15c")) {
   await demo.close();
 }
 
-// --- 18. Volume: the music bar's − level +, Back to Mantel, then the rail's Playing sheet ----------------------
+// --- 18. Volume: the music bar's − level +, Back, then the rail's Playing sheet ----------------------
 if (want(18)) {
   demo = await startDemoWall({ port: PORT, offsetMs: clockOffset({ DEMO_TIME: "17:30" }) });
   const p = await wallPage();

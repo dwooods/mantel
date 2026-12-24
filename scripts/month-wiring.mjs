@@ -124,7 +124,7 @@ const atReads = (calls) => calls.filter((c) => c.startsWith("GET /api/week/at"))
   await p.tap('[data-day="2026-11-24"]');
   await wait(200);
   const failed = p.$("#sheet").textContent;
-  check(/couldn't read this day/.test(failed) && !/Nothing planned/.test(failed) && !p.$('#sheet [data-day-act="add"]'), `a failed read shows only why: "${failed.trim().slice(0, 90)}"`);
+  check(/Couldn't read this day/.test(failed) && !/Nothing planned/.test(failed) && !p.$('#sheet [data-day-act="add"]'), `a failed read shows only why: "${failed.trim().slice(0, 90)}"`);
   check(!/isn't set up/.test(failed), "a network failure does not say the calendar isn't set up");
   const reads = p.calls.filter((c) => c.includes("/api/events/day")).length;
   await p.tap('#sheet [data-day-act="retry"]');

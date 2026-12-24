@@ -51,10 +51,10 @@ function page(status: number, body: string, refresh?: number, heading = "Trivia"
 const MESSAGES: Record<string, string> = {
   person_required: "Only a signed-in person can play.",
   not_configured: "Trivia is not set up yet.",
-  store_failed: "Mantel could not reach the game. Try again in a minute.",
+  store_failed: "Couldn't reach the game. Try again in a minute.",
   bad_origin: "Request refused. Open this page again and retry.",
   too_large: "That is too much.",
-  no_people: "Mantel could not read Skylight's people just now. Try again in a minute.",
+  no_people: "Couldn't read Skylight's people just now. Try again in a minute.",
   not_a_person: "Pick one of the people from Skylight.",
   no_name: "Pick who you are first.",
   no_game: "That game has ended.",

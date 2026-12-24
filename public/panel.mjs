@@ -1104,7 +1104,7 @@ async function importPicked(u) {
     if (reason === null) { ok++; u.marks[id] = "done"; setAdded(id); }
     // Already on the wall (an old listing, or added from another sheet): not a failure; it is marked so.
     else if (reason === 409) { already++; setAdded(id); }
-    else if (reason === 507) { stop = "Mantel is out of room for photos. Nothing more was added."; break; }
+    else if (reason === 507) { stop = "There is no more room for photos. Nothing more was added."; break; }
     else if (reason === 404) { stop = "The USB stick was taken out. Put it back to add the rest."; break; }
     else { bad++; u.marks[id] = "bad"; }
     u.busy.done = ok + bad + already;
@@ -1114,10 +1114,10 @@ async function importPicked(u) {
   }
   u.busy = null;
   if (ok > 0 && show && show.refresh) show.refresh().then(() => { if (state.view === "photos" && state.mode === "panel" && !state.usb) draw(); }, () => {});
-  const was = already === 0 ? "" : already === 1 ? " 1 was already on Mantel." : ` ${already} were already on Mantel.`;
+  const was = already === 0 ? "" : already === 1 ? " 1 was already here." : ` ${already} were already here.`;
   if (!stop && bad === 0) {
     closeUsb();
-    toast(ok === 0 ? "Those photos are already on Mantel." : `Added ${ok === 1 ? "1 photo" : `${ok} photos`}.${was}`);
+    toast(ok === 0 ? "Those photos are already here." : `Added ${ok === 1 ? "1 photo" : `${ok} photos`}.${was}`);
     return;
   }
   const added = `${ok === 1 ? "Added 1 photo." : ok > 1 ? `Added ${ok} photos.` : ""}${was}`.trim();
@@ -1136,7 +1136,7 @@ function onUsb(d) {
   if (d.usbPhoto) {
     const id = d.usbPhoto;
     // Already on the wall: refused, and the sheet says why (David, 2026-12-01).
-    if (u.photos.some((p) => p.id === id && p.added)) { u.note = { bad: false, text: "That photo is already on Mantel." }; drawAdd(); return; }
+    if (u.photos.some((p) => p.id === id && p.added)) { u.note = { bad: false, text: "That photo is already here." }; drawAdd(); return; }
     if (u.note && !u.note.bad) u.note = null;
     u.picked = u.picked.includes(id) ? u.picked.filter((x) => x !== id) : [...u.picked, id];
     if (u.marks[id] === "bad") delete u.marks[id];
@@ -1374,7 +1374,7 @@ async function wifiJoin(w) {
   if (ok) w.current = result.current;
   else if (w.result.tried) w.current = w.result.back;
   void refreshWifi();
-  if (state.wifi !== w) { if (ok) toast(`Mantel is on ${result.current} now.`); return; }
+  if (state.wifi !== w) { if (ok) toast(`Now on ${result.current}.`); return; }
   w.step = "done";
   drawAdd();
 }
@@ -1432,12 +1432,12 @@ const HOUSE_FAIL = {
   offline: "That one is offline, so nothing changed.",
   eco: "Eco is on. Turn Eco off first.",
   off: "The thermostat is off. Pick a mode first.",
-  no_fan: "This thermostat can't run its fan from Mantel.",
+  no_fan: "This thermostat can't run its fan from here.",
   rate_limited: "Too many changes just now. Try again in a minute.",
   busy: "The lights have reached today's limit. They come back tomorrow.",
   lapsed: "Tuya's free plan has ended, so nothing changed. Renew it on the Tuya site.",
   quota: "Tuya's free plan has used up this month's calls, so nothing changed.",
-  signed_out: "Mantel is signed out of that. Set it up again on the setup page.",
+  signed_out: "That is signed out. Set it up again on the setup page.",
 };
 const houseFailText = (reason) => HOUSE_FAIL[reason] || "That change didn't reach the device. Nothing changed.";
 

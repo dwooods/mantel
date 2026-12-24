@@ -57,7 +57,7 @@ export function noteWords(note: { from: string; text: string }): PushWords {
 
 /** Two weeks before Tuya's free plan ends (home.ts). `on` is the day, as "Jul 2". */
 export function planWords(on: string): PushWords {
-  return { title: "Renew the Smart Life plan", body: `The lights stop working on ${on}. Ask Tuya for more time, then save the new date in Mantel.`, path: "/app/setup?tab=home" };
+  return { title: "Renew the Smart Life plan", body: `The lights stop working on ${on}. Ask Tuya for more time, then save the new date.`, path: "/app/setup?tab=home" };
 }
 
 /** A vote just cast by `name`. `changed`: they had voted for something else. The last vote also says how it ended. */

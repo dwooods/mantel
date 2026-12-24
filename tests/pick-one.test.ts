@@ -137,7 +137,7 @@ describe("plain words (tracker C5)", () => {
     const sentences = [...SRC.matchAll(/"([A-Z][^"]{8,}[.?!])"/g)].map((m) => m[1]!);
     expect(sentences.length).toBeGreaterThan(40);
     expect(sentences.filter((t) => /\bthis display\b|\bthe display\b|\b(the|this) wall\b/i.test(t))).toEqual([]);
-    expect(R.homeLabel(null)).toBe("Set by Mantel");
+    expect(R.homeLabel(null)).toBe("Set during setup");
   });
 
   it("an empty day says Nothing planned on the event and the meal day sheets alike (fails on 'Nothing on this day')", () => {
