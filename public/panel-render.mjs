@@ -3857,15 +3857,31 @@ export function linkSite(value, sites) {
   return site ? { url: u.href, host: host.replace(/^www\./, ""), kind: site.kind } : null;
 }
 
-/** Text split into plain pieces and openable links: [{text} | {url, host, kind}]. */
-export function linkPieces(text, sites) {
+const HOST_NAME = /^(?=.{4,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$/;
+const HOME_NAMES = /\.(?:local|localhost|lan|home|internal|intranet|home\.arpa)$/;
+
+/** The site Add site can list for a link (David, 2026-12-24), or null. src/link-sites.ts siteToAdd has the same rule. */
+export function addableHost(value) {
+  let u;
+  try { u = new URL(value); } catch { return null; }
+  if (u.protocol !== "https:" || u.username || u.password || u.port) return null;
+  const host = u.hostname.replace(/^www\./, "");
+  return HOST_NAME.test(host) && !HOME_NAMES.test(host) ? host : null;
+}
+
+/**
+ * Text split into plain pieces and openable links: [{text} | {url, host, kind}]. With `canAdd`, a link whose site is
+ * not listed yet is its own piece too, {add: host}.
+ */
+export function linkPieces(text, sites, canAdd = false) {
   const out = [];
   const s = typeof text === "string" ? text : "";
   let at = 0;
   for (const m of s.matchAll(URL_IN_TEXT)) {
     // A sentence's full stop or a closing bracket is not part of the address.
     const raw = m[0].replace(/[.,;:!?)\]}]+$/, "");
-    const site = linkSite(raw, sites);
+    const add = canAdd && !linkSite(raw, sites) ? addableHost(raw) : null;
+    const site = add ? { add } : linkSite(raw, sites);
     if (!site) continue;
     if (m.index > at) out.push({ text: s.slice(at, m.index) });
     out.push(site);
@@ -3883,11 +3899,14 @@ export function nthLink(text, sites, n) {
 
 const LINK_LABEL = { recipe: (h) => `Recipe on ${h}`, video: (h) => `Video on ${h}`, doc: (h) => `Doc on ${h}` };
 
-/** Escaped text with its openable links as buttons. `field` names the text for the tap ("description" or "note"). */
-export function linkedText(text, sites, field) {
+/**
+ * Escaped text with its openable links as buttons. `field` names the text for the tap ("description" or "note"). A
+ * link whose site isn't listed yet says so, with Add site beside it (`canAdd`; David, 2026-12-24).
+ */
+export function linkedText(text, sites, field, canAdd = false) {
   let n = 0;
-  return linkPieces(text, sites)
-    .map((p) => (p.url ? `<button type="button" class="link-chip" data-meal-link="${n++}" data-meal-link-field="${field}">${esc(LINK_LABEL[p.kind](p.host))} &rsaquo;</button>` : esc(p.text)))
+  return linkPieces(text, sites, canAdd)
+    .map((p) => (p.add ? `<span class="link-add"><span class="link-add-text">Can't open ${esc(p.add)} yet</span><button type="button" class="btn" data-meal-act="site" data-meal-site="${esc(p.add)}">Add site</button></span>` : p.url ? `<button type="button" class="link-chip" data-meal-link="${n++}" data-meal-link-field="${field}">${esc(LINK_LABEL[p.kind](p.host))} &rsaquo;</button>` : esc(p.text)))
     .join("");
 }
 
@@ -3988,7 +4007,7 @@ export function renderViewerTimer(timers, now) {
  * Skylight lists. Titles, instructions and notes are family text, escaped; a link stays text unless its site is
  * on the wall's allowlist (`sites`, from /api/links), when it is a button that opens the page in the viewer window.
  */
-export function renderMealSheet(meal, people = [], sites = [], textSize = "medium") {
+export function renderMealSheet(meal, people = [], sites = [], textSize = "medium", canAdd = false) {
   if (!meal) return "";
   if (meal.step === "add" && meal.add) return mealAddForm(meal, people);
   if (meal.step === "add-preview" && meal.preview) return mealAddPreview(meal);
@@ -4025,6 +4044,14 @@ export function renderMealSheet(meal, people = [], sites = [], textSize = "mediu
       `</div></div>`
     );
   }
+  if (meal.step === "site" && meal.site) {
+    const failed = meal.siteFailed ? `<div class="banner banner-bad">Couldn't add ${esc(meal.site)}. Try again.</div>` : "";
+    return (
+      `<div class="sheet sheet-small">${head(`Add ${meal.site}?`, true)}${failed}` +
+      `<p class="sheet-note">Links to ${esc(meal.site)} in any meal will open here.</p>` +
+      `<div class="sheet-actions"><button type="button" class="btn btn-primary" data-meal-act="site-add"${meal.busy ? " disabled" : ""}>${meal.busy ? "Adding..." : "Add it"}</button></div></div>`
+    );
+  }
   if (meal.step === "confirm" && meal.preview) {
     const b = meal.preview.before;
     const reach = meal.scope ? mealDeleteReach(meal.scope, meal.date) : "";
@@ -4041,7 +4068,7 @@ export function renderMealSheet(meal, people = [], sites = [], textSize = "mediu
   const who = names.length ? `<p class="meal-fact">For ${esc(names.join(", "))}</p>` : "";
   // Person-written text: escaped, shown with its line breaks; an allowlisted link is a button (never <a>).
   const block = (label, value, field) =>
-    typeof value === "string" && value.trim() ? `<section class="meal-block"><h3>${label}</h3><p class="meal-text-block">${linkedText(value, sites, field)}</p></section>` : "";
+    typeof value === "string" && value.trim() ? `<section class="meal-block"><h3>${label}</h3><p class="meal-text-block">${linkedText(value, sites, field, canAdd)}</p></section>` : "";
   const live = liveFor(item, meal.live);
   // A kitchen timer named after this meal (David, 2026-12-07).
   const addBtn = `<button type="button" class="btn meal-add-other" data-meal-act="add">Add a meal</button><button type="button" class="btn" data-meal-act="timer">Timer</button>`;

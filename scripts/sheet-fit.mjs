@@ -576,6 +576,26 @@ for (const [size, ts] of [["small", 1.75], ["medium", 2], ["large", 2.3]]) {
   console.log(`${fits ? "fits" : "FAIL"}  ${size.padEnd(6)} settings general with the doorbell  bottom ${r.bottom} of ${r.vh}, over ${r.over}, ${r.rows} switches`);
 }
 
+// A meal with three links to sites that aren't listed yet (David, 2026-12-24), and Add site's question, with the longest
+// host name a person would meet and the error line: on screen, never scrolling, Add site whole and at least 48 px.
+for (const [size, ts] of [["small", 1.75], ["medium", 2], ["large", 2.3]]) for (const which of ["meal", "ask"]) {
+  const r = await tab.evaluate(async (size, ts, which) => {
+    document.getElementById("panel").style.setProperty("--ts", ts);
+    const R = await import("/panel-render.mjs");
+    const host = "the-slow-roasted-italian-kitchen.example.com";
+    const item = { title: "Grandma's slow roasted chicken with potatoes and gravy", category: "Dinner", recurring: false, repeat: null, profiles: ["Alexandra", "Jordan"], description: `Start by noon.\nhttps://www.${host}/a\nhttps://example.net/potatoes\nPlan: https://docs.example.com/d`, note: "Recipe serves 6 with 12 rolls." };
+    const meal = { date: "2026-12-24", items: [item], index: null, live: "none", step: which === "ask" ? "site" : "view", site: host, siteFailed: true, error: null, busy: false };
+    document.getElementById("sheet").innerHTML = R.renderMealSheet(meal, [], [{ host: "docs.example.com", kind: "doc" }], size, true);
+    await document.fonts.ready;
+    const s = document.querySelector(".sheet"), b = s.getBoundingClientRect();
+    const btns = [...s.querySelectorAll("button")].map((x) => x.getBoundingClientRect());
+    return { ok: b.top >= 0 && b.bottom <= innerHeight && s.scrollHeight <= s.clientHeight + 1 && s.scrollWidth <= s.clientWidth + 1 && btns.every((x) => x.height >= 48 && x.right <= b.right && x.bottom <= b.bottom), h: Math.round(b.height), btn: Math.round(Math.min(...btns.map((x) => x.height))) };
+  }, size, ts, which);
+  if (!r.ok) bad++;
+  console.log(`${r.ok ? "ok  " : "FAIL"} add a site, ${which}, ${size}: sheet ${r.h} px, smallest button ${r.btn} px`);
+  if (shots) await tab.screenshot({ path: path.join(shots, `site-${which}-${size}.png`) });
+}
+
 // Kitchen timers (2026-12-07): the Timers sheet with three running (all named after the longest meal name kept, 60
 // characters) and the new-timer sheet opened from a meal; the "done" alert with three, and with one (+1, +5, Restart, Stop). On screen, never scrolling, every
 // button at least 48 px tall.

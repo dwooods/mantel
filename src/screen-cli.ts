@@ -26,7 +26,7 @@ import { KioskWatchdog } from "./kiosk-watchdog.js";
 import { OpenFilesWatch, readPageFiles } from "./open-files.js";
 import os from "node:os";
 import { appsFile, loadApps } from "./apps.js";
-import { loadLinkSites } from "./link-sites.js";
+import { loadLinkSites, parseLinkSites, type LinkSite } from "./link-sites.js";
 import { createScreenServer, rpiConnectShare, ScreenService, watchInputs, wlopmSwitch } from "./screen.js";
 import fs from "node:fs";
 import { desktopMusic, FULL } from "./viewer-window.js";
@@ -41,6 +41,17 @@ function int(value: string | undefined, fallback: number, min: number, max: numb
   const n = Number(value);
   if (!Number.isInteger(n) || n < min || n > max) throw new Error(`${name} must be a whole number between ${min} and ${max}`);
   return n;
+}
+
+/** The Pi server's list of sites a meal's link may open, checked as strictly as the file, or null. */
+export async function fetchSites(url: string): Promise<LinkSite[] | null> {
+  try {
+    const r = await fetch(url, { signal: AbortSignal.timeout(3000) });
+    const j = r.ok ? ((await r.json()) as { sites?: unknown } | null) : null;
+    return j && Array.isArray(j.sites) ? parseLinkSites(JSON.stringify(j.sites)).sites : null;
+  } catch {
+    return null;
+  }
 }
 
 async function main() {
@@ -59,7 +70,20 @@ async function main() {
   // YouTube videos open in the wall's own player page, served by the Pi server at the wall's origin.
   const playerPage = new URL("/player.html", origin).href;
   const apps = loadApps(appsFile(process.env.MANTEL_APPS), log);
-  const guardDir = writeGuard(path.join(os.homedir(), ".config", "mantel-viewer-guard"), sites, playerPage, apps.youtube.length > 0, apps.web.flatMap((w) => w.hosts), `http://127.0.0.1:${port}`);
+  const guard = (all: readonly LinkSite[]) => writeGuard(path.join(os.homedir(), ".config", "mantel-viewer-guard"), all, playerPage, apps.youtube.length > 0, apps.web.flatMap((w) => w.hosts), `http://127.0.0.1:${port}`);
+  const guardDir = guard(sites);
+  // Sites added on a meal (David, 2026-12-24): the Pi server keeps them; this asks it for the whole list and writes the
+  // guard again before the next window opens. Links not set up here: never asked.
+  let allSites: readonly LinkSite[] = sites;
+  const readSites = linkFile
+    ? async () => {
+        const next = await fetchSites(new URL("/api/links", origin).href);
+        if (!next) return;
+        const all = [...sites, ...next.filter((n) => !sites.some((s) => s.host === n.host))];
+        guard(all);
+        allSites = all;
+      }
+    : undefined;
   const adblock = process.env.MANTEL_VIEWER_ADBLOCK || "";
   if (adblock && (!adblock.startsWith("/") || adblock.includes(","))) throw new Error("MANTEL_VIEWER_ADBLOCK must be an absolute folder path with no comma");
   const extensions = () => (adblock && fs.existsSync(path.join(adblock, "manifest.json")) ? [guardDir, adblock] : [guardDir]);
@@ -74,7 +98,7 @@ async function main() {
     const want = scopeRaw === "music" && volume ? volume.status().want : null;
     return want === null ? FULL : want / 100;
   });
-  const viewer = new Viewer({ sites: () => sites, youtube: () => apps.youtube, web: () => apps.web, profileDir: path.join(os.homedir(), ".config", "mantel-viewer"), extensions, playerPage, idleMs, music, log });
+  const viewer = new Viewer({ sites: () => allSites, youtube: () => apps.youtube, web: () => apps.web, profileDir: path.join(os.homedir(), ".config", "mantel-viewer"), extensions, playerPage, idleMs, music, log });
   const musicTarget: VolumeTarget = {
     read: async () => { const pid = viewer.musicPid(); return pid === null ? null : music.streamLevel(pid); },
     set: async (v) => { const pid = viewer.musicPid(); return pid !== null && music.setStreamLevel(pid, v); },
@@ -122,7 +146,7 @@ async function main() {
   const labwcRc = path.join(process.env.XDG_CONFIG_HOME || path.join(os.homedir(), ".config"), "labwc", "rc.xml");
   const orientation = new OrientationService({ control: wlrRandr(), touch: labwcTouch(labwcRc), log });
   setInterval(() => void orientation.check().catch(() => undefined), REASSERT_MS);
-  createScreenServer(service, { origin, port, viewer, keyboard: squeekboard(), orientation, volume, guardOrigin: guardOrigin(guardDir), pageWarning: () => openFiles.warning() }).listen(port, "127.0.0.1", () => {
+  createScreenServer(service, { origin, port, viewer, readSites, keyboard: squeekboard(), orientation, volume, guardOrigin: guardOrigin(guardDir), pageWarning: () => openFiles.warning() }).listen(port, "127.0.0.1", () => {
     console.log(`screen: listening on 127.0.0.1:${port}; the screen reads ${service.status().power}`);
   });
 }

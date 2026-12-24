@@ -42,6 +42,8 @@ const state = {
   timersFromViewer: false,
   // The sites a link in a meal's text may open (/api/links; David, 2026-12-02). Empty: none.
   links: [],
+  // Whether a meal's link to another site offers Add site (David, 2026-12-24).
+  linksAdd: false,
   // The link viewer window over the wall (src/viewer.ts): {status: "opening"|"open"|"failed", host} or null.
   viewer: null,
   // A ring at the door on screen (renderDoorbell): {id, at, name, picture} or null. It sits over every other sheet.
@@ -181,8 +183,9 @@ async function loadLinks() {
   try {
     const r = await getJson("/api/links");
     state.links = r && Array.isArray(r.sites) ? r.sites : [];
+    state.linksAdd = Boolean(r && r.canAdd === true);
   } catch {
-    state.links = [];
+    // What was read before stays: none at the start, so no link opens.
   }
 }
 
@@ -1229,7 +1232,7 @@ function drawAdd() {
     state.add.noFind = placesOff;
     if (state.add.mine === undefined) { state.add.mine = []; void loadMine(state.add); }
   }
-  sheet.innerHTML = state.add ? R.renderAdd(state.add, zone(), names) : state.meal ? R.renderMealSheet(state.meal, names, state.links, state.settings.textSize) : R.renderDay(state.day, zone());
+  sheet.innerHTML = state.add ? R.renderAdd(state.add, zone(), names) : state.meal ? R.renderMealSheet(state.meal, names, state.links, state.settings.textSize, state.linksAdd) : R.renderDay(state.day, zone());
   if (!state.add && !state.meal && state.day) pageDay(sheet, state.day);
 }
 
@@ -4525,6 +4528,22 @@ async function sendMeal(kind, step) {
   drawAdd();
 }
 
+/** Add it on "Add <site>?" (David, 2026-12-24): the site joins the list, and the meal's link is a button at once. */
+async function addSite() {
+  const meal = state.meal;
+  if (!meal || meal.busy || meal.step !== "site" || !meal.site) return;
+  meal.busy = true;
+  meal.siteFailed = false;
+  drawAdd();
+  const result = await postJson("/api/links/add", { host: meal.site });
+  const ok = Boolean(result && result.ok === true);
+  if (ok) { await loadLinks(); toast("Added."); }
+  if (state.meal !== meal) return; // Closed while waiting.
+  meal.busy = false;
+  if (ok) { meal.step = "view"; meal.site = null; } else meal.siteFailed = true;
+  drawAdd();
+}
+
 function startMeal(action, scope) {
   const meal = state.meal;
   const { live } = shownMeal(meal);
@@ -4550,6 +4569,8 @@ function onMeal(d) {
     return;
   }
   if (d.mealLink !== undefined) { openLink(meal, d.mealLinkField, Number(d.mealLink)); return; }
+  if (d.mealAct === "site" && d.mealSite) { meal.step = "site"; meal.site = d.mealSite; meal.siteFailed = false; meal.error = null; drawAdd(); return; }
+  if (d.mealAct === "site-add") { void addSite(); return; }
   if (meal.step === "add" || meal.step === "add-preview") { onMealAdd(d); return; }
   if (d.mealAct === "add") {
     meal.add = R.mealAddStart(meal.date, localNow().today);
@@ -4565,7 +4586,7 @@ function onMeal(d) {
   } else if (d.mealAct === "back") {
     meal.error = null;
     if (meal.step === "preview") meal.step = "form";
-    else if (meal.step === "form" || meal.step === "scope" || meal.step === "confirm") { meal.step = "view"; meal.preview = null; meal.form = null; meal.scope = undefined; }
+    else if (meal.step === "form" || meal.step === "scope" || meal.step === "confirm" || meal.step === "site") { meal.step = "view"; meal.preview = null; meal.form = null; meal.scope = undefined; }
     else meal.index = null;
   } else if ((d.mealAct === "edit" || d.mealAct === "delete") && live) {
     if (R.needsScope(live)) { meal.step = "scope"; meal.action = d.mealAct; meal.error = null; }

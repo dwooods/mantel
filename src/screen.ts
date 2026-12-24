@@ -389,6 +389,11 @@ export interface ScreenServerOptions {
   port: number;
   /** The link viewer (src/viewer.ts). Absent: the /viewer routes answer 404. */
   viewer?: Viewer;
+  /**
+   * Reads the sites added on the kitchen screen (src/added-sites.ts) again. Asked only when a link's site is not
+   * known yet; the link is then tried once more.
+   */
+  readSites?: () => Promise<void>;
   /** The Pi's own on-screen keyboard (src/os-keyboard.ts): Close puts it away. Absent: nothing to put away. */
   keyboard?: OsKeyboard;
   /** Portrait or landscape (src/orientation.ts). Absent: the /orientation routes answer 404. */
@@ -475,8 +480,15 @@ export function createScreenServer(service: ScreenService, opts: ScreenServerOpt
         // A link from family text ({url}), Apps > YouTube's pick by its place in the list ({youtube: n}), or an
         // Apps web app by its place ({app: n}).
         const b = body && typeof body === "object" && !Array.isArray(body) ? body : null;
-        const r = b && "youtube" in b ? viewer.openPick(b.youtube) : b && "app" in b ? viewer.openWeb(b.app) : viewer.open(b ? b.url : null);
-        send(r.ok ? 200 : r.reason === "not_allowed" ? 403 : 500, r.ok ? viewer.status() : { error: r.reason });
+        const say = (r: ReturnType<Viewer["open"]>) => send(r.ok ? 200 : r.reason === "not_allowed" ? 403 : 500, r.ok ? viewer.status() : { error: r.reason });
+        if (b && "youtube" in b) return say(viewer.openPick(b.youtube));
+        if (b && "app" in b) return say(viewer.openWeb(b.app));
+        const link = b ? b.url : null;
+        const r = viewer.open(link);
+        if (r.ok || r.reason !== "not_allowed" || !opts.readSites) return say(r);
+        // The site may have been added on a meal since the list was last read (David, 2026-12-24).
+        const again = () => say(viewer.open(link));
+        void opts.readSites().then(again, again);
       });
       return;
     }

@@ -544,7 +544,8 @@ way is waited for. If the read fails the wall says so and keeps the last week it
    the same for the screen service. No line: `MANTEL_LINK_SITES` is missing (from `/etc/mantel-screensaver.env`, or
    commented out in the screen service). A "cannot be read" line on the screen service: `sudo chmod 644 /etc/mantel/link-sites.json`.
    Fix the file (README, "Links in meals"), restart both services, and reload the wall (or wait for the 3 AM reload).
-2. **Plain text on the meal:** the link is not https, or its host is not on the list (or is on it with a typo).
+2. **"Can't open ... yet" on the meal:** its site is not on the list; tap **Add site**. **Plain text:** the link is not
+   https, or has a port, an IP address or a home-network name, or adding is off (`MANTEL_SETTINGS_FILE` is not set).
 3. **"Couldn't open …" on the Close bar:** the screen service refused it or is down. `grep viewer:` in its log.
 4. **The window opens but shows "blocked":** the page sent the viewer to a host not on the list (a redirect to
    another domain). Add that host only if the household trusts it.

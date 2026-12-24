@@ -48,6 +48,22 @@ export function parseLinkSites(text: string): { sites: LinkSite[]; problems: str
   return { sites, problems };
 }
 
+/** Names that only mean something on a home network: never a site to add from a meal. */
+const HOME_NAMES = /\.(?:local|localhost|lan|home|internal|intranet|home\.arpa)$/;
+
+/**
+ * The site Add site would list for a link's host name (David, 2026-12-24), or null when it can't be added: the host
+ * without its www., so the site's other names still open, and its kind. `public/panel-render.mjs` (addableHost) has
+ * the same rule for showing the button (tests/added-sites.test.ts keeps the two in step).
+ */
+export function siteToAdd(value: unknown): LinkSite | null {
+  if (typeof value !== "string") return null;
+  const host = value.trim().toLowerCase().replace(/^www\./, "");
+  if (!HOST.test(host) || HOME_NAMES.test(host)) return null;
+  const kind = YOUTUBE_HOSTS.some((h) => onHost(host, h)) ? "video" : host === "docs.google.com" ? "doc" : "recipe";
+  return { host, kind };
+}
+
 /** Reads the allowlist file. Null path: links are off. */
 export function loadLinkSites(file: string | null, log: (line: string) => void = () => undefined): LinkSite[] {
   if (!file) return [];

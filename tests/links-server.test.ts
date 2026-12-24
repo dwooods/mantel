@@ -53,8 +53,8 @@ afterAll(async () => {
 
 describe("/api/links", () => {
   it("lists the allowed sites, or none when no allowlist is set", async () => {
-    expect(JSON.parse((await call(on, "/api/links")).body)).toEqual({ sites: [{ host: "example.org", kind: "recipe" }] });
-    expect(JSON.parse((await call(off, "/api/links")).body)).toEqual({ sites: [] });
+    expect(JSON.parse((await call(on, "/api/links")).body)).toEqual({ sites: [{ host: "example.org", kind: "recipe" }], canAdd: false });
+    expect(JSON.parse((await call(off, "/api/links")).body)).toEqual({ sites: [], canAdd: false });
   });
 });
 
