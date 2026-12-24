@@ -7,6 +7,7 @@
 //   - on an Apps host (apps.localhost) a video may go full screen, with Mantel's bar over it (volume, Exit full screen,
 //     Close): it goes after a few seconds, comes back on a touch, its buttons reach the real screen service, and the
 //     page gets none of those taps;
+//   - a browser profile that already ran another version of the guard runs the new one, there and back;
 //   - the wall's YouTube player page (public/player.html) loads, holds only the player, without full screen.
 // Exit 0 only if every check holds. This proves the guard in Playwright's Chromium, not on the Pi: whether the
 // Pi's Chromium loads an extension from a folder is checked there.
@@ -150,6 +151,30 @@ try {
   await wait(1000);
   const plFrames = await page.evaluate(() => document.querySelectorAll("iframe").length).catch(() => 0);
   check("...and a playlist page with anything after the id is blocked", plFrames === 0, `${page.url()}, ${plFrames} frames`);
+  // The viewer keeps its profile, and Chromium kept running the guard's old background script there: no volume in the
+  // bar (on Mantel, 2026-12-24). One profile, the guard as it was before, then two versions of today's, there and back.
+  const kept = path.join(tmp, "kept");
+  const asks = async (write) => {
+    fs.rmSync(kept, { recursive: true, force: true });
+    write();
+    const c = await chromium.launchPersistentContext(path.join(tmp, "kept-profile"), { channel: "chromium", headless: true, args: [`--disable-extensions-except=${kept}`, `--load-extension=${kept}`] });
+    try {
+      await wait(1500);
+      return await c.serviceWorkers()[0]?.evaluate(() => chrome.runtime.onMessage.hasListeners() + " " + chrome.runtime.getManifest().version);
+    } finally { await c.close(); }
+  };
+  const today = (host) => () => writeGuard(kept, [{ host, kind: "recipe" }], player, false, ["apps.localhost"], `http://127.0.0.1:${SCREEN_PORT}`);
+  const before1 = await asks(() => {
+    writeGuard(kept, [], player);
+    const m = JSON.parse(fs.readFileSync(path.join(kept, "manifest.json"), "utf8"));
+    fs.rmSync(path.join(kept, m.background.service_worker));
+    fs.writeFileSync(path.join(kept, "background.js"), "// the old guard: takes no questions from the bar\n");
+    fs.writeFileSync(path.join(kept, "manifest.json"), JSON.stringify({ ...m, version: "1.0", background: { service_worker: "background.js" } }));
+  });
+  const one = await asks(today("localhost"));
+  const two = await asks(today("example.org"));
+  const back = await asks(today("localhost"));
+  check("a profile that ran the old guard runs the new one, there and back", before1 === "false 1.0" && !!one?.startsWith("true ") && !!two?.startsWith("true ") && two !== one && back === one, [before1, one, two, back].join(" | "));
 } finally {
   await ctx.close();
   srv.close();

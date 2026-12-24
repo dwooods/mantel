@@ -32,7 +32,7 @@ describe("writing the guard", () => {
     const g = path.join(dir, "guard");
     writeGuard(g, [{ host: "example.org", kind: "recipe" }]);
     writeGuard(g, [{ host: "example.net", kind: "recipe" }]);
-    expect(fs.readdirSync(g).sort()).toEqual(["background.js", "full-bar.js", "manifest.json", "page-limits.js", "rules.json"]);
+    expect(fs.readdirSync(g).sort()).toEqual([expect.stringMatching(/^background-[0-9a-f]{12}\.js$/), "full-bar.js", "manifest.json", "page-limits.js", "rules.json"]);
     expect(fs.readFileSync(path.join(g, "rules.json"), "utf8")).toContain("example.net");
     expect(fs.readFileSync(path.join(g, "rules.json"), "utf8")).not.toContain("example.org");
     expect(fs.statSync(path.join(g, "rules.json")).mode & 0o077).toBe(0);
@@ -40,6 +40,29 @@ describe("writing the guard", () => {
     expect(m.manifest_version).toBe(3);
     expect(m.content_scripts[0]).toMatchObject({ run_at: "document_start", all_frames: true, world: "MAIN" });
     fs.rmSync(dir, { recursive: true, force: true });
+  });
+});
+
+describe("the guard's version and background script name (Chromium keeps the old script in a kept profile until both change)", () => {
+  const read = (g: string) => {
+    const m = JSON.parse(fs.readFileSync(path.join(g, "manifest.json"), "utf8"));
+    expect(fs.readdirSync(g).filter((f) => f.startsWith("background"))).toEqual([m.background.service_worker]);
+    for (const n of m.version.split(".")) expect(Number(n)).toBeLessThan(65536);
+    return { version: m.version as string, script: m.background.service_worker as string };
+  };
+  it("both stay for the same guard, and both change when any part of it does", () => {
+    const g = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "guard-")), "guard");
+    fs.mkdirSync(g);
+    fs.writeFileSync(path.join(g, "background.js"), "// from before the names changed");
+    const a = read(writeGuard(g, [{ host: "example.org", kind: "recipe" }]));
+    expect(read(writeGuard(g, [{ host: "example.org", kind: "recipe" }]))).toEqual(a);
+    const others = [
+      read(writeGuard(g, [{ host: "example.net", kind: "recipe" }])),
+      read(writeGuard(g, [{ host: "example.org", kind: "recipe" }], undefined, false, [], "http://127.0.0.1:9999")),
+      read(writeGuard(g, [{ host: "example.org", kind: "recipe" }], undefined, false, ["apps.example"])),
+    ];
+    for (const o of others) { expect(o.version).not.toBe(a.version); expect(o.script).not.toBe(a.script); }
+    fs.rmSync(path.dirname(g), { recursive: true, force: true });
   });
 });
 

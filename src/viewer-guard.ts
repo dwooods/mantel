@@ -25,7 +25,7 @@ import { PLAYER_PAGE, YOUTUBE_HOSTS, type LinkSite } from "./link-sites.js";
 export const GUARD_MANIFEST = {
   manifest_version: 3,
   name: "Mantel viewer guard",
-  version: "1.0",
+  version: "1.0", // writeGuard replaces this and the background script's name: see guardStamp.
   description: "Keeps the wall's link viewer on its allowed sites: one tab, no downloads, full screen only for Apps.",
   permissions: ["tabs", "declarativeNetRequest", "downloads", "scripting"],
   host_permissions: ["<all_urls>"],
@@ -297,20 +297,34 @@ export function guardRules(sites: readonly LinkSite[], playerPage: string = PLAY
   return rules;
 }
 
+/**
+ * The version and the background script's name, both from what is in the guard's files. The viewer keeps its browser
+ * profile, and there Chromium goes on running the background script it first saw, whatever is on disk, until both
+ * change (a new version alone, or a new name alone, is not enough: scripts/viewer-guard-chrome.mjs). The full-screen
+ * bar came up without the volume because the old script didn't know it (on Mantel, 2026-12-24).
+ */
+function guardStamp(files: Readonly<Record<string, string>>): { version: string; background: string } {
+  const h = createHash("sha256").update(JSON.stringify([GUARD_MANIFEST, files])).digest();
+  return { version: `1.${h.readUInt16BE(0)}.${h.readUInt16BE(2)}.${h.readUInt16BE(4)}`, background: `background-${h.toString("hex").slice(0, 12)}.js` };
+}
+
 /** Writes the guard into `dir` (created if missing), replacing what was there. Returns the folder. */
 export function writeGuard(dir: string, sites: readonly LinkSite[], playerPage: string = PLAYER_PAGE, youtubePicks = false, webHosts: readonly string[] = [], screenUrl: string = SCREEN_URL): string {
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const background = guardBackground(screenUrl);
   const files: Record<string, string> = {
-    "manifest.json": JSON.stringify(GUARD_MANIFEST, null, 2) + "\n",
     "rules.json": JSON.stringify(guardRules(sites, playerPage, youtubePicks, webHosts), null, 2) + "\n",
-    "background.js": guardBackground(screenUrl),
     "full-bar.js": GUARD_FULL_BAR,
     "page-limits.js": guardPageLimits(webHosts),
   };
+  const stamp = guardStamp({ ...files, background });
+  files[stamp.background] = background;
+  files["manifest.json"] = JSON.stringify({ ...GUARD_MANIFEST, version: stamp.version, background: { service_worker: stamp.background } }, null, 2) + "\n";
   for (const [name, text] of Object.entries(files)) {
     const tmp = path.join(dir, `.${name}.tmp`);
     fs.writeFileSync(tmp, text, { mode: 0o600 });
     fs.renameSync(tmp, path.join(dir, name));
   }
+  for (const f of fs.readdirSync(dir)) if (/^background(-[0-9a-f]{12})?\.js$/.test(f) && f !== stamp.background) fs.rmSync(path.join(dir, f));
   return dir;
 }
