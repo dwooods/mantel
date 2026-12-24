@@ -722,6 +722,10 @@ body.clean-show #clock, body.clean-show #date, body.clean-show #weather, body.cl
 
 /* Links in family text and the viewer's Close bar (David, 2026-12-02). */
 #panel .link-chip { display: inline-flex; align-items: center; min-height: 48px; margin: 0.15em 0; padding: 0.35em 0.9em; border-radius: 999px; border: 0; background: var(--accent, #3b6ea5); color: #fff; font: inherit; font-weight: 600; vertical-align: middle; cursor: pointer; }
+/* A link whose site isn't listed yet (David, 2026-12-24): what's wrong, and Add site beside it. */
+#panel .link-add { display: inline-flex; align-items: center; gap: 0.7em; max-width: 100%; margin: 0.15em 0; vertical-align: middle; }
+#panel .link-add-text { min-width: 0; overflow-wrap: anywhere; }
+#panel .link-add .btn { flex: none; min-height: 48px; }
 /* The Close bar under the viewer window: the bottom strip of the screen, above everything on the wall. */
 /* Across the top: the Pi's own keyboard comes up from the bottom and must never cover the way out (2026-12-03). */
 #panel #viewerbar { position: fixed; left: 0; right: 0; top: 0; height: var(--viewer-bar, 120px); z-index: 50; display: flex; align-items: center; gap: 1em; padding: 0 2em; background: var(--card, #fff); border-bottom: 1px solid var(--line, #ddd); box-shadow: 0 4px 16px rgba(0,0,0,0.15); font-size: 1.6em; }

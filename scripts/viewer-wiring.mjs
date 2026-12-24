@@ -9,6 +9,7 @@
 //   - a viewer that closes by itself (idle, crash) takes the bar with it;
 //   - a refused open says so and clears; the wall never goes idle while the viewer is up;
 //   - a page loaded while the viewer is already up (a deploy's reload) shows the Close bar again;
+//   - a link to a site that isn't listed says so and can be added, after a question (David, 2026-12-24);
 //   - the bar has no keyboard button and the page never asks about the Pi's keyboard (David, 2026-12-03).
 // Exit 0 only if every check holds. Touch is proven only in Chrome on the Pi; this checks the wiring.
 //
@@ -61,6 +62,11 @@ const week = {
   sources: { skylight: "ok", google: "ok" },
 };
 const opened = [];
+// Add site (David, 2026-12-24): off for the first checks, then on.
+const sites = [{ host: "example.org", kind: "recipe" }];
+const adds = [];
+let canAdd = false;
+let addFails = false;
 let closes = 0;
 let viewerOpen = false;
 let kbAsks = 0;
@@ -90,7 +96,8 @@ const fakeFetch = async (url, init = {}) => {
   if (u === "http://127.0.0.1:8788/viewer") return reply(hidden ? { open: viewerOpen, host: "Spotify", hidden: viewerOpen, app: 0, music: true } : { open: viewerOpen, host: viewerOpen ? (shows ? "Spotify" : "example.org") : null, hidden: false, app: viewerOpen && shows ? 0 : null, music: viewerOpen && shows > 0 });
   if (u.startsWith("/api/apps")) return reply({ youtube: [], web: [{ title: "Spotify", icon: "spotify" }] });
   if (u.startsWith("http://127.0.0.1:8788/screen")) return reply({ power: "on", wakes: 0 });
-  if (u.startsWith("/api/links")) return reply({ sites: [{ host: "example.org", kind: "recipe" }] });
+  if (u === "/api/links/add") { adds.push(JSON.parse(init.body).host); if (addFails) return reply({ ok: false, reason: "not_saved" }, 503); sites.push({ host: adds.at(-1), kind: "recipe" }); return reply({ ok: true, host: adds.at(-1) }); }
+  if (u.startsWith("/api/links")) return reply({ sites, canAdd });
   if (u.startsWith("/api/meals/day")) return reply({ ok: false, reason: "unavailable" }, 503);
   if (u.startsWith("/api/week")) return reply({ state: "ok", fetchedAt: new Date().toISOString(), data: week });
   if (u.startsWith("/api/settings")) return reply({ settings: SETTINGS, persistent: true });
@@ -238,6 +245,34 @@ viewerOpen = false;
 await tick(3400);
 check("...and once it closes (silent), the rail reads Apps", railApps().textContent.trim() === "Apps");
 dom3.window.close();
+
+// Add site (David, 2026-12-24): a link to a site that isn't listed says so; adding it makes it a button at once.
+canAdd = true;
+const dom4 = new JSDOM(html, { url: "http://127.0.0.1:8787/", runScripts: "outside-only", pretendToBeVisual: true });
+dom4.window.fetch = fakeFetch;
+dom4.window.addEventListener("error", (e) => errors.push(e.message));
+dom4.window.eval(code);
+await tick(300);
+const d4 = dom4.window.document;
+const tap4 = async (el) => { if (!el) throw new Error("nothing to tap: " + d4.querySelector("#sheet").innerHTML); el.dispatchEvent(new dom4.window.MouseEvent("click", { bubbles: true })); await tick(80); };
+const act = (a) => d4.querySelector(`#sheet [data-meal-act="${a}"]`);
+const text4 = () => d4.querySelector("#sheet").textContent;
+await tap4(d4.querySelector('[data-view="meals"]'));
+await tap4([...d4.querySelectorAll("[data-meal-open]")].find((b) => b.textContent.includes("Sliders")));
+check("a link to a site that isn't listed says so, with Add site", text4().includes("Can't open example.com yet") && act("site") && act("site").textContent === "Add site", text4());
+await tap4(act("site"));
+check("...Add site asks first, naming the site", text4().includes("Add example.com?") && adds.length === 0, text4());
+await tap4(act("back"));
+check("...Back returns to the meal and adds nothing", text4().includes("Leftovers night.") && adds.length === 0, text4());
+await tap4(act("site"));
+addFails = true;
+await tap4(act("site-add"));
+check("...a save that fails says so and can be tried again", text4().includes("Couldn't add example.com. Try again.") && act("site-add") && !act("site-add").disabled, text4());
+addFails = false;
+await tap4(act("site-add"));
+check("...Add it sends the site's name only, and the link is a button at once", adds.join() === "example.com,example.com" && text4().includes("Recipe on example.com") && !act("site"), `${adds.join()} ${text4()}`);
+check("...and the other links are still there", d4.querySelectorAll("#sheet .link-chip").length === 3, String(d4.querySelectorAll("#sheet .link-chip").length));
+dom4.window.close();
 
 check("nothing threw", errors.length === 0, errors.join("; "));
 console.log(failed === 0 ? "viewer-wiring: all checks hold" : `viewer-wiring: ${failed} failed`);

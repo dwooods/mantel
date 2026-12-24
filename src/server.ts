@@ -27,6 +27,7 @@ import { WallHistory } from "./history-live.js";
 import { forSettings, WallSmiles } from "./smiles-live.js";
 import { WallTrivia } from "./trivia.js";
 import { WordGame, wordFileFor } from "./word-game.js";
+import { AddedSites, addedSitesFileFor, type AddSiteResult } from "./added-sites.js";
 import { ArcadeScores, arcadeFileFor } from "./arcade-scores.js";
 import { cleanBatch, MeasureStore } from "./measure.js";
 import { WorkerEventWriter, type EventWriter } from "./events.js";
@@ -243,7 +244,7 @@ export function createServer(
   usb?: UsbImport,
   wifi?: WifiControl,
   homeControl?: HomeControl,
-  links?: { sites: () => readonly LinkSite[]; youtube?: () => readonly YouTubePick[]; web?: () => readonly WebApp[]; youtubeAt?: () => number },
+  links?: { sites: () => readonly LinkSite[]; add?: (host: unknown) => Promise<AddSiteResult>; youtube?: () => readonly YouTubePick[]; web?: () => readonly WebApp[]; youtubeAt?: () => number },
   texts?: Pick<WallTexts, "current" | "dismiss" | "poll">,
   room?: Pick<WallRoom, "current" | "dismiss" | "poll" | "fresh" | "vote" | "restore" | "phoneUrl">,
   words?: Pick<WordGame, "view" | "guess" | "board">,
@@ -828,6 +829,33 @@ export function createServer(
       return send(res, r.ok ? 200 : 422, JSON.stringify(r), "application/json");
     }
 
+    // Add site on a meal (David, 2026-12-24): one more site a meal's link may open, by its host name only.
+    if (url.pathname === "/api/links/add") {
+      const json = (status: number, body: unknown) => send(res, status, JSON.stringify(body), "application/json");
+      if (req.method !== "POST") {
+        req.resume();
+        return send(res, 405, "Method not allowed");
+      }
+      if (!sameOrigin(req) || !/^application\/json\b/i.test(req.headers["content-type"] ?? "")) {
+        req.resume();
+        return json(403, { ok: false, reason: "forbidden" });
+      }
+      if (!links?.add) {
+        req.resume();
+        return json(503, { ok: false, reason: "not_configured" });
+      }
+      const body = await readBody(req, 1024);
+      if (body === null) return json(413, { ok: false, reason: "too_large" });
+      let host: unknown = null;
+      try {
+        host = (JSON.parse(body) as { host?: unknown } | null)?.host;
+      } catch {
+        return json(400, { ok: false, reason: "invalid" });
+      }
+      const r = await links.add(host);
+      if (r.ok) console.log(`links: ${r.host} added from a meal`);
+      return json(r.ok ? 200 : r.reason === "invalid" ? 400 : 503, r);
+    }
     // Changing or deleting a meal from the screen: the same guards again. The Worker re-checks
     // everything and allows it only on the Skylight backend.
     const mealChange = /^\/api\/meals\/(add|edit|delete)\/(preview|commit)$/.exec(url.pathname);
@@ -899,7 +927,7 @@ export function createServer(
     // them, src/viewer.ts). The allowlist is a file on the Pi (src/link-sites.ts); none set: no link opens.
     if (url.pathname === "/api/links" && req.method === "GET") {
       const sites = links ? links.sites().map((s) => ({ host: s.host, kind: s.kind })) : [];
-      return send(res, 200, JSON.stringify({ sites }), "application/json");
+      return send(res, 200, JSON.stringify({ sites, canAdd: Boolean(links?.add) }), "application/json");
     }
     // Apps > YouTube (David, 2026-12-02): the picks' titles and kinds, in the file's order. Never an id: the
     // page opens a pick by its place, and the screen service finds the id in the same file.
@@ -1115,7 +1143,11 @@ async function main() {
   if (usb) console.log(`usb: photos from sticks under ${config.usbRoot}`);
   const linkSites = loadLinkSites(config.linkSitesFile, (m) => console.log(m));
   const apps = loadApps(config.appsFile, (m) => console.log(m));
-  const links = { sites: () => linkSites, youtube: () => apps.youtube, web: () => apps.web, youtubeAt: () => apps.youtubeAt };
+  // Sites added on the kitchen screen (David, 2026-12-24) join the file's, once links are set up at all.
+  const addedFile = config.linkSitesFile ? addedSitesFileFor(config.settingsFile) : null;
+  const added = addedFile ? new AddedSites(addedFile, linkSites) : null;
+  await added?.load((m) => console.log(m));
+  const links = { sites: () => added?.all() ?? linkSites, ...(added ? { add: (host: unknown) => added.add(host) } : {}), youtube: () => apps.youtube, web: () => apps.web, youtubeAt: () => apps.youtubeAt };
   const wifi = config.wifi ? new WifiControl({ log: (m) => console.log(m) }) : undefined;
   if (wifi) {
     console.log("wifi: settings on the wall");

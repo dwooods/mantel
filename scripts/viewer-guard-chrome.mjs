@@ -175,6 +175,22 @@ try {
   const two = await asks(today("example.org"));
   const back = await asks(today("localhost"));
   check("a profile that ran the old guard runs the new one, there and back", before1 === "false 1.0" && !!one?.startsWith("true ") && !!two?.startsWith("true ") && two !== one && back === one, [before1, one, two, back].join(" | "));
+  // Add site on a meal (David, 2026-12-24): the guard is written again and the next window, in the same profile, opens it.
+  const loads = async (sites) => {
+    writeGuard(kept, sites, player, false, [], `http://127.0.0.1:${SCREEN_PORT}`);
+    const c = await chromium.launchPersistentContext(path.join(tmp, "added-profile"), { channel: "chromium", headless: true, args: [`--disable-extensions-except=${kept}`, `--load-extension=${kept}`] });
+    try {
+      await wait(1500);
+      const p = c.pages()[0] ?? (await c.newPage());
+      await p.goto(`http://localhost:${port}/added`).catch(() => undefined);
+      await wait(500);
+      return (await p.content()).includes("page /added");
+    } finally { await c.close(); }
+  };
+  const listed = [{ host: "example.org", kind: "recipe" }];
+  const blocked = await loads(listed);
+  const added = await loads([...listed, { host: "localhost", kind: "recipe" }]);
+  check("a site added since the last window opens in the next one", !blocked && added, `before ${blocked}, after ${added}`);
 } finally {
   await ctx.close();
   srv.close();
