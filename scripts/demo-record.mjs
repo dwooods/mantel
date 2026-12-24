@@ -17,8 +17,17 @@
 //   11-daily-word              13-lightkeeper             14-duck-dash, still-duck-dash
 //   15a-countdown-chip-and-sheet, 15b-countdown-christmas-eve, 15c-countdown-the-day (DEMO_DATE Dec 23-25),
 //   still-countdown-*; 16-phone-add-countdown, still-phone-countdown-change, still-phone-countdowns
+//   18-volume (the music bar's − level +, then the Playing sheet), still-apps-spotify (with 8)
+//   19-phone-add-photos, 20-phone-tour, phone-photos, phone-family (with ONLY=phone)
+//
+// The phone clips leave Ask Mantel out, since the product page doesn't cover it yet; DEMO_ASK=on puts it back.
+//
+// For the product page: every clip also gets a <name>-poster.jpg, and SITE=1 writes <out-folder>/site/ with the site's
+// own names and sizes (wall clips 1600x900, stills as JPEG, the three Manage states side by side). Everything on the
+// site that shows Mantel's name, in one command:
+//   SITE=1 ONLY=8,16,18,19,20,phone,settings node scripts/demo-record.mjs out
 import { spawn, execFileSync } from "node:child_process";
-import { mkdirSync, rmSync, existsSync } from "node:fs";
+import { mkdirSync, rmSync, existsSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import puppeteer from "puppeteer-core";
@@ -37,14 +46,34 @@ const PORT = 8770 + Math.floor(Math.random() * 9);
 const PHONE = PORT + 20;
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const made = [];
+const SITE = process.env.SITE === "1" ? path.join(OUT, "site") : null;
+if (SITE) mkdirSync(SITE, { recursive: true });
+/** Seconds into a clip for its poster, where the first frame says little. */
+const POSTER = { "16-phone-add-countdown": -0.5, "18-volume": 5, "19-phone-add-photos": 4.5 };
+const ffmpeg = (...args) => execFileSync("ffmpeg", ["-y", "-loglevel", "error", ...args]);
 
 const browser = await puppeteer.launch({
   executablePath: CHROME,
   args: ["--no-sandbox", "--no-proxy-server", "--autoplay-policy=no-user-gesture-required", "--hide-scrollbars"],
 });
 
-/** A soft circle where a finger lands, so a viewer can follow the taps. Recording only; the page is unchanged. */
+/** The phone's pages: a screencast is as large as Chrome's own scale makes it, so this Chrome draws at 2x (780x1688). */
+let phones = null;
+const phoneTab = async () => (await (phones ??= puppeteer.launch({ executablePath: CHROME, args: ["--no-sandbox", "--no-proxy-server", "--hide-scrollbars", "--force-device-scale-factor=2"] }))).newPage();
+
+/**
+ * A soft circle where a finger lands, so a viewer can follow the taps. Recording only; the page is unchanged. The
+ * screencast takes a frame only when something is redrawn, so a page that stands still after it opens would never be
+ * seen: a dot too faint to see is redrawn ten times a second.
+ */
 function tapMarks() {
+  addEventListener("DOMContentLoaded", () => {
+    const dot = document.createElement("div");
+    dot.style.cssText = "position:fixed;left:0;top:0;width:2px;height:2px;pointer-events:none;z-index:2147483647";
+    document.documentElement.appendChild(dot);
+    let on = false;
+    setInterval(() => { on = !on; dot.style.background = `rgba(128,128,128,${on ? 0.02 : 0.01})`; }, 100);
+  });
   addEventListener("pointerdown", (e) => {
     const d = document.createElement("div");
     const size = innerWidth < 600 ? 44 : 72;
@@ -117,8 +146,8 @@ async function record(p, name) {
  */
 const queue = [];
 // A failed run still writes the clips it finished.
-process.on("uncaughtException", (e) => { console.error(e); for (const job of queue.splice(0)) { try { encode(job); } catch {} } process.exit(1); });
-process.on("unhandledRejection", (e) => { console.error(e); for (const job of queue.splice(0)) { try { encode(job); } catch {} } process.exit(1); });
+process.on("uncaughtException", (e) => { console.error(e); for (const job of queue.splice(0)) { try { encode(job); } catch {} } try { phone?.kill("SIGTERM"); } catch {} process.exit(1); });
+process.on("unhandledRejection", (e) => { console.error(e); for (const job of queue.splice(0)) { try { encode(job); } catch {} } try { phone?.kill("SIGTERM"); } catch {} process.exit(1); });
 async function finish(r, spans) {
   await r.rec.stop();
   await wait(500);
@@ -127,20 +156,31 @@ async function finish(r, spans) {
 
 function encode({ r, spans }) {
   const out = path.join(OUT, `${r.name}.mp4`);
-  const parts = spans.map(([a, b], i) => `[0:v]trim=start=${a.toFixed(2)}:end=${b.toFixed(2)},setpts=PTS-STARTPTS[v${i}]`);
+  // The last frame is held to the end of the clip, in case nothing was redrawn there.
+  const parts = spans.map(([a, b], i) => `[0:v]tpad=stop_mode=clone:stop_duration=30,trim=start=${a.toFixed(2)}:end=${b.toFixed(2)},setpts=PTS-STARTPTS[v${i}]`);
   const join = spans.length > 1 ? `;${spans.map((_, i) => `[v${i}]`).join("")}concat=n=${spans.length}:v=1:a=0[v]` : "";
   const filter = parts.join(";") + join;
   execFileSync("ffmpeg", ["-y", "-loglevel", "error", "-i", r.raw, "-filter_complex", filter, "-map", spans.length > 1 ? "[v]" : "[v0]",
     "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "18", "-preset", "slow", "-movflags", "+faststart", "-r", "30", out]);
   const secs = Number(execFileSync("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", out]).toString());
   made.push(`${r.name}.mp4 (${secs.toFixed(1)} s)`);
+  const at = POSTER[r.name] ?? 0;
+  const poster = (from, dir) => ffmpeg("-ss", String(Math.max(0, at < 0 ? secs + at : at)), "-i", from, "-frames:v", "1", "-update", "1", "-q:v", "3", path.join(dir, `${r.name}-poster.jpg`));
+  poster(out, OUT);
+  if (SITE) {
+    const small = path.join(SITE, `${r.name}.mp4`);
+    ffmpeg("-i", out, ...(/phone/.test(r.name) ? [] : ["-vf", "scale=1600:900:flags=lanczos"]), "-an", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "23", "-preset", "slow", "-movflags", "+faststart", "-r", "30", small);
+    poster(small, SITE);
+  }
   console.log(`wrote ${out} (${secs.toFixed(1)} s)`);
 }
 
 const still = async (p, name) => { await p.screenshot({ path: path.join(OUT, `${name}.png`) }); made.push(`${name}.png`); console.log(`wrote ${name}.png`); };
+/** A still under the site's name and size, from one already taken. */
+const siteStill = (from, name, filter = "null") => { if (SITE) ffmpeg("-i", path.join(OUT, `${from}.png`), "-vf", filter, "-frames:v", "1", "-update", "1", "-q:v", "3", path.join(SITE, `${name}.jpg`)); };
 
 // The phone demo builds the Worker (half a minute): start it now.
-const phone = want("3") || want("phone") || want("16") ? spawn(process.execPath, ["--experimental-strip-types", "--no-warnings", "scripts/demo-phone.ts"], { cwd: repo, env: { ...process.env, DEMO_PHONE_PORT: String(PHONE), DEMO_WALL_PORT: String(PORT) }, stdio: ["ignore", "pipe", "inherit"] }) : null;
+const phone = ["3", "phone", "16", "19", "20"].some(want) ? spawn(process.execPath, ["--experimental-strip-types", "--no-warnings", "scripts/demo-phone.ts"], { cwd: repo, env: { DEMO_ASK: "off", ...process.env, DEMO_PHONE_PORT: String(PHONE), DEMO_WALL_PORT: String(PORT) }, stdio: ["ignore", "pipe", "inherit"] }) : null;
 const phoneUp = phone ? new Promise((resolve) => { let out = ""; phone.stdout.on("data", (c) => { out += c; if (out.includes("demo phone site")) resolve(true); }); phone.on("exit", () => resolve(false)); }) : Promise.resolve(false);
 
 // --- Today at 5:30 PM, dinner still to come ------------------------------------------------------------------
@@ -216,11 +256,13 @@ let demo = await startDemoWall({ port: PORT, offsetMs: clockOffset({ DEMO_TIME: 
   }
 
   // Stills: Weather, Photos, Settings (each tab).
-  if (want("stills")) { await wake(p);
-    await tap(p, '#rail button[data-view="weather"]', 2000);
-    await still(p, "still-weather");
-    await tap(p, '#rail button[data-view="photos"]', 2000);
-    await still(p, "still-photos");
+  if (want("stills") || want("settings")) { await wake(p);
+    if (want("stills")) {
+      await tap(p, '#rail button[data-view="weather"]', 2000);
+      await still(p, "still-weather");
+      await tap(p, '#rail button[data-view="photos"]', 2000);
+      await still(p, "still-photos");
+    }
     await tap(p, '#rail button[data-view="settings"]', 1500);
     for (const tab of ["display", "calendar", "meals", "general"]) {
       const b = await p.$(`[data-settings-tab="${tab}"]`);
@@ -228,14 +270,17 @@ let demo = await startDemoWall({ port: PORT, offsetMs: clockOffset({ DEMO_TIME: 
       await tap(p, b, 1200);
       await still(p, `still-settings-${tab}`);
     }
+    siteStill("still-settings-display", "still-settings-display", "scale=1600:900:flags=lanczos");
   }
 
-  if (want(8)) { await wake(p); // 8. Music behind the calendar: from Back to wall (the Spotify tap is off camera).
+  if (want(8)) { await wake(p); // 8. Music behind the calendar: from Back to Mantel (the Spotify tap is off camera).
     await tap(p, '#rail button[data-view="apps"]', 1500);
     const tiles = await p.$$eval("#pview .app-launch", (ts) => ts.map((t) => t.getAttribute("aria-label")));
     await (await p.$$("#pview .app-launch"))[tiles.indexOf("Spotify")].click();
     await p.waitForSelector('[data-viewer="back"]', { timeout: 8000 });
     await wait(800);
+    await still(p, "still-apps-spotify");
+    siteStill("still-apps-spotify", "tile-apps", "scale=800:450:flags=lanczos");
     const r = await record(p, "8-music-behind-calendar");
     await wait(1500);
     await tap(p, '[data-viewer="back"]', 1500);
@@ -408,7 +453,7 @@ let demo = await startDemoWall({ port: PORT, offsetMs: clockOffset({ DEMO_TIME: 
 
   if (want(3)) { // 3. Adding an event on a phone, then the wall shows it.
     if (!(await phoneUp)) throw new Error("the phone demo did not start");
-    const q = await browser.newPage();
+    const q = await phoneTab();
     await q.setViewport({ width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: false });
     await q.evaluateOnNewDocument(tapMarks);
     await q.goto(`http://127.0.0.1:${PHONE}/`);
@@ -465,9 +510,9 @@ let demo = await startDemoWall({ port: PORT, offsetMs: clockOffset({ DEMO_TIME: 
     await p9.close();
   }
 }
-if (want("phone")) { // Phone stills: Calendar, Meals, and Manage with the Wall tile ok, amber and red.
+if (want("phone")) { // Phone stills: Calendar, Meals, and Manage with the Mantel tile ok, amber and red.
   if (!(await phoneUp)) throw new Error("the phone demo did not start");
-  const q = await browser.newPage();
+  const q = await phoneTab();
   await q.setViewport({ width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: false });
   const go = async (u) => { await q.goto(`http://127.0.0.1:${PHONE}${u}`, { waitUntil: "load" }); await wait(1200); };
   await go("/demo/signin?as=Avery");
@@ -479,12 +524,107 @@ if (want("phone")) { // Phone stills: Calendar, Meals, and Manage with the Wall 
     await go(`/demo/wall?state=${state}`);
     await still(q, name);
   }
+  // Side by side, as the site shows them: the top of each page.
+  if (SITE) {
+    ffmpeg(...["green", "amber", "red"].flatMap((c) => ["-i", path.join(OUT, `phone-manage-wall-${c}.png`)]),
+      "-filter_complex", "[0:v]crop=780:1080:0:0[a];[1:v]crop=780:1080:0:0[b];[2:v]crop=780:1080:0:0[c];[a][b][c]hstack=3,scale=1170:540:flags=lanczos",
+      "-frames:v", "1", "-update", "1", "-q:v", "2", path.join(SITE, "phone-manage-three-states.jpg"));
+  }
   await go("/demo/wall?state=ok");
+  await go("/app/family");
+  await still(q, "phone-family");
+  siteStill("phone-family", "phone-family");
+  await q.close();
+}
+/** A phone signed in to the demo as Avery, on `where`. */
+async function phonePage(where) {
+  if (!(await phoneUp)) throw new Error("the phone demo did not start");
+  const q = await phoneTab();
+  await q.setViewport({ width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: false });
+  await q.evaluateOnNewDocument(tapMarks);
+  await q.goto(`http://127.0.0.1:${PHONE}/demo/signin?as=Avery`, { waitUntil: "load" });
+  await q.goto(`http://127.0.0.1:${PHONE}${where}`, { waitUntil: "load" });
+  await wait(1000);
+  return q;
+}
+/** A tap that opens another page, then `ms` to read it. */
+async function follow(q, sel, ms) {
+  await Promise.all([q.waitForNavigation({ waitUntil: "load" }), tap(q, sel, 0)]);
+  await wait(ms);
+}
+const tab = (href) => `nav.tabs a[href="${href}"]`;
+/** Scrolls the page as a finger would, over about a second. */
+async function scrollBy(q, by) {
+  for (let i = 0; i < 24; i++) { await q.evaluate((y) => window.scrollBy(0, y), by / 24); await wait(33); }
+}
+if (["19", "20", "phone"].some(want)) { // 19. Adding six photos from Home, then the grid once Mantel has them (that wait is cut).
+  const q = await phonePage("/app/");
+  // Made-up landscapes, drawn here.
+  const maker = await phoneTab();
+  const files = [];
+  const looks = [["#a9d3ea", "#6f9f6b", "#3d7a50"], ["#f6b48a", "#8d5f86", "#4d3a66"], ["#dbeaf2", "#8fb3c4", "#4c7286"], ["#f8d796", "#c98a4b", "#7c4d2b"], ["#aee0c8", "#4f9f83", "#1f6a58"], ["#d9c3e6", "#7c78b4", "#444a86"]];
+  for (const [i, [sky, far, near]] of looks.entries()) {
+    const b64 = await maker.evaluate(([sky, far, near, i]) => {
+      const c = Object.assign(document.createElement("canvas"), { width: 2400, height: 1800 });
+      const x = c.getContext("2d");
+      const g = x.createLinearGradient(0, 0, 0, 1300);
+      g.addColorStop(0, sky); g.addColorStop(1, "#fdf6e6");
+      x.fillStyle = g; x.fillRect(0, 0, 2400, 1800);
+      x.fillStyle = "#fff3c4"; x.beginPath(); x.arc(500 + ((i * 577) % 1400), 480, 130, 0, 7); x.fill();
+      for (const [colour, base, high, phase] of [[far, 1050, 190, i], [near, 1350, 150, i * 2 + 1]]) {
+        x.fillStyle = colour; x.beginPath(); x.moveTo(0, 1800);
+        for (let u = 0; u <= 2400; u += 20) x.lineTo(u, base - high * Math.sin(u / 420 + phase));
+        x.lineTo(2400, 1800); x.fill();
+      }
+      return c.toDataURL("image/jpeg", 0.9).split(",")[1];
+    }, [sky, far, near, i]);
+    const f = path.join(TMP, `photo-${i + 1}.jpg`);
+    writeFileSync(f, Buffer.from(b64, "base64"));
+    files.push(f);
+  }
+  await maker.close();
+  await q.bringToFront();
+  const r = want("19") ? await record(q, "19-phone-add-photos") : null;
+  await wait(900);
+  await follow(q, tab("/app/photos"), 1400);
+  // Sent at a phone's pace, so each photo's turn can be seen.
+  const net = await q.createCDPSession();
+  await net.send("Network.emulateNetworkConditions", { offline: false, latency: 60, downloadThroughput: 4e6, uploadThroughput: 5e5 });
+  const [chooser] = await Promise.all([q.waitForFileChooser(), tap(q, ".pick-photos", 300)]);
+  await chooser.accept(files);
+  await q.waitForFunction(() => !document.getElementById("p-done").hidden, { timeout: 60_000 });
+  await net.send("Network.emulateNetworkConditions", { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
+  await wait(2000);
+  await follow(q, "#p-done", 1600);
+  const cut = r?.mark();
+  for (let i = 0; i < 40 && (await q.evaluate(() => /On its way/.test(document.body.textContent))); i++) { await wait(1500); await q.reload({ waitUntil: "load" }); }
+  await wait(700);
+  const back = r?.mark();
+  await wait(2200);
+  if (r) await finish(r, [[0.2, cut], [back, r.mark()]]);
+  await still(q, "phone-photos");
+  siteStill("phone-photos", "phone-photos");
+  await q.close();
+}
+if (want("20")) { // 20. The five tabs, Home to Family (after 19, which leaves its photos on Photos).
+  const q = await phonePage("/app/");
+  const r = await record(q, "20-phone-tour");
+  await wait(1500);
+  await scrollBy(q, 280);
+  await wait(900);
+  await follow(q, tab("/app/calendar"), 1400);
+  for (const view of ["week", "month"]) await follow(q, `.views a.seg-btn:nth-of-type(${view === "week" ? 2 : 3})`, 1300);
+  await follow(q, tab("/app/meal-plan"), 1300);
+  await scrollBy(q, 320);
+  await wait(700);
+  await follow(q, tab("/app/photos"), 2000);
+  await follow(q, tab("/app/family"), 2600);
+  await finish(r, [[0.2, r.mark()]]);
   await q.close();
 }
 if (want("16")) { // 16. Adding a countdown on a phone, then Change: a time and a milestone (the wall's demo has its own list).
   if (!(await phoneUp)) throw new Error("the phone demo did not start");
-  const q = await browser.newPage();
+  const q = await phoneTab();
   await q.setViewport({ width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: false });
   await q.evaluateOnNewDocument(tapMarks);
   await q.goto(`http://127.0.0.1:${PHONE}/demo/signin?as=Avery`, { waitUntil: "load" });
@@ -626,7 +766,30 @@ if (want(15) || want("15c")) {
   await demo.close();
 }
 
+// --- 18. Volume: the music bar's − level +, Back to Mantel, then the rail's Playing sheet ----------------------
+if (want(18)) {
+  demo = await startDemoWall({ port: PORT, offsetMs: clockOffset({ DEMO_TIME: "17:30" }) });
+  const p = await wallPage();
+  await tap(p, '#rail button[data-view="apps"]', 1500);
+  const tiles = await p.$$eval("#pview .app-launch", (ts) => ts.map((t) => t.getAttribute("aria-label")));
+  await (await p.$$("#pview .app-launch"))[tiles.indexOf("Spotify")].click();
+  await p.waitForSelector('[data-viewer="vol-down"]', { timeout: 8000 });
+  await wait(800);
+  const r = await record(p, "18-volume");
+  await wait(1500);
+  await tap(p, '[data-viewer="vol-down"]', 900);
+  await tap(p, '[data-viewer="vol-down"]', 2400);
+  await tap(p, '[data-viewer="back"]', 1800);
+  await tap(p, '#rail button[data-view="apps"]', 1800);
+  await tap(p, '[data-playing="vol-up"]', 1500);
+  await tap(p, '[data-playing="close"]', 1500);
+  await finish(r, [[0.2, r.mark()]]);
+  await p.close();
+  await demo.close();
+}
+
 await browser.close();
+await (await phones)?.close();
 for (const job of queue.splice(0)) encode(job);
 rmSync(TMP, { recursive: true, force: true });
 console.log(`\n${made.length} files in ${OUT}:\n  ${made.join("\n  ")}`);
