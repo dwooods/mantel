@@ -227,7 +227,7 @@ async function listBody(session: Session, link: string, picked: string[]): Promi
         groupList("From Google", "Change these in the Skylight app.", all.data.filter((c) => c.kind === "account"))
       : `<p class="note">No calendars yet.</p>`
     : errorBox(all.error.code === "SKYLIGHT_SIGNED_OUT" ? "SKYLIGHT_SIGNED_OUT" : "read_failed");
-  return `<p class="note">Every calendar on the wall and in Skylight. Anyone in the family can add a school, team or holiday calendar from its link, and change or remove one added that way.</p>${list}${addForm(people, link, picked)}`;
+  return `<p class="note">Every calendar on Mantel and in Skylight. Anyone in the family can add a school, team or holiday calendar from its link, and change or remove one added that way.</p>${list}${addForm(people, link, picked)}`;
 }
 
 async function listPage(env: Env, user: string | null, link = "", picked: string[] = []): Promise<Response> {
@@ -270,7 +270,7 @@ async function addPreview(env: Env, user: string | null, form: URLSearchParams):
   if (once === null) return page(503, `${errorBox("SKYLIGHT_UNAVAILABLE")}${back}`);
   return page(
     200,
-    `${facts}<p class="note">Skylight will read the calendar and name it. Its events show on the wall and in Skylight.</p>` +
+    `${facts}<p class="note">Skylight will read the calendar and name it. Its events show on Mantel and in Skylight.</p>` +
       `<form method="post" action="${BASE}/add/commit">${once}<input type="hidden" name="link" value="${escape(link)}">${hiddenPeople(picked)}<div class="bar"><button type="submit" class="btn main">Subscribe</button></div></form>${back}`,
     "Subscribe to this calendar?",
   );
@@ -292,7 +292,7 @@ async function addCommit(env: Env, user: string | null, form: URLSearchParams): 
   const d = c.data;
   if (d.status === "people_not_linked") {
     const fix = d.id ? `<a class="btn main" href="${BASE}/people?id=${encodeURIComponent(d.id)}">Pick People</a>` : `<a class="btn main" href="${LIST}">View List</a>`;
-    return page(502, `<p class="done">Subscribed, but who it is for did not save.</p><p>The calendar is on the wall. Pick who it is for again.</p><div class="bar">${fix}</div>`, "Almost done");
+    return page(502, `<p class="done">Subscribed, but who it is for did not save.</p><p>The calendar is on Mantel. Pick who it is for again.</p><div class="bar">${fix}</div>`, "Almost done");
   }
   const name = d.name ? escape(d.name) : "That calendar";
   const already = d.status === "already_synced";
@@ -300,7 +300,7 @@ async function addCommit(env: Env, user: string | null, form: URLSearchParams): 
     200,
     `<p class="done">${already ? `${name} was already subscribed.` : `Subscribed to ${d.name ? escape(d.name) : "the calendar"}.`}</p>` +
       `<div class="card"><dl><dt>From</dt><dd>${escape(site(d.host))}</dd><dt>For</dt><dd>${whose(d.people)}</dd></dl></div>` +
-      (already ? `<p class="note">Nothing was changed. To change whose it is, tap it in the list.</p>` : `<p class="note">Its events can take a minute to show on the wall.</p>`) +
+      (already ? `<p class="note">Nothing was changed. To change whose it is, tap it in the list.</p>` : `<p class="note">Its events can take a minute to show on Mantel.</p>`) +
       `<div class="bar"><a class="btn main" href="${LIST}">Done</a></div>`,
     already ? "Already subscribed" : "Subscribed",
   );
@@ -384,7 +384,7 @@ async function removeStart(env: Env, user: string | null, id: string | null): Pr
   return page(
     200,
     `<div class="card"><h2>${escape(p.data.name)}</h2><dl><dt>From</dt><dd>${escape(site(p.data.host))}</dd><dt>For</dt><dd>${whose(p.data.people)}</dd></dl></div>` +
-      `<p>Its events leave the wall and Skylight. To get them back, subscribe again.</p>` +
+      `<p>Its events leave Mantel and Skylight. To get them back, subscribe again.</p>` +
       `<form method="post" action="${BASE}/remove/commit">${once}<input type="hidden" name="id" value="${escape(id)}"><div class="bar"><button type="submit" class="btn main danger">Unsubscribe</button></div></form>${cancelTo(LIST)}`,
     "Unsubscribe from this calendar?",
   );
@@ -398,7 +398,7 @@ async function removeCommit(env: Env, user: string | null, form: URLSearchParams
   const c = await run(() => r.session.removeFeedOnce(form.get("once"), id), true);
   audit("remove", c.ok ? "ok" : c.error.code, user, isRepeat(c));
   if (!c.ok) return page(statusOf(c.error.code), `${errorBox(c.error.code)}<div class="bar"><a class="btn main" href="${LIST}">View List</a></div>`);
-  return page(200, `<p>Its events are gone from the wall.</p><div class="bar"><a class="btn main" href="${LIST}">Done</a></div>`, "Unsubscribed");
+  return page(200, `<p>Its events are gone from Mantel.</p><div class="bar"><a class="btn main" href="${LIST}">Done</a></div>`, "Unsubscribed");
 }
 
 /** `user` is the signed-in person from Access, or null (a service token, or no person). */

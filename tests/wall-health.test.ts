@@ -167,7 +167,7 @@ describe("the Wall tile reads the report", () => {
     expect(wallFromReport(report({ slowestMs: 5000 }), T).level).toBe("ok");
   });
   it("amber when some calls failed, red when most did", () => {
-    expect(wallFromReport(report({ failed: 2, lastFail: "timeout" }), T)).toEqual({ level: "warn", words: "2 of 10 calls to Mantel failed in the last 5 minutes (last: timed out)." });
+    expect(wallFromReport(report({ failed: 2, lastFail: "timeout" }), T)).toEqual({ level: "warn", words: "2 of 10 calls to Cloudflare failed in the last 5 minutes (last: timed out)." });
     expect(wallFromReport(report({ calls: 4, failed: 2, lastFail: "connect" }), T).level).toBe("bad");
   });
   it("red when the wall hasn't reported for more than 3 minutes", () => {

@@ -26,7 +26,7 @@ npx wrangler deploy -c wrangler.local.jsonc
 Then open `/app/week` signed in and check `sources.skylight` and `sources.google` both read `ok`. Not everything
 merged needs a deploy: the Mac scripts (`npm run family`), tests and docs do not.
 
-On a phone, check in this order: Home opens, Calendar shows today, a note sent from Notes says "The wall has it" within
+On a phone, check in this order: Home opens, Calendar shows today, a note sent from Notes says "Mantel has it" within
 half a minute (that proves the phone, the Worker and the wall together), and Settings > Manage shows nothing red.
 
 ### Go back to the Worker before this one
@@ -493,7 +493,7 @@ for p in $(pgrep -f -- '--type=renderer.*mantel-kiosk'); do ls /proc/$p/fd | wc 
 **The warning before it happens (2026-12-22).** The screen service counts the wall page's open files once a minute
 (`src/open-files.ts`) and logs the lowest and highest every hour. It warns when the hour's lowest has risen by 30 or more three
 hours in a row, or at once at three quarters of the limit. The warning is in the log and on the wall (Settings > General
-> Status, "The wall: Restart it today"), and it goes away once the page has reloaded. On the Pi:
+> Status, "Mantel: Restart it today"), and it goes away once the page has reloaded. On the Pi:
 ```sh
 journalctl --user -u mantel-screen --since yesterday --no-pager | grep 'page files:'
 ```
@@ -674,7 +674,7 @@ file if it is there (that once restarts PipeWire). With the first version on, Pl
    private. Pick another, or the channel's own playlist.
 
 ### Change the Wi-Fi from the wall
-Off until these steps are done (README, "Wi-Fi from the wall"). Do the first test at the wall with a phone hotspot,
+Off until these steps are done (README, "Wi-Fi on Mantel"). Do the first test at the wall with a phone hotspot,
 not the home network, and with Pi Connect open in case the wall drops off.
 
 1. **NetworkManager runs the Wi-Fi** (on the Pi): `nmcli -t -f DEVICE,TYPE,STATE device status` should show a line
@@ -694,7 +694,7 @@ not the home network, and with Pi Connect open in case the wall drops off.
    ```
    The journal should say `wifi: settings on the wall`.
 5. **First test at the wall**, with a phone hotspot on: Settings > General > Wi-Fi. Pick the hotspot, type a wrong
-   password, Join. Expect "The wall couldn't join" and "The wall is back on" the home network within about two and a
+   password, Join. Expect "Mantel couldn't join" and "Mantel is back on" the home network within about two and a
    half minutes ("still getting back on" means NetworkManager had not finished; the Settings line shows when it has). Then join the hotspot with the right password; then join the home network again from the wall.
 6. **The new profile keeps its password:** while the wall is on the hotspot (joined from the sheet), reboot the Pi
    (`sudo reboot`) with the hotspot still on, then check what it came back on:

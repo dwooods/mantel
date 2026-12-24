@@ -294,7 +294,7 @@ try {
     await page.goto(`${SITE}/app/notes`);
     await page.locator("textarea").fill("Bring towels");
     await page.locator("main button[type=submit]").click();
-    await page.getByText("Waiting for the wall").waitFor();
+    await page.getByText("Waiting for Mantel").waitFor();
     await page.evaluate(() => { window.sameDocument = true; });
     const link = page.locator("main a").last();
     await link.focus();
@@ -314,7 +314,7 @@ try {
     await context.request.get(`${SITE}/demo/wall?state=ok`);
     await page.waitForTimeout(11_000);
     await page.evaluate(() => { delete document.hidden; document.dispatchEvent(new Event("visibilitychange")); });
-    await page.locator("main").getByText("The wall has it").first().waitFor({ timeout: 3000 });
+    await page.locator("main").getByText("Mantel has it").first().waitFor({ timeout: 3000 });
     check(await page.evaluate(() => window.sameDocument === true), "following: the page caught up without reloading");
     check((await page.evaluate(() => document.activeElement.textContent)) === linkText, "following: the focus stayed on the same link");
     const found = [...(await page.evaluate(faults, 390)), ...errors];

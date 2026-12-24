@@ -133,11 +133,11 @@ describe("one look for pick from a list", () => {
 });
 
 describe("plain words (tracker C5)", () => {
-  it("no sentence calls the wall 'this display' or 'Mantel' (fails if one came back)", () => {
+  it("no sentence calls Mantel 'this display' or 'the wall' (David, 2026-12-24; fails if one came back)", () => {
     const sentences = [...SRC.matchAll(/"([A-Z][^"]{8,}[.?!])"/g)].map((m) => m[1]!);
     expect(sentences.length).toBeGreaterThan(40);
-    expect(sentences.filter((t) => /\bthis display\b|\bthe display\b|\bMantel can|\bMantel couldn/i.test(t))).toEqual([]);
-    expect(R.homeLabel(null)).toBe("Set by the wall");
+    expect(sentences.filter((t) => /\bthis display\b|\bthe display\b|\b(the|this) wall\b/i.test(t))).toEqual([]);
+    expect(R.homeLabel(null)).toBe("Set by Mantel");
   });
 
   it("an empty day says Nothing planned on the event and the meal day sheets alike (fails on 'Nothing on this day')", () => {

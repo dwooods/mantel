@@ -161,7 +161,7 @@ describe("UsbImport", () => {
     expect(lib.list().map((i) => i.source)).toEqual(["usb"]);
   });
 
-  it("marks a photo already on the wall and refuses it again, by its bytes, until the wall photo is deleted", async () => {
+  it("marks a photo already on Mantel and refuses it again, by its bytes, until the wall photo is deleted", async () => {
     await writeFile(path.join(stick, "a.jpg"), Buffer.concat([JPEG, Buffer.from("photo a")]));
     await writeFile(path.join(stick, "b.jpg"), Buffer.concat([JPEG, Buffer.from("photo b")]));
     await utimes(path.join(stick, "a.jpg"), new Date("2024-06-02"), new Date("2024-06-02"));

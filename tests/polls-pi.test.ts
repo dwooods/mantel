@@ -252,7 +252,7 @@ describe("the page's poll notes and sheet", () => {
     expect(html).toContain("1 of 4 voted");
     expect(html).toContain(`data-poll-open="${id(1)}"`);
     expect(html).toContain(`data-note-dismiss="poll:${id(1)}"`);
-    expect(html).toContain('aria-label="Remove the poll from Mom from the wall"');
+    expect(html).toContain('aria-label="Remove the poll from Mom from Mantel"');
   });
 
   it("a closed poll's note names the winner, or every choice in a tie", () => {
@@ -302,7 +302,7 @@ describe("Apps > Polls (David, 2026-12-13)", () => {
     const ready = R.renderPollsQr({ status: "ready", qr }) as string;
     expect(ready).toContain('data-polls-qr="close"');
     expect(ready).toContain(qr);
-    expect(ready).toContain("Vote here on the wall");
+    expect(ready).toContain("Vote here on Mantel");
     const forged = R.renderPollsQr({ status: "ready", qr: '<svg onload="x()"></svg>' }) as string;
     expect(forged).not.toContain("onload");
     expect(forged).toContain("isn't ready");

@@ -500,7 +500,7 @@ async function flush() {
       if (i >= 0) S.games.splice(i, 1);
       S.games.unshift(r.game);
     } else if (!dirty) {
-      toast(r && r.reason === "full" ? "The wall keeps 100 games. Delete an old one to save this game." : "The game couldn't be saved just now. It will try again after the next move.");
+      toast(r && r.reason === "full" ? "Mantel keeps 100 games. Delete an old one to save this game." : "The game couldn't be saved just now. It will try again after the next move.");
     }
   }
   saving = false;
@@ -744,13 +744,13 @@ async function typingDone() {
       ? [...S.guests, { id: "u_" + newId().slice(2, 10), name: text, color: null }]
       : S.guests.map((g) => (g.id === d.id ? { ...g, name: text } : g));
     const r = await api("guests", { guests: next });
-    if (!r.ok) return toast(r.reason === "invalid" && next.length > 24 ? "The wall keeps 24 guests." : "The guest couldn't be saved.");
+    if (!r.ok) return toast(r.reason === "invalid" && next.length > 24 ? "Mantel keeps 24 guests." : "The guest couldn't be saved.");
     S.guests = next;
     S.dialog = null;
   } else if (d.purpose === "import") {
     const loaded = text.includes("[") || /\d\.\s*\S/.test(text) ? ChessGame.fromPgn(text) : null;
     const game = loaded ? loaded.game : ChessGame.fromFen(text);
-    if (!game) return toast("That isn't a position or game the wall can read. Check it and try again.");
+    if (!game) return toast("That isn't a position or game Mantel can read. Check it and try again.");
     S.dialog = null;
     S.setup = { ...(S.setup || freshSetup()), start: { game, label: game.plies() ? `a loaded game (${game.plies()} moves)` : "a loaded position" } };
     S.screen = "new";
@@ -805,7 +805,7 @@ async function onClick(e) {
           await navigator.clipboard.writeText(d.copy === "pgn" ? dl.pgn : dl.fen);
           toast("Copied.");
         } catch {
-          toast("Copying isn't available on the wall.");
+          toast("Copying isn't available on Mantel.");
         }
         return;
       }
@@ -883,7 +883,7 @@ async function onClick(e) {
       return openTyping({ purpose: "rename", id: d.rename, title: "Rename this game", text: g ? g.name : "", action: "Save" });
     } else if (d.delete) {
       const g = S.games.find((x) => x.id === d.delete);
-      S.dialog = { kind: "confirm", act: "delete", id: d.delete, title: "Delete this game?", body: `"${g ? g.name : "This game"}" and all its moves are removed from the wall.`, yes: "Delete", yesKind: "danger" };
+      S.dialog = { kind: "confirm", act: "delete", id: d.delete, title: "Delete this game?", body: `"${g ? g.name : "This game"}" and all its moves are removed from Mantel.`, yes: "Delete", yesKind: "danger" };
     }
     return draw();
   }
@@ -901,7 +901,7 @@ async function onClick(e) {
       if (!r.ok) return toast("That couldn't be saved.");
       S.guests = next;
     } else if (d.guestAdd) {
-      if (S.guests.length >= 24) return toast("The wall keeps 24 guests. Delete one first.");
+      if (S.guests.length >= 24) return toast("Mantel keeps 24 guests. Delete one first.");
       return openTyping({ purpose: "guest-add", title: "Add a guest", placeholder: "Their name", action: "Add guest", max: 30 });
     } else if (d.guestRename) {
       const g = S.guests.find((x) => x.id === d.guestRename);
@@ -987,7 +987,7 @@ function gameAct(act) {
   if (act === "save") return openTyping({ purpose: "save-as", title: "Save this game as", text: S.rec.name, action: "Save" });
   if (act === "export") {
     const names = namesOf(S.rec);
-    const pgn = S.game.pgn({ Event: "Mantel chess", Site: "The wall", Date: new Date(S.rec.createdAt).toISOString().slice(0, 10).replace(/-/g, "."), White: names.w, Black: names.b });
+    const pgn = S.game.pgn({ Event: "Mantel chess", Site: "Mantel", Date: new Date(S.rec.createdAt).toISOString().slice(0, 10).replace(/-/g, "."), White: names.w, Black: names.b });
     S.dialog = { kind: "export", pgn, fen: S.game.fen() };
     return draw();
   }
@@ -1083,7 +1083,7 @@ async function start() {
   try {
     scene = new BoardScene(canvas, { board: S.settings.board, finish: S.settings.finish, quality: S.settings.quality });
   } catch {
-    $("loading").textContent = "The wall's graphics couldn't start, so chess can't be shown.";
+    $("loading").textContent = "Mantel's graphics couldn't start, so chess can't be shown.";
     return;
   }
   portraits = scene.portraits();

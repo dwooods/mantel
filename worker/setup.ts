@@ -95,7 +95,7 @@ async function defaultForm(stub: NonNullable<ReturnType<typeof sessionFor>>, mes
     const sky = choices.some((c) => c.kind === "skylight");
     return (
       (message ? `<p class="done">${escape(message)}</p>` : "") +
-      `<p>Mantel's add forms, on the wall and on the phone, open on this calendar. You can still pick another when adding. The Skylight app doesn't use this setting. Calendars you add in Skylight show up here by themselves.</p>${state}` +
+      `<p>The add forms, on Mantel and on the phone, open on this calendar. You can still pick another when adding. The Skylight app doesn't use this setting. Calendars you add in Skylight show up here by themselves.</p>${state}` +
       (sameLabels ? `<p class="note">Two calendars have the same name, so their rows look alike. Rename one in the Skylight app.</p>` : "") +
       `<form method="post" action="${NEW_EVENTS}"><div class="card"><fieldset><legend class="field-label">${defaultState === "set" ? `Saved: ${escape(choices.find((c) => c.key === defaultKey)?.label ?? "")}. To change it, tap another, then Save default.` : "Pick one, then Save default."}</legend><div class="chips">${rows}</div>` +
       `${sky ? `<p class="note">No calendar: the event is kept in Skylight only and is not copied to Google.</p>` : ""}</fieldset></div><button type="submit" class="btn main">Save Default</button></form>`

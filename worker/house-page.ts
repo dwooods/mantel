@@ -47,7 +47,7 @@ const MESSAGES: Record<string, string> = {
   no_fan: "That thermostat has no fan control.",
   not_allowed: "Sign in on your own phone to change the house.",
   bad_request: "That didn't work. Try again.",
-  volume_failed: "Couldn't send that to the wall just now. Try again in a minute.",
+  volume_failed: "Couldn't send that to Mantel just now. Try again in a minute.",
 };
 
 const SECTION_WORDS = {
@@ -213,7 +213,7 @@ export async function handleHousePage(request: Request, env: Env, pathname: stri
     let refresh: number | undefined;
     const vol = session
       ? await (session.wallVolume() as Promise<WallVolume>)
-          .then((v) => { refresh = refreshFor(v, Date.now()); return `<h2 id="wall">The wall</h2>${code === "volume_failed" ? `<p class="error" role="alert">${escape(MESSAGES.volume_failed!)}</p>` : ""}${volumeCard(v)}`; })
+          .then((v) => { refresh = refreshFor(v, Date.now()); return `<h2 id="wall">Mantel</h2>${code === "volume_failed" ? `<p class="error" role="alert">${escape(MESSAGES.volume_failed!)}</p>` : ""}${volumeCard(v)}`; })
           .catch(() => "")
       : "";
     const top = (keys: string[]): string => (code && !(code === "volume_failed" && vol) && !(said && keys.includes(said.key)) ? `<p class="error" role="alert">${escape(MESSAGES[code]!)}</p>` : "");

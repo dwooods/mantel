@@ -182,9 +182,9 @@ export function renderSaved(games, page, now = new Date(), note = "") {
 export function renderPlayers(family, guests, prefs, page = 0) {
   const pick = (attr, value) => seg(attr, [["", "Either"], ["w", "White"], ["b", "Black"]], value || "");
   const fam = family.length
-    ? family.map((p) => `<div class="item">${avatar({ kind: "person", name: p.name }, family.map((f) => ({ kind: "person", ...f })), true)}<div class="item-text"><b>${esc(p.name)}</b><span>From the wall's family</span></div>` +
+    ? family.map((p) => `<div class="item">${avatar({ kind: "person", name: p.name }, family.map((f) => ({ kind: "person", ...f })), true)}<div class="item-text"><b>${esc(p.name)}</b><span>From the family</span></div>` +
         `<div class="acts"><span class="row-label">Prefers</span>${pick(`pref="${esc(p.name)}" data-pref-color`, prefs[p.name])}</div></div>`).join("")
-    : `<div class="empty">The wall's family isn't available right now.</div>`;
+    : `<div class="empty">The family list isn't available right now.</div>`;
   const perPage = 4;
   const pages = Math.max(1, Math.ceil(guests.length / perPage));
   const at = Math.min(Math.max(page, 0), pages - 1);

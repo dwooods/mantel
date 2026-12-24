@@ -87,9 +87,9 @@ export function wallFromReport(h: StoredHealth, now: number): { level: Level; wo
   if (quiet > REPORT_QUIET_MS) return { level: "bad", words: `Last reported ${agoWords(quiet)}. Check that it is on and online.` };
   const { calls, failed, slowestMs, lastFail } = h.reads;
   const why = lastFail ? ` (last: ${FAIL_WORDS[lastFail]})` : "";
-  if (failed > 0 && failed * 2 >= calls) return { level: "bad", words: `${failed} of ${calls} calls to Mantel failed in the last 5 minutes${why}.` };
-  if (failed > 0) return { level: "warn", words: `${failed} of ${calls} calls to Mantel failed in the last 5 minutes${why}.` };
-  if (slowestMs !== null && slowestMs > SLOW_MS) return { level: "warn", words: `Slow: a call to Mantel took ${seconds(slowestMs)} in the last 5 minutes.` };
+  if (failed > 0 && failed * 2 >= calls) return { level: "bad", words: `${failed} of ${calls} calls to Cloudflare failed in the last 5 minutes${why}.` };
+  if (failed > 0) return { level: "warn", words: `${failed} of ${calls} calls to Cloudflare failed in the last 5 minutes${why}.` };
+  if (slowestMs !== null && slowestMs > SLOW_MS) return { level: "warn", words: `Slow: a call to Cloudflare took ${seconds(slowestMs)} in the last 5 minutes.` };
   return { level: "ok", words: `Reported ${agoWords(quiet)}. Slowest call in the last 5 minutes: ${slowestMs === null ? "none made" : seconds(slowestMs)}.` };
 }
 

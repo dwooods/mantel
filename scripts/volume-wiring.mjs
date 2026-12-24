@@ -132,7 +132,7 @@ check("− stops at 10, never 0", bar.textContent.includes("10%") && !bar.textCo
 // Behind the wall: the rail's Playing opens the Playing sheet.
 await tap('#viewerbar [data-viewer="back"]', 100);
 const railApps = () => $('#rail button[data-view="apps"]');
-check("Back to wall: the rail reads Playing", railApps().textContent.trim() === "Playing");
+check("Back to Mantel: the rail reads Playing", railApps().textContent.trim() === "Playing");
 // A tap within half a second of the bar going is swallowed (nothing under the finger is pressed).
 await tick(600);
 await tap(railApps(), 150);

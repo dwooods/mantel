@@ -26,7 +26,7 @@ const OWN: Record<(typeof TABS)[number], string[]> = {
   ],
   calendar: ['data-set="calendar.weekStart"', 'data-set="calendar.dimPast"', 'data-set="calendar.shadeWeekends"'],
   meals: ['data-set="calendarMeals.breakfast"', 'data-set="calendarMeals.lunch"', 'data-set="calendarMeals.snack"', 'data-set="calendarMeals.dinner"', 'data-step="mealTimes.breakfast"', 'data-step="mealTimes.dinner"'],
-  general: ["data-home-open", 'data-set="texts"', 'data-set="timerSound"', "Kept when the wall restarts", "Check now", "3 on the wall"],
+  general: ["data-home-open", 'data-set="texts"', 'data-set="timerSound"', "Kept when Mantel restarts", "Check now", "3 on Mantel"],
 };
 
 describe("the tab bar", () => {

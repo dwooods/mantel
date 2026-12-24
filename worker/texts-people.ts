@@ -43,8 +43,8 @@ export const LIST_STYLE =
   `.row-meta form{margin:0}.link{min-height:2.75rem;padding:0 .2rem;border:0;background:none;color:var(--accent);font:inherit;font-weight:700}` +
   `.save:focus-visible,.link:focus-visible{outline:.15rem solid var(--accent);outline-offset:.1rem}`;
 
-function page(status: number, body: string, heading = "Who can text the wall"): Response {
-  return renderPage(status, { title: "Texts to the wall", heading, section: "setup", body, style: LIST_STYLE });
+function page(status: number, body: string, heading = "Who can text Mantel"): Response {
+  return renderPage(status, { title: "Texts to Mantel", heading, section: "setup", body, style: LIST_STYLE });
 }
 
 const MESSAGES: Record<string, string> = {
@@ -57,8 +57,8 @@ const MESSAGES: Record<string, string> = {
   not_found: "That person is no longer on the list.",
   changed: "Someone else changed the list just now. Nothing was saved; here it is as it stands.",
   bad_input: "That change could not be saved. Open the list again and retry.",
-  person_required: "Only a signed-in person can change who can text the wall.",
-  not_configured: "Texts to the wall are not set up yet.",
+  person_required: "Only a signed-in person can change who can text Mantel.",
+  not_configured: "Texts to Mantel are not set up yet.",
   bad_list: "The starting list in Mantel's settings can't be read. Start a new list here, and it will be used instead.",
   store_failed: "Mantel could not reach the list. Try again in a minute.",
   bad_origin: "Request refused. Open this page again and retry.",
@@ -199,12 +199,12 @@ async function listBody(env: Env, got: { list: SenderList; bad: boolean }, error
   const { list, bad } = got;
   const names = await skylightNames(env);
   const people = list.senders.length
-    ? `<h2>Can text the wall <span class="count">(${list.senders.length})</span></h2><ul class="list">${list.senders.map((s) => row(s, list.senders, names)).join("")}</ul>` +
+    ? `<h2>Can text Mantel <span class="count">(${list.senders.length})</span></h2><ul class="list">${list.senders.map((s) => row(s, list.senders, names)).join("")}</ul>` +
       `<p class="note">Names come from Skylight's people, so each person's notes take their colour.</p>`
     : `<p class="note">No one yet: every text is ignored until someone is added.</p>`;
   const source = list.saved ? "" : `<p class="note">${bad ? "" : "This list comes from Mantel's settings. "}The first change here saves it, and from then on this page is the list.</p>`;
   return (
-    `${done ? `<p class="done" role="status">${done}</p>` : ""}${error ? errorBox(error) : ""}${bad ? errorBox("bad_list") : ""}<p class="note">Texts to the wall's number show on the wall only from these numbers. A text from anyone else is ignored.</p>` +
+    `${done ? `<p class="done" role="status">${done}</p>` : ""}${error ? errorBox(error) : ""}${bad ? errorBox("bad_list") : ""}<p class="note">Texts to Mantel's number show only when they come from these numbers. A text from anyone else is ignored.</p>` +
     `${people}${source}${addForm(list.senders, names, form?.name, form?.number, form?.error)}`
   );
 }
@@ -301,7 +301,7 @@ async function handle(request: Request, env: Env, pathname: string, user: string
     case `${BASE}/remove`:
       return page(
         200,
-        `${facts(target)}<p>Texts from ${escape(target.name)} will no longer show on the wall. Notes already there stay until they are removed or their day ends.</p>` +
+        `${facts(target)}<p>Texts from ${escape(target.name)} will no longer show on Mantel. Notes already there stay until they are removed or their day ends.</p>` +
           `<form method="post" action="${BASE}/remove/commit">${hidden("number", target.number)}${stamp(list)}<button type="submit" class="btn main danger">Remove</button></form>` +
           cancelTo(LIST),
         `Remove ${target.name}?`,

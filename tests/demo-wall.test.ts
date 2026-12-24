@@ -82,7 +82,7 @@ describe("the demo wall", () => {
     expect((await get("/api/control")).data.nest.thermostats[0].heat).toBe(t.heat + 2);
   });
 
-  it("opens a music app with no window, and Back to wall leaves it playing behind the wall", async () => {
+  it("opens a music app with no window, and Back to Mantel leaves it playing behind the wall", async () => {
     const apps = await get("/api/apps");
     const spotify = apps.web.findIndex((w: { title: string }) => w.title === "Spotify");
     expect(spotify).toBeGreaterThanOrEqual(0);

@@ -140,7 +140,7 @@ describe("a change on the phone decides the next text", () => {
     const done = await post("/add/commit", { ...formOf((await get()).html, "/add/commit"), number: "(555) 555-0177", name: " gran " });
     expect(done.status).toBe(200);
     expect(done.html).toContain("Added Gran, (555) 555-0177.");
-    expect(done.html).toContain("Who can text the wall"); // back on the list, not a page of its own
+    expect(done.html).toContain("Who can text Mantel"); // back on the list, not a page of its own
     expect(await email(NEW)).toBe("kept");
     const notes = (await op("texts:list", [Date.now()])) as any[];
     expect(notes[0].from).toBe("Gran");
@@ -167,7 +167,7 @@ describe("a change on the phone decides the next text", () => {
     const after = await post("/rename/commit", { ...formOf((await get()).html, "/rename/commit"), name: "Grandma" });
     expect(after.html).toContain("Saved Grandma.");
     expect(after.html).toMatch(/<option value="Grandma" selected>/);
-    expect(after.html).toContain("Who can text the wall");
+    expect(after.html).toContain("Who can text Mantel");
     expect(await email("15555550100")).toBe("kept");
     expect(((await op("texts:list", [Date.now()])) as any[])[0].from).toBe("Grandma");
   });
@@ -277,7 +277,7 @@ describe("privacy", () => {
   it("the name is picked from Skylight's people, never typed", async () => {
     await boot();
     const html = (await get()).html;
-    expect(html).toContain("Who can text the wall");
+    expect(html).toContain("Who can text Mantel");
     expect(html).not.toMatch(/<input type="text"/);
     expect(html).not.toContain("datalist");
     const add = html.slice(html.indexOf(`action="${PAGE}/add/commit"`));

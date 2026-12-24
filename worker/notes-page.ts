@@ -44,7 +44,7 @@ const STYLE =
 
 const MESSAGES: Record<string, string> = {
   person_required: "Only a signed-in person can send a note.",
-  not_configured: "Notes to the wall are not set up yet.",
+  not_configured: "Notes to Mantel are not set up yet.",
   store_failed: "Mantel could not reach the notes just now. Try again in a minute.",
   send_failed: "No answer came back, so this may or may not have been sent. Look under Recent notes before sending it again.",
   bad_origin: "Request refused. Open this page again and retry.",
@@ -52,7 +52,7 @@ const MESSAGES: Record<string, string> = {
   too_long: `A note is at most ${MAX_TEXT} characters. Shorten it and send again.`,
   empty: "Write something first.",
   not_a_person: "Pick one of the people from Skylight.",
-  day_cap: "The wall has taken all the notes it can for one day. Try again tomorrow.",
+  day_cap: "Mantel has taken all the notes it can for one day. Try again tomorrow.",
 };
 const errorBox = (code: string): string => `<p class="error" role="alert">${escape(MESSAGES[code]!)}</p>`;
 const page = (status: number, body: string, refresh?: number): Response => renderPage(status, { title: "Notes", heading: "Notes", section: "notes", body, style: STYLE, ...(refresh ? { refresh } : {}) });
@@ -64,8 +64,8 @@ function writeForm(me: string, text = "", problem?: string): string {
     `<form method="post" action="${BASE}/send" class="write">${problem ? errorBox(problem) : ""}${whoLine(me, BASE)}` +
     // The newline after the tag is the one HTML drops, so a note that starts with one keeps it.
     `<label class="field"><span class="field-label">Your note</span><textarea name="text" rows="4" maxlength="${MAX_TEXT}" enterkeyhint="enter" required>\n${escape(text)}</textarea></label>` +
-    `<p class="note">Shows on the wall for the rest of today, until someone dismisses it.</p>` +
-    `<button type="submit" class="btn main">Send to the Wall</button></form>`
+    `<p class="note">Shows on Mantel for the rest of today, until someone dismisses it.</p>` +
+    `<button type="submit" class="btn main">Send to Mantel</button></form>`
   );
 }
 
@@ -73,17 +73,17 @@ const waited = (n: Note, now: number): boolean => now - n.at >= WAIT_MS;
 
 function recent(notes: Note[], now: number, tz: string): string {
   if (!notes.length) return `<p class="note">No notes from the last day or so.</p>`;
-  return notes.map((n) => noteCard(n, now, tz) + (n.wallAt === undefined && waited(n, now) ? `<p class="where">Not picked up by the wall yet</p>` : "")).join("");
+  return notes.map((n) => noteCard(n, now, tz) + (n.wallAt === undefined && waited(n, now) ? `<p class="where">Not picked up by Mantel yet</p>` : "")).join("");
 }
 
 function sentPage(n: Note, now: number, tz: string): Response {
   const more = `<a class="btn main" href="${BASE}">Write Another</a>`;
   const card = noteCard(n, now, tz);
-  if (n.wallAt !== undefined) return page(200, `<p class="done" role="status">Sent. The wall has it.</p>${card}${more}`);
-  if (!waited(n, now)) return page(200, `<p class="note" role="status">Sent. Waiting for the wall to pick it up, usually within half a minute.</p>${card}${more}`, REFRESH_S);
+  if (n.wallAt !== undefined) return page(200, `<p class="done" role="status">Sent. Mantel has it.</p>${card}${more}`);
+  if (!waited(n, now)) return page(200, `<p class="note" role="status">Sent. Waiting for Mantel to pick it up, usually within half a minute.</p>${card}${more}`, REFRESH_S);
   return page(
     200,
-    `<p class="error" role="status">Saved, but the wall hasn't picked it up yet. The wall may be off or offline, or its Texts setting may be Off. If it comes back today, the note will show.</p>${card}` +
+    `<p class="error" role="status">Saved, but Mantel hasn't picked it up yet. It may be off or offline, or its Texts setting may be Off. If it comes back today, the note will show.</p>${card}` +
       `<a class="btn main" href="${BASE}?sent=${n.id}">Check Again</a><a class="btn" href="${BASE}">Write Another</a>`,
   );
 }
