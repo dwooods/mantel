@@ -89,7 +89,7 @@ async function open() {
     const u = new URL(r.request().url());
     const json = (body, status = 200) => r.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
     if (u.port === "8788") {
-      if (u.pathname === "/viewer/open") { const b = r.request().postData(); asked.push(b); return json({ open: true, host: JSON.parse(b).app === 0 ? "Plex" : "YouTube", sound: true }); }
+      if (u.pathname === "/viewer/open") { const b = r.request().postData(); asked.push(b); viewerAnswer = { open: true, host: JSON.parse(b).app === 0 ? "Plex" : "YouTube", sound: true }; return json(viewerAnswer); }
       if (u.pathname === "/viewer") return json(viewerAnswer);
       return r.fulfill({ status: 404, body: "" });
     }
@@ -206,7 +206,7 @@ try {
     await tap(p, '[data-timer="close"]');
     check(await p.evaluate(() => document.querySelector("#timerfloat").hidden), `${size}: Cancel: the floating timer goes`);
     await p.click('[data-app="0"]'); await wait(800);
-    check(asked.at(-1) === JSON.stringify({ app: 0 }) && (await look(p)).bar === "Showing Plex", `${size}: Plex's tile asks for {app: 0}; the Close bar names Plex (${asked.at(-1)})`);
+    check(asked.at(-1) === JSON.stringify({ app: 0 }) && (await look(p)).bar === "Plex", `${size}: Plex's tile asks for {app: 0}; the Close bar names Plex (${asked.at(-1)})`);
     await p.click('[data-viewer="close"]'); await wait(900);
     asked.length = 0;
     await tap(p, '[data-apps-open="youtube"]');
@@ -242,7 +242,7 @@ try {
     await p.click(".app-tile >> nth=1"); await wait(800);
     const c = await look(p);
     check(asked.length === 1 && asked[0] === JSON.stringify({ youtube: a.tiles + 1 }), `${size}: a tile asks for its place in the whole list (${asked.join(" ")})`);
-    check(c.bar === "Showing YouTube", `${size}: the Close bar names YouTube ("${c.bar}")`);
+    check(c.bar === "YouTube", `${size}: the Close bar names YouTube ("${c.bar}")`);
     if (SHOTS && size === "medium") await p.screenshot({ path: path.join(SHOTS, `apps-medium-playing.png`) });
     await p.click('[data-viewer="close"]'); await wait(900);
     await p.keyboard.press("Escape"); await wait(500);

@@ -144,7 +144,7 @@ describe("the viewer's Close bar", () => {
       expect(html).toContain('data-viewer="close"');
       expect(html).toContain("example.org");
     }
-    expect(R.renderViewerBar({ status: "open", host: "example.org" })).toContain("Showing example.org");
+    expect(R.renderViewerBar({ status: "open", host: "example.org" })).toMatch(/>example\.org</);
     expect(R.renderViewerBar(null)).toBe("");
   });
   it("escapes the host", () => {
