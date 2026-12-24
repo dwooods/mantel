@@ -160,11 +160,11 @@ describe("Set up's Photos tab", () => {
     let page = panel((await person("GET", "/app/setup?tab=photos")).text);
     expect(page).toContain("<dd>2</dd>");
     expect(page).toContain("Dec 1, 2026");
-    expect(page).toContain("<dt>Wall last checked in</dt><dd>Not yet</dd>");
-    expect(page).toMatch(/Needs attention\.<\/span> On, but the wall hasn&#39;t checked in yet|Needs attention\.<\/span> On, but the wall hasn't checked in yet/);
+    expect(page).toContain("<dt>Mantel last checked in</dt><dd>Not yet</dd>");
+    expect(page).toMatch(/Needs attention\.<\/span> On, but Mantel hasn&#39;t checked in yet|Needs attention\.<\/span> On, but Mantel hasn't checked in yet/);
     await call("GET", "/app/photo-backup");
     page = panel((await person("GET", "/app/setup?tab=photos")).text);
-    expect(page).toContain("<dt>Wall last checked in</dt><dd>just now</dd>");
+    expect(page).toContain("<dt>Mantel last checked in</dt><dd>just now</dd>");
     expect(page).toContain("Working.</span> On. 2 photos stored.");
   });
 
@@ -172,7 +172,7 @@ describe("Set up's Photos tab", () => {
     boot();
     await (await mf!.getR2Bucket("PHOTO_BACKUP")).put("settings/wall-check.json", JSON.stringify({ at: Date.now() - 4 * 3_600_000 }));
     const page = panel((await person("GET", "/app/setup?tab=photos")).text);
-    expect(page).toContain("Needs attention.</span> The wall last checked in 4 h ago. Check that it is on and online.");
+    expect(page).toContain("Needs attention.</span> Mantel last checked in 4 h ago. Check that it is on and online.");
     await (await mf!.getR2Bucket("PHOTO_BACKUP")).put("settings/wall-check.json", JSON.stringify({ at: Date.now() - 2 * 3_600_000 }));
     expect(panel((await person("GET", "/app/setup?tab=photos")).text)).toContain("Working.</span> On. 0 photos stored.");
   });

@@ -36,23 +36,23 @@ export async function handleFamilyPage(request: Request, env: Env, user: string 
       : notes.value?.length && today
         ? notes.value.slice(0, MAX_NOTES).map((n) => noteCard(n, now, tz)).join("")
         : "";
-  const writeNote = `<ul class="list">${link("/app/notes", "note", "Write a note", "It shows on the wall for the rest of today")}</ul>`;
+  const writeNote = `<ul class="list">${link("/app/notes", "note", "Write a note", "It shows on Mantel for the rest of today")}</ul>`;
   const open = polls.status === "fulfilled" && polls.value ? polls.value.map(wallPoll).filter((p) => p.open) : [];
   const pollBody =
     polls.status === "rejected"
       ? failed("Polls")
-      : `<ul class="list">${open.map(pollRow).join("")}${link("/app/polls", "polls", open.length ? "All polls" : "Ask the family something", open.length ? "Add one, or see the closed ones" : "Everyone votes here or on the wall")}</ul>`;
+      : `<ul class="list">${open.map(pollRow).join("")}${link("/app/polls", "polls", open.length ? "All polls" : "Ask the family something", open.length ? "Add one, or see the closed ones" : "Everyone votes here or on Mantel")}</ul>`;
   const list = countdowns.status === "fulfilled" && countdowns.value && today ? [...countdowns.value].sort(byDate) : [];
   const countBody =
     countdowns.status === "rejected"
       ? failed("Countdowns")
-      : `<ul class="list">${list.map((c) => countdownRow(c, today!)).join("")}${link("/app/countdowns", "countdowns", list.length ? "Add or change" : "Count down to something", "It shows on the wall beside today")}</ul>`;
+      : `<ul class="list">${list.map((c) => countdownRow(c, today!)).join("")}${link("/app/countdowns", "countdowns", list.length ? "Add or change" : "Count down to something", "It shows on Mantel beside today")}</ul>`;
   const game = trivia.status === "fulfilled" && trivia.value?.game && trivia.value.game.phase !== "done";
   return page(
     200,
     // A running game is the one thing that can't wait: it goes first, as on Home.
     (trivia.status === "rejected" ? failed("Trivia") : game ? `<ul class="list">${link("/app/trivia", "trivia", "Trivia is on", "Answer from this phone")}</ul>` : "") +
-      `<h2>House</h2><ul class="list">${link("/app/house", "house", "Thermostats and lights", "And the wall's volume")}</ul>` +
+      `<h2>House</h2><ul class="list">${link("/app/house", "house", "Thermostats and lights", "And Mantel's volume")}</ul>` +
       (texts && textsBase(env) ? `<h2>Notes</h2>${noteBody}${writeNote}` : "") +
       `<h2>Polls</h2>${pollBody}` +
       `<h2>Countdowns</h2>${countBody}`,

@@ -493,12 +493,12 @@ describe("settings page", () => {
     expect(html).toContain('class="seg-btn on" data-set="sleep.enabled" data-value="true" aria-pressed="true">On');
     expect(html).toContain("6:30 to 8:30 AM, weekdays");
     expect(html).toContain("5:00 to 7:00 PM, weekends");
-    expect(html).toContain("Kept when the wall restarts");
+    expect(html).toContain("Kept when Mantel restarts");
     // The times say what they do (2026-11-28: the owner did not recognise his own schedule; 2026-12-09 heading).
     expect(html).toContain("<h3>Calendar instead of screensaver</h3>");
   });
   it("warns when settings will not survive a restart", () => {
-    expect(R.renderSettings(DEFAULTS, { week: {}, photos: 0, persistent: false }, "general")).toContain("Lost when the wall restarts");
+    expect(R.renderSettings(DEFAULTS, { week: {}, photos: 0, persistent: false }, "general")).toContain("Lost when Mantel restarts");
   });
   it("writes clock times for minutes", () => {
     expect(R.minutesLabel(0)).toBe("12:00 AM");
@@ -911,7 +911,7 @@ describe("Where's type-ahead (2026-11-28)", () => {
 describe("Home (Settings, Display; 2026-11-28)", () => {
   const HOST = `<img src=x onerror=alert(1)>`;
   it("the Town line names the town, or says the display sets it (fails if a blank line showed)", () => {
-    expect(R.homeLabel(null)).toBe("Set by the wall");
+    expect(R.homeLabel(null)).toBe("Set by Mantel");
     expect(R.homeLabel({ name: "Springfield, Illinois, United States", lat: 39.81, lon: -89.66 })).toBe("Springfield, Illinois, United States");
     const html = R.renderSettings({ ...DEFAULTS, home: { name: HOST, lat: 1, lon: 2 } }, { week: {} }, "general");
     expect(html).toContain("data-home-open");

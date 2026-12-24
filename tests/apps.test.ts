@@ -210,7 +210,7 @@ describe("the Apps screen's markup", async () => {
   });
   it("says so while reading and when there are none; the bar shows only with two pages or more", () => {
     expect(R.renderApps(null)).toContain("Reading the list...");
-    expect(R.renderApps([])).toContain("No YouTube channels on the wall yet.");
+    expect(R.renderApps([])).toContain("No YouTube channels on Mantel yet.");
     expect(R.appsBar(0, 1)).toBe("");
     expect(R.appsBar(0, 3)).toContain("Page 1 of 3");
     expect(R.appsBar(0, 3)).toMatch(/data-apps-page="-1"[^>]*disabled/);
@@ -311,7 +311,7 @@ describe("music apps (David, 2026-12-07: Back to wall for Spotify, Pandora or an
     expect(r.problems).toEqual(["apps: web app 9's music must be true or false; dropped"]);
   });
 
-  it("the bar offers Back to wall only for an open music app", async () => {
+  it("the bar offers Back to Mantel only for an open music app", async () => {
     const R = await import("../public/panel-render.mjs");
     expect(R.renderViewerBar({ status: "open", host: "Spotify", music: true })).toContain('data-viewer="back"');
     for (const v of [{ status: "open", host: "Plex", music: false }, { status: "open", host: "example.org" }, { status: "opening", host: "Spotify", music: true }, { status: "failed", host: "Spotify", music: true }]) {

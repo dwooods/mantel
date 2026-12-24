@@ -74,7 +74,7 @@ const MESSAGES: Record<string, string> = {
   too_many_open: `There are already ${MAX_OPEN} open polls. Close one first.`,
 };
 const STATUS: Record<string, number> = { person_required: 403, not_configured: 503, store_failed: 503, bad_origin: 403, too_large: 413, no_people: 503, not_a_person: 400, no_name: 409, not_asked: 409, not_found: 404, closed: 409, bad_input: 400, bad_question: 400, bad_choices: 400, bad_close: 400, too_many_open: 409 };
-const DONE: Record<string, string> = { added: "Poll added. The wall shows it within a minute.", voted: "Vote saved.", closed_now: "Poll closed.", deleted: "Poll deleted.", named: "Saved." };
+const DONE: Record<string, string> = { added: "Poll added. Mantel shows it within a minute.", voted: "Vote saved.", closed_now: "Poll closed.", deleted: "Poll deleted.", named: "Saved." };
 const errorBox = (code: string): string => `<p class="error">${escape(MESSAGES[code] ?? MESSAGES.store_failed!)}</p>`;
 
 type Room = NonNullable<ReturnType<typeof roomFor>>;
@@ -158,7 +158,7 @@ function pollCard(p: WallPoll, now: number, tz: string, me: string, said = ""): 
   return (
     `<div class="card poll" id="p-${escape(p.id)}"><h2>${escape(p.question)}</h2>${said}<p class="meta">${by}${closes} · ${count}</p>` +
     results(p, asked ? me : null) +
-    `<p class="note">${asked ? "You can change your vote until it closes, here or on the wall." : escape(MESSAGES.not_asked!)} It closes once all ${p.max} have voted.</p>` +
+    `<p class="note">${asked ? "You can change your vote until it closes, here or on Mantel." : escape(MESSAGES.not_asked!)} It closes once all ${p.max} have voted.</p>` +
     `<div class="row2"><form method="post" action="${BASE}/close">${hidden("id", p.id)}<button type="submit" class="btn">Close Now</button></form>` +
     `<form method="post" action="${BASE}/delete">${hidden("id", p.id)}<button type="submit" class="btn danger">Delete</button></form></div></div>`
   );
@@ -200,7 +200,7 @@ async function listPage(env: Env, user: string, room: Room, url: URL): Promise<R
     (here ? "" : said) +
     whoLine(me, BASE) +
     (open.length < MAX_OPEN ? "" : `<p class="note">${escape(MESSAGES.too_many_open!)}</p>`) +
-    (open.length ? open.map(card).join("") : `<p class="note">No open polls. Add one and it shows on the wall.</p>`) +
+    (open.length ? open.map(card).join("") : `<p class="note">No open polls. Add one and it shows on Mantel.</p>`) +
     (closed.length ? `<h2>Closed</h2>${closed.map(card).join("")}` : "");
   return page(200, body, "Polls", "Polls", open.length < MAX_OPEN ? { href: `${BASE}/new`, label: "Add Poll" } : undefined);
 }
@@ -314,7 +314,7 @@ export async function handlePolls(request: Request, env: Env, pathname: string, 
         return page(
           200,
           `<div class="card"><h2>${escape(poll.question)}</h2><p class="meta">Asked by ${escape(poll.by)} · ${Object.keys(poll.votes).length} voted</p></div>` +
-            `<p>It goes from every phone and from the wall. This can't be undone.</p>` +
+            `<p>It goes from every phone and from Mantel. This can't be undone.</p>` +
             `<form method="post" action="${BASE}/delete/commit">${hidden("id", poll.id)}<button type="submit" class="btn main danger">Delete</button></form>` +
             cancelTo(BASE),
           "Delete this poll?",

@@ -608,7 +608,7 @@ for (const [size, ts] of [["small", 1.75], ["medium", 2], ["large", 2.3]]) for (
 }
 
 // The volume (2026-12-20): the Playing sheet (playing, paused with its note, not yet known), with the longest app
-// name an apps file is likely to hold; and the music player's Close bar with the volume, Back to wall, a running
+// name an apps file is likely to hold; and the music player's Close bar with the volume, Back to Mantel, a running
 // timer's countdown and Close all on one row. On screen, never scrolling, every button at least 48 px tall, and
 // nothing in the bar pushed past the screen's right edge.
 for (const [size, ts] of [["small", 1.75], ["medium", 2], ["large", 2.3]]) for (const which of ["playing", "paused", "unknown", "bar"]) {

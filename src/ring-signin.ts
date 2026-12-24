@@ -50,7 +50,7 @@ async function main() {
     RingRestClient: new (o: Record<string, unknown>) => RestClientLike;
   };
 
-  console.log("Sign the wall in to Ring. Your password and the token are not shown or kept anywhere but Ring and this Pi.");
+  console.log("Sign Mantel in to Ring. Your password and the token are not shown or kept anywhere but Ring and this Pi.");
   const email = await ask("Ring email: ", false);
   const password = await ask("Ring password: ", true);
   const client = new RingRestClient({ email, password, controlCenterDisplayName: DEVICE_NAME });
@@ -71,7 +71,7 @@ async function main() {
   if (!auth) throw new Error("Not signed in. Run this again to get a new code.");
   await saveToken(tokenFile, auth.refresh_token);
   console.log(`Signed in. The Ring app now lists "${DEVICE_NAME}" under Control Center > Authorized Client Devices.`);
-  console.log("The wall picks this up within a minute.");
+  console.log("Mantel picks this up within a minute.");
   process.exit(0);
 }
 

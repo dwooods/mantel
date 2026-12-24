@@ -84,7 +84,7 @@ describe("the Add photos from a phone sheet", () => {
 
   it("says plainly when it cannot show a code", () => {
     expect(R.renderPhoneUpload({ status: "loading" })).toContain("Getting the code ready...");
-    expect(R.renderPhoneUpload({ status: "off" })).toContain("not turned on for this wall");
+    expect(R.renderPhoneUpload({ status: "off" })).toContain("not turned on for Mantel");
     expect(R.renderPhoneUpload({ status: "nonet" })).toContain("not on the Wi-Fi");
     expect(R.renderPhoneUpload({ status: "failed" })).toContain("try again in a minute");
     // A ready reply with a code that is not the Pi's shows the failure line, never the markup.
@@ -497,7 +497,7 @@ describe("Delete this photo?", () => {
   it("names the photo by its day, says it is removed from the wall, and has Cancel and one main action", () => {
     const html = R.renderPhotoDelete({ item: { source: "upload", at: NOW - 3600e3 }, now: NOW, tz: TZ });
     expect(html).toContain("<h2>Delete this photo?</h2>");
-    expect(html).toContain("From today. It is removed from the wall.");
+    expect(html).toContain("From today. It is removed from Mantel.");
     expect(html).toContain('data-show="close">Cancel</button>');
     expect(html).not.toContain(">Close<");
     expect(html.match(/data-show="delete-commit"/g)).toHaveLength(1);
@@ -507,7 +507,7 @@ describe("Delete this photo?", () => {
   it("is the same question for every photo: where it came from, and how the back end deals with it, never show (David, 2026-11-30)", () => {
     const strip = (src: string | undefined): string => R.renderPhotoDelete({ item: { source: src, at: NOW - 3 * 86400e3 }, now: NOW, tz: TZ });
     const nas = strip("nas");
-    expect(nas).toContain("From Fri, Nov 27. It is removed from the wall.");
+    expect(nas).toContain("From Fri, Nov 27. It is removed from Mantel.");
     expect(strip("upload")).toBe(nas);
     expect(strip("usb")).toBe(nas);
     expect(strip(undefined)).toBe(nas);
@@ -518,7 +518,7 @@ describe("Delete this photo?", () => {
   });
   it("names no day when the date is missing", () => {
     const html = R.renderPhotoDelete({ item: { source: "upload" }, now: NOW, tz: TZ });
-    expect(html).toContain('<p class="sheet-note">It is removed from the wall.</p>');
+    expect(html).toContain('<p class="sheet-note">It is removed from Mantel.</p>');
     expect(html).not.toContain("Date unknown");
   });
   it("reads Deleting... and is off while the request is out, and one plain sentence on a failure", () => {

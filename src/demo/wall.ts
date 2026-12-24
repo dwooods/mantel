@@ -41,6 +41,7 @@ import type { WallNote } from "../texts.js";
 import type { WallPoll } from "../room.js";
 import type { WallCountdown } from "../countdowns.js";
 import { Viewer, type ViewerProcess } from "../viewer.js";
+import { VolumeService } from "../volume.js";
 import type { WeatherSource } from "../weather.js";
 import type { WeekReading, WeekSource } from "../week.js";
 import * as F from "./fixtures.js";
@@ -244,7 +245,7 @@ export async function startDemoWall(opts: DemoWallOptions): Promise<DemoWall> {
     const s = F.NOTES_TO_DROP[dropAt++ % F.NOTES_TO_DROP.length]!;
     const fresh = F.note(n++, s.from, s.text, now());
     notes.push(fresh);
-    log(`demo: a text from ${fresh.from} is on its way (the wall reads every 15 s)`);
+    log(`demo: a text from ${fresh.from} is on its way (Mantel reads every 15 s)`);
     return fresh;
   };
   const texts = {
@@ -355,7 +356,7 @@ export async function startDemoWall(opts: DemoWallOptions): Promise<DemoWall> {
     if (url.pathname === "/demo/clock.js") return send(200, clockScript(offset), "text/javascript; charset=utf-8");
     if (url.pathname === "/demo/text" && (req.method === "GET" || req.method === "POST")) {
       const t = dropText();
-      return send(200, `A text from ${t.from} is on its way: "${t.text}". The wall reads every 15 seconds; it drops on when it is next seen.\n`);
+      return send(200, `A text from ${t.from} is on its way: "${t.text}". Mantel reads every 15 seconds; it drops on when it is next seen.\n`);
     }
     if (url.pathname === "/demo/event" && req.method === "POST") {
       let body = "";
@@ -365,7 +366,7 @@ export async function startDemoWall(opts: DemoWallOptions): Promise<DemoWall> {
           const e = JSON.parse(body) as F.DemoEvent;
           if (typeof e.title !== "string" || !DATE.test(e.date)) return send(400, "bad event\n");
           addEvent({ title: e.title.slice(0, 120), date: e.date, from: e.from && HHMM.test(e.from) ? e.from : null, to: e.to && HHMM.test(e.to) ? e.to : null, who: (Array.isArray(e.who) ? e.who : []).filter((p): p is F.Person => [0, 1, 2, 3].includes(p as number)) });
-          log(`demo: "${e.title}" added from the phone; the wall shows it at its next read (within a minute)`);
+          log(`demo: "${e.title}" added from the phone; Mantel shows it at its next read (within a minute)`);
           send(200, "ok\n");
         } catch {
           send(400, "bad event\n");
@@ -375,8 +376,8 @@ export async function startDemoWall(opts: DemoWallOptions): Promise<DemoWall> {
     }
     if (url.pathname === "/demo" && req.method === "GET") {
       return send(200, `<!doctype html><meta charset="utf-8"><title>Mantel demo</title><body style="font:16px system-ui;max-width:40em;margin:2em auto">
-<h1>Mantel demo</h1><p>Everything on this wall is made up. Nothing here reaches a real account.</p>
-<ul><li><a href="/">The wall</a> (Chrome window at 1920x1080)</li><li><a href="/demo/text" target="_blank">Drop a text onto the wall</a> (lands within 15 seconds)</li></ul>
+<h1>Mantel demo</h1><p>Everything on this screen is made up. Nothing here reaches a real account.</p>
+<ul><li><a href="/">Open Mantel</a> (Chrome window at 1920x1080)</li><li><a href="/demo/text" target="_blank">Drop a text onto Mantel</a> (lands within 15 seconds)</li></ul>
 <p>Clock: ${new Date(now()).toString()}</p></body>`, "text/html; charset=utf-8");
     }
     return real(req, res);
@@ -400,7 +401,10 @@ export async function startDemoWall(opts: DemoWallOptions): Promise<DemoWall> {
     music: { playing: async () => true, hide: async () => true, show: async () => true, quiet: async () => true },
     log,
   });
-  const screen = createScreenServer(service, { origin, port: opts.screenPort ?? SCREEN_PORT, viewer });
+  // The volume: the real service over a pretend output (no sound leaves the demo).
+  let level = 1;
+  const volume = new VolumeService({ scope: "wall", target: { read: async () => level, set: async (v) => { level = v; return true; } }, log });
+  const screen = createScreenServer(service, { origin, port: opts.screenPort ?? SCREEN_PORT, viewer, volume });
 
   await new Promise<void>((resolve, reject) => { server.once("error", reject); server.listen(opts.port, host, () => resolve()); });
   await new Promise<void>((resolve, reject) => { screen.once("error", reject); screen.listen(opts.screenPort ?? SCREEN_PORT, "127.0.0.1", () => resolve()); });
@@ -425,8 +429,8 @@ async function main(): Promise<void> {
   const offsetMs = clockOffset(process.env);
   const demo = await startDemoWall({ port, offsetMs, ...(size ? { textSize: size as "small" | "medium" | "large" } : {}), log: (l) => console.log(l) });
   const base = `http://127.0.0.1:${port}`;
-  console.log(`\nMantel demo wall: ${base}/   (open in Chrome, window 1920x1080)`);
-  console.log(`  Drop a text onto the wall: ${base}/demo/text`);
+  console.log(`\nMantel demo: ${base}/   (open in Chrome, window 1920x1080)`);
+  console.log(`  Drop a text onto Mantel: ${base}/demo/text`);
   console.log(`  Demo clock: ${new Date(Date.now() + offsetMs).toString()}${offsetMs ? " (DEMO_DATE/DEMO_TIME)" : ""}`);
   console.log("  Everything shown is made up. Ctrl-C stops it and deletes its temporary files.\n");
   const stop = () => void demo.close().finally(() => process.exit(0));

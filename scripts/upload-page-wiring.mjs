@@ -69,7 +69,7 @@ const check = (ok, what) => { console.log(`${ok ? "ok  " : "FAIL"} ${what}`); if
   const go = p.$("#go");
   check(go.disabled && go.textContent === "Upload photos", "nothing chosen: a quiet Upload photos, off");
   check(/Not Secure/.test(p.$(".fine")?.textContent ?? ""), "the small print explains the browser's Not Secure");
-  check(/Pick photos to show in the wall's slideshow\./.test(p.$("main .soft").textContent), "the subtitle says what to do");
+  check(/Pick photos to show in Mantel's slideshow\./.test(p.$("main .soft").textContent), "the subtitle says what to do");
   await p.choose([p.file("a.jpg"), p.file("b.txt"), p.file("c.jpg"), p.file("huge.jpg", 31 * 1024 * 1024)]);
   check(go.textContent === "Upload 3 photos" && !go.disabled, "choosing shows Upload 3 photos (the one over 30 MB left out)");
   check(/1 photo over 30 MB left out/.test(p.$("#status").textContent), "and says so");
@@ -81,7 +81,7 @@ const check = (ok, what) => { console.log(`${ok ? "ok  " : "FAIL"} ${what}`); if
   check(p.w.__sent.length === 3 && p.w.__sent.every((s) => s.url === "/upload" && s.headers["X-Mantel-Upload"] === "1"), "each photo went alone, with the upload header");
   const marks = [...p.w.document.querySelectorAll("#grid div")].map((d) => d.className);
   check(JSON.stringify(marks) === JSON.stringify(["ok", "bad", "ok"]), `each preview ends with a tick or a cross (${marks})`);
-  check(!p.$("#done").hidden && p.$("#done").textContent === "Added 2 photos to the wall.", "the end says Added 2 photos to the wall.");
+  check(!p.$("#done").hidden && p.$("#done").textContent === "Added 2 photos to Mantel.", "the end says Added 2 photos to Mantel.");
   check(/1 file was not a photo\./.test(p.$("#status").textContent), "and names the one that was not a photo");
   check(go.textContent === "Add more photos" && !go.disabled, "the button becomes Add more photos");
   go.dispatchEvent(new p.w.MouseEvent("click"));
@@ -97,7 +97,7 @@ const check = (ok, what) => { console.log(`${ok ? "ok  " : "FAIL"} ${what}`); if
   await p.choose([p.file("a.jpg")]);
   p.$("#go").dispatchEvent(new p.w.MouseEvent("click"));
   await wait(3600);
-  check(p.w.__sent.length === 2 && p.$("#done").textContent === "Added 1 photo to the wall.", "a busy wall is waited for, then the photo goes");
+  check(p.w.__sent.length === 2 && p.$("#done").textContent === "Added 1 photo to Mantel.", "a busy wall is waited for, then the photo goes");
   p.close();
 }
 
@@ -109,7 +109,7 @@ const check = (ok, what) => { console.log(`${ok ? "ok  " : "FAIL"} ${what}`); if
   const marks = [...p.w.document.querySelectorAll("#grid div")].map((d) => d.className);
   check(p.w.__sent.length === 2, "a lost connection stops the rest");
   check(JSON.stringify(marks) === JSON.stringify(["ok", "", ""]), `and marks nothing as failed (${marks})`);
-  check(/Lost the connection to the wall/.test(p.$("#status").textContent) && p.$("#done").textContent === "Added 1 photo to the wall.", "it says so plainly, with what did go in");
+  check(/Lost the connection to Mantel/.test(p.$("#status").textContent) && p.$("#done").textContent === "Added 1 photo to Mantel.", "it says so plainly, with what did go in");
   p.close();
 }
 
@@ -133,7 +133,7 @@ const check = (ok, what) => { console.log(`${ok ? "ok  " : "FAIL"} ${what}`); if
   await wait(200);
   check(p.w.__sent.length === 2 && p.w.__sent[0].body === a && p.w.__sent[1].body === c, "the removed photo is not sent");
   check(xs().length === 0 && p.$("#stop").hidden, "at the end: no x on the marked photos, no Stop");
-  check(p.$("#done").textContent === "Added 2 photos to the wall.", "and the end counts the two");
+  check(p.$("#done").textContent === "Added 2 photos to Mantel.", "and the end counts the two");
   p.close();
 }
 
@@ -161,7 +161,7 @@ const check = (ok, what) => { console.log(`${ok ? "ok  " : "FAIL"} ${what}`); if
   const marks = [...p.w.document.querySelectorAll("#grid div")].map((d) => d.className);
   check(p.w.__aborted === 1 && p.w.__sent.length === 2, `Stop cuts off the photo being sent and sends no more (${p.w.__sent.length} sent, ${p.w.__aborted} cut off)`);
   check(JSON.stringify(marks) === JSON.stringify(["ok", "", "", ""]), `only what landed is marked (${marks})`);
-  check(p.$("#done").textContent === "Stopped. Added 1 photo to the wall.", `the end says it stopped and what went in ("${p.$("#done").textContent}")`);
+  check(p.$("#done").textContent === "Stopped. Added 1 photo to Mantel.", `the end says it stopped and what went in ("${p.$("#done").textContent}")`);
   const st = p.$("#status").textContent;
   check(/was not added\./.test(st) && /2 photos were not sent\./.test(st), `and that the cut-off one was not added, and how many were not sent ("${st}")`);
   check(go.textContent === "Add more photos" && !go.disabled && p.$("#stop").hidden, "then Add more photos, and Stop is gone");
@@ -191,9 +191,9 @@ const check = (ok, what) => { console.log(`${ok ? "ok  " : "FAIL"} ${what}`); if
   p.$("#go").dispatchEvent(new p.w.MouseEvent("click"));
   await wait(300);
   const marks = [...p.w.document.querySelectorAll("#grid div")].map((d) => d.className);
-  check(JSON.stringify(marks) === JSON.stringify(["ok", "dup", "dup"]), `a photo already on the wall gets its own mark, not a cross (${marks})`);
-  check(p.$("#done").textContent === "Added 1 photo to the wall.", `and is not counted as added ("${p.$("#done").textContent}")`);
-  check(p.$("#status").textContent === "2 photos were already on the wall." && p.$("#status").className === "", `it is said plainly, not in red ("${p.$("#status").textContent}")`);
+  check(JSON.stringify(marks) === JSON.stringify(["ok", "dup", "dup"]), `a photo already on Mantel gets its own mark, not a cross (${marks})`);
+  check(p.$("#done").textContent === "Added 1 photo to Mantel.", `and is not counted as added ("${p.$("#done").textContent}")`);
+  check(p.$("#status").textContent === "2 photos were already on Mantel." && p.$("#status").className === "", `it is said plainly, not in red ("${p.$("#status").textContent}")`);
   p.close();
 }
 
@@ -203,7 +203,7 @@ const check = (ok, what) => { console.log(`${ok ? "ok  " : "FAIL"} ${what}`); if
   await p.choose([p.file("a.jpg")]);
   p.$("#go").dispatchEvent(new p.w.MouseEvent("click"));
   await wait(300);
-  check(p.$("#done").textContent === "Already on the wall.", `an all-duplicate send is headed "Already on the wall." ("${p.$("#done").textContent}")`);
+  check(p.$("#done").textContent === "Already on Mantel.", `an all-duplicate send is headed "Already on Mantel." ("${p.$("#done").textContent}")`);
   check(p.$("#status").textContent === "" && p.$("#status").className === "", `and the heading is not repeated below it ("${p.$("#status").textContent}")`);
   p.close();
 }
@@ -214,7 +214,7 @@ const check = (ok, what) => { console.log(`${ok ? "ok  " : "FAIL"} ${what}`); if
   await p.choose([p.file("a.jpg"), p.file("b.jpg")]);
   p.$("#go").dispatchEvent(new p.w.MouseEvent("click"));
   await wait(300);
-  check(p.$("#done").textContent === "No photos were added." && /1 photo was already on the wall\./.test(p.$("#status").textContent), `a mixed send keeps "No photos were added." and the note ("${p.$("#done").textContent}" / "${p.$("#status").textContent}")`);
+  check(p.$("#done").textContent === "No photos were added." && /1 photo was already on Mantel\./.test(p.$("#status").textContent), `a mixed send keeps "No photos were added." and the note ("${p.$("#done").textContent}" / "${p.$("#status").textContent}")`);
   p.close();
 }
 

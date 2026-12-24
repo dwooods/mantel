@@ -39,18 +39,18 @@ export function photoBackupRow(s: BackupStatus, now: number): Row {
   if (s.state === "not_set_up") return { name, href, level: "off", words: "No backup storage is connected yet." };
   if (s.state === "unreadable") return { name, href, level: "bad", words: "The backup couldn't be read just now." };
   if (!s.on) return { name, href, level: "off", words: `Turned off. ${photos(s.count)} kept.` };
-  if (s.wallCheckedAt === null) return { name, href, level: "bad", words: `On, but the wall hasn't checked in yet. ${photos(s.count)} stored.` };
+  if (s.wallCheckedAt === null) return { name, href, level: "bad", words: `On, but Mantel hasn't checked in yet. ${photos(s.count)} stored.` };
   if (s.bytes > STOP_ALL * 0.9) return { name, href, level: "bad", words: s.bytes > STOP_ALL * 0.99 ? "Storage is full. No new photos are taken." : `Storage is nearly full: ${sizeWords(s.bytes)} of ${sizeWords(STOP_ALL)}.` };
   const quiet = now - s.wallCheckedAt;
   return quiet > WALL_STALE_MS
-    ? { name, href, level: "bad", words: `The wall last checked in ${ago(quiet)}. Check that it is on and online.` }
+    ? { name, href, level: "bad", words: `Mantel last checked in ${ago(quiet)}. Check that it is on and online.` }
     : { name, href, level: "ok", words: `On. ${photos(s.count)} stored.` };
 }
 
 export function photoBackupPanel(s: BackupStatus, now: number, saved: boolean): string {
   const intro =
-    `<p>This is where photos added on a phone wait for the wall, and where the wall copies the ones added at home, once an hour. ` +
-    `These are small copies, and they stay, even when a photo is deleted on the wall. A full-size photo waits here only until it is on the NAS.</p>`;
+    `<p>This is where photos added on a phone wait for Mantel, and where Mantel copies the ones added at home, once an hour. ` +
+    `These are small copies, and they stay, even when a photo is deleted on Mantel. A full-size photo waits here only until it is on the NAS.</p>`;
   if (s.state === "not_set_up") {
     return `<h2>Photo backup</h2>${intro}<p class="status-line">${statusMeta("off", "No backup storage is connected yet. Connecting it is a one-time step on the computer that sets up Mantel (docs/photo-job.md, \"Cloud backup\").")}</p>`;
   }
@@ -64,7 +64,7 @@ export function photoBackupPanel(s: BackupStatus, now: number, saved: boolean): 
     `<dt>Storage used</dt><dd>${escape(sizeWords(s.bytes))}. Mantel stops at ${escape(sizeWords(STOP_ALL))}, under the ${escape(sizeWords(FREE_BYTES).replace(".0", ""))} that cost nothing.</dd>` +
     (s.originals.on || s.originals.count ? `<dt>Full-size photos waiting for the NAS</dt><dd>${escape(String(s.originals.count))}</dd>` : "") +
     `<dt>Newest</dt><dd>${escape(newest ?? "None yet")}</dd>` +
-    `<dt>Wall last checked in</dt><dd>${escape(s.wallCheckedAt === null ? "Not yet" : ago(now - s.wallCheckedAt))}</dd></dl>` +
+    `<dt>Mantel last checked in</dt><dd>${escape(s.wallCheckedAt === null ? "Not yet" : ago(now - s.wallCheckedAt))}</dd></dl>` +
     `<form method="post" action="${PHOTO_BACKUP_SETUP}"><input type="hidden" name="on" value="off"><div class="card">${switchRow("on", "Keep new photos", s.on)}` +
     `<p class="note">Off stops new copies, and stops phones adding photos in this app. Small copies already stored stay.</p></div>` +
     `<button type="submit" class="btn main">Save</button></form>`

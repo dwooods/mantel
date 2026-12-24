@@ -47,7 +47,7 @@ chrome.downloads.onCreated.addListener((d) => { chrome.downloads.cancel(d.id).ca
 export const GUARD_PAGE_LIMITS = `// In every page and frame the viewer shows.
 (() => {
   // Full screen would cover the wall's Close bar, and a touch screen has no Esc key.
-  const no = function () { return Promise.reject(new TypeError("Full screen is off on the wall")); };
+  const no = function () { return Promise.reject(new TypeError("Full screen is off on Mantel")); };
   for (const n of ["requestFullscreen", "webkitRequestFullscreen", "webkitRequestFullScreen"]) {
     try { Object.defineProperty(Element.prototype, n, { value: no }); } catch {}
   }

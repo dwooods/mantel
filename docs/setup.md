@@ -114,7 +114,7 @@ Cloudflare Access. The detailed steps, with the checks after each one, are in [d
    [Service tokens](https://developers.cloudflare.com/cloudflare-one/access-controls/service-credentials/service-tokens/).
 6. **Tell the Worker which token is the wall:** put the token's Client ID (it ends in `.access`) in
    `DISPLAY_CLIENT_ID` and deploy. Two things need it: the wall's + button (without it the wall can read but not add),
-   and the wall's health reports, so without it the Manage page's Wall tile stays grey and the Worker refuses the
+   and the wall's health reports, so without it the Manage page's Mantel tile stays grey and the Worker refuses the
    Pi's reports.
    See [the runbook](runbook.md#let-the-display-add-events-the--button).
 
@@ -378,7 +378,7 @@ Settings, Display, Sections.
 | Apps: Plex, YouTube, Spotify, Pandora | `/etc/mantel/apps.json` on the Pi, the window rule (7.4), and `wlrctl` for music behind the wall | [README, Apps](../README.md#apps-youtube-plex-and-music-optional) |
 | Links in meals (recipes and cooking videos) | `/etc/mantel/link-sites.json` on the Pi and the window rule (7.4) | [README, Links in meals](../README.md#links-in-meals-optional) |
 | Ring doorbell popup | A Ring account, `ffmpeg` on the Pi, the window rule (7.4) | [Doorbell: set up](runbook.md#doorbell-set-up-the-ring-popup), then [ring alerts](runbook.md#doorbell-ring-alerts-the-ring-browser) |
-| Change Wi-Fi from the wall | `MANTEL_WIFI=on` and the polkit rule | [README, Wi-Fi from the wall](../README.md#wi-fi-from-the-wall) |
+| Change Wi-Fi from the wall | `MANTEL_WIFI=on` and the polkit rule | [README, Wi-Fi on Mantel](../README.md#wi-fi-on-mantel) |
 | Portrait (a screen turned on its mount) | A mount that turns, the screen service and the window rule (7.4); then Settings, Display, "Which way the screen stands" | [Turning the screen to portrait](runbook.md#turning-the-screen-to-portrait). A switch, not a sensor |
 | Backup Wi-Fi | A second saved Wi-Fi network on the Pi | No Mantel setting: the OS picks between saved networks by their priority. It does not switch back to the main network by itself. See [The Pi's Wi-Fi profiles](runbook.md#the-pis-wi-fi-profiles-and-dns) |
 | Slow Wi-Fi watchdog | `MANTEL_WIFI=on` and its timer | [Slow Wi-Fi: the throughput watchdog](runbook.md#slow-wi-fi-the-throughput-watchdog) |

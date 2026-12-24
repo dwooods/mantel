@@ -56,7 +56,7 @@ const MESSAGES: Record<string, string> = {
   too_many: `There are already ${MAX_COUNTDOWNS} countdowns. Delete one first.`,
 };
 const STATUS: Record<string, number> = { person_required: 403, not_configured: 503, store_failed: 503, bad_origin: 403, too_large: 413, not_found: 404, bad_name: 400, bad_date: 400, bad_input: 400, bad_time: 400, bad_milestone: 400, too_many: 409 };
-const DONE: Record<string, string> = { added: "Countdown added. It shows on the wall within 5 minutes.", saved: "Saved. The wall shows it within 5 minutes.", deleted: "Deleted." };
+const DONE: Record<string, string> = { added: "Countdown added. It shows on Mantel within 5 minutes.", saved: "Saved. Mantel shows it within 5 minutes.", deleted: "Deleted." };
 const errorBox = (code: string): string => `<p class="error">${escape(MESSAGES[code] ?? MESSAGES.store_failed!)}</p>`;
 
 /** "Fri, Dec 25" for a YYYY-MM-DD day (read as that calendar day, whatever the zone). */
@@ -185,7 +185,7 @@ function listPage(list: Countdown[], today: string, m: string): Response {
     top +
       (list.length
         ? `<ul class="cds">${list.map((c) => row(c, today)).join("")}</ul>`
-        : `<p>Nothing to count down to yet.</p><p class="note">A birthday, a trip, the last day of school: add one and the wall counts down to it beside today's date.</p><a class="btn main" href="${BASE}/add">Add Countdown</a>`) +
+        : `<p>Nothing to count down to yet.</p><p class="note">A birthday, a trip, the last day of school: add one and Mantel counts down to it beside today's date.</p><a class="btn main" href="${BASE}/add">Add Countdown</a>`) +
       (full && m !== "too_many" ? `<p class="note">${escape(MESSAGES.too_many!)}</p>` : ""),
     undefined,
     undefined,
@@ -261,7 +261,7 @@ export async function handleCountdowns(request: Request, env: Env, pathname: str
         return page(
           200,
           `<div class="card cd"><h2>${LOOK_EMOJI[c.look]} ${escape(c.name)}</h2><p class="meta">${metaLine(c, today)}</p></div>` +
-            `<p>It goes from every phone and from the wall. This can't be undone.</p>` +
+            `<p>It goes from every phone and from Mantel. This can't be undone.</p>` +
             `<form method="post" action="${BASE}/delete/commit">${hidden("id", c.id)}<button type="submit" class="btn main danger">Delete</button></form>` +
             cancelTo(BASE),
           "Delete this countdown?",

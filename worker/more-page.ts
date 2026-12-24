@@ -67,7 +67,7 @@ export async function handleMorePage(request: Request, env: Env, pathname: strin
       item("/app/notifications", "notifications", "Notifications", "Events, notes and poll votes, on this phone") +
       `</ul><h2>Household</h2><ul class="list">` +
       item("/app/setup?tab=calendars", "calendar", "Calendars", "Subscribe to one, and where new events go") +
-      item("/app/setup?tab=texts", "note", "Who can text the wall", "Names and numbers") +
+      item("/app/setup?tab=texts", "note", "Who can text Mantel", "Names and numbers") +
       ((await askShown(env, user)).settings ? item("/app/ask/people", "ask", "Ask Mantel", "Who can use it, and what it costs") : "") +
       item("/app/setup", "setup", "Manage", "What is working, sign-ins and keys") +
       `</ul><a class="btn" href="${SIGN_OUT}">Sign Out</a>`,

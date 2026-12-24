@@ -30,8 +30,8 @@ function page(status: number, body: string): Response {
 /** Fixed messages, picked by the code in ?m= or by a result. */
 const MESSAGES: Record<string, { text: string; good: boolean }> = {
   nest_saved: { text: "Google keys saved. Now connect Nest.", good: true },
-  nest_connected: { text: "Nest connected. The wall shows the thermostats within a minute.", good: true },
-  tuya_saved: { text: "Tuya keys saved. The wall shows the lights within a minute.", good: true },
+  nest_connected: { text: "Nest connected. Mantel shows the thermostats within a minute.", good: true },
+  tuya_saved: { text: "Tuya keys saved. Mantel shows the lights within a minute.", good: true },
   renew_saved: { text: "Date saved.", good: true },
   invalid: { text: "That does not look right. Check each field and save again.", good: false },
   refused: { text: "The service did not accept those keys. Check them and save again.", good: false },
@@ -77,7 +77,7 @@ function nestCard(status: HomeSetupStatus, uri: string, rows: Row[]): string {
   const state = stateOf(rows, "Thermostats (Nest)", status.nest.client ? ["bad", "Couldn't be checked."] : ["off", "Not connected."]);
   const connect = status.nest.client
     ? `<form method="post" action="${BASE}/nest/begin"><button type="submit" class="btn${status.nest.connected ? "" : " main"}">${status.nest.connected ? "Connect Nest again" : "Connect Nest"}</button></form>` +
-      `<p class="note">Only needed once, or if the wall says the thermostats are signed out.</p>`
+      `<p class="note">Only needed once, or if Mantel says the thermostats are signed out.</p>`
     : "";
   // The redirect address sits in a read-only field so one tap selects all of it (design review finding 14).
   const keys =
@@ -105,7 +105,7 @@ function tuyaCard(status: HomeSetupStatus, today: string, rows: Row[]): string {
   const on = status.tuya.renewBy === null ? "" : shortDate(status.tuya.renewBy, Number(today.slice(0, 4)));
   const renew =
     status.tuya.renewBy === null
-      ? `<p class="note"><strong>No end date saved.</strong> Tuya's free plan ends every few months. Save the date the Tuya site shows, so the wall can warn you.</p>`
+      ? `<p class="note"><strong>No end date saved.</strong> Tuya's free plan ends every few months. Save the date the Tuya site shows, so Mantel can warn you.</p>`
       : days !== null && days < 0
         ? statusLine("warn", `Free plan ended on ${on}.`, RENEW_SOON)
         : days !== null && days <= RENEW_WARN_DAYS

@@ -181,7 +181,7 @@ describe("Set up checks every connection (design review finding 1)", () => {
   it("the wall shows as seen only after the display's own token has called", async () => {
     await boot({ WRITE_BACKEND: "skylight", DISPLAY_CLIENT_ID: DISPLAY_ID });
     // Its sign-in is set, so a wall that has never called needs attention (not "not set up").
-    expect((await get("/app/setup")).text).toContain('<span class="state bad">Needs attention.</span> The wall: Not seen yet.');
+    expect((await get("/app/setup")).text).toContain('<span class="state bad">Needs attention.</span> Mantel: Not seen yet.');
     await get("/app/week");
     expect((await get("/app/setup")).text).toContain("Not seen yet.");
     await get("/app/week", true);
@@ -222,17 +222,17 @@ describe("the wall reports its own health; Manage's Wall and Photos tiles read i
   it("a slow wall is amber, with why in words; a wall with failing calls is red and named on Home", async () => {
     await boot({ WRITE_BACKEND: "skylight", DISPLAY_CLIENT_ID: DISPLAY_ID });
     await post({ v: 1, reads, photos: null });
-    expect(tiles((await get("/app/setup")).text)).toContain('<li class="tile ok" title="The wall: Working. Reported just now. Slowest call in the last 5 minutes: 0.7 s.">');
+    expect(tiles((await get("/app/setup")).text)).toContain('<li class="tile ok" title="Mantel: Working. Reported just now. Slowest call in the last 5 minutes: 0.7 s.">');
     await post({ v: 1, reads: { ...reads, slowestMs: 12_400 }, photos: null });
     const slow = (await get("/app/setup")).text;
-    expect(tiles(slow)).toContain('<li class="tile warn" title="The wall: Having trouble. Slow: a call to Mantel took 12 s in the last 5 minutes.">');
+    expect(tiles(slow)).toContain('<li class="tile warn" title="Mantel: Having trouble. Slow: a call to Cloudflare took 12 s in the last 5 minutes.">');
     expect(tiles(slow)).toContain('<span class="sym" aria-hidden="true">~</span>');
-    expect(slow).toContain('<span class="state">Having trouble.</span> The wall: Slow: a call to Mantel took 12 s');
+    expect(slow).toContain('<span class="state">Having trouble.</span> Mantel: Slow: a call to Cloudflare took 12 s');
     expect(slow).toContain("1 thing is having trouble.");
     expect((await get("/app/")).text).not.toContain('class="alert"');
     await post({ v: 1, reads: { ...reads, calls: 6, failed: 5, lastFail: "timeout" }, photos: null });
-    expect(tiles((await get("/app/setup")).text)).toContain('<li class="tile bad" title="The wall: Needs attention. 5 of 6 calls to Mantel failed in the last 5 minutes (last: timed out).">');
-    expect((await get("/app/")).text).toContain("<li>The wall: 5 of 6 calls to Mantel failed");
+    expect(tiles((await get("/app/setup")).text)).toContain('<li class="tile bad" title="Mantel: Needs attention. 5 of 6 calls to Cloudflare failed in the last 5 minutes (last: timed out).">');
+    expect((await get("/app/")).text).toContain("<li>Mantel: 5 of 6 calls to Cloudflare failed");
   });
 
   it("Photos shows the NAS when the wall has one, and is unchanged with none", async () => {
@@ -357,7 +357,7 @@ describe("one frame on every page (navigation redesign, David 2026-12-05)", () =
       const page = (await get(`/app/setup?tab=${tab}`)).text;
       if (tab === "calendars" || tab === "texts") {
         // The family's own settings are pages: no status, no tabs, no field for a key or a sign-in (the brief, 2026-12-22).
-        expect(page, href).toContain(tab === "calendars" ? ">Calendars</h1>" : ">Who can text the wall</h1>");
+        expect(page, href).toContain(tab === "calendars" ? ">Calendars</h1>" : ">Who can text Mantel</h1>");
         for (const no of ["tab-strip", "st-box", "/app/setup/home", "/app/setup/skylight", 'type="password"', "Worker build"]) expect(page, `${href} ${no}`).not.toContain(no);
       } else {
         expect(page, href).toMatch(new RegExp(`id="tab-${tab}" value="${tab}" checked>`));

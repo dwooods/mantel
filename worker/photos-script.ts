@@ -174,7 +174,7 @@ export const PHOTOS_JS = `"use strict";
       title.textContent = ok ? "Added " + plural(ok) + (bad ? ", " + bad + " not added" : "") : "No photos added";
       progress(0); bar.hidden = true;
       note.className = halted ? "error" : "note";
-      note.textContent = halted || (ok ? "The wall picks them up in a minute or two." + (part ? " " + plural(part) + (part === 1 ? " is" : " are") + " missing the full size for the NAS. Try again on a good connection." : "") : "");
+      note.textContent = halted || (ok ? "Mantel picks them up in a minute or two." + (part ? " " + plural(part) + (part === 1 ? " is" : " are") + " missing the full size for the NAS. Try again on a good connection." : "") : "");
       if (ok && $("p-none")) $("p-none").hidden = true;
       stop.hidden = true; again.hidden = !bad && !part; done.hidden = false;
       root.querySelector(".pick-photos").hidden = false;

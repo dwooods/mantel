@@ -55,7 +55,6 @@ const STYLE =
 
 /** The tile's short name; the full name stays in the words a screen reader hears. */
 const SHORT: Record<string, string> = {
-  "The wall": "Wall",
   Skylight: "Skylight",
   "Where changes go": "Changes",
   "Thermostats (Nest)": "Nest",
@@ -95,9 +94,9 @@ export function ago(ms: number): string {
  * byte, so a sick link shows); otherwise, for a wall on older software, from when it last called.
  */
 export function wallRow(env: Env, seen: number | null, health: StoredHealth | null, now: number): Row {
-  const name = "The wall";
+  const name = "Mantel";
   // The wall can only be seen once its own sign-in is set; until then it is not set up, not broken.
-  if (!env.DISPLAY_CLIENT_ID) return { name, href: null, level: "off", words: "The wall's sign-in isn't set in the Worker." };
+  if (!env.DISPLAY_CLIENT_ID) return { name, href: null, level: "off", words: "Mantel's sign-in isn't set in the Worker." };
   if (health) return { name, href: null, ...wallFromReport(health, now) };
   if (seen === null) return { name, href: null, level: "bad", words: "Not seen yet. Check that it is on and online." };
   return { name, href: null, level: now - seen <= WALL_QUIET_MS ? "ok" : "bad", words: `Last called ${ago(now - seen)}.${now - seen > WALL_QUIET_MS ? " Check that it is on and online." : ""}` };
@@ -152,7 +151,7 @@ export async function skylightRows(env: Env, now: number, readToday = true): Pro
     const [seen, health] = await withTimeout(Promise.all([session.wallSeen(), session.wallHealth()]), READ_TIMEOUT_MS);
     rows.unshift(wallRow(env, seen, health as StoredHealth | null, now));
   } catch {
-    rows.unshift({ name: "The wall", href: null, level: "bad", words: "Couldn't be checked." });
+    rows.unshift({ name: "Mantel", href: null, level: "bad", words: "Couldn't be checked." });
   }
   return rows;
 }
@@ -287,7 +286,7 @@ export async function handleSetupStatus(request: Request, env: Env, user: string
     const [newEvents, subscribed] = await Promise.all([safe(newEventsPanel(env)), safe(subscribedPanel(env, user))]);
     return renderPage(200, { title: "Calendars", heading: "Calendars", section: "setup", body: `<h2>New events go to</h2>${newEvents}<div class="part">${subscribed}</div>`, style: PART_STYLE + CAL_STYLE });
   }
-  if (asked === "texts") return renderPage(200, { title: "Who can text the wall", heading: "Who can text the wall", section: "setup", body: await safe(textsPanel(env, user)), style: TEXT_STYLE });
+  if (asked === "texts") return renderPage(200, { title: "Who can text Mantel", heading: "Who can text Mantel", section: "setup", body: await safe(textsPanel(env, user)), style: TEXT_STYLE });
   const open = TABS.find((t) => t.id === asked)?.id ?? TABS[0].id;
   const [sky, home, backup] = await Promise.all([
     skylightRows(env, now),

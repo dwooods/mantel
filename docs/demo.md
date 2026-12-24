@@ -62,10 +62,10 @@ The phone site runs on the real clock (`DEMO_DATE` is the wall's only).
    card with its drop. Each visit sends the next of four made-up texts.
 6. **Week to Month and tapping a person.** Calendar, Month, then a person's chip: only their events stay.
 7. **A thermostat tap.** House, then + or − on a thermostat: the set point moves and stays. Lights switch on a tap.
-8. **Music playing behind the calendar.** Apps, Spotify (or Pandora), then Back to wall in the bar along the top, then
+8. **Music playing behind the calendar.** Apps, Spotify (or Pandora), then Back to Mantel in the bar along the top, then
    Calendar: Apps in the side rail says Playing. No music plays and no Spotify window opens in the demo (on the wall the
-   app opens in its own window over the page); between the tap and Back to wall the demo shows the wall with only the
-   bar, so start the clip from Back to wall, or cut that second.
+   app opens in its own window over the page); between the tap and Back to Mantel the demo shows the wall with only the
+   bar, so start the clip from Back to Mantel, or cut that second.
 9. **A holiday theme.** Start with `DEMO_DATE` on a holiday (above). December dates show the season's art in the rail
    anyway; the corner scenes and the border are the holiday's own.
 
@@ -103,11 +103,19 @@ node scripts/demo-record.mjs demo-clips
 ```
 
 It needs Chrome (`CHROME=...`, default `/usr/bin/google-chrome`) and ffmpeg. A whole run takes about 15 minutes
-(the timer clip waits its minute, then cuts it). `ONLY=4,7` records only those clips; `ONLY=stills` only the wall stills (including Apps with the games, the Polls code and the history card, which waits for the screensaver); `ONLY=phone` the phone stills (Calendar, Meals, and Manage with the Wall tile green, amber and red, the last two faked through `/demo/wall`).
-The holiday clips are December 25 and October 31. `ONLY=15` records the countdown clips (December 23 to 25, with the corner card still, which can take up to 5 minutes of waiting); `ONLY=16` the phone's. Clip 16 ends on the Save tap: the screencast takes no frame of a page that does not change after it loads, so add the `still-phone-countdowns` still as its last seconds.
+(the timer clip waits its minute, then cuts it). `ONLY=4,7` records only those clips; `ONLY=stills` only the wall stills (including Apps with the games, the Polls code and the history card, which waits for the screensaver); `ONLY=phone` the phone stills (Calendar, Meals, and Photos, Family, and Manage with the Mantel tile green, amber and red, the last two faked through `/demo/wall`).
+The holiday clips are December 25 and October 31. `ONLY=15` records the countdown clips (December 23 to 25, with the corner card still, which can take up to 5 minutes of waiting); `ONLY=16` the phone's. `ONLY=18` records the volume control, `ONLY=19` adding photos on a phone, `ONLY=20` the phone's five tabs, and `ONLY=settings` only the Settings stills. The phone clips leave Ask Mantel out; `DEMO_ASK=on` puts it back.
+
+Every clip also gets a poster (`<name>-poster.jpg`). With `SITE=1` the files are also written to `demo-clips/site/` under the names and sizes the product page uses. After a wording change, this records everything on the page that shows Mantel's name:
+
+```sh
+SITE=1 ONLY=8,16,18,19,20,phone,settings node scripts/demo-record.mjs demo-clips
+```
+
+The phone site runs on the real clock, so record between late morning and mid-afternoon, or set `TZ` to a place where it is; late in the evening every event of the day has ended.
 
 On the phone demo, <http://127.0.0.1:8789/demo/wall?state=warn> (or `bad`, or `ok` to go back) makes the wall's
-health reports say what a struggling wall would say: two calls in sixty timed out, or most failed. Manage's Wall tile then
+health reports say what a struggling wall would say: two calls in sixty timed out, or most failed. Manage's Mantel tile then
 shows amber "Having trouble" or red, judged by the Worker as it judges the Pi's reports.
 
 ## What is not the real thing

@@ -186,7 +186,7 @@ describe("through the real Worker (workerd)", () => {
     expect(JSON.parse((await call("GET", "/app/wall-volume", { who: "display" })).text)).toEqual({ level: null, ask: null });
     expect((await call("POST", "/app/wall-volume", { who: "display", json: { level: 70, seen: 0 } })).status).toBe(204);
     const page0 = await call("GET", "/app/house");
-    expect(page0.text).toContain("Wall volume");
+    expect(page0.text).toContain("<h3>Volume</h3>");
     expect(page0.text).toContain("70%");
     expect(page0.text).not.toContain('http-equiv="refresh"');
     const tap = await call("POST", "/app/house/volume", { form: { step: "down" } });

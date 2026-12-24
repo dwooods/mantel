@@ -32,12 +32,12 @@ function scores(game: TriviaView, me: string): string {
 
 /** The page body for the game as it stands, and how soon it reloads. Exported for tests. */
 export function gameBody(game: TriviaView | null, me: string, mine: number | null): { body: string; refresh: number } {
-  if (!game) return { body: `<p>No game right now.</p><p class="note">Start one on the wall: Apps, then Trivia. This page picks it up by itself.</p>`, refresh: IDLE_S };
+  if (!game) return { body: `<p>No game right now.</p><p class="note">Start one on Mantel: Apps, then Trivia. This page picks it up by itself.</p>`, refresh: IDLE_S };
   const joined = game.players.some((p) => p.name === me);
   const head = `<p class="qhead">${escape(categoryName(game.cat))}${game.number > 0 ? ` · Question ${game.number} of ${game.of}` : ` · ${game.of} questions`}</p>`;
   const join = `<form method="post" action="${BASE}/join"><button type="submit" class="btn main">Join as ${escape(me)}</button></form>`;
   if (game.phase === "lobby") {
-    const body = head + (joined ? `<p class="locked">You're in. Waiting for the wall to start.</p>` : join) + `<h2>Players</h2>` + scores(game, me);
+    const body = head + (joined ? `<p class="locked">You're in. Waiting for the game to start on Mantel.</p>` : join) + `<h2>Players</h2>` + scores(game, me);
     return { body, refresh: FOLLOW_S };
   }
   if (game.phase === "question") {
@@ -65,6 +65,6 @@ export function gameBody(game: TriviaView | null, me: string, mine: number | nul
     return { body, refresh: FOLLOW_S };
   }
   const won = game.winners.length === 0 ? "Nobody scored this time." : game.winners.length === 1 ? `${game.winners[0]} wins!` : `Tie: ${game.winners.join(" and ")}`;
-  return { body: head + `<p class="result">${escape(won)}</p><h2>Final scores</h2>` + scores(game, me) + `<p class="note">Play again from the wall.</p>`, refresh: IDLE_S };
+  return { body: head + `<p class="result">${escape(won)}</p><h2>Final scores</h2>` + scores(game, me) + `<p class="note">Play again from Mantel.</p>`, refresh: IDLE_S };
 }
 

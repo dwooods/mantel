@@ -219,7 +219,7 @@ const ON = { on: true, url: URL_, name: "raspberrypi.local:8789", qr: QR, wifi: 
 
   p.box.info = { on: false };
   await p.tap("#addbtn");
-  check(/not turned on for this wall/.test(p.$("#sheet").textContent), "uploads turned off since load: says so");
+  check(/not turned on for Mantel/.test(p.$("#sheet").textContent), "uploads turned off since load: says so");
   await p.tap('[data-phone="close"]');
   await wait(60);
   check(p.$("#addbtn").hidden, "and the button is gone after Close");
@@ -434,7 +434,7 @@ const ON = { on: true, url: URL_, name: "raspberrypi.local:8789", qr: QR, wifi: 
   await press();
   check(!!p.$(".sheet-wrap") && /Delete this photo\?/.test(p.$("#showui").textContent), "a long press opens the question");
   check(p.$("#panel").hidden, "and lifting the finger after it is not a tap: the slideshow stays");
-  check(/^From today\. It is removed from the wall\.$/.test(p.$(".sheet-wrap .sheet-note").textContent), "it names the photo by its day and says it is removed from the wall");
+  check(/^From today\. It is removed from Mantel\.$/.test(p.$(".sheet-wrap .sheet-note").textContent), "it names the photo by its day and says it is removed from the wall");
   check(/Cancel/.test(p.$(".sheet-wrap header").textContent) && !!p.$('[data-show="delete-commit"]'), "it offers Cancel and Delete");
   check(p.box.paused, "the slideshow is held while the question is open");
   check(p.box.deletes.length === 0, "nothing is deleted yet");
@@ -478,7 +478,7 @@ const ON = { on: true, url: URL_, name: "raspberrypi.local:8789", qr: QR, wifi: 
   // A NAS photo is deleted the same way, with the same question (David, 2026-11-30): the back end deals with it differently.
   shown("bbbbbbbbbbbbbbbb");
   await press();
-  check(!!p.$(".sheet-wrap") && /^From \w{3}, \w{3} \d+\. It is removed from the wall\.$/.test(p.$(".sheet-wrap .sheet-note").textContent) && !/NAS/.test(p.$("#showui").textContent), "a NAS photo asks the same question, and does not mention the NAS");
+  check(!!p.$(".sheet-wrap") && /^From \w{3}, \w{3} \d+\. It is removed from Mantel\.$/.test(p.$(".sheet-wrap .sheet-note").textContent) && !/NAS/.test(p.$("#showui").textContent), "a NAS photo asks the same question, and does not mention the NAS");
   await p.tap('[data-show="close"]');
 
   // A tap leaves, and Photos shows the photos that are left.

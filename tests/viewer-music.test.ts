@@ -206,7 +206,7 @@ describe("music apps only (David, 2026-12-07: a film on Plex, Prime, YouTube or 
     expect(m.moves).toEqual([]);
   });
 
-  it("Back to wall hides a music app at once, even paused, and refuses a video app or a link", async () => {
+  it("Back to Mantel hides a music app at once, even paused, and refuses a video app or a link", async () => {
     const m = make();
     m.sound.on = false;
     m.viewer.openWeb(0);
@@ -225,7 +225,7 @@ describe("music apps only (David, 2026-12-07: a film on Plex, Prime, YouTube or 
     expect(m.moves).toEqual(["hide https://open.spotify.com/"]);
   });
 
-  it("Back to wall on a window that will not move closes it rather than leave it over the wall", async () => {
+  it("Back to Mantel on a window that will not move closes it rather than leave it over the wall", async () => {
     const m = make({ hideOk: false });
     m.viewer.openWeb(0);
     expect(await m.viewer.backToWall()).toBe(false);

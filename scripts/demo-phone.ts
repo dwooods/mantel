@@ -146,13 +146,13 @@ export async function startDemoPhone(opts: { port: number; wallPort?: number | n
     await mf.dispatchFetch(`${ORIGIN}/app/setup/new-events`, { method: "POST", headers: { ...first, Origin: ORIGIN, "Content-Type": "application/x-www-form-urlencoded" }, body: `calendar=${family}` });
   }
 
-  // Everyone has picked their name, and Ask Mantel is on for all four.
+  // Everyone has picked their name, and Ask Mantel is on for all four (DEMO_ASK=off leaves it out, as the recorder does).
   const post = async (who: string, where: string, body: string) =>
     mf.dispatchFetch(`${ORIGIN}${where}`, { method: "POST", redirect: "manual", headers: { "Cf-Access-Jwt-Assertion": await token(person(who)), Origin: ORIGIN, "Content-Type": "application/x-www-form-urlencoded" }, body }).then((r) => r.arrayBuffer());
   for (const p of PEOPLE) await post(p.label, "/app/more/name", `name=${p.label}`);
   const asking = await (await mf.dispatchFetch(`${ORIGIN}/app/ask/people`, { headers: first })).text();
   const keys = [...asking.matchAll(/name="seen" value="([0-9a-f]+)"/g)].map((m) => m[1]!);
-  await post("Avery", "/app/ask/people", keys.map((k) => `seen=${k}&on-${k}=on`).join("&"));
+  if (process.env.DEMO_ASK !== "off") await post("Avery", "/app/ask/people", keys.map((k) => `seen=${k}&on-${k}=on`).join("&"));
 
   // The wall checks in as it would from the Pi (a read and its health report, every minute), so Manage shows it well.
   // /demo/wall?state=warn or bad makes the reports say what a struggling wall would say (for the Wall tile's colours);
@@ -169,6 +169,8 @@ export async function startDemoPhone(opts: { port: number; wallPort?: number | n
     await mf.dispatchFetch(`${ORIGIN}/app/week?from=${today}&to=${addDays(today, 13)}`, { headers: display }).then((r) => r.arrayBuffer());
     const report = { v: 1, reads: READS[wallState], photos: null };
     await mf.dispatchFetch(`${ORIGIN}/app/wall-health`, { method: "POST", headers: { ...display, "Content-Type": "application/json" }, body: JSON.stringify(report) }).then((r) => r.arrayBuffer());
+    // And the hourly look at the photo backup, so its row says it is on.
+    await mf.dispatchFetch(`${ORIGIN}/app/photo-backup`, { headers: display }).then((r) => r.arrayBuffer());
   };
   await heartbeat();
   const beat = setInterval(() => void heartbeat().catch(() => undefined), 60_000);
@@ -276,7 +278,7 @@ async function toWall(written: Record<string, any>, port: number, log: (line: st
   const event = { title: String(a.summary ?? ""), date: a.all_day ? String(a.starts_at).slice(0, 10) : ymd(s), from: a.all_day ? null : hm(s), to: a.all_day || !e ? null : hm(e), who };
   try {
     await fetch(`http://127.0.0.1:${port}/demo/event`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(event) });
-    log(`demo: "${event.title}" sent to the demo wall`);
+    log(`demo: "${event.title}" sent to the Mantel demo`);
   } catch {
     /* the wall demo is not running: nothing to do */
   }

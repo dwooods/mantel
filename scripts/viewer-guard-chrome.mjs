@@ -59,7 +59,7 @@ try {
   check("an allowed page loads", (await page.textContent("p")) === "page /one");
   check("full screen reads as unavailable", (await page.evaluate(() => document.fullscreenEnabled)) === false);
   const fs1 = await page.evaluate(() => document.getElementById("v").requestFullscreen().then(() => "entered", (e) => e.message));
-  check("full screen is refused", fs1 === "Full screen is off on the wall", fs1);
+  check("full screen is refused", fs1 === "Full screen is off on Mantel", fs1);
   await page.click("#blank");
   await wait(1500);
   check("a target=_blank link leaves one tab, the original", ctx.pages().length === 1 && !page.isClosed(), `${ctx.pages().length} tabs: ${ctx.pages().map((p) => p.url()).join(" ")}; original closed ${page.isClosed()}`);

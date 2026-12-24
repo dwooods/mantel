@@ -217,7 +217,7 @@ describe("adding from a phone", () => {
   it("with no storage but a wall that takes uploads, Photos opens the home Wi-Fi page", async () => {
     await mf.dispose();
     boot(false, { PHOTOS_UPLOAD_URL: "http://192.168.1.50:8789/" });
-    expect((await call("GET", "/app/photos")).text).toContain('<a class="btn main" href="http://192.168.1.50:8789/">Add Photos to the Wall</a>');
+    expect((await call("GET", "/app/photos")).text).toContain('<a class="btn main" href="http://192.168.1.50:8789/">Add Photos to Mantel</a>');
     expect(await add(1)).toBe("503 not_set_up");
   });
 

@@ -115,7 +115,7 @@ describe("adding and reading", () => {
     expect(Object.keys(w.countdowns[0]).sort()).toEqual(["added", "date", "id", "look", "name", "unit"]);
     expect(w.countdowns[2]).toMatchObject({ date: day(30), look: "trip", unit: "sleeps" });
     const page = await get("/app/countdowns?m=added");
-    expect(page.html).toContain("Countdown added. It shows on the wall within 5 minutes.");
+    expect(page.html).toContain("Countdown added. It shows on Mantel within 5 minutes.");
     expect(page.html).toContain("<b>8</b> <small>days</small>");
     expect(page.html).toContain("<b>30</b> <small>sleeps</small>");
   });

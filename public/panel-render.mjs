@@ -1281,8 +1281,8 @@ function clockAt(iso, tz) {
 const PROBLEMS = {
   unavailable: "Can't reach the calendar right now.",
   signed_out: "The calendar is signed out. Sign in again from Mantel's setup page.",
-  access_denied: "The wall isn't let in to the calendar.",
-  not_configured: "The calendar isn't set up on the wall yet.",
+  access_denied: "Mantel isn't let in to the calendar.",
+  not_configured: "The calendar isn't set up on Mantel yet.",
 };
 
 /**
@@ -1552,7 +1552,7 @@ export function calendarStatus(week) {
     case "ok": return at ? `Up to date, read at ${at}` : "Up to date";
     case "starting": return "Starting up\u2026";
     case "signed_out": return "Signed out of Skylight";
-    case "access_denied": return "The wall is not let in";
+    case "access_denied": return "Mantel is not let in";
     case "not_configured": return "Not set up yet";
     default: return at ? `Can't reach it now; last read at ${at}` : "Can't reach it now";
   }
@@ -1605,7 +1605,7 @@ export function settingsTab(value) {
  */
 /** The Home line's words: the town picked on the wall, or the display's own setting. */
 export function homeLabel(home) {
-  return home && typeof home.name === "string" && home.name.trim() ? home.name : "Set by the wall";
+  return home && typeof home.name === "string" && home.name.trim() ? home.name : "Set by Mantel";
 }
 
 /*
@@ -1888,8 +1888,8 @@ export function renderPollsQr(p) {
     : qr
       ? `<div class="phone-qr">${qr}</div>` +
         `<p class="phone-steps">Point a phone's camera at the code to add a poll. It is Mantel's phone site, so sign in as you usually do.</p>` +
-        note("Vote here on the wall: tap the poll on the Calendar, tap Vote by a choice, then your name.")
-      : p.status === "not_configured" ? note("Polls need the Worker's family room. It is not set up on this wall.")
+        note("Vote here on Mantel: tap the poll on the Calendar, tap Vote by a choice, then your name.")
+      : p.status === "not_configured" ? note("Polls need the Worker's family room. It is not set up yet.")
       : note("The code isn't ready. Close this and try again in a minute.");
   return `<div class="sheet sheet-small phone-sheet polls-qr-sheet">${head}${body}</div>`;
 }
@@ -2040,7 +2040,7 @@ export const TRIVIA_CATS = [["mix", "Everything"], ["science", "Science"], ["geo
 export const TRIVIA_LETTERS = ["A", "B", "C", "D"];
 const TRIVIA_NOTES = {
   unavailable: "Mantel could not reach the game. It keeps trying.",
-  not_allowed: "The wall is not allowed to reach the game. Check Manage on the phone.",
+  not_allowed: "Mantel is not allowed to reach the game. Check Manage on the phone.",
   not_configured: "Trivia needs the Worker's family room. It is not set up yet.",
   busy: "A game is being played. End it first.",
   no_players: "Nobody has joined yet. Scan the code with a phone.",
@@ -2274,7 +2274,7 @@ export function renderApps(youtube, { page = 0, perPage = 16 } = {}) {
   const head = `<h3 class="photos-day apps-head">YouTube</h3>`;
   if (youtube === null) return `${head}<div class="empty apps-empty">Reading the list...</div>`;
   const list = Array.isArray(youtube) ? youtube : [];
-  if (!list.length) return `${head}<div class="empty apps-empty">No YouTube channels on the wall yet.</div>`;
+  if (!list.length) return `${head}<div class="empty apps-empty">No YouTube channels on Mantel yet.</div>`;
   const per = Math.max(1, Number.isInteger(perPage) ? perPage : 16);
   const pages = Math.ceil(list.length / per);
   const at = Math.min(Math.max(Number.isInteger(page) ? page : 0, 0), pages - 1);
@@ -2332,7 +2332,7 @@ export function renderPhotoDelete(p = {}) {
   const pic = p.grid && typeof item.id === "string" && /^[0-9a-f]{16}$/.test(item.id) ? `<img class="photo-del-pic" alt="" src="/thumb/${item.id}">` : "";
   return (
     `<div class="sheet sheet-small"><header class="sheet-head"><h2>Delete this photo?</h2><button type="button" class="btn" ${act}="close">Cancel</button></header>${error}${pic}` +
-    `<p class="sheet-note">${esc(named)}It is removed from the wall.</p>` +
+    `<p class="sheet-note">${esc(named)}It is removed from Mantel.</p>` +
     `<div class="sheet-actions"><button type="button" class="btn btn-danger" ${act}="${p.grid ? "commit" : "delete-commit"}"${p.busy ? " disabled" : ""}>${p.busy ? "Deleting..." : "Delete"}</button></div></div>`
   );
 }
@@ -2382,8 +2382,8 @@ export function renderPhoneUpload(p) {
         `<div class="phone-qr">${qr}</div>` +
         `<p class="phone-steps">On a phone on the ${typeof p.wifi === "string" && p.wifi ? `<span class="phone-wifi">${esc(p.wifi)}</span>` : "home"} Wi-Fi, point the camera at the code, or open <span class="phone-url">${esc(p.url)}</span></p>` +
         note("Pick the photos on the phone, then tap Upload. They show in the slideshow within a minute.")
-      : p.status === "off" ? note("Adding photos from a phone is not turned on for this wall.")
-      : p.status === "nonet" ? note("The wall is not on the Wi-Fi, so a phone cannot reach it.")
+      : p.status === "off" ? note("Adding photos from a phone is not turned on for Mantel.")
+      : p.status === "nonet" ? note("Mantel is not on the Wi-Fi, so a phone cannot reach it.")
       : note("The code isn't ready. Close this and try again in a minute.");
   return `<div class="sheet sheet-small phone-sheet">${head}${body}</div>`;
 }
@@ -2418,8 +2418,8 @@ export function renderUsbImport(u) {
   if (u.status !== "ready") {
     const body = u.status === "loading" ? note("Looking for a USB stick...")
       : u.status === "reading" ? note("Reading the photos on the stick...")
-      : u.status === "none" ? note("No USB stick found. Put one in the wall's USB port.") + `<p class="sheet-note usb-wait">Waiting for a stick...</p>`
-      : u.status === "empty" ? note("No photos found on this stick. The wall takes JPEG, PNG and HEIC photos.") + again
+      : u.status === "none" ? note("No USB stick found. Put one in Mantel's USB port.") + `<p class="sheet-note usb-wait">Waiting for a stick...</p>`
+      : u.status === "empty" ? note("No photos found on this stick. Mantel takes JPEG, PNG and HEIC photos.") + again
       : note("Can't read the USB stick. Take it out, put it back, then tap Look again.") + again;
     return `<div class="sheet sheet-small usb-sheet">${head}${body}</div>`;
   }
@@ -2439,7 +2439,7 @@ export function renderUsbImport(u) {
       : on ? `<span class="usb-mark" aria-hidden="true">✓</span>` : "";
     const when = typeof p.at === "number" && p.at > 0 ? new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric" }).format(p.at) : "date unknown";
     const was = p.added === true;
-    const said = marks[p.id] === "done" ? ", added" : was ? ", already on the wall" : marks[p.id] === "bad" ? ", could not be added" : "";
+    const said = marks[p.id] === "done" ? ", added" : was ? ", already on Mantel" : marks[p.id] === "bad" ? ", could not be added" : "";
     const src = `/api/usb/thumb?stick=${encodeURIComponent(u.stick)}&id=${encodeURIComponent(p.id)}`;
     const tag = was ? `<span class="usb-added-tag" aria-hidden="true">Added</span>` : "";
     // "usb-loading" until the small copy arrives (panel.mjs takes it off on load): the stick's copies are made on
@@ -2459,8 +2459,8 @@ export function renderUsbImport(u) {
     : n > 0 ? `<button type="button" class="btn btn-primary" data-usb="add">Add ${plural(n, "photo", "photos")}</button>`
     : `<button type="button" class="btn" disabled>Pick photos</button>`;
   const banner = u.note && typeof u.note.text === "string" ? `<div class="banner${u.note.bad ? " banner-bad" : ""}">${esc(u.note.text)}</div>` : "";
-  const hint = note(left === 0 ? `All ${plural(photos.length, "photo", "photos")} on this stick are already on the wall.`
-    : onWall > 0 ? `${plural(photos.length, "photo", "photos")} on the stick, ${onWall} already on the wall. Tap the ones to add.`
+  const hint = note(left === 0 ? `All ${plural(photos.length, "photo", "photos")} on this stick are already on Mantel.`
+    : onWall > 0 ? `${plural(photos.length, "photo", "photos")} on the stick, ${onWall} already on Mantel. Tap the ones to add.`
     : `${plural(photos.length, "photo", "photos")} on the stick. Tap the ones to add.`);
   return `<div class="sheet usb-sheet usb-ready">${head}${sticks}${hint}<div class="usb-grid">${tiles}</div>${banner}<div class="usb-foot">${bar}<div class="usb-acts">${all}${main}</div></div></div>`;
 }
@@ -2503,14 +2503,14 @@ export const WIFI_PAGE = 6;
 const WIFI_PROBLEMS = {
   // NetworkManager asks for the password again both when it is wrong and when the access point never let the
   // wall in (2026-12-02, a band the Pi could not use), so this does not blame the password alone.
-  wrong_password: (n) => `The wall couldn't join ${n}. The password may be wrong, or the wall can't connect to that network.`,
+  wrong_password: (n) => `Mantel couldn't join ${n}. The password may be wrong, or Mantel can't connect to that network.`,
   not_found: (n) => `${n} isn't in range now. Look again.`,
   stale: () => "This list is out of date. Look again.",
-  failed: (n) => `The wall couldn't join ${n}.`,
-  busy: () => "The wall is already joining a network. Wait a minute, then try again.",
-  not_allowed: () => "The wall isn't set up to change Wi-Fi yet.",
-  unavailable: () => "The wall can't reach its Wi-Fi settings right now.",
-  unsupported: (n) => `${n} needs a work sign-in the wall can't do.`,
+  failed: (n) => `Mantel couldn't join ${n}.`,
+  busy: () => "Mantel is already joining a network. Wait a minute, then try again.",
+  not_allowed: () => "Mantel isn't set up to change Wi-Fi yet.",
+  unavailable: () => "Mantel can't reach its Wi-Fi settings right now.",
+  unsupported: (n) => `${n} needs a work sign-in Mantel can't do.`,
   invalid: () => "That password can't be used. Check it and try again.",
 };
 /** The sentence for a reason; `name` is already escaped. Anything unknown reads as "unavailable". */
@@ -2542,10 +2542,10 @@ export function wifiCanJoin(w) {
  * After a try: back on a network, still getting back on the old one, or on none.
  */
 export function wifiWhere(r, current) {
-  if (r.tried !== true) return current ? `Nothing changed. The wall is still on ${esc(current)}.` : "";
-  if (r.back) return r.back === r.previous ? `The wall is back on ${esc(r.back)}.` : `The wall is on ${esc(r.back)} now.`;
-  if (r.previous) return `The wall is still getting back on ${esc(r.previous)}. Check the Wi-Fi line in Settings in a minute.`;
-  return "The wall isn't on Wi-Fi now. Pick a network to join.";
+  if (r.tried !== true) return current ? `Nothing changed. Mantel is still on ${esc(current)}.` : "";
+  if (r.back) return r.back === r.previous ? `Mantel is back on ${esc(r.back)}.` : `Mantel is on ${esc(r.back)} now.`;
+  if (r.previous) return `Mantel is still getting back on ${esc(r.previous)}. Check the Wi-Fi line in Settings in a minute.`;
+  return "Mantel isn't on Wi-Fi now. Pick a network to join.";
 }
 const signalWord = (s) => (s >= 67 ? "Strong" : s >= 34 ? "Good" : "Weak");
 export function renderWifi(w) {
@@ -2554,12 +2554,12 @@ export function renderWifi(w) {
   const name = w.pick ? esc(w.pick.ssid) : "";
   if (w.step === "joining" && w.pick) {
     return `<div class="sheet sheet-small wifi-sheet">${head(`Joining ${name}`, false, false)}` +
-      `<p class="sheet-note">Joining ${name}... This can take up to 3 minutes. If it doesn't work, the wall goes back to ${w.current ? esc(w.current) : "the network it was on"}.</p></div>`;
+      `<p class="sheet-note">Joining ${name}... This can take up to 3 minutes. If it doesn't work, Mantel goes back to ${w.current ? esc(w.current) : "the network it was on"}.</p></div>`;
   }
   if (w.step === "done" && w.pick && w.result) {
     const r = w.result;
     if (r.ok) {
-      return `<div class="sheet sheet-small wifi-sheet">${head("Wi-Fi", false)}<div class="banner">The wall is on ${esc(r.current)} now.</div>` +
+      return `<div class="sheet sheet-small wifi-sheet">${head("Wi-Fi", false)}<div class="banner">Mantel is on ${esc(r.current)} now.</div>` +
         `<div class="sheet-actions"><button type="button" class="btn btn-primary" data-wifi="close">Done</button></div></div>`;
     }
     const where = wifiWhere(r, w.current);
@@ -2577,7 +2577,7 @@ export function renderWifi(w) {
       `<button type="button" class="btn btn-primary add-find" data-wifi="join"${can ? "" : " disabled"}>Join</button></div>` +
       keyboard(w.shift, w.sym === true) + `</div>`;
   }
-  const now = `<p class="sheet-note">${w.current ? `Now on ${esc(w.current)}.` : "The wall isn't on Wi-Fi now."} Tap a network to join it.</p>`;
+  const now = `<p class="sheet-note">${w.current ? `Now on ${esc(w.current)}.` : "Mantel isn't on Wi-Fi now."} Tap a network to join it.</p>`;
   const again = `<button type="button" class="btn" data-wifi="list"${w.status === "loading" ? " disabled" : ""}>Look again</button>`;
   if (w.status !== "ok") {
     const body = w.status === "loading" ? `<p class="sheet-note">Looking for networks...</p>` : `<div class="banner banner-bad">${wifiProblem(w.reason, "")}</div>`;
@@ -2590,7 +2590,7 @@ export function renderWifi(w) {
   const page = Math.min(Math.max(0, w.page | 0), pages - 1);
   const list = w.networks.slice(page * WIFI_PAGE, page * WIFI_PAGE + WIFI_PAGE).map((n, j) => {
     const i = page * WIFI_PAGE + j;
-    const tag = n.current ? "On now" : n.enterprise ? "Can't join from the wall" : n.saved ? "Saved" : n.secure ? "Password" : "Open";
+    const tag = n.current ? "On now" : n.enterprise ? "Can't join from Mantel" : n.saved ? "Saved" : n.secure ? "Password" : "Open";
     const off = n.current || n.enterprise;
     return `<button type="button" class="btn place-pick wifi-pick" data-wifi-pick="${i}"${off ? ` aria-disabled="true"` : ""}>` +
       `<span class="wifi-name">${esc(n.ssid)}</span><span class="wifi-meta">${tag} \u00b7 ${signalWord(n.signal)}</span></button>`;
@@ -2605,7 +2605,7 @@ export function renderWifi(w) {
 export function wifiLabel(info) {
   if (!info) return "";
   if (info.busy) return "Joining...";
-  if (info.available === false) return "No Wi-Fi on the wall";
+  if (info.available === false) return "No Wi-Fi on Mantel";
   return typeof info.current === "string" && info.current ? info.current : "Not on Wi-Fi";
 }
 
@@ -2616,7 +2616,7 @@ export function renderSettings(settings, status, tab) {
   const tabs = SETTINGS_TABS.filter((t) => t.key !== "meals" || sectionShown(s, "meals"));
   const picked = settingsTab(tab);
   const shown = tabs.some((t) => t.key === picked) ? picked : tabs[0].key;
-  const photoCount = (n) => { const k = Number(n) || 0; return k === 0 ? "None on the wall yet" : k === 1 ? "1 on the wall" : `${k} on the wall`; };
+  const photoCount = (n) => { const k = Number(n) || 0; return k === 0 ? "None on Mantel yet" : k === 1 ? "1 on Mantel" : `${k} on Mantel`; };
   const groups = {
     calendar:
       `<section><h2>Calendar</h2>` +
@@ -2666,7 +2666,7 @@ export function renderSettings(settings, status, tab) {
       `<div class="set-col">` +
       `<section class="set-sections"><h2>Sections</h2>` +
       SECTIONS.map((x) => row(x.label, toggle(`sections.${x.key}`, sectionShown(s, x.key), x.label))).join("") +
-      `<p class="set-hint">Off hides it all over the wall.</p></section>` +
+      `<p class="set-hint">Off hides it everywhere on Mantel.</p></section>` +
       // Which way the screen stands on its mount (David, 2026-12-18), both portrait ways as the mount turns either way.
       // Here, not in its own section: the first column is full with the calendar times, the third has one row's room.
       `<section class="set-screen"><h2>Screen and text</h2>` +
@@ -2681,10 +2681,10 @@ export function renderSettings(settings, status, tab) {
       row("Town", `<button type="button" class="btn set-home" data-home-open>${esc(homeLabel(s.home))} \u203a</button>`, "the weather and address search use it") +
       `</section>` +
       (status.wifi ? `<section><h2>Wi-Fi</h2>` +
-        row("Network", `<button type="button" class="btn set-home" data-wifi-open${status.wifi.available === false ? " disabled" : ""}>${esc(wifiLabel(status.wifi))} \u203a</button>`, "the wall's connection to the internet") +
+        row("Network", `<button type="button" class="btn set-home" data-wifi-open${status.wifi.available === false ? " disabled" : ""}>${esc(wifiLabel(status.wifi))} \u203a</button>`, "Mantel's connection to the internet") +
         `</section>` : "") +
       `<section><h2>Alerts and sounds</h2>` +
-      row("Texts", toggle("texts", s.texts !== false, "Texts"), "texts sent to the wall's number") +
+      row("Texts", toggle("texts", s.texts !== false, "Texts"), "texts sent to Mantel's number") +
       (status.doorbell ? row("Doorbell", toggle("doorbell", s.doorbell !== false, "Doorbell"), "a picture when someone rings") : "") +
       // Its own switch (David, 2026-12-07): the picture can stay on while the chime is off.
       (status.doorbell ? row("Doorbell sound", toggle("doorbellSound", s.doorbellSound !== false, "Doorbell sound"), "a chime when someone rings") : "") +
@@ -2693,9 +2693,9 @@ export function renderSettings(settings, status, tab) {
       `<section><h2>Status</h2>` +
       row("Calendar", `<div class="set-read"><span class="set-fixed">${esc(calendarStatus(week))}</span><button type="button" class="btn set-readnow" data-read-now${status.readingNow ? " disabled" : ""}>${status.readingNow ? "Checking\u2026" : "Check now"}</button></div>`) +
       row("Photos", `<span class="set-fixed">${photoCount(status.photos)}</span>`) +
-      row("Settings", `<span class="set-fixed">${status.persistent ? "Kept when the wall restarts" : "Lost when the wall restarts"}</span>`) +
+      row("Settings", `<span class="set-fixed">${status.persistent ? "Kept when Mantel restarts" : "Lost when Mantel restarts"}</span>`) +
       // Only while the wall page is running out of open files (src/open-files.ts): a restart starts it afresh.
-      (status.pageWarning ? row("The wall", `<span class="set-fixed">Restart it today</span>`, "or the screen may go white for a few minutes") : "") +
+      (status.pageWarning ? row("Mantel", `<span class="set-fixed">Restart it today</span>`, "or the screen may go white for a few minutes") : "") +
       // Only where the doorbell service is installed (it answered); a wall without one shows no line for it.
       (status.doorbell ? row("Doorbell", `<span class="set-fixed">${esc(doorbellStatus(status.doorbell))}</span>`) : "") +
       `</section>`,
@@ -2718,17 +2718,17 @@ const ADD_PROBLEMS = {
   too_long: "That event is too long.",
   duplicate: "That event is already on the calendar.",
   unknown_person: "Skylight doesn't know one of those people. Pick them again.",
-  ambiguous_person: "Two people in Skylight share a name, so the wall can't tell which you mean.",
+  ambiguous_person: "Two people in Skylight share a name, so Mantel can't tell which you mean.",
   not_confirmed: "Sent, but it didn't show up afterwards. Check the calendar before trying again.",
   outcome_unknown: "No clear answer came back. Check the calendar before trying again.",
   rate_limited: "Too many changes in a short time. Wait a few minutes and try again.",
-  not_allowed: "The wall isn't allowed to add events yet.",
+  not_allowed: "Mantel isn't allowed to add events yet.",
   signed_out: "The calendar is signed out, so nothing was added.",
-  not_configured: "The calendar isn't set up on the wall yet.",
+  not_configured: "The calendar isn't set up on Mantel yet.",
   unavailable: "Can't reach the calendar right now. Nothing was added.",
   wrong_calendar: "That calendar can't be used (it may be gone from Skylight), so nothing was added. Pick one again.",
   invalid_repeat: "That repeat can't be used. Change it and try again.",
-  repeat_unsupported: "The wall can't add repeating events. Turn Repeats off to add it once.",
+  repeat_unsupported: "Mantel can't add repeating events. Turn Repeats off to add it once.",
 };
 
 /** Why an add was refused, in words. Anything unknown reads as "can't reach". */
@@ -2996,7 +2996,7 @@ export const PLACE_PROBLEMS = {
   invalid_query: "Type at least 3 letters of the place in Where first.",
   over_limit: "Address search has been used a lot today. Type the address instead.",
   not_configured: "Address search isn't set up.",
-  not_allowed: "The wall isn't allowed to search addresses.",
+  not_allowed: "Mantel isn't allowed to search addresses.",
   unavailable: "Address search isn't answering right now. Type the address instead.",
 };
 export const placeQueryOk = (q) => typeof q === "string" && q.trim().length >= 3 && q.trim().length <= 100;
@@ -3145,7 +3145,7 @@ const EDIT_PROBLEMS = {
   unsupported: "On a repeating event only the title, the people and the time of day can be changed.",
   nothing_changed: "Nothing has been changed yet.",
   refused: "Skylight refused the change. Nothing was changed.",
-  not_allowed: "The wall isn't allowed to change events.",
+  not_allowed: "Mantel isn't allowed to change events.",
   signed_out: "The calendar is signed out, so nothing was changed.",
   unavailable: "Can't reach the calendar right now. Nothing was changed.",
 };
@@ -3703,7 +3703,7 @@ const MEAL_PROBLEMS = {
   duplicate: "That meal is already planned for that day.",
   unknown_category: "Skylight has no meal kind by that name.",
   unknown_person: "Skylight has no one by that name. Pick people from the list.",
-  ambiguous_person: "Two people in Skylight share a name, so the wall can't tell which you mean.",
+  ambiguous_person: "Two people in Skylight share a name, so Mantel can't tell which you mean.",
   stale: "This meal changed since it was opened. Nothing was changed. Close it and open it again.",
   not_found: "This meal isn't planned any more. Nothing was changed.",
   scope_required: "Choose which days first.",
@@ -3711,10 +3711,10 @@ const MEAL_PROBLEMS = {
   unsupported: "Skylight doesn't allow that change from here. Nothing was changed.",
   nothing_changed: "Nothing has been changed yet.",
   refused: "Skylight refused the change. Nothing was changed.",
-  not_confirmed: "Sent to Skylight, but the wall couldn't see the change afterwards. Check the meals before trying again.",
+  not_confirmed: "Sent to Skylight, but Mantel couldn't see the change afterwards. Check the meals before trying again.",
   outcome_unknown: "Skylight didn't answer clearly. Check the meals before trying again.",
   rate_limited: "Too many changes in the last ten minutes. Wait a few minutes and try again.",
-  not_allowed: "The wall isn't allowed to change meals.",
+  not_allowed: "Mantel isn't allowed to change meals.",
   signed_out: "The calendar is signed out, so nothing was changed.",
   not_configured: "Changing meals isn't set up.",
   unavailable: "Can't reach the meals right now. Nothing was changed.",
@@ -3908,7 +3908,7 @@ export function renderViewerBar(v, volume) {
   const host = v.host ? esc(v.host) : "the site";
   const text = v.status === "failed" ? `Couldn't open ${host}. Try again in a moment.` : v.status === "opening" ? `Opening ${host}...` : `Showing ${host}`;
   const music = v.status === "open" && v.music === true;
-  const back = music ? `<button type="button" class="btn viewer-back" data-viewer="back">Back to wall</button>` : "";
+  const back = music ? `<button type="button" class="btn viewer-back" data-viewer="back">Back to Mantel</button>` : "";
   // The volume (David, 2026-12-20): music apps only, where the app's own control is small and far from the bar.
   const vol = music ? volumeStepper(volume, "viewer-vol", "data-viewer") : "";
   return `<div class="viewer-bar-text" aria-live="polite">${text}</div><button type="button" class="viewer-timer" data-viewer="timers" hidden></button>${vol}${back}<button type="button" class="btn btn-primary viewer-close" data-viewer="close">Close</button>`;
@@ -4063,14 +4063,14 @@ export function renderMealSheet(meal, people = [], sites = [], textSize = "mediu
 // "couldn't read" (the Pi's server and this page both map them to "unavailable"), and only that can be tried
 // again; signed out or not set up stay so until someone fixes them.
 const DAY_READ_PROBLEMS = {
-  signed_out: "The calendar is signed out, so the wall can't read this day.",
-  not_configured: "The calendar isn't set up on the wall yet.",
-  not_allowed: "The wall isn't allowed to read the calendar.",
+  signed_out: "The calendar is signed out, so Mantel can't read this day.",
+  not_configured: "The calendar isn't set up on Mantel yet.",
+  not_allowed: "Mantel isn't allowed to read the calendar.",
 };
 export function dayReadProblem(reason) {
   return Object.prototype.hasOwnProperty.call(DAY_READ_PROBLEMS, reason)
     ? { text: DAY_READ_PROBLEMS[reason], retry: false }
-    : { text: "The wall couldn't read this day. Try again.", retry: true };
+    : { text: "Mantel couldn't read this day. Try again.", retry: true };
 }
 
 export function renderDay(day, tz) {
@@ -4588,11 +4588,11 @@ const SECTION_WORDS = {
   thermostats: {
     signed_out: "The thermostats are signed out. Connect Nest again on the setup page.",
     unavailable: "Couldn't reach the thermostats just now.",
-    rate_limited: "Google asked the wall to slow down. Try again in a minute.",
+    rate_limited: "Google asked Mantel to slow down. Try again in a minute.",
     busy: "Couldn't reach the thermostats just now.",
   },
   lights: {
-    signed_out: "Smart Life turned down the wall's keys. Save them again on the setup page.",
+    signed_out: "Smart Life turned down Mantel's keys. Save them again on the setup page.",
     unavailable: "Couldn't reach the lights just now.",
     rate_limited: "Couldn't reach the lights just now.",
     busy: "The lights have reached today's limit on the free plan. They come back tomorrow.",
@@ -4645,7 +4645,7 @@ function thermostatCard(t, pending, opts) {
   const status = thermostatStatus(t);
   const head = `<div class="house-head"><h3>${esc(t.label)}</h3>${houseStatusChip(status)}</div>`;
   const inside = `<p class="house-inside">Inside ${houseDeg(t.ambient, t.scale)}${houseNum(t.humidity) ? ` · Humidity ${Math.round(t.humidity)}%` : ""}</p>`;
-  if (!t.online) return `<section class="house-card house-thermo" data-house-card="${t.key}">${head}${inside}<p class="house-note">The wall can't reach this thermostat. Check it in the Google Home app.</p></section>`;
+  if (!t.online) return `<section class="house-card house-thermo" data-house-card="${t.key}">${head}${inside}<p class="house-note">Mantel can't reach this thermostat. Check it in the Google Home app.</p></section>`;
   const mode = p && p.mode ? p.mode : t.mode;
   const eco = p && typeof p.eco === "boolean" ? p.eco : t.eco;
   let hero;
@@ -4816,7 +4816,7 @@ export function contrastOf(a, b) { const x = lum(a), y = lum(b); return (Math.ma
 const paperStyle = (from, profiles) => { const c = noteColors(from, profiles); return ` style="--sticky:${c.paper};--sticky-fold:${c.fold}"`; };
 
 const noteFrom = (n) => (n.poll ? `Poll \u00b7 ${esc(n.from)}` : esc(n.from));
-const noteXLabel = (n) => (n.poll ? `Remove the poll from ${esc(n.from)} from the wall` : `Remove the text from ${esc(n.from)}`);
+const noteXLabel = (n) => (n.poll ? `Remove the poll from ${esc(n.from)} from Mantel` : `Remove the text from ${esc(n.from)}`);
 
 /** The cards over the slideshow: no controls (the first touch there only wakes the wall). */
 export function renderNotesShow(notes, now, side = "left", profiles = []) {

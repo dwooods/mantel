@@ -110,18 +110,18 @@ describe("writing a note", () => {
     expect(sent.status).toBe(303);
     expect(sent.location).toMatch(/^\/app\/notes\?sent=[0-9a-f-]{36}$/);
     const before = await get(sent.location!);
-    expect(before.html).toContain("Waiting for the wall");
+    expect(before.html).toContain("Waiting for Mantel");
     expect(before.html).toContain('http-equiv="refresh"');
     // A phone reading the same list is not the wall.
     expect(await wall("sub-gran")).toHaveLength(1);
-    expect((await get(sent.location!)).html).not.toContain("The wall has it");
+    expect((await get(sent.location!)).html).not.toContain("Mantel has it");
     const [note] = await wall();
     expect(Object.keys(note).sort()).toEqual(["at", "from", "id", "text"]);
     expect(note).toMatchObject({ from: "Mom", text: "Home at 6,\nstart the oven" });
     // Read again, now that it is marked: the mark stays in the Worker.
     expect(Object.keys((await wall())[0]).sort()).toEqual(["at", "from", "id", "text"]);
     const after = await get(sent.location!);
-    expect(after.html).toContain("The wall has it");
+    expect(after.html).toContain("Mantel has it");
     expect(after.html).not.toContain('http-equiv="refresh"');
   });
 
@@ -129,11 +129,11 @@ describe("writing a note", () => {
     await named();
     const { id } = await op("texts:send", [{ from: "Mom", text: "Anyone there?" }, Date.now() - 95_000]);
     const page = await get(`/app/notes?sent=${id}`);
-    expect(page.html).toContain("the wall hasn't picked it up yet");
+    expect(page.html).toContain("Mantel hasn't picked it up yet");
     expect(page.html).not.toContain('http-equiv="refresh"');
-    expect((await get("/app/notes")).html).toContain("Not picked up by the wall yet");
+    expect((await get("/app/notes")).html).toContain("Not picked up by Mantel yet");
     await wall();
-    expect((await get("/app/notes")).html).not.toContain("Not picked up by the wall yet");
+    expect((await get("/app/notes")).html).not.toContain("Not picked up by Mantel yet");
   });
 
   it("two taps at once are one note; the same words later, or from someone else, are another", async () => {
