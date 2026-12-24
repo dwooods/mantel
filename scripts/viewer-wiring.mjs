@@ -138,7 +138,7 @@ check("...and no address is in the markup", !$("#sheet").innerHTML.includes(LINK
 await tap(chips[0]);
 await tick(60);
 check("the button asks the screen service to open that link, as text/plain", opened.join() === `text/plain ${LINK}`, opened.join());
-check("...and the Close bar shows the site, not the path", !bar().hidden && bar().textContent.includes("Showing example.org") && !bar().innerHTML.includes("sliders"), bar().innerHTML);
+check("...and the Close bar shows the site, not the path", !bar().hidden && bar().textContent.includes("example.org") && !bar().textContent.includes("Showing") && !bar().innerHTML.includes("sliders"), bar().innerHTML);
 check("the meal stays open under the viewer", sheet().includes("Leftovers night."));
 await tick(1200);
 check("no keyboard button on the bar, only Close (David, 2026-12-03)", !$('#viewerbar [data-viewer="keyboard"]') && !!$('#viewerbar [data-viewer="close"]'), bar().innerHTML);
@@ -181,7 +181,7 @@ dom2.window.addEventListener("error", (e) => errors.push(e.message));
 dom2.window.eval(code);
 await tick(300);
 const bar2 = dom2.window.document.querySelector("#viewerbar");
-check("a page loaded while the viewer is up shows the Close bar again", bar2 && !bar2.hidden && bar2.textContent.includes("Showing example.org") && !!bar2.querySelector('[data-viewer="close"]'), bar2 && bar2.outerHTML);
+check("a page loaded while the viewer is up shows the Close bar again", bar2 && !bar2.hidden && bar2.textContent.includes("example.org") && !!bar2.querySelector('[data-viewer="close"]'), bar2 && bar2.outerHTML);
 bar2.querySelector('[data-viewer="close"]').dispatchEvent(new dom2.window.MouseEvent("click", { bubbles: true }));
 await tick(60);
 check("...and its Close closes the viewer", !viewerOpen && bar2.hidden, `open ${viewerOpen}`);
@@ -211,7 +211,7 @@ check("...Apps marks the playing app's tile, which brings it back instead of ope
 const openedBefore = opened.length;
 tile.dispatchEvent(new dom3.window.MouseEvent("click", { bubbles: true }));
 await tick(100);
-check("...the tile asks the service to show it, and the Close bar is back", shows === 1 && opened.length === openedBefore && !d3.querySelector("#viewerbar").hidden && d3.querySelector("#viewerbar").textContent.includes("Showing Spotify"), `shows ${shows}`);
+check("...the tile asks the service to show it, and the Close bar is back", shows === 1 && opened.length === openedBefore && !d3.querySelector("#viewerbar").hidden && d3.querySelector("#viewerbar").textContent.includes("Spotify"), `shows ${shows}`);
 check("...and the rail reads Apps again", railApps().textContent.trim() === "Apps" && !railApps().classList.contains("apps-playing"));
 // The service drops it behind the wall on its own: the next status check takes the bar away.
 hidden = true;

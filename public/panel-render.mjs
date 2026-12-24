@@ -3907,7 +3907,7 @@ export function linkedText(text, sites, field) {
 export function renderViewerBar(v, volume) {
   if (!v) return "";
   const host = v.host ? esc(v.host) : "the site";
-  const text = v.status === "failed" ? `Couldn't open ${host}. Try again in a moment.` : v.status === "opening" ? `Opening ${host}...` : `Showing ${host}`;
+  const text = v.status === "failed" ? `Couldn't open ${host}. Try again in a moment.` : v.status === "opening" ? `Opening ${host}...` : host;
   const music = v.status === "open" && v.music === true;
   const back = music ? `<button type="button" class="btn viewer-back" data-viewer="back">Back to Mantel</button>` : "";
   // The volume: music apps (David, 2026-12-20) and everything else that plays (David, 2026-12-24: "YouTube app doesn't
