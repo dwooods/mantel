@@ -7,8 +7,9 @@
  * - one tab: any new tab or window (an ad, a target=_blank link, window.open) is closed at once;
  * - no downloads;
  * - no full screen, because it would cover the Close bar and a touch screen has no Esc key. The exception (David,
- *   2026-12-24): the Apps' own web apps (YouTube, Plex), where a video may go full screen and Mantel adds its own
- *   "Exit full screen" button over it, shown on every touch. Recipes, docs and video links from a meal never;
+ *   2026-12-24): the Apps' own web apps (YouTube, Plex), where a video may go full screen and Mantel's bar (volume,
+ *   Exit full screen, Close) comes up over it on every touch (GUARD_FULL_BAR). Recipes, docs and video links from a
+ *   meal never;
  * - window.open does nothing;
  * - Plex Web's own pause/play loop on a first play is broken (see GUARD_PAGE_LIMITS).
  *
@@ -16,6 +17,7 @@
  * kiosk included, and could blank the wall (lesson 177). The files are written fresh from the allowlist each
  * time the screen service starts, so the guard and src/link-sites.ts never disagree.
  */
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { PLAYER_PAGE, YOUTUBE_HOSTS, type LinkSite } from "./link-sites.js";
@@ -29,10 +31,16 @@ export const GUARD_MANIFEST = {
   host_permissions: ["<all_urls>"],
   background: { service_worker: "background.js" },
   declarative_net_request: { rule_resources: [{ id: "sites", enabled: true, path: "rules.json" }] },
-  content_scripts: [{ matches: ["<all_urls>"], js: ["page-limits.js"], run_at: "document_start", all_frames: true, match_origin_as_fallback: true, world: "MAIN" }],
+  content_scripts: [
+    { matches: ["<all_urls>"], js: ["page-limits.js"], run_at: "document_start", all_frames: true, match_origin_as_fallback: true, world: "MAIN" },
+    { matches: ["<all_urls>"], js: ["full-bar.js"], run_at: "document_start" },
+  ],
 };
 
-export const GUARD_BACKGROUND = `// The viewer is one tab: the first one opened. Anything that opens another is closed. The oldest tab is kept,
+/** The screen service (src/screen.ts), which the full-screen bar's buttons ask. */
+const SCREEN_URL = "http://127.0.0.1:8788";
+
+export const guardBackground = (screenUrl: string = SCREEN_URL): string => `// The viewer is one tab: the first one opened. Anything that opens another is closed. The oldest tab is kept,
 // whichever event fires first, so the page the family opened is never the one that goes. The close waits a
 // quarter of a second: closing a new tab at once, while its opener is still opening it, took the opener down too
 // (seen in Chromium 2026-12-02, scripts/viewer-guard-chrome.mjs).
@@ -49,16 +57,135 @@ chrome.tabs.onCreated.addListener(async () => {
 const cover = async () => {
   for (const t of await chrome.tabs.query({})) {
     chrome.scripting.executeScript({ target: { tabId: t.id, allFrames: true }, files: ["page-limits.js"], world: "MAIN", injectImmediately: true }).catch(() => {});
+    chrome.scripting.executeScript({ target: { tabId: t.id }, files: ["full-bar.js"], injectImmediately: true }).catch(() => {});
   }
 };
 chrome.runtime.onInstalled.addListener(cover);
 chrome.runtime.onStartup.addListener(cover);
 // Nothing is saved to the Pi.
 chrome.downloads.onCreated.addListener((d) => { chrome.downloads.cancel(d.id).catch(() => {}); });
+// The full-screen bar (full-bar.js) asks the screen service through here: what is open and how loud, a new level, or
+// Close. Only the guard's own script can send these; a page can't. Nothing else is passed on.
+chrome.runtime.onMessage.addListener((m, sender, reply) => {
+  if (sender.id !== chrome.runtime.id || !m) return;
+  const ask = m.ask === "close" ? "?do=close" : m.ask === "volume" && Number.isInteger(m.level) ? "?do=volume&level=" + m.level : m.ask === "status" ? "" : null;
+  if (ask === null) return;
+  fetch(${JSON.stringify(screenUrl)} + "/viewer/bar" + ask, { method: "POST", cache: "no-store" })
+    .then((r) => (r.ok ? r.json() : null))
+    .then(reply, () => reply(null));
+  return true; // The answer comes later.
+});
 `;
 
-/** How long Mantel's "Exit full screen" stays after a touch. */
-export const EXIT_SHOWN_MS = 4000;
+/** How long the full-screen bar stays after a touch. */
+export const BAR_SHOWN_MS = 4000;
+
+/**
+ * Mantel's bar over a full-screen video (David, 2026-12-24: "can full screen still show the top bar with close, and
+ * volume?"). A full-screen window covers the wall's own bar, so this draws the same one inside the page: the app's
+ * name, the volume, Exit full screen, and Close at the far right. It comes up on every touch and goes after 4 seconds.
+ *
+ * It runs in the extension's own world, not the page's: the page can't replace what it calls, press its buttons
+ * (only a real touch counts) or talk to the screen service.
+ */
+export const GUARD_FULL_BAR = `(() => {
+  if (globalThis.__mantelBar) return; // Once a page: the extension's start may add it to a page that already has it.
+  globalThis.__mantelBar = true;
+  const ACCENT = "#2f5d8a", INK = "#23262d";
+  const leave = () => document.exitFullscreen().catch(() => {});
+  const ask = (m) => chrome.runtime.sendMessage(m).catch(() => null);
+  let host = null, timer = 0, level = null, asked = 0;
+  const parts = {};
+  const css = (el, o) => { for (const [k, v] of Object.entries(o)) el.style.setProperty(k, v, "important"); return el; };
+
+  const hide = () => {
+    clearTimeout(timer);
+    if (!host) return;
+    css(host, { display: "none" });
+    if (host.matches(":popover-open")) host.hidePopover();
+  };
+  const draw = () => {
+    css(parts.vol, { display: level === null ? "none" : "flex" });
+    if (level === null) return;
+    parts.num.textContent = level + "%";
+    for (const [b, off] of [[parts.down, level <= 10], [parts.up, level >= 100]]) { b.disabled = off; css(b, { opacity: off ? "0.45" : "1" }); }
+  };
+  const take = (j, n) => {
+    if (n !== asked || !j) return; // A newer tap is on its way: its answer is the one that counts.
+    level = Number.isInteger(j.volume) ? j.volume : null;
+    parts.name.textContent = typeof j.host === "string" ? j.host : "";
+    draw();
+  };
+  const step = (by) => {
+    level = Math.min(100, Math.max(10, level + by));
+    draw();
+    const n = ++asked;
+    ask({ ask: "volume", level }).then((j) => take(j, n));
+  };
+  const button = (text, act, style, label) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.textContent = text;
+    if (label) b.setAttribute("aria-label", label);
+    css(b, { height: "88px", "min-width": "88px", padding: "0 36px", margin: "0", "border-radius": "22px", border: "4px solid " + ACCENT, background: "#fff", color: ACCENT, font: "700 34px system-ui, sans-serif", "white-space": "nowrap", flex: "none", cursor: "pointer", "touch-action": "manipulation", ...style });
+    // Only a real touch that began on the button: the one that brought the bar up may end on it.
+    let began = false;
+    b.addEventListener("pointerdown", (e) => { began = e.isTrusted; });
+    b.addEventListener("click", (e) => { if (began && e.isTrusted) { began = false; act(); } });
+    return b;
+  };
+  const make = () => {
+    // A popover sits in the browser's top layer, above the video; the closed shadow root keeps the page's styles out.
+    // Built without innerHTML: YouTube's Trusted Types refuse it.
+    host = document.createElement("div");
+    host.popover = "manual";
+    css(host, { position: "fixed", inset: "0 0 auto 0", margin: "0", padding: "0", border: "0", width: "auto", "max-width": "none", height: "120px", "max-height": "none", overflow: "hidden", background: "#fff", color: INK, "box-shadow": "0 4px 16px rgba(0,0,0,0.3)" });
+    const row = css(document.createElement("div"), { display: "flex", "align-items": "center", gap: "28px", height: "120px", padding: "0 clamp(16px, 3.5vw, 68px)", "box-sizing": "border-box", font: "600 34px system-ui, sans-serif", color: INK });
+    parts.name = css(document.createElement("div"), { flex: "1 1 0", "min-width": "0", overflow: "hidden", "text-overflow": "ellipsis", "white-space": "nowrap" });
+    parts.vol = css(document.createElement("div"), { display: "none", "align-items": "center", gap: "20px", flex: "none" });
+    parts.vol.setAttribute("role", "group");
+    parts.vol.setAttribute("aria-label", "Volume");
+    const round = { padding: "0", width: "88px", "border-radius": "50%", "font-size": "42px" };
+    parts.down = button("\u2212", () => step(-10), round, "Quieter");
+    parts.up = button("+", () => step(10), round, "Louder");
+    parts.num = css(document.createElement("div"), { "min-width": "100px", "text-align": "center", "font-weight": "700", "font-variant-numeric": "tabular-nums" });
+    parts.vol.append(parts.down, parts.num, parts.up);
+    const exit = button("Exit full screen", () => { hide(); leave(); });
+    const close = button("Close", () => { hide(); leave(); ask({ ask: "close" }); }, { background: ACCENT, color: "#fff", "min-width": "240px" });
+    row.append(parts.name, parts.vol, exit, close);
+    // The page must not also take a tap on the bar (YouTube pauses on one).
+    for (const t of ["pointerdown", "pointerup", "mousedown", "mouseup", "click", "touchstart", "touchend", "dblclick"]) row.addEventListener(t, (e) => e.stopPropagation(), { passive: true });
+    host.attachShadow({ mode: "closed" }).append(row);
+  };
+  const show = () => {
+    const full = document.fullscreenElement;
+    if (!full) return;
+    if (!host) make();
+    const up = host.matches(":popover-open");
+    // Inside what is full screen: Chromium takes no touch on anything outside it.
+    if (host.parentNode !== full) full.append(host);
+    css(host, { display: "block" });
+    if (!host.matches(":popover-open")) host.showPopover();
+    if (!up) { const n = ++asked; ask({ ask: "status" }).then((j) => take(j, n)); }
+    clearTimeout(timer);
+    timer = setTimeout(hide, ${BAR_SHOWN_MS});
+  };
+  document.addEventListener("fullscreenchange", () => {
+    hide();
+    if (!document.fullscreenElement) return;
+    show();
+    // No way out that a finger can reach (a bare video element shows nothing put inside it): no full screen.
+    if (document.elementFromPoint(innerWidth - 150, 60) !== host) leave();
+  }, true);
+  for (const t of ["pointerdown", "pointermove", "keydown"]) window.addEventListener(t, (e) => { if (e.isTrusted) show(); }, { capture: true, passive: true });
+})();
+`;
+
+/** The guard's origin as the screen service sees it: Chromium names an unpacked extension after its folder's path. */
+export function guardOrigin(dir: string): string {
+  const hex = createHash("sha256").update(fs.realpathSync(dir)).digest("hex").slice(0, 32);
+  return "chrome-extension://" + Array.from(hex, (c) => String.fromCharCode(97 + parseInt(c, 16))).join("");
+}
 
 /**
  * The script for every page and frame the viewer shows. `fullScreenHosts` are the Apps' web hosts (and their
@@ -72,7 +199,7 @@ export const guardPageLimits = (fullScreenHosts: readonly string[] = []): string
   const fullScreenHosts = ${JSON.stringify(fullScreenHosts)};
   const mayFill = window.top === window && fullScreenHosts.some((h) => location.hostname === h || location.hostname.endsWith("." + h));
   // Full screen covers Mantel's Close bar, and a touch screen has no Esc key. So it is off, except on an Apps page,
-  // where Mantel's own way out goes over the video: at the top right, where Close was, on every touch.
+  // where Mantel's bar comes up over the video (full-bar.js).
   if (!mayFill) {
     const no = function () { return Promise.reject(new TypeError("Full screen is off on Mantel")); };
     for (const n of ["requestFullscreen", "webkitRequestFullscreen", "webkitRequestFullScreen"]) {
@@ -81,55 +208,6 @@ export const guardPageLimits = (fullScreenHosts: readonly string[] = []): string
     for (const n of ["fullscreenEnabled", "webkitFullscreenEnabled"]) {
       try { Object.defineProperty(Document.prototype, n, { get: () => false }); } catch {}
     }
-  } else {
-    // Kept from before the page's own scripts run, so the page can't replace the way out.
-    const leave = document.exitFullscreen.bind(document);
-    let host = null, timer = 0;
-    const hide = () => { clearTimeout(timer); if (!host) return; host.style.setProperty("display", "none", "important"); if (host.matches(":popover-open")) host.hidePopover(); };
-    const make = () => {
-      // A popover sits in the browser's top layer, above the full-screen video; the closed shadow root keeps the page's
-      // styles out. Built without innerHTML: YouTube's Trusted Types refuse it.
-      host = document.createElement("div");
-      host.popover = "manual";
-      for (const [k, v] of Object.entries({ position: "fixed", inset: "16px 32px auto auto", margin: "0", padding: "0", border: "0", background: "transparent", width: "auto", height: "auto", overflow: "visible" })) host.style.setProperty(k, v, "important");
-      const b = document.createElement("button");
-      b.type = "button";
-      b.textContent = "Exit full screen";
-      Object.assign(b.style, { height: "88px", minWidth: "240px", padding: "0 40px", border: "3px solid #fff", borderRadius: "20px", background: "#2f5d8c", color: "#fff", font: "700 34px system-ui, sans-serif", cursor: "pointer", touchAction: "manipulation" });
-      // Only a touch that began on the button: the one that brought it up may end on it.
-      let began = false;
-      b.addEventListener("pointerdown", () => { began = true; });
-      b.addEventListener("click", (e) => {
-        e.stopPropagation();
-        if (!began) return;
-        began = false;
-        hide();
-        leave().catch(() => {});
-      });
-      // The page must not also take the tap (YouTube pauses on one).
-      for (const t of ["pointerdown", "pointerup", "mousedown", "mouseup", "touchstart", "touchend", "dblclick"]) b.addEventListener(t, (e) => e.stopPropagation(), { passive: true });
-      host.attachShadow({ mode: "closed" }).append(b);
-    };
-    const show = () => {
-      const full = document.fullscreenElement;
-      if (!full) return;
-      if (!host) make();
-      // Inside what is full screen: Chromium takes no touch on anything outside it.
-      if (host.parentNode !== full) full.append(host);
-      host.style.setProperty("display", "block", "important");
-      if (!host.matches(":popover-open")) host.showPopover();
-      clearTimeout(timer);
-      timer = setTimeout(hide, ${EXIT_SHOWN_MS});
-    };
-    document.addEventListener("fullscreenchange", () => {
-      hide();
-      if (!document.fullscreenElement) return;
-      show();
-      // No way out that a finger can reach (a bare video element shows nothing put inside it): no full screen.
-      const r = host.getBoundingClientRect();
-      if (document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) !== host) leave().catch(() => {});
-    }, true);
-    for (const t of ["pointerdown", "pointermove", "keydown"]) window.addEventListener(t, show, { capture: true, passive: true });
   }
   // A page may not open windows of its own (ads, share buttons): window.open does nothing.
   try { Object.defineProperty(window, "open", { value: () => null }); } catch {}
@@ -220,12 +298,13 @@ export function guardRules(sites: readonly LinkSite[], playerPage: string = PLAY
 }
 
 /** Writes the guard into `dir` (created if missing), replacing what was there. Returns the folder. */
-export function writeGuard(dir: string, sites: readonly LinkSite[], playerPage: string = PLAYER_PAGE, youtubePicks = false, webHosts: readonly string[] = []): string {
+export function writeGuard(dir: string, sites: readonly LinkSite[], playerPage: string = PLAYER_PAGE, youtubePicks = false, webHosts: readonly string[] = [], screenUrl: string = SCREEN_URL): string {
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   const files: Record<string, string> = {
     "manifest.json": JSON.stringify(GUARD_MANIFEST, null, 2) + "\n",
     "rules.json": JSON.stringify(guardRules(sites, playerPage, youtubePicks, webHosts), null, 2) + "\n",
-    "background.js": GUARD_BACKGROUND,
+    "background.js": guardBackground(screenUrl),
+    "full-bar.js": GUARD_FULL_BAR,
     "page-limits.js": guardPageLimits(webHosts),
   };
   for (const [name, text] of Object.entries(files)) {

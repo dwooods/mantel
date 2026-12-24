@@ -32,7 +32,7 @@ import fs from "node:fs";
 import { desktopMusic, FULL } from "./viewer-window.js";
 import { isVolumeScope, REASSERT_VOLUME_MS, sinkTarget, VolumeService, type VolumeTarget } from "./volume.js";
 import { Viewer } from "./viewer.js";
-import { writeGuard } from "./viewer-guard.js";
+import { guardOrigin, writeGuard } from "./viewer-guard.js";
 import { squeekboard } from "./os-keyboard.js";
 import { OrientationService, REASSERT_MS, labwcTouch, wlrRandr } from "./orientation.js";
 
@@ -59,7 +59,7 @@ async function main() {
   // YouTube videos open in the wall's own player page, served by the Pi server at the wall's origin.
   const playerPage = new URL("/player.html", origin).href;
   const apps = loadApps(appsFile(process.env.MANTEL_APPS), log);
-  const guardDir = writeGuard(path.join(os.homedir(), ".config", "mantel-viewer-guard"), sites, playerPage, apps.youtube.length > 0, apps.web.flatMap((w) => w.hosts));
+  const guardDir = writeGuard(path.join(os.homedir(), ".config", "mantel-viewer-guard"), sites, playerPage, apps.youtube.length > 0, apps.web.flatMap((w) => w.hosts), `http://127.0.0.1:${port}`);
   const adblock = process.env.MANTEL_VIEWER_ADBLOCK || "";
   if (adblock && (!adblock.startsWith("/") || adblock.includes(","))) throw new Error("MANTEL_VIEWER_ADBLOCK must be an absolute folder path with no comma");
   const extensions = () => (adblock && fs.existsSync(path.join(adblock, "manifest.json")) ? [guardDir, adblock] : [guardDir]);
@@ -122,7 +122,7 @@ async function main() {
   const labwcRc = path.join(process.env.XDG_CONFIG_HOME || path.join(os.homedir(), ".config"), "labwc", "rc.xml");
   const orientation = new OrientationService({ control: wlrRandr(), touch: labwcTouch(labwcRc), log });
   setInterval(() => void orientation.check().catch(() => undefined), REASSERT_MS);
-  createScreenServer(service, { origin, port, viewer, keyboard: squeekboard(), orientation, volume, pageWarning: () => openFiles.warning() }).listen(port, "127.0.0.1", () => {
+  createScreenServer(service, { origin, port, viewer, keyboard: squeekboard(), orientation, volume, guardOrigin: guardOrigin(guardDir), pageWarning: () => openFiles.warning() }).listen(port, "127.0.0.1", () => {
     console.log(`screen: listening on 127.0.0.1:${port}; the screen reads ${service.status().power}`);
   });
 }

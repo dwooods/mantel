@@ -78,6 +78,7 @@ async function load(extra = {}, stored = null, skew0 = 0, recipe = false) {
   const calls = [];
   const screen = { power: "off", wakes: 0 };
   let skew = skew0;
+  let playingBehind = false;
   const fakeFetch = async (url, init) => {
     const u = String(url);
     if (u.startsWith("http://127.0.0.1:8790")) throw new TypeError("Failed to fetch");
@@ -91,7 +92,9 @@ async function load(extra = {}, stored = null, skew0 = 0, recipe = false) {
         else if (/\/viewer\/away$/.test(u)) return reply({ open: false, host: null, hidden: false, app: null, music: false, held: false });
         if (/\/viewer(\/|$|\?)/.test(u)) return reply({ open: true, host: "example.org", hidden: page.hidden, app: null, music: false, held: page.hidden });
       }
-      if (/\/viewer\/away(\?|$)/.test(u)) return reply({ open: true, hidden: true, app: 0, host: "Spotify", music: true, held: false });
+      // As the real service: once sent away, a plain read says the same.
+      if (/\/viewer\/away(\?|$)/.test(u)) playingBehind = true;
+      if (playingBehind && /\/viewer(\/away)?(\?|$)/.test(u)) return reply({ open: true, hidden: true, app: 0, host: "Spotify", music: true, held: false });
       return reply({ ...screen });
     }
     if (u.startsWith("/api/week")) return reply({ state: "ok", fetchedAt: new Date().toISOString(), data: WEEK });

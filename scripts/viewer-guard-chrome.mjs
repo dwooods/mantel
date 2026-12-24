@@ -4,8 +4,9 @@
 //   - full screen is refused and reported as unavailable;
 //   - a target=_blank link leaves one tab, the original; window.open does nothing;
 //   - a page on another host (127.0.0.1) does not load;
-//   - on an Apps host (apps.localhost) a video may go full screen, with Mantel's Exit full screen over it: it goes after
-//     a few seconds, comes back on a touch, and a tap on it leaves, without the page getting the tap;
+//   - on an Apps host (apps.localhost) a video may go full screen, with Mantel's bar over it (volume, Exit full screen,
+//     Close): it goes after a few seconds, comes back on a touch, its buttons reach the real screen service, and the
+//     page gets none of those taps;
 //   - the wall's YouTube player page (public/player.html) loads, holds only the player, without full screen.
 // Exit 0 only if every check holds. This proves the guard in Playwright's Chromium, not on the Pi: whether the
 // Pi's Chromium loads an extension from a folder is checked there.
@@ -25,7 +26,9 @@ try {
   console.error("viewer-guard-chrome: needs playwright");
   process.exit(2);
 }
-const { writeGuard } = await import("../dist/viewer-guard.js");
+const { guardOrigin, writeGuard } = await import("../dist/viewer-guard.js");
+const { createScreenServer } = await import("../dist/screen.js");
+const { VolumeService } = await import("../dist/volume.js");
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "guard-chrome-"));
 const playerHtml = fs.readFileSync(new URL("../public/player.html", import.meta.url), "utf8");
@@ -44,7 +47,16 @@ const port = srv.address().port;
 // YouTube is listed too, so the player-page rule (a regexFilter) is in the ruleset: an invalid rule disables the
 // whole ruleset, and the checks below would then fail.
 const player = `http://127.0.0.1:${port}/player.html`;
-const guard = writeGuard(path.join(tmp, "guard"), [{ host: "localhost", kind: "recipe" }, { host: "youtube.com", kind: "video" }], player, false, ["apps.localhost"]);
+const SCREEN_PORT = 18788;
+const guard = writeGuard(path.join(tmp, "guard"), [{ host: "localhost", kind: "recipe" }, { host: "youtube.com", kind: "video" }], player, false, ["apps.localhost"], `http://127.0.0.1:${SCREEN_PORT}`);
+// The real screen service, with a stand-in viewer and sound output, so the guard's origin is checked for real.
+let loud = 0.7;
+let viewerOpen = true;
+const volume = new VolumeService({ scope: "wall", target: { read: async () => loud, set: async (v) => { loud = v; return true; } } });
+await volume.request(70);
+const viewer = { status: () => ({ open: viewerOpen, host: viewerOpen ? "YouTube" : null }), closeShown: () => { viewerOpen = false; } };
+const screenSrv = createScreenServer({}, { origin: "http://127.0.0.1:8787", port: SCREEN_PORT, viewer, volume, guardOrigin: guardOrigin(guard) });
+await new Promise((r) => screenSrv.listen(SCREEN_PORT, "127.0.0.1", r));
 
 let failed = 0;
 const check = (name, ok, detail = "") => {
@@ -73,21 +85,36 @@ try {
   check("an Apps page may go full screen", (await page.evaluate(() => document.fullscreenEnabled)) === true);
   await page.click("#fill");
   await wait(600);
-  // The button is in a closed shadow root, so it is found by what is on top at its place, as a finger finds it.
-  const at = await page.evaluate(() => { const x = innerWidth - 100, y = 60; const e = document.elementFromPoint(x, y); return { x, y, full: !!document.fullscreenElement, top: !!(e && e.popover === "manual"), r: e && e.getBoundingClientRect().toJSON() }; });
-  check("...with Mantel's exit on top at the top right, 88 px tall", at.full && at.top && at.r.height >= 88 && at.r.width >= 240, JSON.stringify(at));
+  // The bar is in a closed shadow root, so it is found by what is on top at its place, and pressed there, as a finger
+  // does. Its places at 1920 wide: Close, Exit full screen, + and -.
+  const onTop = (x = 1770) => page.evaluate((x) => { const e = document.elementFromPoint(x, 60); return !!(e && e.popover === "manual"); }, x);
+  const full = () => page.evaluate(() => !!document.fullscreenElement);
+  const tap = async (x) => { await page.touchscreen.tap(x, 60); await wait(400); };
+  const taps = () => page.evaluate(() => window.taps);
+  const at = { close: 1730, exit: 1440, up: 1190, down: 970 };
+  check("...with Mantel's bar on top, across the whole width", (await full()) && (await onTop()) && (await onTop(20)));
   if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
+  const before = await taps();
+  await tap(at.down);
+  await tap(at.down);
+  check("...− twice: 70 to 50, through the real screen service", Math.round(loud * 100) === 50, String(loud));
+  await tap(at.up);
+  check("...+ once: 60", Math.round(loud * 100) === 60, String(loud));
+  check("...the page got none of those taps, and full screen stays", (await taps()) === before && (await full()));
   await wait(4300);
-  const onTop = () => page.evaluate(() => { const e = document.elementFromPoint(innerWidth - 100, 60); return !!(e && e.popover === "manual"); });
-  check("...it goes after a few seconds", !(await onTop()));
-  await page.touchscreen.tap(at.x, at.y);
-  await wait(200);
-  check("...a touch brings it back, and does not leave by itself", (await onTop()) && (await page.evaluate(() => !!document.fullscreenElement)));
-  const taps = await page.evaluate(() => window.taps);
-  await page.touchscreen.tap(at.x, at.y);
+  check("...the bar goes after a few seconds", !(await onTop()));
+  await tap(at.exit);
+  check("...a touch brings it back, even where Exit is, without leaving", (await onTop()) && (await full()));
+  await page.evaluate(() => { for (const e of document.querySelectorAll("[popover]")) e.click(); });
+  await tap(at.exit);
+  check("...Exit full screen leaves, and the bar goes", !(await onTop()) && !(await full()) && viewerOpen);
+  await page.click("#fill");
   await wait(600);
-  check("...a tap on it leaves full screen, and it goes too", !(await onTop()) && (await page.evaluate(() => document.fullscreenElement === null)));
-  check("...and the page did not get that tap", (await page.evaluate(() => window.taps)) === taps);
+  await tap(at.close);
+  check("...Close leaves and closes the viewer", !(await full()) && !viewerOpen);
+  viewerOpen = true;
+  const denied = await page.evaluate((p) => fetch(`http://127.0.0.1:${p}/viewer/bar?do=close`, { method: "POST", mode: "no-cors" }).then(() => 0, () => 0), SCREEN_PORT);
+  check("...a page itself can't ask the screen service", denied === 0 && viewerOpen);
   // A bare video element can't hold the exit, so it may not stay full screen.
   await page.evaluate(() => { document.getElementById("fill").onclick = () => document.getElementById("bare").requestFullscreen(); });
   await page.click("#fill");
@@ -126,6 +153,7 @@ try {
 } finally {
   await ctx.close();
   srv.close();
+  screenSrv.close();
   fs.rmSync(tmp, { recursive: true, force: true });
 }
 console.log(failed === 0 ? "viewer-guard-chrome: all checks hold" : `viewer-guard-chrome: ${failed} failed`);

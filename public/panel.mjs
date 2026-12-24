@@ -3834,6 +3834,14 @@ function setVolume(level) {
   }, 700);
 }
 
+// Set from Mantel's bar over a full-screen video (src/viewer-guard.ts): already heard; the wall keeps and saves it.
+// Asked back even when it is the level already here, so the service knows the wall has it.
+function takeBarVolume(level) {
+  setVolume(level);
+  volumeSent = null;
+  void syncVolume();
+}
+
 // The Playing sheet (David, 2026-12-20): what is playing behind the wall, its volume, Pause or Play, and the way back.
 function openPlaying() {
   if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
@@ -4359,6 +4367,7 @@ setInterval(async () => {
     const r = await R.fetchWhole(SCREEN + "/viewer", { cache: "no-store" });
     const j = r.ok ? await r.json() : null;
     if (state.viewer !== v || !j) return;
+    if (Number.isInteger(j.barVolume)) takeBarVolume(j.barVolume);
     if (j.open === false) { viewerGone(); return; }
     // The service drops a playing app behind the wall on its own after a while with no touch.
     const was = v.hidden;
@@ -4372,7 +4381,8 @@ setInterval(async () => {
   } catch {
     /* The service is down: the bar stays, and Close still clears it. */
   }
-}, 3000);
+  // Every second: Close on the full-screen bar (src/viewer-guard.ts) is heard only here.
+}, 1000);
 
 function shownMeal(meal) {
   const item = typeof meal.index === "number" ? meal.items[meal.index] : meal.items.length === 1 ? meal.items[0] : null;
