@@ -3901,7 +3901,8 @@ export function linkedText(text, sites, field) {
  * put itself away; Close puts it away with the window.
  *
  * A music app open (`v.music`) also gets Back to wall (David, 2026-12-07): the player drops behind the wall and
- * keeps playing; its tile on Apps brings it back. Close still stops it. Video apps and links never get it.
+ * keeps playing; its tile on Apps brings it back. Close still stops it. Video apps and links never get it, but
+ * whatever plays (`v.sound`) gets the volume.
  */
 export function renderViewerBar(v, volume) {
   if (!v) return "";
@@ -3909,8 +3910,9 @@ export function renderViewerBar(v, volume) {
   const text = v.status === "failed" ? `Couldn't open ${host}. Try again in a moment.` : v.status === "opening" ? `Opening ${host}...` : `Showing ${host}`;
   const music = v.status === "open" && v.music === true;
   const back = music ? `<button type="button" class="btn viewer-back" data-viewer="back">Back to Mantel</button>` : "";
-  // The volume (David, 2026-12-20): music apps only, where the app's own control is small and far from the bar.
-  const vol = music ? volumeStepper(volume, "viewer-vol", "data-viewer") : "";
+  // The volume: music apps (David, 2026-12-20) and everything else that plays (David, 2026-12-24: "YouTube app doesn't
+  // have volume"), so an app, a video from a meal. A recipe or a doc has none.
+  const vol = music || (v.status === "open" && v.sound === true) ? volumeStepper(volume, "viewer-vol", "data-viewer") : "";
   return `<div class="viewer-bar-text" aria-live="polite">${text}</div><button type="button" class="viewer-timer" data-viewer="timers" hidden></button>${vol}${back}<button type="button" class="btn btn-primary viewer-close" data-viewer="close">Close</button>`;
 }
 

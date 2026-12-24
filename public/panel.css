@@ -1340,7 +1340,7 @@ body.clean-show #clock, body.clean-show #date, body.clean-show #weather, body.cl
 #panel .vol-stepper .vol-value svg { width: 1.1em; height: 1.1em; fill: none; stroke: var(--ink); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 #panel .vol-stepper .vol-value svg path:first-child { fill: var(--ink); }
 #panel .vol-stepper button:disabled { opacity: 0.45; cursor: default; }
-#panel #viewerbar .viewer-vol { flex: none; }
+#panel #viewerbar .viewer-vol { flex: none; margin-left: auto; }
 #panel #viewerbar .viewer-vol button { width: 88px; height: 88px; font-size: 1.2em; }
 .sheet.playing-sheet { width: min(40em, 96%); }
 #panel .playing-sheet .playing-row { display: flex; align-items: center; justify-content: space-between; gap: 1em; margin: 0.6em 0; }

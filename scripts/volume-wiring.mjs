@@ -7,7 +7,8 @@
 //     many quick taps; + stops at 100 (disabled), − at 10;
 //   - with the music behind the wall, the rail's Playing opens the Playing sheet: Pause while it plays, then Play and
 //     the note once paused; its − and + act the same; Open brings the player back and the sheet goes;
-//   - a video app's bar has no volume.
+//   - a level set on the bar over a full-screen video reaches the page, which keeps and saves it;
+//   - a video app's bar has the volume too, but no Back to Mantel; a recipe's has neither.
 // Exit 0 only if every check holds. Touch is proven only in Chrome on the Pi; this checks the wiring.
 //
 // Not part of `npm test` (it needs jsdom):  npm i --no-save jsdom && node scripts/volume-wiring.mjs
@@ -60,16 +61,19 @@ const saves = [];
 const plays = [];
 let hidden = false;
 let music = true;
+let sound = true;
+let barVolume = null; // Set from the bar over a full-screen video, until the page asks for that level itself.
 let playing = true;
 let shows = 0;
 const reply = (body, status = 200) => ({ ok: status < 400, status, json: async () => body });
-const status = () => ({ open: true, host: music ? "Spotify" : "Plex", hidden, app: music ? 0 : 1, music, held: false });
+const status = () => ({ open: true, host: music ? "Spotify" : "Plex", hidden, app: music ? 0 : 1, music, held: false, sound, ...(barVolume === null ? {} : { barVolume }) });
 const fakeFetch = async (url, init = {}) => {
   const u = String(url);
   const method = init.method || "GET";
   if (u.startsWith("http://127.0.0.1:8788/volume")) {
     const level = Number(new URL(u).searchParams.get("level"));
     volAsks.push(level);
+    if (level === barVolume) barVolume = null;
     return reply({ want: level, actual: level, scope: "wall" });
   }
   if (u.startsWith("http://127.0.0.1:8788/viewer/play")) {
@@ -150,17 +154,30 @@ check("Open brings the player back over the wall; the sheet goes, the bar is bac
 await tick(900);
 check("the sheet's tap was saved too (20)", saves.at(-1).volume === 20, JSON.stringify(saves.at(-1)));
 
-// A video app (a fresh page, as after Plex is opened and the wall reloads): no volume on the bar.
+// A video app (a fresh page, as after Plex is opened and the wall reloads): the volume, but no Back to Mantel.
 music = false;
 hidden = false;
-const dom2 = new JSDOM(html, { url: "http://127.0.0.1:8787/", runScripts: "outside-only", pretendToBeVisual: true });
-dom2.window.fetch = fakeFetch;
-dom2.window.addEventListener("error", (e) => errors.push(e.message));
-dom2.window.eval(code);
-await tick(400);
+const fresh = async () => {
+  const d = new JSDOM(html, { url: "http://127.0.0.1:8787/", runScripts: "outside-only", pretendToBeVisual: true });
+  d.window.fetch = fakeFetch;
+  d.window.addEventListener("error", (e) => errors.push(e.message));
+  d.window.eval(code);
+  await tick(400);
+  return d;
+};
+const dom2 = await fresh();
 const bar2 = dom2.window.document.querySelector("#viewerbar");
-check("a video app's bar has no volume", !bar2.hidden && bar2.textContent.includes("Plex") && !bar2.querySelector('[data-viewer="vol-up"]'), bar2.innerHTML.slice(0, 200));
+check("a video app's bar has the volume, and no Back to Mantel", !bar2.hidden && bar2.textContent.includes("Plex") && !!bar2.querySelector('[data-viewer="vol-up"]') && !bar2.querySelector('[data-viewer="back"]'), bar2.innerHTML.slice(0, 200));
+volAsks.length = 0;
+barVolume = 50;
+await tick(2200);
+check("a level set in full screen: the wall takes it, asks for it back and saves it", barVolume === null && volAsks.includes(50) && !volAsks.some((v) => v !== 50) && saves.at(-1).volume === 50 && bar2.textContent.includes("50%"), `${JSON.stringify(volAsks)} ${JSON.stringify(saves.at(-1))}`);
 dom2.window.close();
+sound = false;
+const dom3 = await fresh();
+const bar3 = dom3.window.document.querySelector("#viewerbar");
+check("a recipe's bar has no volume", !bar3.hidden && !bar3.querySelector('[data-viewer="vol-up"]') && !!bar3.querySelector('[data-viewer="close"]'), bar3.innerHTML.slice(0, 200));
+dom3.window.close();
 
 check("nothing threw", errors.length === 0, errors.join("; "));
 console.log(failed === 0 ? "volume-wiring: all checks hold" : `volume-wiring: ${failed} failed`);

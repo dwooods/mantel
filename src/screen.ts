@@ -397,9 +397,23 @@ export interface ScreenServerOptions {
   volume?: VolumeService;
   /** The wall page is running out of open files (src/open-files.ts). True adds `pageWarning` to GET /screen. */
   pageWarning?: () => boolean;
+  /**
+   * The viewer guard's origin (src/viewer-guard.ts guardOrigin): its bar over a full-screen video may ask /viewer/bar,
+   * and nothing else. Absent: only the wall page may call.
+   */
+  guardOrigin?: string;
 }
 
+/** How long a level set from the full-screen bar waits for the wall page to take and save it. */
+const BAR_LEVEL_MS = 15_000;
+
 export function createScreenServer(service: ScreenService, opts: ScreenServerOptions): http.Server {
+  // The level last set from the bar over a full-screen video, until the wall page (which keeps the setting) has it.
+  let barLevel: { level: number; at: number } | null = null;
+  const barWants = (): number | null => {
+    if (barLevel && Date.now() - barLevel.at > BAR_LEVEL_MS) barLevel = null;
+    return barLevel?.level ?? null;
+  };
   return http.createServer((req, res) => {
     const send = (code: number, body?: unknown) => {
       const headers: Record<string, string> = { "Cache-Control": "no-store", Vary: "Origin" };
@@ -410,6 +424,29 @@ export function createScreenServer(service: ScreenService, opts: ScreenServerOpt
     };
     if (!hostAllowed(req.headers.host, opts.port)) return send(403);
     const origin = req.headers.origin;
+    // The guard's bar over a full-screen video (David, 2026-12-24): this one route, from the guard only.
+    if (req.method === "POST" && (req.url ?? "").split("?")[0] === "/viewer/bar") {
+      req.resume();
+      if (!opts.guardOrigin || origin !== opts.guardOrigin) return send(403);
+      const v = opts.viewer;
+      if (!v || !v.status().open) return send(404);
+      const vol = opts.volume;
+      const say = () => send(200, { host: v.status().host, volume: vol ? (barWants() ?? vol.status().want) : null });
+      const q = new URL(req.url!, `http://127.0.0.1:${opts.port}`).searchParams;
+      const what = q.get("do");
+      if (what === null) return say();
+      if (what === "close") {
+        v.closeShown("Close tapped, full screen");
+        void opts.keyboard?.setVisible(false);
+        return send(200, { host: null, volume: null });
+      }
+      const raw = q.get("level");
+      const level = raw !== null && /^\d{1,3}$/.test(raw) ? Number(raw) : NaN;
+      if (what !== "volume" || !vol || !isVolumeLevel(level)) return send(400);
+      barLevel = { level, at: Date.now() };
+      void vol.request(level).then(say, say);
+      return;
+    }
     // A page from anywhere else may not call. A request with no Origin (curl on the Pi) may only read.
     if (origin !== undefined && origin !== opts.origin) return send(403);
     const url = new URL(req.url ?? "/", `http://127.0.0.1:${opts.port}`);
@@ -417,7 +454,11 @@ export function createScreenServer(service: ScreenService, opts: ScreenServerOpt
     // The link viewer (src/viewer.ts). The page sends the link as text/plain JSON, so no preflight is needed;
     // the Origin check above and below is what keeps other pages out.
     const viewer = opts.viewer;
-    if (url.pathname === "/viewer" && req.method === "GET") return viewer ? send(200, viewer.status()) : send(404);
+    if (url.pathname === "/viewer" && req.method === "GET") {
+      if (!viewer) return send(404);
+      const bar = barWants();
+      return send(200, bar === null ? viewer.status() : { ...viewer.status(), barVolume: bar });
+    }
     if (url.pathname === "/viewer/open" && req.method === "POST") {
       if (!viewer) { req.resume(); return send(404); }
       if (origin !== opts.origin) { req.resume(); return send(403); }
@@ -509,6 +550,10 @@ export function createScreenServer(service: ScreenService, opts: ScreenServerOpt
       const raw = url.searchParams.get("level");
       const level = raw !== null && /^\d{1,3}$/.test(raw) ? Number(raw) : NaN;
       if (!isVolumeLevel(level)) return send(400);
+      // The page's own minute-by-minute ask must not undo a level it has not heard of yet.
+      const bar = barWants();
+      if (bar !== null && bar !== level) return send(200, vol.status());
+      barLevel = null;
       vol
         .request(level)
         .then((r) => send(r.ok ? 200 : 409, r.status))

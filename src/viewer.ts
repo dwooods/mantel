@@ -14,7 +14,7 @@
  *   music's browser and the page could not be closed on its own.
  * - The window closes itself after `idleMs` with no touch on the screen (the screen service sees every
  *   touch, in either window), and when the screen goes off (sleep).
- * - Leaving the allowed sites, new tabs and windows, downloads and full screen are stopped by the viewer's
+ * - Leaving the allowed sites, new tabs and windows, downloads and full screen (but for Apps' own pages) are stopped by the viewer's
  *   own extension (src/viewer-guard.ts), loaded into this profile only, never into the kiosk.
  */
 import { spawn as nodeSpawn, type ChildProcess } from "node:child_process";
@@ -98,6 +98,8 @@ export interface ViewerStatus {
    * after Stop). Not playing: the wall does not mark Apps as Playing for it.
    */
   held: boolean;
+  /** Plays video or music (an app, a pick, a video link), so the bar has the volume; a recipe or a doc does not. */
+  sound: boolean;
 }
 
 /** The Chromium arguments for the viewer window. Exported for tests: no flag that weakens the browser. */
@@ -195,7 +197,7 @@ export class Viewer {
 
   status(): ViewerStatus {
     const open = this.proc !== null;
-    return { open, host: open ? this.host : null, hidden: open && this.hidden, app: open ? this.app : null, music: open && this.musicApp, held: open && this.hidden && this.heldSince > 0 };
+    return { open, host: open ? this.host : null, hidden: open && this.hidden, app: open ? this.app : null, music: open && this.musicApp, held: open && this.hidden && this.heldSince > 0, sound: open && !this.page };
   }
 
   /** Opens a link in the viewer window. Refuses anything not on the allowlist. */

@@ -59,7 +59,7 @@ describe("an app playing with nobody touching drops behind the wall", () => {
     expect(m.viewer.status().hidden).toBe(false);
     m.advance(MIN);
     await m.viewer.tick();
-    expect(m.viewer.status()).toEqual({ open: true, host: "Spotify", hidden: true, app: 0, music: true, held: false });
+    expect(m.viewer.status()).toEqual({ open: true, host: "Spotify", hidden: true, app: 0, music: true, held: false, sound: true });
     expect(m.moves).toEqual(["hide https://open.spotify.com/"]);
     expect(m.kills).toEqual([]);
   });
@@ -173,7 +173,7 @@ describe("the wall moving on (slideshow, a ring, a timer)", () => {
     const going = m.viewer.away("slideshow");
     m.viewer.close("Close tapped");
     await going;
-    expect(m.viewer.status()).toEqual({ open: false, host: null, hidden: false, app: null, music: false, held: false });
+    expect(m.viewer.status()).toEqual({ open: false, host: null, hidden: false, app: null, music: false, held: false, sound: false });
     expect(m.moves).toEqual([]);
   });
 });
@@ -303,12 +303,12 @@ describe("the routes", () => {
     }
     expect(m.viewer.status().hidden).toBe(false);
     const away = await call(port, "/viewer/away", wall);
-    expect([away.status, JSON.parse(away.body)]).toEqual([200, { open: true, host: "Spotify", hidden: true, app: 0, music: true, held: false }]);
+    expect([away.status, JSON.parse(away.body)]).toEqual([200, { open: true, host: "Spotify", hidden: true, app: 0, music: true, held: false, sound: true }]);
     const back = await call(port, "/viewer/show", wall);
     expect([back.status, JSON.parse(back.body).hidden]).toEqual([200, false]);
     m.sound.on = false;
     const backToWall = await call(port, "/viewer/back", wall);
-    expect([backToWall.status, JSON.parse(backToWall.body)]).toEqual([200, { open: true, host: "Spotify", hidden: true, app: 0, music: true, held: false }]);
+    expect([backToWall.status, JSON.parse(backToWall.body)]).toEqual([200, { open: true, host: "Spotify", hidden: true, app: 0, music: true, held: false, sound: true }]);
     expect((await call(port, "/viewer/quiet?on=1", { host, origin: "https://evil.example" })).status).toBe(403);
     expect((await call(port, "/viewer/quiet?on=yes", wall)).status).toBe(400);
     expect(JSON.parse((await call(port, "/viewer/quiet?on=1", wall)).body)).toEqual({ quiet: true });
@@ -323,11 +323,11 @@ describe("a timer going off holds a recipe behind the wall (David, 2026-12-08: y
     const m = make();
     m.viewer.open("https://example.org/r");
     await m.viewer.away("the wall moved on", true);
-    expect(m.viewer.status()).toEqual({ open: true, host: "example.org", hidden: true, app: null, music: false, held: true });
+    expect(m.viewer.status()).toEqual({ open: true, host: "example.org", hidden: true, app: null, music: false, held: true, sound: false });
     expect(m.moves).toEqual(["hide https://example.org/r"]);
     expect(m.kills).toEqual([]);
     expect(await m.viewer.unhide()).toBe(true);
-    expect(m.viewer.status()).toEqual({ open: true, host: "example.org", hidden: false, app: null, music: false, held: false });
+    expect(m.viewer.status()).toEqual({ open: true, host: "example.org", hidden: false, app: null, music: false, held: false, sound: false });
     expect(m.moves).toEqual(["hide https://example.org/r", "show https://example.org/r"]);
   });
 
@@ -541,7 +541,7 @@ describe("a recipe opened over the music (David, 2026-12-20: opening a recipe st
     expect(t.viewer.open("https://example.org/r").ok).toBe(true);
     expect(t.spawns[1]).toEqual({ url: "https://example.org/r", profile: "/p-links", pid: 101 });
     expect(t.kills).toEqual([]);
-    expect(t.viewer.status()).toEqual({ open: true, host: "example.org", hidden: false, app: null, music: false, held: false });
+    expect(t.viewer.status()).toEqual({ open: true, host: "example.org", hidden: false, app: null, music: false, held: false, sound: false });
     // The music is still the music: volume, chime dip and Pause reach Spotify, not the recipe.
     expect(t.viewer.musicPid()).toBe(100);
     await t.viewer.duck(true);
@@ -554,7 +554,7 @@ describe("a recipe opened over the music (David, 2026-12-20: opening a recipe st
     t.viewer.open("https://example.org/r");
     t.viewer.closeShown("Close tapped");
     expect(t.kills).toEqual([[101, "SIGTERM"]]);
-    expect(t.viewer.status()).toEqual({ open: true, host: "Spotify", hidden: true, app: 0, music: true, held: false });
+    expect(t.viewer.status()).toEqual({ open: true, host: "Spotify", hidden: true, app: 0, music: true, held: false, sound: true });
     expect(await t.viewer.unhide()).toBe(true);
     expect(t.moves).toEqual(["show https://open.spotify.com/"]);
   });

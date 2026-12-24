@@ -89,7 +89,7 @@ async function open() {
     const u = new URL(r.request().url());
     const json = (body, status = 200) => r.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
     if (u.port === "8788") {
-      if (u.pathname === "/viewer/open") { const b = r.request().postData(); asked.push(b); return json({ open: true, host: JSON.parse(b).app === 0 ? "Plex" : "YouTube" }); }
+      if (u.pathname === "/viewer/open") { const b = r.request().postData(); asked.push(b); return json({ open: true, host: JSON.parse(b).app === 0 ? "Plex" : "YouTube", sound: true }); }
       if (u.pathname === "/viewer") return json(viewerAnswer);
       return r.fulfill({ status: 404, body: "" });
     }

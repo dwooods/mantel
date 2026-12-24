@@ -329,13 +329,18 @@ describe("the wall's controls (public/panel-render.mjs)", () => {
     expect(R.volumeLevel(0)).toBe(100);
   });
 
-  it("the Close bar has the volume for a music app only, with the ends disabled, not hidden", () => {
+  it("the Close bar has the volume for whatever plays (an app, a video), never a recipe, with the ends disabled, not hidden", () => {
     const music = R.renderViewerBar({ status: "open", host: "Spotify", music: true }, 10) as string;
     expect(music).toContain('data-viewer="vol-up"');
     expect(music).toMatch(/data-viewer="vol-down" aria-label="Quieter" disabled/);
     expect(music).toContain("10%");
     expect(R.renderViewerBar({ status: "open", host: "Spotify", music: true }, 100)).toMatch(/data-viewer="vol-up" aria-label="Louder" disabled/);
-    for (const v of [{ status: "open", host: "Plex" }, { status: "opening", host: "Spotify", music: true }, { status: "open", host: "example.org" }]) {
+    // David, 2026-12-24: "YouTube app doesn't have volume + -".
+    const video = R.renderViewerBar({ status: "open", host: "YouTube", sound: true }, 50) as string;
+    expect(video).toContain('data-viewer="vol-up"');
+    expect(video).toContain('data-viewer="vol-down"');
+    expect(video).not.toContain('data-viewer="back"');
+    for (const v of [{ status: "open", host: "example.org", sound: false }, { status: "opening", host: "YouTube", sound: true }, { status: "failed", host: "YouTube", sound: true }, { status: "opening", host: "Spotify", music: true }, { status: "open", host: "example.org" }]) {
       expect(R.renderViewerBar(v, 50)).not.toContain("vol-");
     }
   });

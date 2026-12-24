@@ -3834,6 +3834,14 @@ function setVolume(level) {
   }, 700);
 }
 
+// Set from Mantel's bar over a full-screen video (src/viewer-guard.ts): already heard; the wall keeps and saves it.
+// Asked back even when it is the level already here, so the service knows the wall has it.
+function takeBarVolume(level) {
+  setVolume(level);
+  volumeSent = null;
+  void syncVolume();
+}
+
 // The Playing sheet (David, 2026-12-20): what is playing behind the wall, its volume, Pause or Play, and the way back.
 function openPlaying() {
   if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
@@ -4184,14 +4192,18 @@ async function openViewer(ask, host) {
   state.viewer = v;
   drawViewer();
   let ok = false;
+  let opened = null;
   try {
     const r = await R.fetchWhole(SCREEN + "/viewer/open", { method: "POST", cache: "no-store", headers: { "Content-Type": "text/plain" }, body: JSON.stringify(ask) });
     ok = r.ok;
+    opened = ok ? await r.json().catch(() => null) : null;
   } catch {
     ok = false;
   }
   if (state.viewer !== v) return; // Closed meanwhile.
   v.status = ok ? "open" : "failed";
+  // What opened (a music app, a video, a page) decides the bar's buttons, so they are there from the start.
+  if (opened) takeViewerStatus(v, opened);
   drawViewer();
   if (!ok) setTimeout(() => { if (state.viewer === v) { state.viewer = null; drawViewer(); } }, 5000);
 }
@@ -4225,6 +4237,7 @@ function takeViewerStatus(v, j) {
   v.hidden = j.hidden === true;
   v.app = Number.isInteger(j.app) ? j.app : null;
   v.music = j.music === true;
+  v.sound = j.sound === true;
   // Held behind a timer's alarm (a recipe, David 2026-12-08): hidden, but not playing.
   v.held = j.held === true;
   if (typeof j.host === "string") v.host = j.host;
@@ -4354,19 +4367,22 @@ setInterval(async () => {
     const r = await R.fetchWhole(SCREEN + "/viewer", { cache: "no-store" });
     const j = r.ok ? await r.json() : null;
     if (state.viewer !== v || !j) return;
+    if (Number.isInteger(j.barVolume)) takeBarVolume(j.barVolume);
     if (j.open === false) { viewerGone(); return; }
     // The service drops a playing app behind the wall on its own after a while with no touch.
     const was = v.hidden;
+    const had = `${v.music}|${v.sound}`;
     takeViewerStatus(v, j);
     if (v.hidden && !was) {
       state.swallowUntil = Math.max(state.swallowUntil || 0, Date.now() + 500);
       state.lastInput = Date.now();
     }
-    if (v.hidden !== was) drawViewer();
+    if (v.hidden !== was || had !== `${v.music}|${v.sound}`) drawViewer();
   } catch {
     /* The service is down: the bar stays, and Close still clears it. */
   }
-}, 3000);
+  // Every second: Close on the full-screen bar (src/viewer-guard.ts) is heard only here.
+}, 1000);
 
 function shownMeal(meal) {
   const item = typeof meal.index === "number" ? meal.items[meal.index] : meal.items.length === 1 ? meal.items[0] : null;
