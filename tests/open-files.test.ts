@@ -133,7 +133,7 @@ describe("on the wall", () => {
   });
   it("Settings says to restart the wall only while there is one", () => {
     const status = { week: {}, photos: 3, persistent: true };
-    expect(R.renderSettings(DEFAULTS, status, "general")).not.toContain("Restart it today");
-    expect(R.renderSettings(DEFAULTS, { ...status, pageWarning: true }, "general")).toContain("Restart it today");
+    expect(R.renderSettings(DEFAULTS, status, "general")).not.toContain("Needed today");
+    expect(R.renderSettings(DEFAULTS, { ...status, pageWarning: true }, "general")).toContain("Needed today");
   });
 });

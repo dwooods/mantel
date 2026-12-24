@@ -111,7 +111,7 @@ check("a meal's On saves", puts.length === 2 && puts[1].calendarMeals && puts[1]
 check("and On is the one shown chosen", $('[data-set="calendarMeals.lunch"][data-value="true"]').getAttribute("aria-pressed") === "true" && $('[data-set="calendarMeals.lunch"][data-value="false"]').getAttribute("aria-pressed") === "false");
 
 await tap('[data-settings-tab="general"]');
-check("General shows Home and Status", shown() === "general" && !!$("[data-home-open]") && /Kept when Mantel restarts/.test($("#pview").textContent));
+check("General shows Home and Status", shown() === "general" && !!$("[data-home-open]") && /Kept after a restart/.test($("#pview").textContent));
 
 await tap('[data-settings-tab="display"]');
 await tap('[data-set="sleep.enabled"][data-value="false"]');

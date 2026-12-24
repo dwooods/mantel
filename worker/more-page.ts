@@ -22,7 +22,7 @@ const page = (status: number, heading: string, body: string): Response => render
 const error = (words: string): string => `<p class="error">${escape(words)}</p>`;
 
 function nameForm(names: string[], current: string | null, problem = ""): string {
-  if (!names.length) return `${error("Mantel could not read Skylight's people just now. Try again in a minute.")}${backTo(BASE, "Settings")}`;
+  if (!names.length) return `${error("Couldn't read Skylight's people just now. Try again in a minute.")}${backTo(BASE, "Settings")}`;
   return (
     `${problem ? error(problem) : ""}<form method="post" action="${BASE}/name"><fieldset><legend class="field-label">This phone belongs to</legend><div class="chips">` +
     names.map((n) => `<label class="chip"><input type="radio" name="name" value="${escape(n)}"${n === current ? " checked" : ""} required>${escape(n)}</label>`).join("") +
@@ -42,7 +42,7 @@ export async function handleMorePage(request: Request, env: Env, pathname: strin
     // The page still opens; the row says no one is picked.
   }
   if (naming) {
-    if (!room) return page(503, "Who are you?", `${error("Names are not set up on this Mantel yet.")}${backTo(BASE, "Settings")}`);
+    if (!room) return page(503, "Who are you?", `${error("Names are not set up yet.")}${backTo(BASE, "Settings")}`);
     if (request.method === "GET") return page(200, "Who are you?", nameForm(await skylightNames(env), me));
     if (!sameOrigin(request)) return page(403, "Who are you?", error("Request refused. Open this page again and retry."));
     const text = await readBody(request);
@@ -67,9 +67,9 @@ export async function handleMorePage(request: Request, env: Env, pathname: strin
       item("/app/notifications", "notifications", "Notifications", "Events, notes and poll votes, on this phone") +
       `</ul><h2>Household</h2><ul class="list">` +
       item("/app/setup?tab=calendars", "calendar", "Calendars", "Subscribe to one, and where new events go") +
-      item("/app/setup?tab=texts", "note", "Who can text Mantel", "Names and numbers") +
+      item("/app/setup?tab=texts", "note", "Who can send texts", "Names and numbers") +
       ((await askShown(env, user)).settings ? item("/app/ask/people", "ask", "Ask Mantel", "Who can use it, and what it costs") : "") +
-      item("/app/setup", "setup", "Manage", "What is working, sign-ins and keys") +
+      item("/app/setup", "setup", "Manage", "Status and sign-ins") +
       `</ul><a class="btn" href="${SIGN_OUT}">Sign Out</a>`,
   );
 }

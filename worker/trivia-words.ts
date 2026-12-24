@@ -37,7 +37,7 @@ export function gameBody(game: TriviaView | null, me: string, mine: number | nul
   const head = `<p class="qhead">${escape(categoryName(game.cat))}${game.number > 0 ? ` · Question ${game.number} of ${game.of}` : ` · ${game.of} questions`}</p>`;
   const join = `<form method="post" action="${BASE}/join"><button type="submit" class="btn main">Join as ${escape(me)}</button></form>`;
   if (game.phase === "lobby") {
-    const body = head + (joined ? `<p class="locked">You're in. Waiting for the game to start on Mantel.</p>` : join) + `<h2>Players</h2>` + scores(game, me);
+    const body = head + (joined ? `<p class="locked">You're in. Waiting for the game to start.</p>` : join) + `<h2>Players</h2>` + scores(game, me);
     return { body, refresh: FOLLOW_S };
   }
   if (game.phase === "question") {

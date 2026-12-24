@@ -7,7 +7,7 @@
 //     marked and stops nothing;
 //   - the print sent is the one the wall works out for the same file (src/photo-ledger.ts), and picking the same file
 //     again says "Already added";
-//   - no connection: nothing is claimed, the words say so, and Try Those Again finishes it once there is one;
+//   - no connection: nothing is claimed, the words say so, and Try Again finishes it once there is one;
 //   - Stop stops the rest; adding turned off says where to turn it on;
 //   - with a NAS at home the file itself follows, byte for byte with its place; one that doesn't arrive says so, and Try
 //     Those Again sends just that; a PNG isn't sent;
@@ -140,13 +140,13 @@ try {
   await page.locator("#p-files").setInputFiles(more.slice(0, 2));
   await done(page);
   check((await page.locator("#p-title").textContent()) === "No photos added", "no connection: claims nothing");
-  check((await page.locator("#p-note").textContent()).startsWith("No answer from Mantel."), "no connection: says what to do");
+  check((await page.locator("#p-note").textContent()).startsWith("No answer."), "no connection: says what to do");
   if (shots) await page.screenshot({ path: path.join(shots, "offline.png") });
   await context.setOffline(false);
   await page.locator("#p-again").click();
   await page.locator("#p-done").waitFor({ state: "hidden" }).catch(() => undefined);
   await done(page);
-  check((await page.locator("#p-title").textContent()) === "Added 2 photos" && (await keys("photos/")).length === 4, "Try Those Again finishes it");
+  check((await page.locator("#p-title").textContent()) === "Added 2 photos" && (await keys("photos/")).length === 4, "Try Again finishes it");
 
   // An answer that is lost after the photo arrived: trying again doesn't add it twice.
   await page.route("**/app/photos/add", async (route) => { await route.fetch(); await route.abort(); }, { times: 1 });
@@ -186,7 +186,7 @@ try {
   await page.locator("#p-again").click();
   await page.getByText("Already added").waitFor();
   await done(page);
-  check((await keys("originals/")).length === 2 && !(await page.locator("#p-again").isVisible()), "Try Those Again sends just the full size");
+  check((await keys("originals/")).length === 2 && !(await page.locator("#p-again").isVisible()), "Try Again sends just the full size");
   await bucket.put("settings/usage.json", JSON.stringify({ bytes: 6e9, at: Date.now() }));
   await page.locator("#p-files").setInputFiles([save("room.jpg", await picture(maker, "image/jpeg", 2400, 1900, 10))]);
   await done(page);

@@ -320,7 +320,7 @@ describe("limits and what is kept", () => {
     claude.script = [{ garbled: true }];
     const r = await askIt();
     expect(r.status).toBe(503);
-    expect(r.html).toContain("couldn’t reach Claude");
+    expect(r.html).toContain("Couldn’t reach Claude");
     expect(await month()).toEqual(["1", "0.60"]);
   });
 

@@ -160,11 +160,11 @@ describe("Set up's Photos tab", () => {
     let page = panel((await person("GET", "/app/setup?tab=photos")).text);
     expect(page).toContain("<dd>2</dd>");
     expect(page).toContain("Dec 1, 2026");
-    expect(page).toContain("<dt>Mantel last checked in</dt><dd>Not yet</dd>");
+    expect(page).toContain("<dt>Last checked in</dt><dd>Not yet</dd>");
     expect(page).toMatch(/Needs attention\.<\/span> On, but Mantel hasn&#39;t checked in yet|Needs attention\.<\/span> On, but Mantel hasn't checked in yet/);
     await call("GET", "/app/photo-backup");
     page = panel((await person("GET", "/app/setup?tab=photos")).text);
-    expect(page).toContain("<dt>Mantel last checked in</dt><dd>just now</dd>");
+    expect(page).toContain("<dt>Last checked in</dt><dd>just now</dd>");
     expect(page).toContain("Working.</span> On. 2 photos stored.");
   });
 

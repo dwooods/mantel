@@ -199,7 +199,7 @@ describe("signing in", () => {
     // Set up's words and colour, and "Working" only after a real read of today's calendar.
     expect(signedIn).toContain('<li class="tile ok" title="Skylight: Working. Signed in.">');
     expect(signedIn).not.toContain('<p class="done">Signed in');
-    expect(signedIn).toContain("<h2>Sign in again</h2><p>Only needed if Mantel says it is signed out");
+    expect(signedIn).toContain("<h2>Sign in again</h2><p>Only needed if you see that it is signed out");
     expect(signedIn).not.toContain("you only need to do it once");
     fake.events = "not json" as unknown as typeof fake.events;
     const unread = (await call("GET", SETUP)).text;

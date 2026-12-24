@@ -70,7 +70,7 @@ const SENT =
   `<p>Claude, an AI made by Anthropic, reads your question and writes the answer. It can be wrong, so check anything important on the calendar.</p>` +
   `<h2>What is sent to Anthropic</h2><ul class="sent"><li>Your question and your name</li><li>The names of the people in Skylight</li><li>The events it looks up: title, time, people and place</li><li>The meals it looks up: name, day and recipe</li><li>Countdowns: name and day</li></ul>` +
   `<p>Notes, photos, the house, email addresses and passwords are never sent, unless you type them in your question.</p>` +
-  `<p>Anthropic deletes this within 30 days, except where its safety rules or the law need longer, and does not train on it by default. Mantel keeps no questions or answers.</p>` +
+  `<p>Anthropic deletes this within 30 days, except where its safety rules or the law need longer, and does not train on it by default. No questions or answers are kept here.</p>` +
   `<p>Ask Mantel can only read. It can’t add, change or delete anything.</p>`;
 
 const byAi = `<p class="ai"><span>An AI writes the answers. They can be wrong.</span><a href="${BASE}/about">What Is Sent</a></p>`;
@@ -83,18 +83,18 @@ const examples = (): string =>
   `<h2>Try asking</h2><form method="post" action="${BASE}" class="eg">${EXAMPLES.map((q) => `<button type="submit" name="q" value="${escape(q)}" class="btn pick">${escape(q)}</button>`).join("")}<p class="wait" role="status">Looking at the family’s calendar. This can take up to a minute.</p></form>`;
 
 const REFUSED: Record<Exclude<Extract<AskTake, { ok: false }>["code"], "not_told" | "not_allowed">, string> = {
-  person_day: `You have asked ${PERSON_A_DAY} questions today, which is the limit. Ask again tomorrow. The rest of Mantel works as usual.`,
-  house_day: `The family has asked ${HOUSE_A_DAY} questions today, which is the limit. Ask again tomorrow. The rest of Mantel works as usual.`,
-  month: "Ask Mantel has reached this month’s spending limit. It starts again on the 1st. The rest of Mantel works as usual.",
-  bad_input: "Mantel’s time zone isn’t set, so it can’t count questions.",
+  person_day: `You have asked ${PERSON_A_DAY} questions today, which is the limit. Ask again tomorrow. Everything else works as usual.`,
+  house_day: `The family has asked ${HOUSE_A_DAY} questions today, which is the limit. Ask again tomorrow. Everything else works as usual.`,
+  month: "Ask Mantel has reached this month’s spending limit. It starts again on the 1st. Everything else works as usual.",
+  bad_input: "The time zone isn’t set, so questions can’t be counted.",
 };
 const WRONG: Record<Exclude<AskCode, "answered" | "cut_short">, string> = {
   refused: "Claude wouldn’t answer that one. Try asking it another way.",
   no_answer: "Claude looked but didn’t come back with an answer. Try a narrower question, such as one week or one person.",
   too_slow: "That took too long. Try again, or ask about fewer days.",
   busy: "Claude is busy just now. Try again in a minute.",
-  unreachable: "Mantel couldn’t reach Claude just now. Try again in a minute.",
-  bad_key: "Mantel’s Claude key isn’t working. Whoever set up Ask Mantel needs to replace it.",
+  unreachable: "Couldn’t reach Claude just now. Try again in a minute.",
+  bad_key: "The Claude key isn’t working. Whoever set up Ask Mantel needs to replace it.",
   not_taken: "Claude didn’t take the question. If this keeps happening, the Claude account may be out of credit.",
 };
 const NOT_ON = "Ask Mantel isn’t turned on for you yet. Someone who has it can turn it on: the profile icon at the top right, then Ask Mantel.";
@@ -159,7 +159,7 @@ async function answer(env: Env, user: string, question: string): Promise<Respons
   return page(
     200,
     `${asked}<div class="card answer" role="status">${escape(got.text)}</div>${got.code === "cut_short" ? `<p class="note">The answer was too long and stops early. Ask about less at once.</p>` : ""}` +
-      `${links(got.links, colours)}${byAi}${took.left > 0 ? field("", "Ask something else") : ""}<p class="note">Mantel doesn’t remember the last question, so ask each one in full.</p>${few}`,
+      `${links(got.links, colours)}${byAi}${took.left > 0 ? field("", "Ask something else") : ""}<p class="note">The last question isn’t remembered, so ask each one in full.</p>${few}`,
   );
 }
 
@@ -178,7 +178,7 @@ async function peoplePage(env: Env, user: string, problem = "", done = false): P
       `<p>Ask Mantel sends questions, and the events and meals they are about, to an AI. Anthropic has extra rules for anyone under 18, so keep it to adults for now.</p>` +
       (nobody ? `<p class="note">Nobody has it yet. Once someone does, only the people who have it can change this list.</p>` : "") +
       `<form method="post" action="${PEOPLE}">${rows}<button type="submit" class="btn main">Save</button></form>` +
-      `<p class="note">Someone missing? They show here after they open Mantel on their phone and pick their name: the profile icon at the top right, then Who are you?</p>` +
+      `<p class="note">Someone missing? They show here after they open the app on their phone and pick their name: the profile icon at the top right, then Who are you?</p>` +
       `<h2>This month</h2><p>${got.asked} ${got.asked === 1 ? "question" : "questions"}, about $${spent}. It stops at $${MONTH_MICRO / 1e6}.</p>`,
   );
 }
@@ -207,7 +207,7 @@ export async function handleAsk(request: Request, env: Env, pathname: string, us
     }
     if (pathname === `${BASE}/about`) return page(200, `${backTo(BASE, "Ask Mantel")}${SENT}`, "What is sent");
     const state = await room.askState(user);
-    if (!state.allowed) return page(403, state.chosen ? `<p>${escape(NOT_ON)}</p>` : `<p>Choose who can use Ask Mantel first.</p><a class="btn main" href="${PEOPLE}">Choose People</a>`);
+    if (!state.allowed) return page(403, state.chosen ? `<p>${escape(NOT_ON)}</p>` : `<p>Choose who can use Ask Mantel first.</p><a class="btn main" href="${PEOPLE}">Pick People</a>`);
     if (pathname === `${BASE}/start`) {
       await room.askTold(user);
       return seeOther(BASE);

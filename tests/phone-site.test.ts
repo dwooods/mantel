@@ -357,7 +357,7 @@ describe("one frame on every page (navigation redesign, David 2026-12-05)", () =
       const page = (await get(`/app/setup?tab=${tab}`)).text;
       if (tab === "calendars" || tab === "texts") {
         // The family's own settings are pages: no status, no tabs, no field for a key or a sign-in (the brief, 2026-12-22).
-        expect(page, href).toContain(tab === "calendars" ? ">Calendars</h1>" : ">Who can text Mantel</h1>");
+        expect(page, href).toContain(tab === "calendars" ? ">Calendars</h1>" : ">Who can send texts</h1>");
         for (const no of ["tab-strip", "st-box", "/app/setup/home", "/app/setup/skylight", 'type="password"', "Worker build"]) expect(page, `${href} ${no}`).not.toContain(no);
       } else {
         expect(page, href).toMatch(new RegExp(`id="tab-${tab}" value="${tab}" checked>`));

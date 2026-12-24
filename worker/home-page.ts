@@ -102,11 +102,11 @@ export function pollRow(p: WallPoll): string {
 
 export async function handleHomePage(request: Request, env: Env, user: string | null): Promise<Response> {
   if (request.method !== "GET") return new Response("Method not allowed", { status: 405, headers: { "Cache-Control": "no-store", Allow: "GET" } });
-  if (!user) return renderPage(403, { title: "", heading: "Mantel", section: "home", body: `<p class="error">Sign in on your own phone to use Mantel.</p>` });
+  if (!user) return renderPage(403, { title: "", heading: "Mantel", section: "home", body: `<p class="error">Sign in on your own phone.</p>` });
   const tz = env.SKYLIGHT_TIMEZONE ?? "";
   const today = todayIn(tz);
   const session = sessionFor(env);
-  if (!today || !session) return renderPage(200, { title: "", heading: "Mantel", section: "home", body: `<p>Mantel isn't set up yet.</p><a class="btn main" href="/app/setup?tab=skylight">Open Manage</a>` });
+  if (!today || !session) return renderPage(200, { title: "", heading: "Mantel", section: "home", body: `<p>This isn't set up yet.</p><a class="btn main" href="/app/setup?tab=skylight">Open Manage</a>` });
 
   const now = Date.now();
   const nowLocal = toLocalIso(now, tz).slice(0, 16);

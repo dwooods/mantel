@@ -142,7 +142,7 @@ check("...and the Close bar shows the site, not the path", !bar().hidden && bar(
 check("the meal stays open under the viewer", sheet().includes("Leftovers night."));
 await tick(1200);
 check("no keyboard button on the bar, only Close (David, 2026-12-03)", !$('#viewerbar [data-viewer="keyboard"]') && !!$('#viewerbar [data-viewer="close"]'), bar().innerHTML);
-check("...and no Back to Mantel for a link: only music apps get it (David, 2026-12-07)", !$('#viewerbar [data-viewer="back"]'), bar().innerHTML);
+check("...and no Back for a link: only music apps get it (David, 2026-12-07)", !$('#viewerbar [data-viewer="back"]'), bar().innerHTML);
 check("...and the page never asks the service about the keyboard", kbAsks === 0, `asks ${kbAsks}`);
 // Ten minutes pass with no touch the wall can see (the idle limit here is 30 s).
 const realNow = window.Date.now.bind(window.Date);
@@ -217,15 +217,15 @@ check("...and the rail reads Apps again", railApps().textContent.trim() === "App
 hidden = true;
 await tick(3400);
 check("dropped behind the wall by the service: the bar goes at the next check", d3.querySelector("#viewerbar").hidden && railApps().textContent.trim() === "Playing");
-// Back to Mantel (David, 2026-12-07): bring it back, then send it behind the wall from the bar.
+// Back (David, 2026-12-07): bring it back, then send it behind the wall from the bar.
 d3.querySelector("#pview [data-app-show]").dispatchEvent(new dom3.window.MouseEvent("click", { bubbles: true }));
 await tick(100);
 const backBtn = d3.querySelector('#viewerbar [data-viewer="back"]');
-check("a music app's bar has Back to Mantel beside Close", !!backBtn && backBtn.textContent.trim() === "Back to Mantel" && !!d3.querySelector('#viewerbar [data-viewer="close"]'), d3.querySelector("#viewerbar").innerHTML);
+check("a music app's bar has Back beside Close", !!backBtn && backBtn.textContent.trim() === "Back" && !!d3.querySelector('#viewerbar [data-viewer="close"]'), d3.querySelector("#viewerbar").innerHTML);
 const closesBefore = closes;
 backBtn.dispatchEvent(new dom3.window.MouseEvent("click", { bubbles: true }));
 await tick(100);
-check("...Back to Mantel asks the service to send it behind, never to close it; the bar goes and the rail reads Playing", backs === 1 && closes === closesBefore && d3.querySelector("#viewerbar").hidden && railApps().textContent.trim() === "Playing", `backs ${backs}, closes ${closes - closesBefore}`);
+check("...Back asks the service to send it behind, never to close it; the bar goes and the rail reads Playing", backs === 1 && closes === closesBefore && d3.querySelector("#viewerbar").hidden && railApps().textContent.trim() === "Playing", `backs ${backs}, closes ${closes - closesBefore}`);
 // A recipe opened over the music: the service keeps the music behind it; Close on the recipe brings back Playing.
 hidden = false;
 pageOver = true;

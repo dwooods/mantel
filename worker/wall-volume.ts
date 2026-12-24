@@ -78,10 +78,10 @@ export function volumeCard(v: WallVolume): string {
   const step = (by: number, sign: string) =>
     `<form method="post" action="/app/house/volume" class="tap"><button type="submit" name="step" value="${by > 0 ? "up" : "down"}" class="step" aria-label="${by > 0 ? "Louder" : "Quieter"}"${can(by) ? "" : " disabled"}>${sign}</button></form>`;
   const note = v.ask
-    ? `<p class="note">Asked for ${v.ask.level}%. Mantel changes within 15 seconds.</p>`
+    ? `<p class="note">Asked for ${v.ask.level}%. It changes within 15 seconds.</p>`
     : v.level === null
-      ? `<p class="note">Mantel hasn't said its volume yet.</p>`
-      : `<p class="note">All of Mantel's sound: music, videos, timers and the doorbell.</p>`;
+      ? `<p class="note">The volume isn't known yet.</p>`
+      : `<p class="note">All of its sound: music, videos, timers and the doorbell.</p>`;
   return (
     `<section class="card dev"><div class="hero"><h3>Volume</h3><div class="dial">${step(-1, "−")}<span class="target">${shown === null ? "–" : `${shown}%`}</span>${step(1, "+")}</div></div>${note}</section>`
   );

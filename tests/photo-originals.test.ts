@@ -311,8 +311,8 @@ describe("Cloudflare's free storage", () => {
     await sendWhole(whole(3));
     await used(1.25e9);
     const page = (await call("GET", "/app/setup?tab=photos")).text;
-    expect(page).toContain("1.3 GB. Mantel stops at 8.5 GB");
-    expect(page).toContain("<dt>Full-size photos waiting for the NAS</dt><dd>1</dd>");
+    expect(page).toContain("1.3 GB. It stops at 8.5 GB");
+    expect(page).toContain("<dt>Waiting for the NAS</dt><dd>1</dd>");
     await (await bucket()).put("settings/wall-check.json", JSON.stringify({ at: Date.now() }));
     await used(8.49e9);
     expect((await call("GET", "/app/setup?tab=photos")).text).toContain("Storage is full.");

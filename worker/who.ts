@@ -11,7 +11,7 @@ export const whoLine = (me: string, base: string): string => `<p class="who-line
 
 /** The names as chips and Save. `use`: what the name is for. `problem`: already-escaped HTML. */
 export function whoForm(base: string, names: string[], current: string | null, use: string, problem = ""): string {
-  if (names.length === 0) return `<p class="error">Mantel could not read Skylight's people just now. Try again in a minute.</p>`;
+  if (names.length === 0) return `<p class="error">Couldn't read Skylight's people just now. Try again in a minute.</p>`;
   return (
     `<form method="post" action="${base}/name" class="card"><h2>Who are you?</h2>${problem}<p class="note">${escape(use)}</p>` +
     `<fieldset><legend class="field-label">Pick your name</legend><div class="chips">` +

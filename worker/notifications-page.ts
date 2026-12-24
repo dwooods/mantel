@@ -25,7 +25,7 @@ const STYLE = `[hidden]{display:none!important}#notify .btn:disabled{opacity:.6}
 
 const MESSAGES: Record<string, string> = {
   person_required: "Sign in on your own phone to use notifications.",
-  not_configured: "Notifications are not set up on this Mantel yet.",
+  not_configured: "Notifications are not set up yet.",
   unavailable: "Notifications could not be read. Try again in a minute.",
   bad_origin: "Request refused. Open this page again and retry.",
   not_found: "That device is already off.",

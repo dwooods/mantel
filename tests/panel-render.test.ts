@@ -346,7 +346,7 @@ describe("the line above the calendar", () => {
     expect(R.banner({ state: "ok", fetchedAt: "2026-11-11T20:00:00.000Z", data })).toBe("");
   });
   it.each([
-    ["unavailable", "Can't reach"], ["signed_out", "signed out"], ["access_denied", "isn't let in"], ["not_configured", "isn't set up"],
+    ["unavailable", "Can't reach"], ["signed_out", "signed out"], ["access_denied", "calendar can't be opened"], ["not_configured", "isn't set up"],
   ])("explains %s, and with an old week says how old it is", (state, words) => {
     const none = R.banner({ state, fetchedAt: null, data: null });
     expect(none).toContain(words);
@@ -493,12 +493,12 @@ describe("settings page", () => {
     expect(html).toContain('class="seg-btn on" data-set="sleep.enabled" data-value="true" aria-pressed="true">On');
     expect(html).toContain("6:30 to 8:30 AM, weekdays");
     expect(html).toContain("5:00 to 7:00 PM, weekends");
-    expect(html).toContain("Kept when Mantel restarts");
+    expect(html).toContain("Kept after a restart");
     // The times say what they do (2026-11-28: the owner did not recognise his own schedule; 2026-12-09 heading).
     expect(html).toContain("<h3>Calendar instead of screensaver</h3>");
   });
   it("warns when settings will not survive a restart", () => {
-    expect(R.renderSettings(DEFAULTS, { week: {}, photos: 0, persistent: false }, "general")).toContain("Lost when Mantel restarts");
+    expect(R.renderSettings(DEFAULTS, { week: {}, photos: 0, persistent: false }, "general")).toContain("Lost after a restart");
   });
   it("writes clock times for minutes", () => {
     expect(R.minutesLabel(0)).toBe("12:00 AM");
@@ -911,7 +911,7 @@ describe("Where's type-ahead (2026-11-28)", () => {
 describe("Home (Settings, Display; 2026-11-28)", () => {
   const HOST = `<img src=x onerror=alert(1)>`;
   it("the Town line names the town, or says the display sets it (fails if a blank line showed)", () => {
-    expect(R.homeLabel(null)).toBe("Set by Mantel");
+    expect(R.homeLabel(null)).toBe("Set during setup");
     expect(R.homeLabel({ name: "Springfield, Illinois, United States", lat: 39.81, lon: -89.66 })).toBe("Springfield, Illinois, United States");
     const html = R.renderSettings({ ...DEFAULTS, home: { name: HOST, lat: 1, lon: 2 } }, { week: {} }, "general");
     expect(html).toContain("data-home-open");

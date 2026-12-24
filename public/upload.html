@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
-<title>Add photos to Mantel</title>
+<title>Add photos</title>
 <style>
   @font-face { font-family: "Atkinson Hyperlegible"; font-weight: 400; font-display: swap; src: url("/font-400.woff2") format("woff2"); }
   @font-face { font-family: "Atkinson Hyperlegible"; font-weight: 700; font-display: swap; src: url("/font-700.woff2") format("woff2"); }
@@ -61,8 +61,8 @@
 </head>
 <body>
 <main>
-  <h1>Add photos to Mantel</h1>
-  <p class="soft">Pick photos to show in Mantel's slideshow.</p>
+  <h1>Add photos</h1>
+  <p class="soft">Pick photos to show in the slideshow.</p>
   <label class="btn" for="pick" style="margin-top:1rem">Choose photos</label>
   <input id="pick" type="file" accept="image/*,.heic,.heif" multiple>
   <p id="done" class="done" role="status" aria-live="polite" hidden></p>
@@ -205,19 +205,19 @@
       if (out === "ok") added++;
       else if (out === "already") already++;
       else if (out === "not_a_photo" || out === "unreadable" || out === "empty") notPhotos++;
-      else if (out === "full") { stop = "Mantel is out of room for photos."; break; }
-      else if (out === "offline") { stop = "Lost the connection to Mantel. Check you are on the home Wi-Fi and try again."; break; }
-      else if (out === "busy") { stop = "Mantel is busy. Try again in a few minutes."; break; }
+      else if (out === "full") { stop = "There is no more room for photos."; break; }
+      else if (out === "offline") { stop = "Lost the connection. Check you are on the home Wi-Fi and try again."; break; }
+      else if (out === "busy") { stop = "Busy just now. Try again in a few minutes."; break; }
       else if (out === "cut") { unsure = true; left = list.length - i - 1; break; }
       else if (out === "stopped") { left = list.length - i; break; }
       else failed++;
     }
     // Every photo sent was already there: say that, not "No photos were added." (David, 2026-12-02), which read as a failure.
     var allThere = already > 0 && !added && !notPhotos && !failed && !stop && !unsure && !left && !stopped;
-    done.textContent = allThere ? "Already on Mantel." : (stopped ? "Stopped. " : "") + (added ? "Added " + plural(added) + " to Mantel." : "No photos were added.");
+    done.textContent = allThere ? "Already added." : (stopped ? "Stopped. " : "") + (added ? "Added " + plural(added) + "." : "No photos were added.");
     done.hidden = false;
     var notes = [];
-    if (already && !allThere) notes.push(already === 1 ? "1 photo was already on Mantel." : already + " photos were already on Mantel.");
+    if (already && !allThere) notes.push(already === 1 ? "1 photo was already added." : already + " photos were already added.");
     if (notPhotos) notes.push(notPhotos === 1 ? "1 file was not a photo." : notPhotos + " files were not photos.");
     if (failed) notes.push(plural(failed) + " did not go in; try them again.");
     if (stop) notes.push(stop);

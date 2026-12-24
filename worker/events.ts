@@ -466,30 +466,30 @@ const MESSAGES: Record<string, string> = {
   invalid_location: "The location is too long or has a line break.",
   invalid_time: "Check the date and times.",
   end_before_start: "The end is before the start.",
-  too_long: "That is longer than Mantel allows for one event.",
+  too_long: "That is too long for one event.",
   duplicate: "That event is already on the calendar.",
   rate_limited: "Too many changes in the last ten minutes. Wait a few minutes and try again.",
   person_required: "Only a signed-in person can add events.",
   not_configured: "The family calendar is not set up yet.",
   unknown_person: "Skylight has no one by that name. Pick people from the list.",
-  ambiguous_person: "Two people in Skylight share a name, so Mantel cannot tell which you mean.",
-  SKYLIGHT_SIGNED_OUT: "Mantel cannot reach Skylight right now (signed out).",
-  not_confirmed: "Sent to Skylight, but Mantel could not see it there afterwards. Check the calendar before adding it again.",
+  ambiguous_person: "Two people in Skylight share a name, so it isn't clear which you mean.",
+  SKYLIGHT_SIGNED_OUT: "Can't reach Skylight right now (signed out).",
+  not_confirmed: "Sent to Skylight, but it didn't show there afterwards. Check the calendar before adding it again.",
   outcome_unknown: "Skylight did not answer clearly. Check the calendar before adding it again.",
   skylight_refused: "Skylight refused the change.",
-  calendar_not_writable: "That calendar is not one Skylight lets Mantel change. Pick another.",
+  calendar_not_writable: "Skylight doesn't let that calendar be changed here. Pick another.",
   unknown_calendar: "That calendar is no longer in Skylight. Pick another.",
   calendar_required: "Pick a calendar for this event.",
   repeat_end_required: "Pick the day the repeats end.",
   invalid_interval: "Every needs a whole number from 1 to 99.",
   invalid_repeat: "That repeat can't be used. The end must be after the first day and no more than a year later.",
-  repeat_unsupported: "Repeating events can only be added when Mantel adds to Skylight.",
-  GOOGLE_SIGNED_OUT: "Mantel cannot reach the family calendar right now (signed out).",
-  GOOGLE_FORBIDDEN: "Google refused the change. The calendar may no longer be shared with Mantel.",
+  repeat_unsupported: "Repeating events can only be added to Skylight.",
+  GOOGLE_SIGNED_OUT: "Can't reach the family calendar right now (signed out).",
+  GOOGLE_FORBIDDEN: "Google refused the change. The calendar may no longer be shared.",
   bad_origin: "Request refused. Open this page again and retry.",
   too_large: "That is too much text.",
 };
-export const message = (code: string): string => MESSAGES[code] ?? "Mantel could not reach the family calendar. Try again in a minute.";
+export const message = (code: string): string => MESSAGES[code] ?? "Couldn't reach the family calendar. Try again in a minute.";
 
 export interface FormValues {
   title: string;
@@ -624,7 +624,7 @@ const NO_CALENDAR_NOTE = "Stays in Skylight only. It does not reach Google.";
  */
 function calendarPicker(v: FormValues, picker: Picker, fresh: boolean): string {
   if (picker === null) return "";
-  if (picker === "unreadable") return `<p class="error">Mantel cannot read your calendar list right now, so nothing can be added. Try again in a minute.</p>`;
+  if (picker === "unreadable") return `<p class="error">Can't read your calendar list right now, so nothing can be added. Try again in a minute.</p>`;
   const chosen = picker.choices.some((c) => c.key === v.calendar) ? v.calendar : fresh && picker.defaultKey !== null ? picker.defaultKey : "";
   const notes =
     (picker.defaultState === "missing" ? `<p class="note">The default calendar is gone. Pick one for this event, and set a new default on the setup page.</p>` : "") +
@@ -838,7 +838,7 @@ export async function handleAdd(request: Request, env: Env, pathname: string, us
     200,
     (outcome.confirmed
       ? `<p class="done">Added ${escape(outcome.event.title)}</p>`
-      : `<p class="done">Sent, but not seen yet</p><p>Mantel could not read it back. Check the calendar before adding it again.</p>`) +
+      : `<p class="done">Sent, but not seen yet</p><p>It couldn't be read back. Check the calendar before adding it again.</p>`) +
       `<div class="card">${describe(outcome.event, rule ? `<dt>Repeats</dt><dd>${escape(ruleWords)}</dd>` : "")}</div>` +
       seeCalendar +
       (outcome.confirmed ? `<a class="btn" href="/app/add">Add Another</a>` : ""),

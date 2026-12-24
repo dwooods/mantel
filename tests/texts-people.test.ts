@@ -109,13 +109,13 @@ describe("the list", () => {
     expect(status).toBe(200);
     expect(html).toContain("Mom");
     expect(html).toContain("(555) 555-0100");
-    expect(html).toContain("comes from Mantel's settings");
+    expect(html).toContain("comes from the settings");
   });
 
   it("an unreadable starting list is explained without the setting's code name (design review fix 6)", async () => {
     await boot({ ...TEXTS, TEXTS_SENDERS: "not a list" });
     const { html } = await get();
-    expect(html).toContain("The starting list in Mantel&#39;s settings can&#39;t be read.");
+    expect(html).toContain("The starting list in the settings can&#39;t be read.");
     expect(html).not.toContain("TEXTS_SENDERS");
     expect(html).not.toContain("Worker");
   });
@@ -140,12 +140,12 @@ describe("a change on the phone decides the next text", () => {
     const done = await post("/add/commit", { ...formOf((await get()).html, "/add/commit"), number: "(555) 555-0177", name: " gran " });
     expect(done.status).toBe(200);
     expect(done.html).toContain("Added Gran, (555) 555-0177.");
-    expect(done.html).toContain("Who can text Mantel"); // back on the list, not a page of its own
+    expect(done.html).toContain("Who can send texts"); // back on the list, not a page of its own
     expect(await email(NEW)).toBe("kept");
     const notes = (await op("texts:list", [Date.now()])) as any[];
     expect(notes[0].from).toBe("Gran");
     // Saved: TEXTS_SENDERS is no longer the list.
-    expect((await get()).html).not.toContain("comes from Mantel's settings");
+    expect((await get()).html).not.toContain("comes from the settings");
   });
 
   it("removing someone stops their texts", async () => {
@@ -167,7 +167,7 @@ describe("a change on the phone decides the next text", () => {
     const after = await post("/rename/commit", { ...formOf((await get()).html, "/rename/commit"), name: "Grandma" });
     expect(after.html).toContain("Saved Grandma.");
     expect(after.html).toMatch(/<option value="Grandma" selected>/);
-    expect(after.html).toContain("Who can text Mantel");
+    expect(after.html).toContain("Who can send texts");
     expect(await email("15555550100")).toBe("kept");
     expect(((await op("texts:list", [Date.now()])) as any[])[0].from).toBe("Grandma");
   });
@@ -195,10 +195,10 @@ describe("what is refused", () => {
   it("no one is added while Skylight's people cannot be read", async () => {
     await boot(TEXTS, false);
     const page = (await get()).html;
-    expect(page).toContain("could not read Skylight&#39;s people");
+    expect(page).toContain("Couldn&#39;t read Skylight&#39;s people");
     expect(page).not.toContain(`action="${PAGE}/add/commit"`);
     const r = await post("/add/commit", { was: JSON.stringify((await op("texts:senders", [SENDERS])).senders), number: NEW, name: "Gran" });
-    expect(r.html).toContain("could not read Skylight&#39;s people");
+    expect(r.html).toContain("Couldn&#39;t read Skylight&#39;s people");
     expect(await email(NEW)).toBe("not_listed");
   });
 
@@ -277,7 +277,7 @@ describe("privacy", () => {
   it("the name is picked from Skylight's people, never typed", async () => {
     await boot();
     const html = (await get()).html;
-    expect(html).toContain("Who can text Mantel");
+    expect(html).toContain("Who can send texts");
     expect(html).not.toMatch(/<input type="text"/);
     expect(html).not.toContain("datalist");
     const add = html.slice(html.indexOf(`action="${PAGE}/add/commit"`));

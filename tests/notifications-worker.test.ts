@@ -155,7 +155,7 @@ describe("turning a phone on", () => {
     expect(await turnOn(phone, ["note", "vote", "nonsense"])).toEqual({ status: "ok", first: true });
     expect(await api("state", { endpoint: phone.endpoint })).toEqual({ kinds: ["note", "vote"] });
     expect(await api("test", { endpoint: phone.endpoint })).toEqual({ status: "sent" });
-    expect(push.to(phone)).toEqual([{ title: "Notifications are on", body: "This is a test from Mantel.", navigate: `${ORIGIN}/app/notifications` }]);
+    expect(push.to(phone)).toEqual([{ title: "Notifications are on", body: "This is a test.", navigate: `${ORIGIN}/app/notifications` }]);
     const sent = push.got[0]!;
     expect(phone.open(sent.body).web_push).toBe(8030);
     const [, jwt, k] = /^vapid t=([^,]+), k=(.+)$/.exec(sent.headers.authorization!)!;
@@ -412,7 +412,7 @@ describe("two weeks before the Smart Life plan ends", () => {
     await op("home:wakeTwice");
     const [, m, d] = date(13).split("-").map(Number);
     const month = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][m! - 1];
-    expect(push.to(mom)).toEqual([{ title: "Renew the Smart Life plan", body: `The lights stop working on ${month} ${d}. Ask Tuya for more time, then save the new date in Mantel.`, navigate: `${ORIGIN}/app/setup?tab=home` }]);
+    expect(push.to(mom)).toEqual([{ title: "Renew the Smart Life plan", body: `The lights stop working on ${month} ${d}. Ask Tuya for more time, then save the new date.`, navigate: `${ORIGIN}/app/setup?tab=home` }]);
     expect(push.to(gran)).toEqual([]);
     await op("home:home");
     expect(await op("home:alarmAt")).toBeNull();

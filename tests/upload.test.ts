@@ -27,7 +27,7 @@ let servers: http.Server[];
 beforeEach(async () => {
   dir = await mkdtemp(path.join(tmpdir(), "upload-"));
   page = path.join(dir, "..", `page-${path.basename(dir)}.html`);
-  await writeFile(page, "<!doctype html><title>Add photos to Mantel</title>");
+  await writeFile(page, "<!doctype html><title>Add photos</title>");
   calls = [];
   added = 0;
   servers = [];
@@ -99,7 +99,7 @@ describe("the upload listener serves its page and its route, nothing else", () =
     const port = await start();
     const r = await request(port, {});
     expect(r.status).toBe(200);
-    expect(r.body).toContain("Add photos to Mantel");
+    expect(r.body).toContain("<title>Add photos</title>");
     expect(r.headers["content-security-policy"]).toContain("default-src 'none'");
     expect(r.headers["content-security-policy"]).toContain("connect-src 'self'");
     expect(r.headers["cache-control"]).toBe("no-store");

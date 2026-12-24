@@ -174,7 +174,7 @@ export class PushBox extends DurableObject<Env> {
   async test(endpoint: unknown): Promise<SendResult | "off"> {
     const phone = typeof endpoint === "string" ? this.#kv.get<Phone>(PHONE + (await idOf(endpoint))) : undefined;
     if (!phone) return "off";
-    return this.#send(phone, { title: "Notifications are on", body: "This is a test from Mantel.", path: "/app/notifications" }, 300);
+    return this.#send(phone, { title: "Notifications are on", body: "This is a test.", path: "/app/notifications" }, 300);
   }
 
   async tell(kind: Kind, words: PushWords, by?: string): Promise<void> {

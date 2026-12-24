@@ -387,7 +387,7 @@ describe("the new-events default page (its own row on Set up, David's card 2026-
     expect(form).not.toMatch(/<ul|<li/);
     const rows = [...form.matchAll(/<label class="chip"><input type="radio" name="calendar" value="[^"]+"(?: data-kind="skylight")?( checked)? required>([^<]+)/g)].map((m) => [m[2], Boolean(m[1])]);
     expect(rows).toEqual([["Mantel example calendar", true], ["No calendar", false]]);
-    expect(form).toContain('<button type="submit" class="btn main">Save Default</button>');
+    expect(form).toContain('<button type="submit" class="btn main">Save</button>');
   });
 
   it("lists the calendars Mantel can add to and No calendar, with no id, and not the others (fails if non-writable ones were listed or an id shown)", async () => {
@@ -574,7 +574,7 @@ describe("the phone page's calendar choice", () => {
   it("when Skylight cannot be read the page says so and has no Preview button", async () => {
     await boot(SKY, (f) => f.failing.add("/source_calendars"));
     const html = (await send("GET", "/app/add")).text;
-    expect(html).toContain("cannot read your calendar list right now");
+    expect(html).toContain("read your calendar list right now, so nothing can be added");
     expect(html).not.toMatch(/<button type="submit"[^>]*>Preview<\/button>/);
   });
 

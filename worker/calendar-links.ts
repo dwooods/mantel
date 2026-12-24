@@ -84,16 +84,16 @@ const MESSAGES: Record<string, string> = {
   rate_limited: "Too many changes in the last ten minutes. Wait a few minutes and try again.",
   person_required: "Only a signed-in person can change calendars.",
   not_configured: "The family calendar is not set up yet.",
-  SKYLIGHT_SIGNED_OUT: "Mantel cannot reach Skylight right now (signed out).",
-  not_confirmed: "Sent to Skylight, but Mantel could not see the change there afterwards. Check the list before trying again.",
+  SKYLIGHT_SIGNED_OUT: "Can't reach Skylight right now (signed out).",
+  not_confirmed: "Sent to Skylight, but the change didn't show there afterwards. Check the list before trying again.",
   outcome_unknown: "Skylight did not answer clearly. Check the list before trying again.",
   skylight_refused: "Skylight refused the change.",
-  read_failed: "Mantel could not read the calendars from Skylight. Try again in a minute.",
+  read_failed: "Couldn't read the calendars from Skylight. Try again in a minute.",
   bad_origin: "Request refused. Open this page again and retry.",
   too_large: "That is too much text.",
   stale_page: "This page is out of date, so nothing was sent. Check the list, then try again from there.",
 };
-const message = (code: string): string => MESSAGES[code] ?? "Mantel could not reach the family calendar. Try again in a minute.";
+const message = (code: string): string => MESSAGES[code] ?? "Couldn't reach the family calendar. Try again in a minute.";
 const STATUS: Record<string, number> = {
   invalid_feed_address: 400,
   feed_rejected: 422,
@@ -169,7 +169,7 @@ const linkField = (value: string): string =>
   // password managers stop offering to save it. Still never stored, logged or shown after the preview; no autofill
   // history, autocorrect or password-manager capture.
   `<input type="text" inputmode="url" name="link" value="${escape(value)}" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore data-bwignore required></label>` +
-  `<p class="note">Paste the calendar's subscribe link (https:// or webcal://). Anyone with it can see that calendar, so Mantel only sends it to Skylight and never keeps it.</p>`;
+  `<p class="note">Paste the calendar's subscribe link (https:// or webcal://). Anyone with it can see that calendar, so it is only sent to Skylight and never kept.</p>`;
 
 /**
  * Where each service keeps its subscribe link (David, 2026-12-04, after Skylight's own "Sync Calendar" menu).
@@ -227,7 +227,7 @@ async function listBody(session: Session, link: string, picked: string[]): Promi
         groupList("From Google", "Change these in the Skylight app.", all.data.filter((c) => c.kind === "account"))
       : `<p class="note">No calendars yet.</p>`
     : errorBox(all.error.code === "SKYLIGHT_SIGNED_OUT" ? "SKYLIGHT_SIGNED_OUT" : "read_failed");
-  return `<p class="note">Every calendar on Mantel and in Skylight. Anyone in the family can add a school, team or holiday calendar from its link, and change or remove one added that way.</p>${list}${addForm(people, link, picked)}`;
+  return `<p class="note">Every calendar here and in Skylight. Anyone in the family can add a school, team or holiday calendar from its link, and change or remove one added that way.</p>${list}${addForm(people, link, picked)}`;
 }
 
 async function listPage(env: Env, user: string | null, link = "", picked: string[] = []): Promise<Response> {
@@ -270,7 +270,7 @@ async function addPreview(env: Env, user: string | null, form: URLSearchParams):
   if (once === null) return page(503, `${errorBox("SKYLIGHT_UNAVAILABLE")}${back}`);
   return page(
     200,
-    `${facts}<p class="note">Skylight will read the calendar and name it. Its events show on Mantel and in Skylight.</p>` +
+    `${facts}<p class="note">Skylight will read the calendar and name it. Its events show here and in Skylight.</p>` +
       `<form method="post" action="${BASE}/add/commit">${once}<input type="hidden" name="link" value="${escape(link)}">${hiddenPeople(picked)}<div class="bar"><button type="submit" class="btn main">Subscribe</button></div></form>${back}`,
     "Subscribe to this calendar?",
   );
@@ -292,7 +292,7 @@ async function addCommit(env: Env, user: string | null, form: URLSearchParams): 
   const d = c.data;
   if (d.status === "people_not_linked") {
     const fix = d.id ? `<a class="btn main" href="${BASE}/people?id=${encodeURIComponent(d.id)}">Pick People</a>` : `<a class="btn main" href="${LIST}">View List</a>`;
-    return page(502, `<p class="done">Subscribed, but who it is for did not save.</p><p>The calendar is on Mantel. Pick who it is for again.</p><div class="bar">${fix}</div>`, "Almost done");
+    return page(502, `<p class="done">Subscribed, but who it is for did not save.</p><p>The calendar is added. Pick who it is for again.</p><div class="bar">${fix}</div>`, "Almost done");
   }
   const name = d.name ? escape(d.name) : "That calendar";
   const already = d.status === "already_synced";
@@ -300,7 +300,7 @@ async function addCommit(env: Env, user: string | null, form: URLSearchParams): 
     200,
     `<p class="done">${already ? `${name} was already subscribed.` : `Subscribed to ${d.name ? escape(d.name) : "the calendar"}.`}</p>` +
       `<div class="card"><dl><dt>From</dt><dd>${escape(site(d.host))}</dd><dt>For</dt><dd>${whose(d.people)}</dd></dl></div>` +
-      (already ? `<p class="note">Nothing was changed. To change whose it is, tap it in the list.</p>` : `<p class="note">Its events can take a minute to show on Mantel.</p>`) +
+      (already ? `<p class="note">Nothing was changed. To change whose it is, tap it in the list.</p>` : `<p class="note">Its events can take a minute to show.</p>`) +
       `<div class="bar"><a class="btn main" href="${LIST}">Done</a></div>`,
     already ? "Already subscribed" : "Subscribed",
   );
@@ -352,7 +352,7 @@ async function peoplePreview(env: Env, user: string | null, form: URLSearchParam
     return page(statusOf(p.error.code), peopleForm(f.data, (await peopleOf(r.session)) ?? [], picked, p.error.code), f.data.name);
   }
   const { feed, people, changes } = p.data;
-  const facts = `<div class="card"><h2>${escape(feed.name)}</h2><dl><dt>Now for</dt><dd>${whose(feed.people)}</dd><dt>Will be for</dt><dd>${whose(people)}</dd></dl></div>`;
+  const facts = `<div class="card"><h2>${escape(feed.name)}</h2><dl><dt>Now for</dt><dd>${whose(feed.people)}</dd><dt>Change to</dt><dd>${whose(people)}</dd></dl></div>`;
   if (!changes) return page(200, `${facts}<p class="note">That is who it is for already. Nothing to change.</p><div class="bar"><a class="btn main" href="${LIST}">Done</a></div>`, "No change");
   return page(
     200,
@@ -384,7 +384,7 @@ async function removeStart(env: Env, user: string | null, id: string | null): Pr
   return page(
     200,
     `<div class="card"><h2>${escape(p.data.name)}</h2><dl><dt>From</dt><dd>${escape(site(p.data.host))}</dd><dt>For</dt><dd>${whose(p.data.people)}</dd></dl></div>` +
-      `<p>Its events leave Mantel and Skylight. To get them back, subscribe again.</p>` +
+      `<p>Its events leave this calendar and Skylight. To get them back, subscribe again.</p>` +
       `<form method="post" action="${BASE}/remove/commit">${once}<input type="hidden" name="id" value="${escape(id)}"><div class="bar"><button type="submit" class="btn main danger">Unsubscribe</button></div></form>${cancelTo(LIST)}`,
     "Unsubscribe from this calendar?",
   );
@@ -398,7 +398,7 @@ async function removeCommit(env: Env, user: string | null, form: URLSearchParams
   const c = await run(() => r.session.removeFeedOnce(form.get("once"), id), true);
   audit("remove", c.ok ? "ok" : c.error.code, user, isRepeat(c));
   if (!c.ok) return page(statusOf(c.error.code), `${errorBox(c.error.code)}<div class="bar"><a class="btn main" href="${LIST}">View List</a></div>`);
-  return page(200, `<p>Its events are gone from Mantel.</p><div class="bar"><a class="btn main" href="${LIST}">Done</a></div>`, "Unsubscribed");
+  return page(200, `<p>Its events are gone.</p><div class="bar"><a class="btn main" href="${LIST}">Done</a></div>`, "Unsubscribed");
 }
 
 /** `user` is the signed-in person from Access, or null (a service token, or no person). */

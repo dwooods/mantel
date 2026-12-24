@@ -56,7 +56,7 @@ async function statusBlock(env: Env): Promise<string> {
 }
 
 const startForm = (again: boolean) =>
-  `<div class="card"><h2>${again ? "Sign in again" : "Sign in"}</h2><p>${again ? "Only needed if Mantel says it is signed out, or reads keep failing. " : ""}Do this in a desktop browser, in two tabs of the same browser. It takes a few minutes${again ? "." : " and you only need to do it once."}</p>` +
+  `<div class="card"><h2>${again ? "Sign in again" : "Sign in"}</h2><p>${again ? "Only needed if you see that it is signed out, or reads keep failing. " : ""}Do this in a desktop browser, in two tabs of the same browser. It takes a few minutes${again ? "." : " and you only need to do it once."}</p>` +
   `<form method="post" action="/app/setup/skylight/begin"><button type="submit" class="btn">Start Sign-in</button></form></div>`;
 
 const pasteForm = (loginUrl: string) =>
@@ -74,7 +74,7 @@ function sameOrigin(request: Request): boolean {
 const SAVED: Record<string, string> = {
   saved: "Default calendar saved.",
   unknown_calendar: "That calendar is no longer in Skylight. Pick again.",
-  unreadable: "Mantel could not read Skylight's calendars, so nothing was saved. Try again in a minute.",
+  unreadable: "Couldn't read Skylight's calendars, so nothing was saved. Try again in a minute.",
 };
 
 /**
@@ -98,7 +98,7 @@ async function defaultForm(stub: NonNullable<ReturnType<typeof sessionFor>>, mes
       `<p>The add forms, on Mantel and on the phone, open on this calendar. You can still pick another when adding. The Skylight app doesn't use this setting. Calendars you add in Skylight show up here by themselves.</p>${state}` +
       (sameLabels ? `<p class="note">Two calendars have the same name, so their rows look alike. Rename one in the Skylight app.</p>` : "") +
       `<form method="post" action="${NEW_EVENTS}"><div class="card"><fieldset><legend class="field-label">${defaultState === "set" ? `Saved: ${escape(choices.find((c) => c.key === defaultKey)?.label ?? "")}. To change it, tap another, then Save default.` : "Pick one, then Save default."}</legend><div class="chips">${rows}</div>` +
-      `${sky ? `<p class="note">No calendar: the event is kept in Skylight only and is not copied to Google.</p>` : ""}</fieldset></div><button type="submit" class="btn main">Save Default</button></form>`
+      `${sky ? `<p class="note">No calendar: the event is kept in Skylight only and is not copied to Google.</p>` : ""}</fieldset></div><button type="submit" class="btn main">Save</button></form>`
     );
   } catch {
     return "";
@@ -136,7 +136,7 @@ export async function handleSetup(request: Request, env: Env, pathname: string):
   if (!redirect) return page(400, `<p>${escape(MESSAGES.bad_redirect_url!)}</p>` + startForm(false));
   const done = await stub.completeLogin(redirect);
   if (!done.ok) return page(400, `<p>${escape(MESSAGES[done.error.code] ?? "Sign-in failed. Start again.")}</p>` + startForm(false));
-  return page(200, `<p class="done">Signed in.</p><p>Mantel can now read Skylight.</p><a class="btn main" href="/app/setup">See Manage</a>`);
+  return page(200, `<p class="done">Signed in.</p><p>The Skylight calendars can now be read.</p><a class="btn main" href="/app/setup">Done</a>`);
 }
 
 /** The sign-in, as Set up's Skylight tab shows it; the status line is in Set up's Status above it. */
@@ -171,7 +171,7 @@ export async function handleNewEvents(request: Request, env: Env): Promise<Respo
   if (request.method === "POST" && !sameOrigin(request)) return newEventsPage(403, "<p>Request refused.</p>");
   if (request.method === "GET") {
     const status = await stub.status();
-    if (!status.signedIn) return newEventsPage(200, `<p>Mantel isn't signed in to Skylight, so it can't list the calendars.</p><a class="btn main" href="/app/setup?tab=skylight">Sign In</a>`);
+    if (!status.signedIn) return newEventsPage(200, `<p>Not signed in to Skylight, so the calendars can't be listed.</p><a class="btn main" href="/app/setup?tab=skylight">Sign In</a>`);
     return newEventsPage(200, (await defaultForm(stub)) || `<p class="error">Skylight's calendars couldn't be read right now.</p><a class="btn" href="${NEW_EVENTS}">Try Again</a>`);
   }
   // The key is read from the body only, size-capped, never echoed. Skylight is asked again before it is stored.

@@ -17,7 +17,7 @@ function plainPage(title: string, words: string, action: string, href: string): 
 }
 
 /** Kept on the phone. An empty address opens the page that was asked for again. */
-export const OFFLINE_PAGE = plainPage("No connection", "Mantel needs the internet to show the calendar as it is now. If you were adding or changing something, check that it was saved once you are back online.", "Try Again", "");
+export const OFFLINE_PAGE = plainPage("No connection", "The internet is needed to show the calendar as it is now. If you were adding or changing something, check that it was saved once you are back online.", "Try Again", "");
 
 export function signInPage(status: number): Response {
   const page =
@@ -29,7 +29,7 @@ export function signInPage(status: number): Response {
 
 /** A page or a save that broke. A save may have gone through first, so it never says that nothing was saved. */
 export function brokenPage(saving: boolean): Response {
-  const words = saving ? "This may or may not have been saved. Look for it before you try again." : "Mantel couldn't draw that page. Try again in a minute.";
+  const words = saving ? "This may or may not have been saved. Look for it before you try again." : "That page couldn't be shown. Try again in a minute.";
   return alone(plainPage("Something went wrong", words, "Open Mantel", "/app/"), 500);
 }
 

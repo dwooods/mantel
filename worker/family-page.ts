@@ -41,18 +41,18 @@ export async function handleFamilyPage(request: Request, env: Env, user: string 
   const pollBody =
     polls.status === "rejected"
       ? failed("Polls")
-      : `<ul class="list">${open.map(pollRow).join("")}${link("/app/polls", "polls", open.length ? "All polls" : "Ask the family something", open.length ? "Add one, or see the closed ones" : "Everyone votes here or on Mantel")}</ul>`;
+      : `<ul class="list">${open.map(pollRow).join("")}${link("/app/polls", "polls", open.length ? "All polls" : "Ask a question", open.length ? "Add one, or see the closed ones" : "Everyone votes, by name")}</ul>`;
   const list = countdowns.status === "fulfilled" && countdowns.value && today ? [...countdowns.value].sort(byDate) : [];
   const countBody =
     countdowns.status === "rejected"
       ? failed("Countdowns")
-      : `<ul class="list">${list.map((c) => countdownRow(c, today!)).join("")}${link("/app/countdowns", "countdowns", list.length ? "Add or change" : "Count down to something", "It shows on Mantel beside today")}</ul>`;
+      : `<ul class="list">${list.map((c) => countdownRow(c, today!)).join("")}${link("/app/countdowns", "countdowns", list.length ? "Add or change" : "Add a countdown", "It shows beside today's date")}</ul>`;
   const game = trivia.status === "fulfilled" && trivia.value?.game && trivia.value.game.phase !== "done";
   return page(
     200,
     // A running game is the one thing that can't wait: it goes first, as on Home.
     (trivia.status === "rejected" ? failed("Trivia") : game ? `<ul class="list">${link("/app/trivia", "trivia", "Trivia is on", "Answer from this phone")}</ul>` : "") +
-      `<h2>House</h2><ul class="list">${link("/app/house", "house", "Thermostats and lights", "And Mantel's volume")}</ul>` +
+      `<h2>House</h2><ul class="list">${link("/app/house", "house", "Thermostats and lights", "And the volume")}</ul>` +
       (texts && textsBase(env) ? `<h2>Notes</h2>${noteBody}${writeNote}` : "") +
       `<h2>Polls</h2>${pollBody}` +
       `<h2>Countdowns</h2>${countBody}`,
