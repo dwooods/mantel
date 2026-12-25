@@ -32,10 +32,11 @@ function recording(answer: () => Response) {
 const editor = (fetchFn: typeof fetch, onChanged?: () => void) => new WorkerMealEditor({ baseUrl: BASE, clientId: ID, clientSecret: SECRET, fetchFn, onChanged });
 
 describe("what the page may ask for", () => {
-  it("an edit keeps the ref, the person's scope and only title, category and people, trimmed", () => {
-    expect(checkMealEdit({ ref: REF, scope: "future", changes: { title: " Fish tacos ", category: "Lunch", people: [], description: "x" }, junk: 1 })).toEqual({
-      ok: true, edit: { ref: REF, scope: "future", changes: { title: "Fish tacos", category: "Lunch", people: [] } },
+  it("an edit keeps the ref, the person's scope and only title, category, instructions and people, trimmed", () => {
+    expect(checkMealEdit({ ref: REF, scope: "future", changes: { title: " Fish tacos ", category: "Lunch", people: [], description: " 1. Bake\n\t2. Rest ", note: "x" }, junk: 1 })).toEqual({
+      ok: true, edit: { ref: REF, scope: "future", changes: { title: "Fish tacos", category: "Lunch", people: [], description: "1. Bake\n\t2. Rest" } },
     });
+    expect(checkMealEdit({ ref: REF, changes: { description: "" } })).toMatchObject({ ok: true, edit: { changes: { description: "" } } });
     expect(checkMealRemove({ ref: REF, scope: "one" })).toEqual({ ok: true, remove: { ref: REF, scope: "one" } });
     expect(checkMealRemove({ ref: REF })).toEqual({ ok: true, remove: { ref: REF } });
   });
@@ -48,6 +49,9 @@ describe("what the page may ask for", () => {
     ["nothing to change", { ref: REF, changes: { note: "only a note" } }, "nothing_changed"],
     ["an empty title", { ref: REF, changes: { title: "  " } }, "invalid_title"],
     ["a title with a line break", { ref: REF, changes: { title: "a\nb" } }, "invalid_title"],
+    ["instructions over the limit", { ref: REF, changes: { description: "x".repeat(5001) } }, "text_too_long"],
+    ["instructions that are not text", { ref: REF, changes: { description: 7 } }, "unsupported"],
+    ["instructions with a control character", { ref: REF, changes: { description: "a\u0000b" } }, "unsupported"],
     ["an empty category", { ref: REF, changes: { category: "" } }, "unknown_category"],
     ["a person who is not a short name", { ref: REF, changes: { people: ["a\nb"] } }, "unknown_person"],
   ])("refuses %s", (_name, input, reason) => {
@@ -136,6 +140,14 @@ describe("talking to the Worker", () => {
     const h = r.calls[0]!.init.headers as Record<string, string>;
     expect(h["CF-Access-Client-Secret"]).toBe(SECRET);
     expect(r.calls[0]!.init.redirect).toBe("manual");
+  });
+
+  it("shows the instructions as they will be saved, and refuses when the Worker left them out (one not deployed yet)", async () => {
+    const meal = { title: "Tacos", category: "Dinner", profiles: [] };
+    const ask = (changes: object) => editor(recording(() => reply({ ok: true, data: { meal, changes, scope: null } })).fn).previewEdit({ ref: REF, changes: { title: "Fish", description: "Bake" } });
+    expect(await ask({ title: "Fish", description: "Bake" })).toMatchObject({ ok: true, after: { title: "Fish", description: "Bake" } });
+    expect(await ask({ title: "Fish", description: null })).toMatchObject({ ok: true, after: { description: null } });
+    expect(await ask({ title: "Fish" })).toEqual({ ok: false, reason: "unsupported" });
   });
 
   it("sends an edit as the Worker's update and a delete as its delete, with Origin and JSON", async () => {
@@ -248,11 +260,14 @@ describe("the Pi's routes", () => {
     expect((await call("GET", "/api/meals/day?date=2026-11-12")).status).toBe(200);
     expect((await call("POST", "/api/meals/edit/preview", JSON.stringify({ ref: REF, changes: { title: "b" } }), good())).status).toBe(200);
     expect((await call("POST", "/api/meals/edit/commit", JSON.stringify({ ref: REF, changes: { title: "b" } }), good())).status).toBe(200);
+    // A full set of instructions gets through on an edit; nothing that size does on an add.
+    expect((await call("POST", "/api/meals/edit/preview", JSON.stringify({ ref: REF, changes: { description: "é\n".repeat(2500) } }), good())).status).toBe(200);
+    expect((await call("POST", "/api/meals/add/preview", JSON.stringify({ title: "x".repeat(5000) }), good())).status).toBe(413);
     expect((await call("POST", "/api/meals/delete/preview", JSON.stringify({ ref: REF }), good())).status).toBe(200);
     const refused = await call("POST", "/api/meals/delete/commit", JSON.stringify({ ref: REF }), good());
     expect(refused.status).toBe(422);
     expect(JSON.parse(refused.body)).toEqual({ ok: false, reason: "stale" });
-    expect(seen.map((s) => s.op)).toEqual(["day", "previewEdit", "commitEdit", "previewRemove", "commitRemove"]);
+    expect(seen.map((s) => s.op)).toEqual(["day", "previewEdit", "commitEdit", "previewEdit", "previewRemove", "commitRemove"]);
   });
 
   it("routes an add's preview and commit", async () => {
@@ -276,7 +291,10 @@ describe("the Pi's routes", () => {
 
   it("a GET cannot change anything, and a body that is too large is refused", async () => {
     expect((await call("GET", "/api/meals/delete/commit")).status).toBe(404);
-    expect((await call("POST", "/api/meals/edit/commit", JSON.stringify({ ref: REF, pad: "x".repeat(5000) }), good())).status).toBe(413);
+    expect((await call("POST", "/api/meals/delete/commit", JSON.stringify({ ref: REF, pad: "x".repeat(5000) }), good())).status).toBe(413);
+    const big = await call("POST", "/api/meals/edit/commit", JSON.stringify({ ref: REF, changes: { description: "x".repeat(40_000) } }), good());
+    expect(big.status).toBe(413);
+    expect(JSON.parse(big.body)).toEqual({ ok: false, reason: "text_too_long" });
     expect(seen).toEqual([]);
   });
 });

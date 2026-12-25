@@ -47,21 +47,25 @@ export interface MealShape {
 export interface MealChanges {
   title?: string;
   category?: string;
+  /** The instructions; "" clears them (David, 2026-12-24). */
+  description?: string;
   people?: string[];
 }
 
 export type MealScope = "one" | "future" | "all";
 
 const REASONS = [
-  "invalid_title", "invalid_date", "invalid_repeat", "duplicate", "unknown_category", "unknown_person", "ambiguous_person", "stale", "not_found", "scope_required",
+  "invalid_title", "text_too_long", "invalid_date", "invalid_repeat", "duplicate", "unknown_category", "unknown_person", "ambiguous_person", "stale", "not_found", "scope_required",
   "scope_not_allowed", "unsupported", "nothing_changed", "refused", "not_confirmed", "outcome_unknown", "rate_limited",
   "not_allowed", "signed_out", "not_configured", "unavailable",
 ] as const;
 export type MealReason = (typeof REASONS)[number];
 
 type Fail = { ok: false; reason: MealReason };
+/** What an edit will write, by name; a null description means the instructions are cleared. */
+export interface MealAfter { title?: string; category?: string; description?: string | null; profiles?: string[] }
 export type MealDayResult = { ok: true; items: MealItem[] } | Fail;
-export type MealEditPreviewResult = { ok: true; before: MealShape; after: { title?: string; category?: string; profiles?: string[] }; scope: MealScope | null } | Fail;
+export type MealEditPreviewResult = { ok: true; before: MealShape; after: MealAfter; scope: MealScope | null } | Fail;
 export type MealRemovePreviewResult = { ok: true; before: MealShape; scope: MealScope | null } | Fail;
 export type MealEditResult = { ok: true; meal: MealShape } | Fail;
 export type MealRemoveResult = { ok: true; deleted: true } | Fail;
@@ -130,6 +134,8 @@ const PHOTO = /^[0-9a-f]{32}\.jpg$/;
 /** The Worker keeps nothing larger (meal-photos.ts). */
 const MAX_PHOTO = 1024 * 1024;
 const CONTROL = /[\u0000-\u001f\u007f]/;
+/** Instructions keep their line breaks and tabs; no other control character. */
+const TEXT_CONTROL = /[\u0000-\u0008\u000b-\u001f\u007f]/;
 const MAX_PEOPLE = 10;
 const MAX_NAME = 80;
 const MAX_TEXT = 5000;
@@ -174,6 +180,12 @@ export function checkMealEdit(input: unknown): { ok: true; edit: { ref: MealRef;
     const category = typeof c.category === "string" ? c.category.trim() : "";
     if (category.length === 0 || category.length > 60 || CONTROL.test(category)) return { ok: false, reason: "unknown_category" };
     changes.category = category;
+  }
+  if (c.description !== undefined) {
+    if (typeof c.description !== "string" || TEXT_CONTROL.test(c.description)) return { ok: false, reason: "unsupported" };
+    const description = c.description.trim();
+    if (description.length > MAX_TEXT) return { ok: false, reason: "text_too_long" };
+    changes.description = description;
   }
   if (c.people !== undefined) {
     const people = checkPeople(c.people);
@@ -306,12 +318,13 @@ function item(value: unknown): MealItem | null {
   return { ...ref, ...s, description: text(o.description, MAX_TEXT), note: text(o.note, MAX_TEXT), ...(rating.up.length + rating.down.length ? { rating } : {}), ...(typeof o.photo === "string" && PHOTO.test(o.photo) ? { photo: o.photo } : {}) };
 }
 
-function after(value: unknown): { title?: string; category?: string; profiles?: string[] } {
+function after(value: unknown): MealAfter {
   if (typeof value !== "object" || value === null) return {};
   const o = value as Record<string, unknown>;
-  const out: { title?: string; category?: string; profiles?: string[] } = {};
+  const out: MealAfter = {};
   if (typeof o.title === "string") out.title = o.title.slice(0, 200);
   if (typeof o.category === "string") out.category = o.category.slice(0, 60);
+  if (o.description === null || typeof o.description === "string") out.description = text(o.description, MAX_TEXT);
   if (Array.isArray(o.profiles)) out.profiles = names(o.profiles);
   return out;
 }
@@ -421,7 +434,10 @@ export class WorkerMealEditor implements MealEditor {
     if (!r.ok) return r;
     const before = shape(r.data.meal);
     if (!before) return { ok: false, reason: "unavailable" };
-    return { ok: true, before, after: after(r.data.changes), scope: scopeOf(r.data.scope) };
+    const next = after(r.data.changes);
+    // A Worker from before 2026-12-24 drops the instructions without a word: never offer to save what it would lose.
+    if (c.edit.changes.description !== undefined && next.description === undefined) return { ok: false, reason: "unsupported" };
+    return { ok: true, before, after: next, scope: scopeOf(r.data.scope) };
   }
 
   async commitEdit(input: unknown): Promise<MealEditResult> {

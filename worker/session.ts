@@ -340,7 +340,7 @@ export interface MealRemovePreview {
   scope: "one" | "future" | "all" | null;
 }
 
-/** The fields a meal edit may carry. The wall's JSON route (meals.ts) passes on only the title, kind and people. */
+/** The fields a meal edit may carry. The kitchen screen's JSON route (meals.ts) passes on all but the day. */
 const MEAL_EDITABLE = new Set(["title", "category", "description", "date", "people"]);
 
 function shownMeal(m: MealSittingDto): ShownMeal {
