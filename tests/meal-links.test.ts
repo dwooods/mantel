@@ -28,6 +28,12 @@ describe("links in a meal's text", () => {
     expect(html).not.toMatch(/&b=1/);
     expect(linkButtons("https://exаmple.com/")).toContain("Open xn--");
   });
+
+  it("two links to one site say which is which; a site linked once has no number", () => {
+    const says = (t: string) => [...linkButtons(t).matchAll(/>([^<]+)<\/a>/g)].map((m) => m[1]);
+    expect(says("https://www.example.com/potatoes https://b.example.org/ https://example.com/salad")).toEqual(["Open example.com (1 of 2)", "Open b.example.org", "Open example.com (2 of 2)"]);
+    expect(says("https://www.example.com/potatoes https://www.example.com/potatoes")).toEqual(["Open example.com"]);
+  });
 });
 
 describe("Google Docs links are kept, not shown (David, 2026-12-24)", () => {

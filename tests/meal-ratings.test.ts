@@ -296,6 +296,10 @@ describe("photos of the dish", () => {
     const r = await ref("801");
     const asked = await post("/app/meal-plan/photo/remove", { ...r, photo: photo! });
     expect(asked.text).toContain("Remove this photo?");
+    // The question's button never repeats the one that led to it (David, 2026-12-24).
+    expect((await post("/app/meal-plan/photo", { ...r, photo: photo! })).text).toContain(">Remove Photo</button>");
+    expect(asked.text).toContain('class="btn main danger">Yes, Remove</button>');
+    expect(asked.text).not.toContain(">Remove Photo<");
     expect(await open()).toEqual([photo]);
     const gone = await post("/app/meal-plan/photo/remove/commit", { ...r, photo: photo! });
     expect(gone.status).toBe(200);

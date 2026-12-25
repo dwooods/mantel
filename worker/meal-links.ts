@@ -51,8 +51,14 @@ export function linksIn(...texts: (string | null | undefined)[]): URL[] {
   return [...found.values()].slice(0, MAX_LINKS);
 }
 
+/** One button per link, naming its site; two links to one site say which of them each is, so no two buttons read the same. */
 export function linkButtons(...texts: (string | null | undefined)[]): string {
-  return linksIn(...texts)
-    .map((u) => `<a class="btn" href="${escape(u.href)}" target="_blank" rel="noopener noreferrer">Open ${escape(u.hostname.replace(/^www\./, ""))}</a>`)
+  const links = linksIn(...texts).map((u) => ({ href: u.href, site: u.hostname.replace(/^www\./, "") }));
+  return links
+    .map(({ href, site }, i) => {
+      const same = links.filter((l) => l.site === site).length;
+      const which = same > 1 ? ` (${links.slice(0, i + 1).filter((l) => l.site === site).length} of ${same})` : "";
+      return `<a class="btn" href="${escape(href)}" target="_blank" rel="noopener noreferrer">Open ${escape(site)}${which}</a>`;
+    })
     .join("");
 }

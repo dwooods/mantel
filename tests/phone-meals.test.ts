@@ -319,7 +319,8 @@ describe("the phone's Meals page (/app/meal-plan)", () => {
     expect(res.text).toContain("Brown the beef.");
     // The words stay words; the link in them is a button that names its site.
     expect(res.text).toContain("Brown the beef.\nhttps://www.example.com/tacos</dd>");
-    order(res.text, "Tacos", ">Open example.com<", ">Change<", ">Delete<");
+    // The recipe comes straight after the meal's facts: a cook needs it before the rating (David, 2026-12-24).
+    order(res.text, "Tacos", "Brown the beef.", ">Open example.com<", 'action="/app/meal-plan/rate"', ">Change<", ">Delete<");
   });
 
   it("a Google Docs link is not shown on the page or a preview, and the change form keeps it, so it is never dropped", async () => {
