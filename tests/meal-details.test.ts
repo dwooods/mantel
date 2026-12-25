@@ -67,3 +67,15 @@ describe("a meal with instructions or a note gets the wide sheet (David, 2026-11
     expect(R.renderMealSheet({ date: "2026-11-20", items: [{ ...base, description: "x" }], index: null, live, step: "confirm", preview: { before: { title: "Grilled ribeye", category: "Dinner" } } })).toMatch(/^<div class="sheet sheet-small">/);
   });
 });
+
+describe("ratings on the open meal (David, 2026-12-24: rated on phones, shown here)", () => {
+  const item = { dates: ["2026-11-19"], title: "Ziti", category: "Dinner", recurring: false, detached: false, description: null, note: null, profiles: [] };
+  const sheet = (rating?: object) => R.renderMealSheet({ date: "2026-11-19", items: [item], index: null, live: [{ ...item, id: "1", date: "2026-11-19", version: "0123abcd", ...(rating ? { rating } : {}) }] });
+  it("names who liked it and who didn't, escaped, and says nothing on an unrated meal", () => {
+    const html = sheet({ up: ["Alex", "<b>Sam"], down: ["Jo"] });
+    expect(html).toContain("Liked by Alex, &lt;b&gt;Sam");
+    expect(html).toContain("Not liked by Jo");
+    expect(sheet({ up: ["Alex"], down: [] })).not.toContain("Not liked by");
+    expect(sheet()).not.toMatch(/liked by/i);
+  });
+});

@@ -14,6 +14,7 @@
  *   in trivia.ts; the methods below only load, run and save them. Phones join and answer as their `who:<sub>` person.
  * - Ask Mantel (ask.ts) under its own `ask:*` keys: who may ask (`ask:who`), who has read what is sent
  *   (`ask:told:<sub>`), and the counts and cost of today and this month (`ask:use`). Never a question or an answer.
+ * - meal ratings (meal-ratings.ts) under `meal-rating:<name of the meal>`: each person's thumb up or down.
  *
  * It holds names, family-typed words and times only; never a credential, an email address or a Skylight id. The words
  * are untrusted display text: every screen escapes them. Each method runs without an await, so two phones voting at
@@ -28,6 +29,7 @@ import type { HistDay } from "./history-lines";
 import type { SmileDay } from "./smiles-lines";
 import { byDate, checkCountdown, MAX_COUNTDOWNS, wallCountdown, type Countdown, type CountdownCode, type CountdownInput } from "./countdowns";
 import { BANK } from "./trivia-bank";
+import type { Rating, Vote } from "./meal-ratings";
 import { tellPhones } from "./push-box";
 import { voteWords } from "./push-words";
 import { loadExtra } from "./trivia-extra";
@@ -78,6 +80,9 @@ const T_CREDIT = "trivia:credit";
 /** People kept on the trivia wins board. */
 export const MAX_WINNERS = 30;
 const WHO = "who:";
+/** A meal's ratings by its name (meal-key.ts): person to true (up) or false (down). */
+const M_RATING = "meal-rating:";
+const MAX_MEAL_KEY = 200;
 /** Today in history: a pulled day (`history:MM-DD`) and when a pull of it was last tried (`history-tried:MM-DD`). */
 const H_DAY = "history:";
 const H_TRIED = "history-tried:";
@@ -410,6 +415,32 @@ export class FamilyRoom extends DurableObject<Env> {
     if (at < 0) return "not_found";
     all.splice(at, 1);
     this.#kv.put(COUNTDOWNS, all);
+    return "ok";
+  }
+
+  // ----- Meal ratings (meal-ratings.ts) -----
+
+  /** The ratings kept under these keys; a meal nobody has rated is left out. */
+  async mealRatings(keys: string[]): Promise<Record<string, Rating>> {
+    const out: Record<string, Rating> = {};
+    for (const key of keys) {
+      const votes = this.#kv.get<Record<string, boolean>>(M_RATING + key);
+      if (!votes) continue;
+      const names = Object.keys(votes).sort((a, b) => a.localeCompare(b));
+      out[key] = { up: names.filter((n) => votes[n]), down: names.filter((n) => !votes[n]) };
+    }
+    return out;
+  }
+
+  /** This phone's person rates a meal; "none" takes their rating back. Everyone else's stays. */
+  async rateMeal(sub: string, key: string, vote: Vote): Promise<RoomOutcome> {
+    const name = this.#name(sub);
+    if (!name) return "no_name";
+    if (typeof key !== "string" || !key || key.length > MAX_MEAL_KEY) return "bad_input";
+    const votes = Object.entries(this.#kv.get<Record<string, boolean>>(M_RATING + key) ?? {}).filter(([n]) => n !== name);
+    if (vote !== "none") votes.push([name, vote === "up"]);
+    if (votes.length) this.#kv.put(M_RATING + key, Object.fromEntries(votes));
+    else this.#kv.delete(M_RATING + key);
     return "ok";
   }
 

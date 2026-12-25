@@ -4021,6 +4021,18 @@ export function renderViewerTimer(timers, now) {
   return `<span class="tf-icon" aria-hidden="true">${TIMER_ICON}</span><span class="tf-rows">${rows.join("")}</span>`;
 }
 
+const THUMB_UP = `<svg class="thumb" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 11v9H3.5v-9zM7 11l4-7.5c1.5 0 2.5 1 2.5 2.5V9.5h5a2 2 0 0 1 2 2.4l-1.3 6.5a2 2 0 0 1-2 1.6H7"/></svg>`;
+const THUMB_DOWN = `<svg class="thumb" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 13V4H3.5v9zM7 13l4 7.5c1.5 0 2.5-1 2.5-2.5v-3.5h5a2 2 0 0 0 2-2.4l-1.3-6.5a2 2 0 0 0-2-1.6H7"/></svg>`;
+
+/** Who liked a meal and who didn't (David, 2026-12-24: rated on phones, shown here too). Nothing when nobody has said. */
+function ratingFacts(rating) {
+  const line = (names, icon, words) => {
+    const who = Array.isArray(names) ? names.filter((n) => typeof n === "string" && n) : [];
+    return who.length ? `<p class="meal-fact">${icon}<span>${words} ${esc(who.join(", "))}</span></p>` : "";
+  };
+  return rating ? line(rating.up, THUMB_UP, "Liked by") + line(rating.down, THUMB_DOWN, "Not liked by") : "";
+}
+
 /**
  * The meal sheet (David, 2026-11-19): one meal shows its details straight away; several are listed in
  * the day's order and a tap opens one. Back goes one step back, Close to the calendar. Edit and Delete
@@ -4092,6 +4104,7 @@ export function renderMealSheet(meal, people = [], sites = [], textSize = "mediu
   const block = (label, value, field) =>
     shownMealText(value).trim() ? `<section class="meal-block"><h3>${label}</h3><p class="meal-text-block">${linkedText(value, sites, field, canAdd)}</p></section>` : "";
   const live = liveFor(item, meal.live);
+  const rated = live ? ratingFacts(live.rating) : "";
   // A kitchen timer named after this meal (David, 2026-12-07).
   const addBtn = `<button type="button" class="btn meal-add-other" data-meal-act="add">Add a meal</button><button type="button" class="btn" data-meal-act="timer">Timer</button>`;
   const actions = live
@@ -4105,7 +4118,7 @@ export function renderMealSheet(meal, people = [], sites = [], textSize = "mediu
   return (
     `<div class="sheet ${hasText ? "sheet-meal" : "sheet-small"}">${head(item.title || "", !one)}${error}` +
     `<p class="meal-fact meal-kind">${kindRow(item.category)}</p>` +
-    `<p class="meal-fact">${esc(day)}</p>${repeats}${who}` +
+    `<p class="meal-fact">${esc(day)}</p>${repeats}${who}${rated}` +
     `${block("Instructions", item.description, "description")}${block("Note", item.note, "note")}${actions}</div>`
   );
 }

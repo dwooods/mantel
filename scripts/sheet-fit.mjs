@@ -577,14 +577,14 @@ for (const [size, ts] of [["small", 1.75], ["medium", 2], ["large", 2.3]]) {
 }
 
 // A meal with three links to sites that aren't listed yet (David, 2026-12-24), and Add site's question, with the longest
-// host name a person would meet and the error line: on screen, never scrolling, Add site whole and at least 48 px.
+// host name a person would meet and the error line: with both lines of ratings: on screen, never scrolling, Add site whole and at least 48 px.
 for (const [size, ts] of [["small", 1.75], ["medium", 2], ["large", 2.3]]) for (const which of ["meal", "ask"]) {
   const r = await tab.evaluate(async (size, ts, which) => {
     document.getElementById("panel").style.setProperty("--ts", ts);
     const R = await import("/panel-render.mjs");
     const host = "the-slow-roasted-italian-kitchen.example.com";
     const item = { title: "Grandma's slow roasted chicken with potatoes and gravy", category: "Dinner", recurring: false, repeat: null, profiles: ["Alexandra", "Jordan"], description: `Start by noon.\nhttps://www.${host}/a\nhttps://example.net/potatoes\nPlan: https://docs.example.com/d`, note: "Recipe serves 6 with 12 rolls." };
-    const meal = { date: "2026-12-24", items: [item], index: null, live: "none", step: which === "ask" ? "site" : "view", site: host, siteFailed: true, error: null, busy: false };
+    const meal = { date: "2026-12-24", items: [item], index: null, live: [{ ...item, id: "1", date: "2026-12-24", version: "0123abcd", rating: { up: ["Alexandra", "Jordan", "Morgan"], down: ["Casey", "Riley"] } }], step: which === "ask" ? "site" : "view", site: host, siteFailed: true, error: null, busy: false };
     document.getElementById("sheet").innerHTML = R.renderMealSheet(meal, [], [{ host: "docs.example.com", kind: "doc" }], size, true);
     await document.fonts.ready;
     const s = document.querySelector(".sheet"), b = s.getBoundingClientRect();
