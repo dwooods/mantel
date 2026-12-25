@@ -1487,8 +1487,18 @@ const seg = (path, value, choices, label = "") =>
   `<div class="seg" role="group"${label ? ` aria-label="${label}"` : ""}>${choices
     .map(([v, label]) => `<button type="button" class="seg-btn${v === value ? " on" : ""}" data-set="${path}" data-value="${v}" aria-pressed="${v === value}">${label}</button>`)
     .join("")}</div>`;
-/** On or off: Off and On as one "pick one" control, never a switch (ux-standards section 6, 2026-12-01). */
-const toggle = (path, value, label) => seg(path, value === true, [[false, "Off"], [true, "On"]], label);
+/**
+ * On or off is a switch, as on the phone (David's card, 2026-12-24, replacing Off and On side by side). `ask` is the
+ * data attributes of what a tap asks for: always the opposite of what shows, so a second tap that lands before the
+ * answer asks for the same thing again and never undoes the first. `body` is the words inside it: they are the target too.
+ */
+const onOff = (ask, on, label, body = "", cls = "") =>
+  `<button type="button" class="switch${cls ? ` ${cls}` : ""}" role="switch" aria-checked="${on}" aria-label="${label}" ${ask}>${body}<span class="knob" aria-hidden="true"></span></button>`;
+/** A switch in a sheet: its field label, then the switch. */
+const onOffPart = (ask, on, label) => onOff(ask, on, label, `<span class="field-label">${label}</span>`, "switch-part");
+/** A Settings row that is on or off: a tap anywhere on the row flips it. */
+const switchRow = (label, path, value, hint = "") =>
+  onOff(`data-set="${path}" data-value="${value !== true}"`, value === true, label, `<span class="set-label">${label}${hint ? `<span class="set-hint">${hint}</span>` : ""}</span>`, "set-row");
 const row = (label, control, hint = "") =>
   `<div class="set-row"><div class="set-label">${label}${hint ? `<span class="set-hint">${hint}</span>` : ""}</div>${control}</div>`;
 /** The idle time as the segment's value, and the choices: the fixed ones, plus one saved before that is not among them. */
@@ -2573,7 +2583,7 @@ export function renderWifi(w) {
     const can = wifiCanJoin(w);
     return `<div class="sheet wifi-sheet">${head(`Join ${name}`, true)}` +
       `<div class="add-row add-row-fields"><button type="button" class="field on wifi-field" data-wifi="field"><span class="field-label">Password</span><span class="field-text wifi-pw">${shown}<span class="caret"></span></span></button>` +
-      `<div class="wifi-show"><span class="field-label">Show</span><div class="seg" role="group" aria-label="Show the password">${segBtn(`data-wifi-show="off"`, !w.show, "Off")}${segBtn(`data-wifi-show="on"`, w.show, "On")}</div></div>` +
+      `<div class="wifi-show">${onOff(`data-wifi-show="${w.show ? "off" : "on"}"`, w.show === true, "Show the password", `<span class="field-label">Show</span>`)}</div>` +
       `<button type="button" class="btn btn-primary add-find" data-wifi="join"${can ? "" : " disabled"}>Join</button></div>` +
       keyboard(w.shift, w.sym === true) + `</div>`;
   }
@@ -2621,15 +2631,15 @@ export function renderSettings(settings, status, tab) {
     calendar:
       `<section><h2>Calendar</h2>` +
       row("Start week on", seg("calendar.weekStart", s.calendar.weekStart, [["sunday", "Sunday"], ["monday", "Monday"], ["today", "Today"]])) +
-      row("Dim past events", toggle("calendar.dimPast", s.calendar.dimPast, "Dim past events")) +
-      row("Shade weekends", toggle("calendar.shadeWeekends", s.calendar.shadeWeekends, "Shade weekends")) +
+      switchRow("Dim past events", "calendar.dimPast", s.calendar.dimPast) +
+      switchRow("Shade weekends", "calendar.shadeWeekends", s.calendar.shadeWeekends) +
       // On Calendar, not General (2026-12-12): General is full at Large, and polls show on today's card.
-      row("Family polls", toggle("polls", s.polls !== false, "Family polls"), "on the calendar and over the photos") +
-      row("Countdowns", toggle("countdowns", s.countdowns !== false, "Countdowns"), "beside today and over the photos") +
+      switchRow("Family polls", "polls", s.polls !== false, "on the calendar and over the photos") +
+      switchRow("Countdowns", "countdowns", s.countdowns !== false, "beside today and over the photos") +
       `</section>`,
     meals:
       `<section><h2>Meals on the calendar</h2>` +
-      MEAL_KINDS.map((k) => row(k.label, toggle(`calendarMeals.${k.key}`, (s.calendarMeals || {})[k.key] === true, k.label))).join("") +
+      MEAL_KINDS.map((k) => switchRow(k.label, `calendarMeals.${k.key}`, (s.calendarMeals || {})[k.key] === true)).join("") +
       `</section>` +
       `<section><h2>Meal times</h2>` +
       // The clock's fixed width, so "10:00 AM" does not push Breakfast's stepper out of line with the rest.
@@ -2640,7 +2650,7 @@ export function renderSettings(settings, status, tab) {
       // screensaver's start, the sections and the text: everything that changes what the wall shows.
       `<div class="set-col">` +
       `<section class="set-sleep"><h2>Sleep</h2>` +
-      row("Dark at night", toggle("sleep.enabled", s.sleep.enabled, "Dark at night"), `a touch wakes it for ${idleLabel(Number(s.idleSeconds) || 300)}`) +
+      switchRow("Dark at night", "sleep.enabled", s.sleep.enabled, `a touch wakes it for ${idleLabel(Number(s.idleSeconds) || 300)}`) +
       `<div class="set-sub${s.sleep.enabled ? "" : " off"}">` +
       row("From", clockStepper("sleep.from", s.sleep.from)) +
       row("Until", clockStepper("sleep.to", s.sleep.to)) +
@@ -2657,15 +2667,15 @@ export function renderSettings(settings, status, tab) {
       `<section><h2>Slideshow</h2>` +
       row("Order", seg("slideshow.order", s.slideshow.order, [["chronological", "Oldest first"], ["shuffle", "Shuffle"]])) +
       row("Position", seg("slideshow.fit", s.slideshow.fit, [["fit", "Fit"], ["fill", "Fill"]])) +
-      row("Blur background", toggle("slideshow.blur", s.slideshow.blur, "Blur background")) +
+      switchRow("Blur background", "slideshow.blur", s.slideshow.blur) +
       row("Seconds per photo", stepper("slideshow.seconds", s.slideshow.seconds, 5, 120, 5, String(s.slideshow.seconds))) +
-      row("Today in history", toggle("history", s.history !== false, "Today in history")) +
-      row("Jokes", toggle("jokes", s.jokes !== false, "Jokes")) +
-      row("Quotes", toggle("quotes", s.quotes !== false, "Quotes")) +
+      switchRow("Today in history", "history", s.history !== false) +
+      switchRow("Jokes", "jokes", s.jokes !== false) +
+      switchRow("Quotes", "quotes", s.quotes !== false) +
       `</section></div>` +
       `<div class="set-col">` +
       `<section class="set-sections"><h2>Sections</h2>` +
-      SECTIONS.map((x) => row(x.label, toggle(`sections.${x.key}`, sectionShown(s, x.key), x.label))).join("") +
+      SECTIONS.map((x) => switchRow(x.label, `sections.${x.key}`, sectionShown(s, x.key))).join("") +
       `<p class="set-hint">Off hides it everywhere.</p></section>` +
       // Which way the screen stands on its mount (David, 2026-12-18), both portrait ways as the mount turns either way.
       // Here, not in its own section: the first column is full with the calendar times, the third has one row's room.
@@ -2674,7 +2684,7 @@ export function renderSettings(settings, status, tab) {
       `<div class="set-label set-above">Which way the screen stands</div>` +
       seg("orientation", ["left", "right"].includes(s.orientation) ? s.orientation : "landscape", [["landscape", "Landscape"], ["left", "Top left"], ["right", "Top right"]], "Which way the screen stands") +
       row("Text size", seg("textSize", s.textSize, [["small", "Small"], ["medium", "Medium"], ["large", "Large"]])) +
-      row("Holiday themes", toggle("themes", s.themes !== false, "Holiday themes")) +
+      switchRow("Holiday themes", "themes", s.themes !== false) +
       `</section></div>`,
     general:
       `<section><h2>Home</h2>` +
@@ -2684,11 +2694,11 @@ export function renderSettings(settings, status, tab) {
         row("Network", `<button type="button" class="btn set-home" data-wifi-open${status.wifi.available === false ? " disabled" : ""}>${esc(wifiLabel(status.wifi))} \u203a</button>`, "the internet connection") +
         `</section>` : "") +
       `<section><h2>Alerts and sounds</h2>` +
-      row("Texts", toggle("texts", s.texts !== false, "Texts"), "texts sent to the family's number") +
-      (status.doorbell ? row("Doorbell", toggle("doorbell", s.doorbell !== false, "Doorbell"), "a picture when someone rings") : "") +
+      switchRow("Texts", "texts", s.texts !== false, "texts sent to the family's number") +
+      (status.doorbell ? switchRow("Doorbell", "doorbell", s.doorbell !== false, "a picture when someone rings") : "") +
       // Its own switch (David, 2026-12-07): the picture can stay on while the chime is off.
-      (status.doorbell ? row("Doorbell sound", toggle("doorbellSound", s.doorbellSound !== false, "Doorbell sound"), "a chime when someone rings") : "") +
-      row("Timer sound", toggle("timerSound", s.timerSound !== false, "Timer sound"), "an alarm when a kitchen timer ends") +
+      (status.doorbell ? switchRow("Doorbell sound", "doorbellSound", s.doorbellSound !== false, "a chime when someone rings") : "") +
+      switchRow("Timer sound", "timerSound", s.timerSound !== false, "an alarm when a kitchen timer ends") +
       `</section>` +
       `<section><h2>Status</h2>` +
       row("Calendar", `<div class="set-read"><span class="set-fixed">${esc(calendarStatus(week))}</span><button type="button" class="btn set-readnow" data-read-now${status.readingNow ? " disabled" : ""}>${status.readingNow ? "Checking\u2026" : "Check now"}</button></div>`) +
@@ -3116,9 +3126,7 @@ export function renderAdd(add, tz, people = []) {
     (add.noFind ? "" : `<button type="button" class="btn add-find" data-add="find"${placeQueryOk(v.location) ? "" : " disabled"}>Find address</button>`) + suggestList(add) + `</div>` +
     `<div class="add-row"><div class="add-part"><span class="field-label">Date</span><div class="stepper"><button type="button" data-add-date="-1" aria-label="Day before">&minus;</button>` +
     `<button type="button" class="step-value step-date step-pick${add.picker === "date" ? " on" : ""}" data-add-pick="date">${esc(longDate(v.date))}</button><button type="button" data-add-date="1" aria-label="Day after">+</button></div></div>` +
-    `<div class="add-part"><span class="field-label">All day</span><div class="seg" role="group" aria-label="All day">` +
-    [[false, "Off"], [true, "On"]].map(([b, w]) => `<button type="button" class="seg-btn${v.allDay === b ? " on" : ""}" data-add="allDay" data-value="${b}" aria-pressed="${v.allDay === b}">${w}</button>`).join("") +
-    `</div></div>` +
+    onOffPart(`data-add="allDay" data-value="${v.allDay !== true}"`, v.allDay === true, "All day") +
     (v.allDay ? "" : timeStep("start", "Starts", v.start) + timeStep("end", "Ends", v.end)) +
     `</div>` +
     // Repeats shares the people's row (David, 2026-11-28): a row of its own did not fit at Large text.
@@ -3563,10 +3571,7 @@ function repeatStep(a, p = "meal") {
   const head =
     `<header class="sheet-head"><h2>Repeats</h2><div class="sheet-actions">` +
     `<button type="button" class="btn" data-${p}-repeat-close>Back</button></div></header>`;
-  const onOff =
-    `<div class="add-part"><span class="field-label">Repeats</span><div class="seg" role="group" aria-label="Repeats">` +
-    segBtn(`data-${p}-repeat="none"`, !r, "Off") + segBtn(`data-${p}-repeat="on"`, !!r, "On") + `</div></div>`;
-  let body = onOff;
+  let body = onOffPart(`data-${p}-repeat="${r ? "none" : "on"}"`, !!r, "Repeats");
   if (r) {
     const unit = UNIT_WORDS[r.every][r.interval > 1 ? 1 : 0];
     const units = REPEAT_UNIT_LABELS.map(([u, label]) => segBtn(`data-${p}-repeat="${u}"`, r.every === u, label)).join("");
@@ -4739,7 +4744,7 @@ function thermostatCard(t, pending, opts) {
   // Each row is [label, control]; Less sits at the end of the last row, so opening adds no row of its own.
   const rows = [];
   if (t.modes.length) rows.push(["Mode", `<div class="seg" role="group" aria-label="Mode">${t.modes.map((m) => segBtn(`data-house-mode="${m}" data-house-key="${t.key}"`, m === mode, HOUSE_MODE_WORDS[m])).join("")}</div>`]);
-  if (t.canEco) rows.push(["Eco", `<div class="seg" role="group" aria-label="Eco">${segBtn(`data-house-eco="off" data-house-key="${t.key}"`, !eco, "Off")}${segBtn(`data-house-eco="on" data-house-key="${t.key}"`, eco, "On")}</div>`]);
+  if (t.canEco) rows.push(["Eco", onOff(`data-house-eco="${eco ? "off" : "on"}" data-house-key="${t.key}"`, eco === true, "Eco")]);
   if (t.fan) {
     rows.push(fanOn
       ? ["Fan", `<div class="house-fan-on"><span class="house-fan-until">On until ${houseUntil(until, opts.tz)}</span><button type="button" class="seg-btn house-stop" data-house-fan="0" data-house-key="${t.key}">Stop</button></div>`]

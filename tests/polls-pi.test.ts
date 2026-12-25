@@ -224,7 +224,7 @@ describe("the Polls switch", () => {
     expect(applyPatch(DEFAULTS, { polls: false })).toMatchObject({ ok: true, settings: { polls: false } });
     expect(applyPatch(DEFAULTS, { polls: "off" }).ok).toBe(false);
     const status = { week: { state: "ok", fetchedAt: null }, photos: 0, persistent: true };
-    expect(R.renderSettings({ ...DEFAULTS, polls: false }, status, "calendar")).toContain('data-set="polls" data-value="false" aria-pressed="true"');
+    expect(R.renderSettings({ ...DEFAULTS, polls: false }, status, "calendar")).toContain('aria-checked="false" aria-label="Family polls" data-set="polls" data-value="true"');
     expect(R.renderSettings(DEFAULTS, status, "general")).not.toContain('data-set="polls"');
   });
 });

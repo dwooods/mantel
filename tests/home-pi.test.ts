@@ -149,8 +149,7 @@ describe("the House screen", () => {
     expect(html).not.toContain("data-house-set");
     expect(html).toContain("Keeps above 62° and below 81°");
     expect(R.renderHouse(read({ nest: { state: "ok", thermostats: [thermo({ eco: true, canEco: true })] } }))).toContain("Heat · Eco on");
-    expect(html).toMatch(/seg-btn" data-house-eco="off"/);
-    expect(html).toMatch(/seg-btn on" data-house-eco="on"/);
+    expect(html).toMatch(/role="switch" aria-checked="true" aria-label="Eco" data-house-eco="off"/);
     expect(R.renderHouse(read(), null, { open: KEY })).not.toContain("data-house-eco");
   });
 

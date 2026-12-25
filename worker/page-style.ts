@@ -52,8 +52,8 @@ export const PAGE_STYLE =
   `.seg{display:inline-flex;max-width:100%;border:1px solid var(--edge);border-radius:var(--r-s);overflow:hidden;background:var(--card)}` +
   `.seg-btn{display:inline-flex;align-items:center;justify-content:center;min-height:var(--tap);min-width:min(4.2rem,20vw);padding:0 min(1rem,5vw);font-weight:700;color:var(--ink)}.seg-btn+.seg-btn{border-left:1px solid var(--edge)}` +
   `.chip input,.seg-btn input{position:absolute;opacity:0;width:1px;height:1px;margin:0}` +
-  // A field that only applies to a repeat hides while the repeat is Off (no script: the form's own radio decides).
-  `.card:has(input[name=repeat][value=off]:checked) .if-repeat{display:none}` +
+  // A field that only applies to a repeat hides while the repeat is Off (no script: the form's own switch decides).
+  `.card:not(:has(input[name=repeat]:checked)) .if-repeat{display:none}` +
   `.chip:has(input:checked),.seg-btn:has(input:checked){background:var(--fill);border-color:var(--fill);color:var(--on-fill)}` +
   // A tick beside the colour, so a picked chip never relies on colour alone.
   `.chip:has(input:checked)::before{content:"\\2713"}` +

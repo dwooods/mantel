@@ -205,7 +205,8 @@ export function renderPlayers(family, guests, prefs, page = 0) {
 export function renderSettings(s) {
   const row = (label, attr, options, value) => `<div class="set-row"><b>${esc(label)}</b>${seg(`set="${attr}" data-v`, options, value)}</div>`;
   return `<div class="veil"><div class="sheet"><div class="sheet-head"><h2>Chess settings</h2><button type="button" class="btn" data-go="back">Back</button></div><div class="set-rows">` +
-    row("Sound", "sound", [[false, "Off"], [true, "On"]], s.sound) +
+    // On or off is a switch, as in Mantel's own Settings (2026-12-24); a tap anywhere on the row flips it.
+    `<button type="button" class="set-row switch" role="switch" aria-checked="${s.sound === true}" aria-label="Sound" data-set="sound" data-v="${s.sound !== true}"><b>Sound</b><span class="knob" aria-hidden="true"></span></button>` +
     row("Moves", "speed", [["off", "Instant"], ["fast", "Fast"], ["normal", "Normal"], ["slow", "Slow"]], s.speed) +
     row("Board", "board", [["walnut", "Maple and walnut"], ["rosewood", "Rosewood"]], s.board) +
     row("Pieces", "finish", [["boxwood", "Boxwood and ebony"], ["ivory", "Ivory and rosewood"]], s.finish) +

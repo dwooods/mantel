@@ -74,8 +74,8 @@ describe("Settings > Sections", () => {
     const order = KEYS.map((k) => html.indexOf(`data-set="sections.${k}"`));
     expect(order.every((i) => i > 0)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
-    expect(html).toMatch(/class="seg-btn on" data-set="sections\.photos" data-value="false"/);
-    expect(html).toMatch(/class="seg-btn on" data-set="sections\.meals" data-value="true"/);
+    expect(html).toMatch(/aria-checked="false" aria-label="Photos" data-set="sections\.photos" data-value="true"/);
+    expect(html).toMatch(/aria-checked="true" aria-label="Meals" data-set="sections\.meals" data-value="false"/);
     expect(html).not.toContain('data-set="sections.calendar"');
   });
 

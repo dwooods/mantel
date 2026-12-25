@@ -42,7 +42,7 @@ import { roomFor } from "./family-room";
 import { mealKey } from "./meal-key";
 import { addMealPhoto, isMealPhoto, MAX_MEAL_PHOTO, MEAL_PHOTO_STATUS, MEAL_PHOTO_STYLE, mealPhotosOf, photoCard, photosFor, wholePhoto } from "./meal-photos";
 import { isVote, ratingCard, ratingCounts, ratingFor, RATING_STYLE, ratingsOf } from "./meal-ratings";
-import { backTo, backWith, cancelTo, cancelWith, escape, icon, renderPage } from "./page-shell";
+import { backTo, backWith, cancelTo, cancelWith, escape, icon, renderPage, switchRow } from "./page-shell";
 import { sessionFor } from "./session";
 import { skylightNames } from "./texts-people";
 import { pickedName, whoForm } from "./who";
@@ -302,13 +302,14 @@ function readAdd(form: URLSearchParams, today: string): AddValues {
     category: one("category") || "Dinner",
     text: typed(form.get("text")),
     people: form.getAll("people").slice(0, 10).map((p) => p.slice(0, 60)),
-    weekly: form.get("repeat") === "weekly",
+    // "weekly" is what a page opened before the switch still sends: reading it as off would drop the repeat silently.
+    weekly: form.get("repeat") === "on" || form.get("repeat") === "weekly",
     until: one("until"),
   };
 }
 
 const hiddenAdd = (v: AddValues): string =>
-  hidden("title", v.title) + hidden("mealDate", v.date) + hidden("category", v.category) + hidden("text", v.text) + v.people.map((p) => hidden("people", p)).join("") + hidden("repeat", v.weekly ? "weekly" : "off") + hidden("until", v.until);
+  hidden("title", v.title) + hidden("mealDate", v.date) + hidden("category", v.category) + hidden("text", v.text) + v.people.map((p) => hidden("people", p)).join("") + hidden("repeat", v.weekly ? "on" : "off") + hidden("until", v.until);
 
 function kindChips(chosen: string): string {
   const kinds = KINDS.some((k) => k.toLowerCase() === chosen.toLowerCase()) || !chosen ? KINDS : [...KINDS, chosen];
@@ -326,7 +327,6 @@ function peopleChips(people: string[], chosen: string[]): string {
 }
 
 function addForm(v: AddValues, people: string[], error?: string): string {
-  const seg = (value: string, word: string, on: boolean) => `<label class="seg-btn"><input type="radio" name="repeat" value="${value}"${on ? " checked" : ""}>${word}</label>`;
   return (
     (error ? `<p class="error">${escape(error)}</p>` : "") +
     `<p class="note">You will see the meal before it is added.</p>` +
@@ -335,7 +335,7 @@ function addForm(v: AddValues, people: string[], error?: string): string {
     `<label class="field" for="mealDate"><span class="field-label">Day</span></label><input type="date" id="mealDate" name="mealDate" required value="${escape(v.date)}"></div>` +
     `<div class="card">${kindChips(v.category)}${peopleChips(people, v.people)}</div>` +
     textBox(v.text) +
-    `<div class="card"><fieldset><legend class="field-label">Every week</legend><div class="seg">${seg("off", "Off", !v.weekly)}${seg("weekly", "On", v.weekly)}</div></fieldset>` +
+    `<div class="card">${switchRow("repeat", "Every week", v.weekly)}` +
     // Hidden by CSS while Every week is Off (ux-standards section 6: a field that does not apply is left out).
     `<div class="if-repeat"><label class="field" for="until"><span class="field-label">Repeats until</span></label><input type="date" id="until" name="until" value="${escape(v.until)}"></div></div>` +
     `<button type="submit" class="btn main">Preview</button></form>` +

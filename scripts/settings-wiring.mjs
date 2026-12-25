@@ -108,7 +108,7 @@ check("the stepper shows the saved time", $('[data-step="mealTimes.breakfast"][d
 
 await tap('[data-set="calendarMeals.lunch"][data-value="true"]');
 check("a meal's On saves", puts.length === 2 && puts[1].calendarMeals && puts[1].calendarMeals.lunch === true, JSON.stringify(puts[1]));
-check("and On is the one shown chosen", $('[data-set="calendarMeals.lunch"][data-value="true"]').getAttribute("aria-pressed") === "true" && $('[data-set="calendarMeals.lunch"][data-value="false"]').getAttribute("aria-pressed") === "false");
+check("and the switch shows on, and would ask for off", $('[data-set="calendarMeals.lunch"]').getAttribute("aria-checked") === "true" && $('[data-set="calendarMeals.lunch"]').dataset.value === "false");
 
 await tap('[data-settings-tab="general"]');
 check("General shows Home and Status", shown() === "general" && !!$("[data-home-open]") && /Kept after a restart/.test($("#pview").textContent));

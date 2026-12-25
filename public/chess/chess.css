@@ -92,6 +92,14 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .set-rows { display: grid; grid-template-columns: 1fr 1fr; gap: 0.7em 2em; }
 .set-row { display: flex; align-items: center; justify-content: space-between; gap: 1em; min-height: 3em; border-bottom: 1px solid var(--line); padding-bottom: 0.5em; }
 .set-row b { font-size: 1.05em; }
+/* On or off: panel.css's switch. */
+.switch { display: flex; align-items: center; justify-content: space-between; gap: 0.7em; min-height: max(48px, 2.6em); text-align: left; }
+.knob { position: relative; flex: none; box-sizing: border-box; width: 3.2em; height: 1.9em; border-radius: 1em; background: #7b8494; }
+.knob::after { content: ""; position: absolute; top: 0.2em; left: 0.2em; width: 1.5em; height: 1.5em; border-radius: 50%; background: #fff; }
+.switch[aria-checked="true"] .knob { background: var(--accent); }
+.switch[aria-checked="true"] .knob::after { left: 1.5em; }
+.switch.set-row { border-bottom: 1px solid var(--line); }
+.switch:focus-visible { outline: 0.15em solid var(--accent); outline-offset: 0.12em; }
 
 /* Typing (rename, a guest's name, a position to load): the field, then the wall-style keyboard. */
 .field { border: 0.12em solid var(--accent); border-radius: 0.7em; padding: 0.55em 0.8em; min-height: 2.6em; font-size: 1.15em; overflow: hidden; white-space: pre-wrap; word-break: break-all; max-height: 7.5em; }

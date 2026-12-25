@@ -118,7 +118,7 @@ describe("what each tab holds", () => {
   });
 
   it("keeps the saving as it was: the same data attributes on the same controls (fails if a control lost its path)", () => {
-    expect(page("display")).toContain('class="seg-btn on" data-set="sleep.enabled" data-value="true" aria-pressed="true">On');
+    expect(page("display")).toContain('aria-checked="true" aria-label="Dark at night" data-set="sleep.enabled" data-value="false"');
     expect(page("display")).toContain('data-clock="sleep.to" data-by="30"');
     expect(page("display")).toContain('data-set="textSize" data-value="medium" aria-pressed="true"');
     expect(page("display")).toContain('data-set="idleSeconds" data-value="300" aria-pressed="true"');

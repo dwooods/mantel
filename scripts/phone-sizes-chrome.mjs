@@ -223,6 +223,14 @@ try {
   await undo.page.locator(".thumb[aria-pressed=true]").waitFor();
   await undo.context.close();
 
+  // Add Meal: Every week is a switch, and the end date is there only while it is on.
+  const weekly = await phone(390);
+  await weekly.page.goto(`${SITE}/app/meal-plan/add`);
+  check(!(await weekly.page.locator("#until").isVisible()), "Every week off: no end date");
+  await weekly.page.getByText("Every week").click();
+  check((await weekly.page.getByRole("switch", { name: "Every week" }).isChecked()) && (await weekly.page.locator("#until").isVisible()), "Every week on: the end date shows");
+  await weekly.context.close();
+
   // Three phones at a time: each has its own context, and the pages only read.
   const looks = ["light", "dark"].flatMap((scheme) => [320, 375, 390, 402, 430].map((width) => [scheme, width]));
   await Promise.all([0, 1, 2].map(async () => {

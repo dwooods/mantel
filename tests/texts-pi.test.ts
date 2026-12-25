@@ -183,9 +183,9 @@ describe("the Settings switch", () => {
     expect(store.current().texts).toBe(true);
   });
 
-  it("shows on the General tab as Off and On", () => {
+  it("shows on the General tab as a switch", () => {
     const html = R.renderSettings({ ...DEFAULTS, texts: false }, { week: { state: "ok", fetchedAt: null }, photos: 0, persistent: true }, "general");
-    expect(html).toMatch(/Texts[\s\S]*data-set="texts" data-value="false" aria-pressed="true"/);
+    expect(html).toMatch(/aria-checked="false" aria-label="Texts" data-set="texts" data-value="true"/);
   });
 });
 

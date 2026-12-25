@@ -478,7 +478,7 @@ describe("sleep", () => {
   });
   it("shows the sleep times on the settings page", () => {
     const html = R.renderSettings(DEFAULTS, { week: {}, photos: 0, persistent: true }, "screen");
-    expect(html).toContain('class="seg-btn on" data-set="sleep.enabled" data-value="true" aria-pressed="true">On');
+    expect(html).toContain('aria-checked="true" aria-label="Dark at night" data-set="sleep.enabled" data-value="false"');
     expect(html).toContain("8:00 PM");
     expect(html).toContain('data-clock="sleep.to" data-by="30"');
   });
@@ -490,7 +490,7 @@ describe("settings page", () => {
     const html = ["display", "calendar", "general"].map((tab) => R.renderSettings(DEFAULTS, { week: { state: "ok", fetchedAt: null }, photos: 12, persistent: true }, tab)).join("");
     expect(html).toContain('data-set="calendar.weekStart" data-value="sunday" aria-pressed="true"');
     expect(html).toContain('data-set="calendar.weekStart" data-value="monday" aria-pressed="false"');
-    expect(html).toContain('class="seg-btn on" data-set="sleep.enabled" data-value="true" aria-pressed="true">On');
+    expect(html).toContain('aria-checked="true" aria-label="Dark at night" data-set="sleep.enabled" data-value="false"');
     expect(html).toContain("6:30 to 8:30 AM, weekdays");
     expect(html).toContain("5:00 to 7:00 PM, weekends");
     expect(html).toContain("Kept after a restart");

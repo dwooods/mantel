@@ -1,10 +1,8 @@
 /**
- * One way to "pick one", one way to "pick from a list", and no switches (ux-standards section 6, rewritten
- * 2026-12-01; rubric tracker rows 8 and 9). The wall had three looks for a single choice (Week / Month and
- * Text size joined, Settings' tabs as separate buttons, Meals' Show as pills in each kind's colour) and
- * switches for on/off. Now: a joined `.seg` for one of a few fixed words (views, tabs, Text size, AM / PM,
- * Off / On, a repeat's unit and day), and chips for picking from a list (people, kinds, calendars,
- * weekdays, Meals' Show), the chosen ones filled with the accent.
+ * One way to "pick one", one way to "pick from a list" (ux-standards section 6, rewritten 2026-12-01; rubric tracker
+ * rows 8 and 9), and one switch for on or off, as on the phone (David, 2026-12-24, replacing Off and On side by side).
+ * A joined `.seg` for one of a few fixed words (views, tabs, Text size, AM / PM, a repeat's unit and day), and chips
+ * for picking from a list (people, kinds, calendars, weekdays, Meals' Show), the chosen ones filled with the accent.
  *
  * Also the plain-word fixes of the audit (tracker C5): the wall is "the wall" in every sentence, an empty
  * day says "Nothing planned" on both day sheets, and the phone sheet no longer talks about an address.
@@ -32,48 +30,53 @@ function segs(html: string) {
   });
 }
 
-describe("no switches anywhere (fails if a switch came back)", () => {
-  it("Settings, every tab: no switch markup", () => {
-    const html = allSettings();
-    expect(html).not.toContain('role="switch"');
-    expect(html).not.toMatch(/class="switch/);
-  });
+/** The switch that asks for `ask`, as it stands: the whole button. */
+const switchFor = (html: string, ask: string) => [...html.matchAll(/<button type="button" class="switch[^>]*>[\s\S]*?<\/button>/g)].map((m) => m[0]).filter((b) => b.includes(ask));
 
-  it("the add-event form: All day is Off and On, not a switch", () => {
-    const html = R.renderAdd(R.newAdd("2026-11-20", 14 * 60), TZ, ["Alex"]) as string;
-    expect(html).not.toContain('role="switch"');
-    const allDay = segs(html).find((g) => g.html.includes('aria-label="All day"'));
-    expect(allDay?.words).toEqual(["Off", "On"]);
-    expect(allDay?.pressed).toEqual([true, false]);
-    expect(allDay?.html).toContain('data-add="allDay" data-value="true"');
-  });
+describe("on or off is one switch (David, 2026-12-24), and a pair of Off and On is nowhere", () => {
+  const ONOFF = ["calendar.dimPast", "calendar.shadeWeekends", "polls", "countdowns", "sections.meals", "sections.weather", "sections.photos", "sections.house",
+    "sections.apps", "texts", "doorbell", "doorbellSound", "timerSound", "calendarMeals.breakfast", "calendarMeals.lunch", "calendarMeals.snack", "calendarMeals.dinner",
+    "slideshow.blur", "history", "jokes", "quotes", "sleep.enabled", "themes"];
+  const withDoorbell = (s: unknown) => TABS.map((t) => R.renderSettings(s, { ...STATUS, doorbell: { state: "ok" } }, t) as string).join("");
+  const set = (path: string, value: boolean) => {
+    const s = structuredClone(DEFAULTS) as any;
+    const keys = path.split(".");
+    const last = keys.pop()!;
+    keys.reduce((o, k) => (o[k] ??= {}), s)[last] = value;
+    return withDoorbell(s);
+  };
 
-  it("the stylesheet has no switch rule left", () => {
-    expect(CSS).not.toMatch(/\.switch\b/);
-  });
-});
-
-describe("every on/off in Settings is Off then On, exactly one chosen, saving its path", () => {
-  const ONOFF = ["calendar.dimPast", "calendar.shadeWeekends", "sections.meals", "sections.weather", "texts", "timerSound",
-    "calendarMeals.breakfast", "calendarMeals.lunch", "calendarMeals.snack", "calendarMeals.dinner", "slideshow.blur", "sleep.enabled", "themes"];
-
-  it.each(ONOFF)("%s (fails if one were a switch, had one button, or saved the wrong value)", (path) => {
-    for (const html of [allSettings(), allSettings({ ...DEFAULTS, themes: false, calendarMeals: { breakfast: true, lunch: true, snack: true, dinner: true } } as typeof DEFAULTS)]) {
-      const group = segs(html).find((g) => g.html.includes(`data-set="${path}"`));
-      expect(group, path).toBeDefined();
-      expect(group!.words).toEqual(["Off", "On"]);
-      expect(group!.pressed.filter(Boolean)).toHaveLength(1);
-      expect(group!.on).toEqual(group!.pressed);
-      expect(group!.html).toContain(`data-set="${path}" data-value="false"`);
-      expect(group!.html).toContain(`data-set="${path}" data-value="true"`);
+  it.each(ONOFF)("%s: shows how it stands and asks for the opposite (fails if a tap saved what already shows)", (path) => {
+    for (const value of [true, false]) {
+      // With Meals off its tab is gone and shows Display again, so one switch may be drawn twice here: all alike.
+      const found = [...new Set(switchFor(set(path, value), `data-set="${path}"`))];
+      expect(found, path).toHaveLength(1);
+      expect(found[0]).toContain('role="switch"');
+      expect(found[0]).toContain(`aria-checked="${value}"`);
+      expect(found[0]).toContain(`data-set="${path}" data-value="${!value}"`);
+      // The row is the target, not only the knob.
+      expect(found[0]).toMatch(/class="switch set-row".*<span class="set-label">/);
+      expect(found[0]).toMatch(/aria-label="[^"]+"/);
     }
   });
 
-  it("the chosen one follows the setting (fails if Off and On were swapped)", () => {
-    const off = segs(allSettings({ ...DEFAULTS, themes: false })).find((g) => g.html.includes('data-set="themes"'))!;
-    const on = segs(allSettings({ ...DEFAULTS, themes: true })).find((g) => g.html.includes('data-set="themes"'))!;
-    expect(off.pressed).toEqual([true, false]);
-    expect(on.pressed).toEqual([false, true]);
+  it("no Settings tab, sheet or card keeps the pair (fails if one were missed)", () => {
+    const add = R.newAdd("2026-11-20", 14 * 60);
+    const html = withDoorbell(DEFAULTS) + R.renderAdd(add, TZ, ["Alex"]) + R.renderAdd({ ...add, repeatOpen: true }, TZ, ["Alex"]);
+    expect(segs(html).filter((g) => g.words.includes("Off") || g.words.includes("On")).map((g) => g.html)).toEqual([]);
+    expect(SRC).not.toMatch(/\[false, "Off"\]/);
+  });
+
+  it("the add-event form: All day", () => {
+    const add = R.newAdd("2026-11-20", 14 * 60);
+    const html = (allDay: boolean) => R.renderAdd({ ...add, values: { ...add.values, allDay } }, TZ, ["Alex"]) as string;
+    expect(switchFor(html(false), 'data-add="allDay" data-value="true"')[0]).toContain('aria-checked="false"');
+    expect(switchFor(html(true), 'data-add="allDay" data-value="false"')[0]).toContain('aria-checked="true"');
+  });
+
+  it("the switch's look: at least 48 px tall, and Off is not told by colour alone (the knob moves)", () => {
+    expect(CSS).toMatch(/#panel \.switch \{[^}]*min-height: max\(48px, 2\.6em\)/);
+    expect(CSS).toMatch(/\.switch\[aria-checked="true"\] \.knob::after \{ left:/);
   });
 });
 
@@ -97,12 +100,12 @@ describe("one look for pick one", () => {
     expect(CSS).not.toMatch(/\.btn\.set-tab/);
   });
 
-  it("the Repeats step: Off / On, the unit and the monthly day are each one .seg (fails if any went back to chips)", () => {
+  it("the Repeats step: a switch, then the unit and the monthly day are each one .seg (fails if any went back to chips)", () => {
     const add = R.newAdd("2026-11-20", 14 * 60);
     add.values = R.setRepeatUnit(add.values, "month");
     const html = R.renderAdd({ ...add, repeatOpen: true }, TZ, ["Alex"]) as string;
     const g = segs(html);
-    expect(g.find((x) => x.html.includes('aria-label="Repeats"'))?.pressed).toEqual([false, true]);
+    expect(switchFor(html, 'data-add-repeat="none"')[0]).toContain('aria-checked="true"');
     expect(g.find((x) => x.html.includes('aria-label="Every"'))?.words.length).toBe(4);
     expect(g.find((x) => x.html.includes('aria-label="Every"'))?.pressed.filter(Boolean)).toHaveLength(1);
     expect(g.find((x) => x.html.includes('aria-label="On"'))?.words).toEqual(["On the 20th", "On the third Friday"]);

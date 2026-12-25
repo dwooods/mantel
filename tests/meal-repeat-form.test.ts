@@ -238,13 +238,12 @@ describe("the form and its Repeats step", () => {
     const html = step(values(), { typing: true });
     expect(html).toContain("<h2>Repeats</h2>");
     expect(html).toContain("data-meal-repeat-close");
-    expect(html).toMatch(/data-meal-repeat="none" aria-pressed="true">Off/);
-    expect(html).toMatch(/data-meal-repeat="on" aria-pressed="false">On/);
+    expect(html).toMatch(/role="switch" aria-checked="false" aria-label="Repeats" data-meal-repeat="on"/);
     expect(html).not.toMatch(/data-meal-interval-step|data-key=|data-meal-kind|add-preview/);
   });
   it("a weekly repeat on the step shows Every, the units, the days with the first fixed on, and the end", () => {
     const html = step(R.toggleRepeatDay(R.setRepeatUnit(values(), "week"), "WE"));
-    expect(html).toMatch(/data-meal-repeat="on" aria-pressed="true"/);
+    expect(html).toMatch(/aria-checked="true" aria-label="Repeats" data-meal-repeat="none"/);
     for (const u of ["day", "week", "month", "year"]) expect(html).toContain(`data-meal-repeat="${u}"`);
     expect(html).toMatch(/data-meal-repeat="week" aria-pressed="true"/);
     expect(html).toContain('data-meal-interval="1"');

@@ -342,6 +342,6 @@ describe("what the page draws", () => {
 
   it("Settings > Calendar has a Countdowns Off/On row", () => {
     const status = { week: { state: "ok", fetchedAt: null }, photos: 0, persistent: true };
-    expect(R.renderSettings({ ...DEFAULTS, countdowns: false }, status, "calendar")).toContain('data-set="countdowns" data-value="false" aria-pressed="true"');
+    expect(R.renderSettings({ ...DEFAULTS, countdowns: false }, status, "calendar")).toContain('aria-checked="false" aria-label="Countdowns" data-set="countdowns" data-value="true"');
   });
 });

@@ -285,12 +285,27 @@ body.idle #panel button { cursor: none; }
 .set-readnow:disabled { opacity: 0.6; }
 .set-sub.off { opacity: 0.4; pointer-events: none; }
 /* "Pick one" (ux-standards section 6, 2026-12-01): one joined control everywhere a single choice is made from a
-   few fixed words: Week / Month, the Settings tabs, Text size, AM / PM, Off / On, a repeat's unit and day.
+   few fixed words: Week / Month, the Settings tabs, Text size, AM / PM, a repeat's unit and day.
    White with an edge; the chosen one filled with the accent. "Pick from a list" is chips (below). */
 .seg { display: flex; width: max-content; max-width: 100%; align-self: flex-start; border: 1px solid var(--line); border-radius: 0.7em; overflow: hidden; flex: none; background: var(--card); }
 #panel .seg-btn { padding: 0.55em 0.95em; min-height: 2.6em; color: var(--ink); background: var(--card); font-weight: 600; }
 #panel .seg-btn + .seg-btn { border-left: 1px solid var(--line); }
 #panel .seg-btn.on { background: var(--accent); color: #fff; }
+/* On or off (David's card, 2026-12-24): one switch, as on the phone. The words beside it are inside the button, so they
+   are the target too. Off is a grey that stands 3:1 from the card; the knob's side says it without the colour. */
+#panel .switch { display: flex; align-items: center; justify-content: space-between; gap: 0.7em; min-height: max(48px, 2.6em); text-align: left; }
+.knob { position: relative; flex: none; box-sizing: border-box; width: 3.2em; height: 1.9em; border-radius: 1em; background: #7b8494; }
+.knob::after { content: ""; position: absolute; top: 0.2em; left: 0.2em; width: 1.5em; height: 1.5em; border-radius: 50%; background: #fff; }
+.switch[aria-checked="true"] .knob { background: var(--accent); }
+.switch[aria-checked="true"] .knob::after { left: 1.5em; }
+/* A row of Settings that is a switch keeps the row's edge, height and spacing. */
+#panel .switch.set-row { width: 100%; gap: 1em; min-height: 3.2em; border-top: 1px solid var(--line); }
+#panel .switch.set-row:first-child, #panel h2 + .switch.set-row { border-top: 0; }
+#panel[data-text="large"] .set-three .switch.set-row { min-height: 2.8em; }
+/* In a sheet, under its label, as the fields beside it. */
+#panel .switch-part { flex-direction: column; align-items: flex-start; justify-content: flex-end; gap: 0.2em; }
+/* As tall as the steppers beside it (2.64em), so its label lines up with theirs. */
+.switch-part .knob { margin: 0.37em 0; }
 .stepper, .win-part { display: flex; align-items: center; gap: 0.5em; flex: none; }
 #panel .stepper button, #panel .win-part button { width: 2.4em; height: 2.4em; border-radius: 50%; background: #e6edf5; color: var(--accent); font-size: 1.1em; line-height: 1; }
 .step-value { min-width: 3.2em; text-align: center; font-variant-numeric: tabular-nums; }
