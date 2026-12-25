@@ -3044,6 +3044,8 @@ function onCalendarTime(d) {
 function tileImage(event) {
   const img = event.target;
   if (!(img instanceof HTMLImageElement)) return;
+  // A dish whose photo can't be read is shown without one.
+  if (event.type === "error" && img.classList.contains("meal-photo")) return img.remove();
   const tile = img.closest(".usb-tile");
   if (!tile) return;
   tile.classList.remove("usb-loading");

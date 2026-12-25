@@ -36,6 +36,8 @@ import { handlePhotoOriginals } from "./photo-originals";
 import { handlePhotoInbox } from "./photos";
 import { handlePhotos } from "./photos-page";
 import { PHOTOS_JS } from "./photos-script";
+import { handleMealPhoto, PHOTO_AT } from "./meal-photos";
+import { MEAL_PHOTO_JS } from "./meal-photos-script";
 import { handlePhotoBackupSetup, PHOTO_BACKUP_SETUP } from "./photo-backup-setup";
 import { handleHomeSetup } from "./home-setup";
 import { handleFamilyPage } from "./family-page";
@@ -165,6 +167,8 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
   const writer = access.user ?? (isDisplay(env, access.service) ? DISPLAY : null);
   if (pathname === "/app/events" || pathname.startsWith("/app/events/")) return handleEvents(request, env, pathname, writer);
   if (pathname === "/app/meals" || pathname.startsWith("/app/meals/")) return handleMeals(request, env, pathname, writer);
+  // A photo of a dish, for an open meal on the phone or on Mantel (meal-photos.ts).
+  if (pathname.startsWith(PHOTO_AT)) return handleMealPhoto(request, env, pathname, writer);
   if (pathname === "/app/home" || pathname.startsWith("/app/home/")) return handleHome(request, env, pathname, writer);
   // The phone's House page (house-page.ts): changes need a signed-in person, never the display's token.
   if (pathname === "/app/house" || pathname.startsWith("/app/house/")) return handleHousePage(request, env, pathname, access.user);
@@ -233,7 +237,7 @@ function font(base64: string): Response {
   return new Response(bytes, { headers: { "Content-Type": "font/woff2", "Cache-Control": "private, max-age=604800", "X-Content-Type-Options": "nosniff" } });
 }
 
-const SCRIPTS: Record<string, string> = { "/app/shell.js": SHELL_JS, "/app/follow.js": FOLLOW_JS, "/app/where.js": WHERE_JS, "/app/notifications.js": NOTIFY_JS, "/app/photos.js": PHOTOS_JS, "/app/push-worker.js": PUSH_WORKER_JS };
+const SCRIPTS: Record<string, string> = { "/app/shell.js": SHELL_JS, "/app/follow.js": FOLLOW_JS, "/app/where.js": WHERE_JS, "/app/notifications.js": NOTIFY_JS, "/app/photos.js": PHOTOS_JS, "/app/meal-photo.js": MEAL_PHOTO_JS, "/app/push-worker.js": PUSH_WORKER_JS };
 
 /** Old settings addresses and the Set up tab each one now opens. */
 const SETUP_TABS: Record<string, string> = {

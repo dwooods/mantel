@@ -20,6 +20,7 @@ import type { Env } from "./env";
 import { isSignedOut } from "./errors";
 import { addDays, parseDate } from "./google-events";
 import { backendOf, readBody, sameOrigin, STATUS, todayIn, UNCERTAIN } from "./events";
+import { mealPhotosOf, photosFor } from "./meal-photos";
 import { ratingFor, ratingsOf, type Rating } from "./meal-ratings";
 import { sessionFor, type MealEditWish, type MealRemoveWish, type MealWish, type Result } from "./session";
 
@@ -34,7 +35,7 @@ const json = (body: unknown, status = 200): Response => new Response(JSON.string
 const fail = (status: number, code: string) => ({ status, body: { ok: false as const, error: { name: "MantelWriteError", code } } });
 
 /** One meal on one date, as the edit screens need it: what to show, and what an edit or delete must name. */
-function editableMeal(m: MealSittingDto, date: string, rating: Rating | null) {
+function editableMeal(m: MealSittingDto, date: string, rating: Rating | null, photo: string | undefined) {
   return {
     id: m.id,
     date,
@@ -47,6 +48,7 @@ function editableMeal(m: MealSittingDto, date: string, rating: Rating | null) {
     note: m.note,
     profiles: m.profiles,
     ...(rating ? { rating } : {}),
+    ...(photo ? { photo } : {}),
   };
 }
 
@@ -68,10 +70,11 @@ async function listMeals(request: Request, env: Env): Promise<Response> {
     return json({ status: "unavailable" }, 503);
   }
   if (!result.ok) return json({ status: isSignedOut(result.error) ? "signed_out" : "unavailable" }, 503);
-  const ratings = await ratingsOf(env, result.data.map((m) => m.title));
+  const titles = result.data.map((m) => m.title);
+  const [ratings, photos] = await Promise.all([ratingsOf(env, titles), mealPhotosOf(env, titles)]);
   const items: ReturnType<typeof editableMeal>[] = [];
   for (let day = from; day <= to; day = addDays(day, 1)) {
-    for (const m of result.data) if (m.dates.includes(day)) items.push(editableMeal(m, day, ratingFor(ratings, m.title)));
+    for (const m of result.data) if (m.dates.includes(day)) items.push(editableMeal(m, day, ratingFor(ratings, m.title), photosFor(photos, m.title)[0]));
   }
   return json({ status: "ok", from, to, items });
 }

@@ -14,7 +14,8 @@
  *   in trivia.ts; the methods below only load, run and save them. Phones join and answer as their `who:<sub>` person.
  * - Ask Mantel (ask.ts) under its own `ask:*` keys: who may ask (`ask:who`), who has read what is sent
  *   (`ask:told:<sub>`), and the counts and cost of today and this month (`ask:use`). Never a question or an answer.
- * - meal ratings (meal-ratings.ts) under `meal-rating:<name of the meal>`: each person's thumb up or down.
+ * - meal ratings (meal-ratings.ts) under `meal-rating:<name of the meal>`: each person's thumb up or down. Which photos
+ *   are on a meal (meal-photos.ts) under `meal-photos:<name of the meal>`: names only, the pictures are in R2.
  *
  * It holds names, family-typed words and times only; never a credential, an email address or a Skylight id. The words
  * are untrusted display text: every screen escapes them. Each method runs without an await, so two phones voting at
@@ -30,6 +31,7 @@ import type { SmileDay } from "./smiles-lines";
 import { byDate, checkCountdown, MAX_COUNTDOWNS, wallCountdown, type Countdown, type CountdownCode, type CountdownInput } from "./countdowns";
 import { BANK } from "./trivia-bank";
 import type { Rating, Vote } from "./meal-ratings";
+import { isMealPhoto, MAX_PER_MEAL } from "./meal-photos";
 import { tellPhones } from "./push-box";
 import { voteWords } from "./push-words";
 import { loadExtra } from "./trivia-extra";
@@ -82,6 +84,8 @@ export const MAX_WINNERS = 30;
 const WHO = "who:";
 /** A meal's ratings by its name (meal-key.ts): person to true (up) or false (down). */
 const M_RATING = "meal-rating:";
+/** The photos on a meal by its name, newest first (meal-photos.ts). */
+const M_PHOTOS = "meal-photos:";
 const MAX_MEAL_KEY = 200;
 /** Today in history: a pulled day (`history:MM-DD`) and when a pull of it was last tried (`history-tried:MM-DD`). */
 const H_DAY = "history:";
@@ -442,6 +446,35 @@ export class FamilyRoom extends DurableObject<Env> {
     if (votes.length) this.#kv.put(M_RATING + key, Object.fromEntries(votes));
     else this.#kv.delete(M_RATING + key);
     return "ok";
+  }
+
+  // ----- Meal photos (meal-photos.ts) -----
+
+  /** The photos on these meals, newest first; a meal with none is left out. */
+  async mealPhotos(keys: string[]): Promise<Record<string, string[]>> {
+    const out: Record<string, string[]> = {};
+    for (const key of keys) {
+      const names = this.#kv.get<string[]>(M_PHOTOS + key);
+      if (names?.length) out[key] = names;
+    }
+    return out;
+  }
+
+  /** Puts a stored photo on a meal, first. */
+  async addMealPhoto(key: string, name: string): Promise<"added" | "already" | "enough" | "not_a_photo"> {
+    if (typeof key !== "string" || !key || key.length > MAX_MEAL_KEY || !isMealPhoto(name)) return "not_a_photo";
+    const names = this.#kv.get<string[]>(M_PHOTOS + key) ?? [];
+    if (names.includes(name)) return "already";
+    if (names.length >= MAX_PER_MEAL) return "enough";
+    this.#kv.put(M_PHOTOS + key, [name, ...names]);
+    return "added";
+  }
+
+  /** Takes a photo off a meal. Its stored copy stays. */
+  async removeMealPhoto(key: string, name: string): Promise<void> {
+    const names = (this.#kv.get<string[]>(M_PHOTOS + key) ?? []).filter((n) => n !== name);
+    if (names.length) this.#kv.put(M_PHOTOS + key, names);
+    else this.#kv.delete(M_PHOTOS + key);
   }
 
   // ----- Ask Mantel (ask.ts) -----

@@ -21,6 +21,8 @@
  *   them is also offered as a button that names its site (meal-links.ts).
  * - Thumbs up or down on an open meal (meal-ratings.ts, David 2026-12-24) save on the tap and draw the meal again; they
  *   are not a Skylight write, so there is no preview. The meal is read again first, so its name is never taken from the form.
+ * - Photos of the dish (meal-photos.ts, David 2026-12-24) show on the open meal, newest first. A picked photo is added at
+ *   once; Remove asks first.
  * - The main action sits under the data, Back last. Add a meal sits above the list (ux-standards section 12's list
  *   exception, as on Calendar).
  */
@@ -38,6 +40,7 @@ import { EVENT_STYLE } from "./event-row";
 import { linkButtons, shownMealText } from "./meal-links";
 import { roomFor } from "./family-room";
 import { mealKey } from "./meal-key";
+import { addMealPhoto, isMealPhoto, MAX_MEAL_PHOTO, MEAL_PHOTO_STATUS, MEAL_PHOTO_STYLE, mealPhotosOf, photoCard, photosFor, wholePhoto } from "./meal-photos";
 import { isVote, ratingCard, ratingCounts, ratingFor, RATING_STYLE, ratingsOf } from "./meal-ratings";
 import { backTo, backWith, cancelTo, cancelWith, escape, icon, renderPage } from "./page-shell";
 import { sessionFor } from "./session";
@@ -72,6 +75,8 @@ const OWN_MESSAGES: Record<string, string> = {
   scope_not_allowed: "That choice isn't possible for this meal.",
   unsupported: "Skylight doesn't allow that change for this meal.",
   nothing: "Nothing was changed.",
+  photo_gone: "That photo isn't on this meal any more.",
+  photo_kept: "The photos can't be reached right now. Try again in a minute.",
   rating_failed: "That rating couldn't be saved. Try again in a minute.",
   person_required: "Sign in on your own phone to change meals.",
   not_confirmed: "Sent to Skylight, but it didn't show there afterwards. Check the meals before trying again.",
@@ -82,6 +87,7 @@ const say = (code: string): string => OWN_MESSAGES[code] ?? message(code);
 const STYLE =
   EVENT_STYLE +
   RATING_STYLE +
+  MEAL_PHOTO_STYLE +
   `.day{margin:1.3rem 0 .3rem;color:var(--soft);font-weight:700;font-size:var(--t-small)}.day.now b{display:inline-block;padding:.1rem .6rem;border-radius:1rem;background:var(--flame);color:var(--on-flame)}` +
   `.tonight{border:2px solid var(--flame);padding-top:1rem}.tonight h2{margin:0;font-size:var(--t-title);overflow-wrap:anywhere}.tonight .note{margin:0}` +
   // A meal's row opens it; Change beside it goes straight to the form.
@@ -90,8 +96,8 @@ const STYLE =
   `.two{display:flex;flex-wrap:wrap;gap:0 var(--s3)}.two>*{flex:1 1 7rem;min-width:0}` +
   `.long{white-space:pre-wrap;overflow-wrap:anywhere}`;
 
-function page(status: number, body: string, heading = "Meals", add = false, sub = ""): Response {
-  return renderPage(status, { title: "Meals", heading, section: "meals", body, sub, style: STYLE, ...(add ? { add: { href: `${BASE}/add`, label: "Add Meal" } } : {}) });
+function page(status: number, body: string, heading = "Meals", add = false, sub = "", photos = false): Response {
+  return renderPage(status, { title: "Meals", heading, section: "meals", body, sub, style: STYLE, ...(photos ? { photos, script: "/app/meal-photo.js" as const } : {}), ...(add ? { add: { href: `${BASE}/add`, label: "Add Meal" } } : {}) });
 }
 
 interface Ref {
@@ -427,10 +433,11 @@ const sameSet = (a: string[], b: string[]): boolean => a.length === b.length && 
 
 export async function handleMealsPage(request: Request, env: Env, pathname: string, user: string | null): Promise<Response> {
   const route = pathname.slice(BASE.length);
-  const posts = ["/meal", "/rate", "/rate/name", "/change", "/change/preview", "/change/commit", "/delete", "/delete/preview", "/delete/commit", "/add/preview", "/add/commit"];
+  const posts = ["/meal", "/rate", "/rate/name", "/photo", "/photo/add", "/photo/remove", "/photo/remove/commit", "/change", "/change/preview", "/change/commit", "/delete", "/delete/preview", "/delete/commit", "/add/preview", "/add/commit"];
   const allowed = route === "" ? ["GET"] : route === "/add" ? ["GET", "POST"] : posts.includes(route) ? ["POST"] : null;
   if (allowed === null) return new Response("Not found", { status: 404, headers: { "Cache-Control": "no-store" } });
   if (!allowed.includes(request.method)) return new Response("Method not allowed", { status: 405, headers: { "Cache-Control": "no-store", Allow: allowed.join(", ") } });
+  if (route === "/photo/add") return addPhoto(request, env, user);
   if (user === null) return problem(403, "person_required");
   if (backendOf(env) !== "skylight") return page(200, `<p class="note">Meals on the phone work with the Skylight calendar only.</p>`);
   if (route === "") return list(request, env);
@@ -448,6 +455,7 @@ export async function handleMealsPage(request: Request, env: Env, pathname: stri
   const m = found.meal;
 
   let problemSaid = "";
+  let status = 200;
   if (route.startsWith("/rate")) {
     const vote = form.get("vote");
     const key = mealKey(m.title);
@@ -457,20 +465,59 @@ export async function handleMealsPage(request: Request, env: Env, pathname: stri
       return page(200, whoForm(`${BASE}/rate`, await skylightNames(env), null, "Picked once on this phone, so your ratings carry your name.", "", hiddenRef(ref) + hidden("vote", vote)) + backWith(`${BASE}/meal`, hiddenRef(ref), "Meal"), "Rate the meal");
     }
     if (saved === "failed") problemSaid = `<p class="error" role="alert">${escape(say("rating_failed"))}</p>`;
+    if (problemSaid) status = 503;
   }
 
-  if (route === "/meal" || route.startsWith("/rate")) {
-    const [ratings, me] = await Promise.all([ratingsOf(env, [m.title]), nameOf(env, user)]);
+  if (route.startsWith("/photo")) {
+    const name = form.get("photo");
+    const key = mealKey(m.title);
+    const all = await mealPhotosOf(env, [m.title]);
+    const trouble = (code: string, as: number): void => {
+      problemSaid = `<p class="error" role="alert">${escape(say(code))}</p>`;
+      status = as;
+    };
+    if (all === null) trouble("photo_kept", 503);
+    else if (!key || !isMealPhoto(name) || !photosFor(all, m.title).includes(name)) trouble("photo_gone", 404);
+    else if (route !== "/photo/remove/commit") {
+      const carry = hiddenRef(ref) + hidden("photo", name);
+      const asking = route === "/photo/remove";
+      return page(
+        200,
+        wholePhoto(name) +
+          (asking ? `<p>It comes off every "${escape(m.title ?? "")}".</p>` : "") +
+          `<form method="post" action="${BASE}/photo/remove${asking ? "/commit" : ""}">${carry}<button type="submit" class="btn danger">Remove Photo</button></form>` +
+          (asking ? cancelWith(`${BASE}/photo`, carry) : backWith(`${BASE}/meal`, hiddenRef(ref), "Meal")),
+        asking ? "Remove this photo?" : "Photo",
+        false,
+        "",
+        true,
+      );
+    } else {
+      try {
+        await roomFor(env)!.removeMealPhoto(key, name);
+      } catch {
+        trouble("photo_kept", 503);
+      }
+      console.log(JSON.stringify({ mantel: "meal-photo", outcome: problemSaid ? "store_failed" : "removed", user }));
+    }
+  }
+
+  if (route === "/meal" || route.startsWith("/rate") || route.startsWith("/photo")) {
+    const [ratings, me, photos] = await Promise.all([ratingsOf(env, [m.title]), nameOf(env, user), mealPhotosOf(env, [m.title])]);
     return page(
-      problemSaid ? 503 : 200,
+      status,
       facts(shown(m, ref.date)) +
         problemSaid +
         (mealKey(m.title) ? ratingCard(`${BASE}/rate`, hiddenRef(ref), ratingFor(ratings, m.title), me, ratings !== null) : "") +
+        (mealKey(m.title) && env.PHOTO_BACKUP ? photoCard(BASE, hiddenRef(ref), photosFor(photos, m.title), photos !== null) : "") +
         linkButtons(m.description, m.note) +
         `<form method="post" action="${BASE}/change">${hiddenRef(ref)}<button type="submit" class="btn main">Change</button></form>` +
         `<form method="post" action="${BASE}/delete">${hiddenRef(ref)}<button type="submit" class="btn danger">Delete</button></form>` +
         back(listAt(ref.date, today), "Meals"),
       "Meal",
+      false,
+      "",
+      true,
     );
   }
 
@@ -550,6 +597,42 @@ export async function handleMealsPage(request: Request, env: Env, pathname: stri
     return problem(result.status, code);
   }
   return done("Deleted", m.title ?? "", `${scopeWords(chosen, ref.date) ?? dayWords(ref.date)}.`, "Deleted", ref.date, today);
+}
+
+/** One photo from meal-photos-script.ts. Its answer is for that script: `{ "outcome": "…" }`. */
+async function addPhoto(request: Request, env: Env, user: string | null): Promise<Response> {
+  const answer = (status: number, outcome: string): Response => {
+    if (user) console.log(JSON.stringify({ mantel: "meal-photo", outcome, user }));
+    return new Response(JSON.stringify({ outcome }), { status, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" } });
+  };
+  if (!user || !sameOrigin(request)) return answer(403, "refused");
+  if (backendOf(env) !== "skylight") return answer(503, "not_set_up");
+  if (!(request.headers.get("Content-Type") ?? "").startsWith("multipart/form-data")) return answer(400, "bad_request");
+  const declared = Number(request.headers.get("Content-Length") ?? "NaN");
+  if (!Number.isInteger(declared) || declared <= 0) return answer(411, "bad_request");
+  if (declared > MAX_MEAL_PHOTO + 4096) return answer(413, "too_large");
+  let sent: FormData;
+  try {
+    sent = await request.formData();
+  } catch {
+    return answer(400, "bad_request");
+  }
+  const photo: unknown = sent.get("photo");
+  const words = new URLSearchParams();
+  for (const n of ["id", "date", "version"]) words.set(n, String(sent.get(n) ?? ""));
+  const ref = readRef(words);
+  if (!ref || !(photo instanceof File)) return answer(400, "bad_request");
+  // The meal is read again, so its name is never taken from the form.
+  const found = await find(env, ref);
+  if (!found.ok) return found.code === "stale" || found.code === "not_found" ? answer(409, "stale") : answer(503, "storage_failed");
+  const key = mealKey(found.meal.title);
+  if (!key) return answer(400, "bad_request");
+  try {
+    const outcome = await addMealPhoto(env, key, new Uint8Array(await photo.arrayBuffer()));
+    return answer(MEAL_PHOTO_STATUS[outcome] ?? 502, outcome);
+  } catch {
+    return answer(502, "storage_failed");
+  }
 }
 
 async function nameOf(env: Env, user: string): Promise<string | null> {
