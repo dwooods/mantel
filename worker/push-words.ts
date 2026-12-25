@@ -9,8 +9,6 @@ import type { WallPoll } from "./family-room";
 export const KINDS = ["event", "note", "vote", "plan"] as const;
 export type Kind = (typeof KINDS)[number];
 export const KIND_WORDS: Record<Kind, string> = { event: "Event in 30 minutes", note: "New note", vote: "Poll vote", plan: "Smart Life plan ending" };
-/** Not ticked until someone picks it: upkeep, for whoever looks after Mantel (David, 2026-12-23). */
-export const OFF_AT_FIRST: readonly Kind[] = ["plan"];
 
 export interface PushWords {
   title: string;

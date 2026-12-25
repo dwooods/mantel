@@ -702,7 +702,7 @@ function repeatCard(v: FormValues): string {
     `<fieldset class="if-month"><legend class="field-label">On</legend><div class="seg">${radio("monthlyOn", "date", "Same Date", v.monthlyOn !== "weekday")}${radio("monthlyOn", "weekday", "Same Weekday", v.monthlyOn === "weekday")}</div></fieldset>` +
     `<p class="note if-year">No end: every year on the same day.</p>` +
     `<div class="if-end"><div class="if-until"><label class="field" for="until"><span class="field-label">Repeats until</span></label><input type="date" id="until" name="until" value="${escape(v.until)}"></div>` +
-    `<div class="chips if-month"><label class="chip"><input type="checkbox" name="noEnd" value="on"${v.noEnd ? " checked" : ""}>No End</label></div></div>` +
+    `<div class="if-month">${switchRow("noEnd", "No end date", v.noEnd)}</div></div>` +
     `</div></div>`
   );
 }

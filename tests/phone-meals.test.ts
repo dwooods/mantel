@@ -322,6 +322,24 @@ describe("the phone's Meals page (/app/meal-plan)", () => {
     order(res.text, "Tacos", ">Open example.com<", ">Change<", ">Delete<");
   });
 
+  it("a Google Docs link is not shown on the page or a preview, and the change form keeps it, so it is never dropped", async () => {
+    await boot();
+    const doc = "https://docs.google.com/document/d/abc123/edit";
+    (fake.mealSittings as any).data[0].attributes.description = `Brown the beef.\nRecipe: ${doc}`;
+    const r = await ref("801");
+    const res = await post("/app/meal-plan/meal", r);
+    expect(res.text).toContain("Brown the beef.</dd>");
+    expect(res.text).not.toContain("docs.google");
+    const form = await post("/app/meal-plan/change", r);
+    expect(form.text).toContain(`Recipe: ${doc}</textarea>`);
+    const values = { ...r, title: "Fish tacos", category: "Dinner", people: "Parent One", text: `Brown the beef.\r\nRecipe: ${doc}` };
+    const preview = await post("/app/meal-plan/change/preview", values);
+    expect(preview.text).toContain("<dd class=\"long\">Brown the beef.</dd>");
+    expect((await post("/app/meal-plan/change/commit", values)).status).toBeLessThan(400);
+    // Skylight's copy of the text is sent back whole, link and all.
+    expect(fake.mealUpdates[0]!.body).toMatchObject({ summary: "Fish tacos", description: `Brown the beef.\nRecipe: ${doc}` });
+  });
+
   it("a change previews without writing, then Save sends only what changed", async () => {
     await boot();
     const r = await ref("801");

@@ -42,16 +42,13 @@ export const NOTIFY_JS = `"use strict";
   var root = document.getElementById("notify");
   if (!root) return;
   var $ = function (id) { return document.getElementById(id); };
-  var form = $("n-form"), save = $("n-save"), test = $("n-test"), off = $("n-off"), state = $("n-state"), msg = $("n-msg");
-  var boxes = Array.prototype.slice.call(form.querySelectorAll("input[name=kind]"));
-  var key = root.dataset.key, sub = null, reg = null, busy = false;
+  var kinds = $("n-kinds"), state = $("n-state"), msg = $("n-msg");
+  var boxes = Array.prototype.slice.call(kinds.querySelectorAll("input"));
+  // saved: what the Worker last said this device is told about. The switches go back to it when a change fails.
+  var key = root.dataset.key, sub = null, reg = null, saved = [], busy = false, again = false;
 
   function say(text, bad) { msg.textContent = text; msg.className = bad ? "error" : "note"; msg.hidden = !text; }
-  function show(on) {
-    state.textContent = on ? "On for this device." : "Off for this device.";
-    save.textContent = on ? "Save" : "Turn On";
-    form.hidden = false; test.hidden = !on; off.hidden = !on;
-  }
+  function set(list) { saved = list; boxes.forEach(function (b) { b.checked = list.indexOf(b.name) >= 0; }); }
   function stop(id) { state.textContent = "Not available here yet."; $(id).hidden = false; }
   function bytes(text) {
     var raw = atob(text.replace(/-/g, "+").replace(/_/g, "/")), out = new Uint8Array(raw.length);
@@ -67,62 +64,69 @@ export const NOTIFY_JS = `"use strict";
     return fetch("/app/notifications/" + path, { method: "POST", credentials: "same-origin", redirect: "error", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
       .then(function (r) { return r.json(); });
   }
-  function run(work) {
-    if (busy) return;
-    busy = true; say("");
-    [save, test, off].forEach(function (b) { b.disabled = true; });
-    work().catch(function (e) { say(e && e.words ? e.words : "That did not work. Open this page again and retry.", true); })
-      .then(function () { busy = false; [save, test, off].forEach(function (b) { b.disabled = false; }); });
-  }
   function fail(words) { return Promise.reject({ words: words }); }
-  // The list below the card is the Worker's: draw the page again so both agree.
-  function done(what) { location.replace("/app/notifications?m=" + what); }
-  function picked() { return boxes.filter(function (b) { return b.checked; }).map(function (b) { return b.value; }); }
+  function picked() { return boxes.filter(function (b) { return b.checked; }).map(function (b) { return b.name; }); }
+  // The list of devices below is the Worker's: only that part is drawn again.
+  function devices() {
+    return fetch("/app/notifications", { credentials: "same-origin", redirect: "error", cache: "no-store" }).then(function (r) { return r.text(); }).then(function (text) {
+      var next = new DOMParser().parseFromString(text, "text/html").getElementById("n-devices");
+      if (next) $("n-devices").replaceWith(next);
+    }).catch(function () {});
+  }
 
   function subscribe() {
-    if (sub && same(sub.options && sub.options.applicationServerKey)) return Promise.resolve(sub);
+    // An address the Worker has forgotten is one nothing could reach: get a new one.
+    if (sub && saved.length && same(sub.options && sub.options.applicationServerKey)) return Promise.resolve(sub);
     var clear = sub ? sub.unsubscribe() : Promise.resolve();
     return clear.then(function () { return reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: bytes(key) }); });
   }
 
-  form.addEventListener("submit", function (e) {
-    e.preventDefault();
-    var kinds = picked();
-    if (!kinds.length) return say("Pick at least one, or use Turn Off.", true);
-    run(function () {
-      // Asked first, straight from the tap: an iPhone ignores the question otherwise.
-      return Notification.requestPermission().then(function (p) {
-        if (p === "denied") { $("n-blocked").hidden = false; return fail("Notifications are blocked for Mantel on this device."); }
-        if (p !== "granted") return fail("Tap Allow when asked, or nothing can be sent.");
-        return subscribe();
-      }).then(function (s) {
-        sub = s;
-        var j = s.toJSON();
-        return post("save", { endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth, kinds: kinds });
-      }).then(function (r) {
-        if (r.status === "too_many") return fail("Too many devices have notifications on. Turn one off below first.");
-        if (r.status !== "ok") return fail();
-        done(r.first ? "on" : "saved");
-      });
+  function turnOff() {
+    if (!sub) return Promise.resolve([]);
+    return post("off", { endpoint: sub.endpoint }).then(function (r) {
+      if (r.status !== "ok") return fail();
+      var old = sub;
+      sub = null;
+      return old.unsubscribe().catch(function () {});
+    }).then(function () { return []; });
+  }
+  function turnOn(want) {
+    // Asked first, straight from the tap: an iPhone ignores the question otherwise.
+    return Notification.requestPermission().then(function (p) {
+      if (p === "denied") { $("n-blocked").hidden = false; return fail("Notifications are blocked for Mantel on this device."); }
+      if (p !== "granted") return fail("Tap Allow when asked, or nothing can be sent.");
+      return subscribe();
+    }).then(function (s) {
+      sub = s;
+      var j = s.toJSON();
+      return post("save", { endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth, kinds: want });
+    }).then(function (r) {
+      if (r.status === "too_many") return fail("Too many devices have notifications on. Remove one below first.");
+      if (r.status === "not_sent") return fail("Notifications can't reach this device just now. Try again in a minute.");
+      if (r.status !== "ok") return fail();
+      if (r.first) say("On. The first one is on its way.");
+      return want;
     });
-  });
-  test.addEventListener("click", function () {
-    run(function () {
-      return post("test", { endpoint: sub.endpoint }).then(function (r) {
-        if (r.status === "sent") return say("Test sent. It should arrive in a few seconds.");
-        if (r.status === "gone" || r.status === "off") { show(false); return fail("This device had stopped listening. Tap Turn On again."); }
-        return fail("The test could not be sent. Try again in a minute.");
-      });
+  }
+  // The tap is the save. One change is sent at a time; taps made meanwhile go together after it.
+  function change() {
+    if (busy) { again = true; return; }
+    busy = true;
+    say("");
+    var want = picked();
+    (want.length ? turnOn(want) : turnOff()).then(function (now) {
+      saved = now;
+      return devices();
+    }, function (e) {
+      again = false;
+      set(saved);
+      say(e && e.words ? e.words : "That was not saved. Try again in a minute.", true);
+    }).then(function () {
+      busy = false;
+      if (again) { again = false; if (picked().join() !== saved.join()) change(); }
     });
-  });
-  off.addEventListener("click", function () {
-    run(function () {
-      return post("off", { endpoint: sub.endpoint }).then(function (r) {
-        if (r.status !== "ok") return fail();
-        return sub.unsubscribe();
-      }).then(function () { done("off"); });
-    });
-  });
+  }
+  boxes.forEach(function (b) { b.addEventListener("change", change); });
 
   var iphone = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
   if (iphone && !window.navigator.standalone) return stop("n-install");
@@ -133,8 +137,9 @@ export const NOTIFY_JS = `"use strict";
     .then(function (r) { reg = r; return r.pushManager.getSubscription(); })
     .then(function (s) { sub = s; return s ? post("state", { endpoint: s.endpoint }) : { kinds: null }; })
     .then(function (r) {
-      if (r.kinds) boxes.forEach(function (b) { b.checked = r.kinds.indexOf(b.value) >= 0; });
-      show(!!r.kinds);
+      set(r.kinds || []);
+      state.hidden = true;
+      kinds.hidden = false;
     })
     .catch(function () { state.textContent = "Could not check this device."; say("Open this page again and retry.", true); });
 })();

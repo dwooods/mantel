@@ -33,7 +33,7 @@ import { addDays, parseDate } from "./google-events";
 import { runMealWrite, type MealInput } from "./meals";
 import { attentionStrip } from "./setup-status";
 import { EVENT_STYLE } from "./event-row";
-import { linkButtons } from "./meal-links";
+import { linkButtons, shownMealText } from "./meal-links";
 import { backTo, backWith, cancelTo, cancelWith, escape, icon, renderPage } from "./page-shell";
 import { sessionFor } from "./session";
 
@@ -166,8 +166,8 @@ const shown = (m: MealSittingDto, date: string): Shown => ({
   profiles: m.profiles,
   recurring: repeating(m),
   repeat: m.repeat,
-  description: m.description,
-  note: m.note,
+  description: shownMealText(m.description),
+  note: shownMealText(m.note),
 });
 
 /** Reads the meal's day again and finds it by id. A changed version is "stale". */
@@ -480,7 +480,7 @@ export async function handleMealsPage(request: Request, env: Env, pathname: stri
     if (route === "/change/preview") {
       const result = await runMealWrite(env, "preview", "update", input, user);
       if (!result.body.ok) return again(result.body.error.code, result.status);
-      const next: Shown = { ...shown(m, after.date), title: after.title, description: after.text, category: after.category || m.category, profiles: after.people };
+      const next: Shown = { ...shown(m, after.date), title: after.title, ...(changes.description === undefined ? {} : { description: after.text }), category: after.category || m.category, profiles: after.people };
       return page(
         200,
         facts(next, scopeWords(chosen, ref.date), "", new Set(Object.keys(changes))) +

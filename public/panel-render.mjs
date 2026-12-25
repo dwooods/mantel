@@ -3869,13 +3869,35 @@ export function addableHost(value) {
   return HOST_NAME.test(host) && !HOME_NAMES.test(host) ? host : null;
 }
 
+const DOCS_LINK = /https?:\/\/docs\.google\.com(?![\w.-])/i;
+const DOCS_LINKS = /https?:\/\/docs\.google\.com(?![\w.-])[^\s<>"'`)\]]*/gi;
+
+/**
+ * A meal's text as the sheet shows it: without its Google Docs links, which the family keeps in Skylight and never opens
+ * here (David, 2026-12-24: "something we track but not something we need to show"). A line that only led up to one
+ * ("Recipe:") goes with it. The change form keeps the whole text. worker/meal-links.ts has the same rule.
+ */
+export function shownMealText(text) {
+  if (typeof text !== "string") return "";
+  if (!DOCS_LINK.test(text)) return text;
+  return text
+    .split(/\r?\n/)
+    .flatMap((line) => {
+      if (!DOCS_LINK.test(line)) return [line];
+      const rest = line.replace(DOCS_LINKS, "").replace(/\(\s*\)|\[\s*\]|<\s*>/g, "").replace(/[ \t]{2,}/g, " ").replace(/ ([.,;])/g, "$1").trim();
+      return /[\p{L}\p{N}]/u.test(rest) && !/^[^:]{0,30}:$/.test(rest) ? [rest] : [];
+    })
+    .join("\n")
+    .trim();
+}
+
 /**
  * Text split into plain pieces and openable links: [{text} | {url, host, kind}]. With `canAdd`, a link whose site is
  * not listed yet is its own piece too, {add: host}.
  */
 export function linkPieces(text, sites, canAdd = false) {
   const out = [];
-  const s = typeof text === "string" ? text : "";
+  const s = shownMealText(text);
   let at = 0;
   for (const m of s.matchAll(URL_IN_TEXT)) {
     // A sentence's full stop or a closing bracket is not part of the address.
@@ -4068,7 +4090,7 @@ export function renderMealSheet(meal, people = [], sites = [], textSize = "mediu
   const who = names.length ? `<p class="meal-fact">For ${esc(names.join(", "))}</p>` : "";
   // Person-written text: escaped, shown with its line breaks; an allowlisted link is a button (never <a>).
   const block = (label, value, field) =>
-    typeof value === "string" && value.trim() ? `<section class="meal-block"><h3>${label}</h3><p class="meal-text-block">${linkedText(value, sites, field, canAdd)}</p></section>` : "";
+    shownMealText(value).trim() ? `<section class="meal-block"><h3>${label}</h3><p class="meal-text-block">${linkedText(value, sites, field, canAdd)}</p></section>` : "";
   const live = liveFor(item, meal.live);
   // A kitchen timer named after this meal (David, 2026-12-07).
   const addBtn = `<button type="button" class="btn meal-add-other" data-meal-act="add">Add a meal</button><button type="button" class="btn" data-meal-act="timer">Timer</button>`;
@@ -4079,7 +4101,7 @@ export function renderMealSheet(meal, people = [], sites = [], textSize = "mediu
       ? `<div class="sheet-actions">${addBtn}</div>`
       : `<p class="sheet-note">This meal can't be changed from here right now.</p><div class="sheet-actions">${addBtn}</div>`;
   // A meal with something to read gets the wide sheet, so a recipe fits without scrolling (David, 2026-11-20).
-  const hasText = [item.description, item.note].some((t) => typeof t === "string" && t.trim() !== "");
+  const hasText = [item.description, item.note].some((t) => shownMealText(t).trim() !== "");
   return (
     `<div class="sheet ${hasText ? "sheet-meal" : "sheet-small"}">${head(item.title || "", !one)}${error}` +
     `<p class="meal-fact meal-kind">${kindRow(item.category)}</p>` +

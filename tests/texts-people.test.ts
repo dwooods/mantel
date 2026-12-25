@@ -102,6 +102,9 @@ function formOf(html: string, action: string): Record<string, string> {
   return out;
 }
 
+/** Someone's own page, opened from their row. */
+const person = async (number = "+15555550100") => (await post("/person", { number })).html;
+
 describe("the list", () => {
   it("starts as TEXTS_SENDERS and says so", async () => {
     await boot();
@@ -156,17 +159,17 @@ describe("a change on the phone decides the next text", () => {
     expect(ask.html).toContain('class="btn main danger">Remove</button>');
     const gone = await post("/remove/commit", formOf(ask.html, "/remove/commit"));
     expect(gone.html).toContain("Removed Alex.");
-    expect(gone.html).not.toContain('value="Alex"');
+    expect(gone.html).not.toContain('item-name">Alex');
     expect(await email("15555550101")).toBe("not_listed");
     expect(await email("15555550100")).toBe("kept");
   });
 
   it("renaming someone changes the name on their next note", async () => {
     await boot();
-    // One page (David, 2026-12-04): the name is edited in the list, and the list comes back saying so.
-    const after = await post("/rename/commit", { ...formOf((await get()).html, "/rename/commit"), name: "Grandma" });
+    // Their page lists the names; the tap on one saves, and the list comes back saying so.
+    const after = await post("/rename/commit", { ...formOf(await person(), "/rename/commit"), name: "Grandma" });
     expect(after.html).toContain("Saved Grandma.");
-    expect(after.html).toMatch(/<option value="Grandma" selected>/);
+    expect(after.html).toContain('<span class="item-name">Grandma</span>');
     expect(after.html).toContain("Who can send texts");
     expect(await email("15555550100")).toBe("kept");
     expect(((await op("texts:list", [Date.now()])) as any[])[0].from).toBe("Grandma");
@@ -185,7 +188,7 @@ describe("what is refused", () => {
 
   it("a name that is not one of Skylight's people, on a rename", async () => {
     await boot();
-    const was = formOf((await get()).html, "/rename/commit");
+    const was = formOf(await person(), "/rename/commit");
     const r = await post("/rename/commit", { ...was, name: "Zed" });
     expect(r.status).toBe(400);
     expect(r.html).toContain("Pick one of the people from Skylight");
@@ -209,11 +212,9 @@ describe("what is refused", () => {
     expect(again.status).toBe(409);
     expect(again.html).toContain("already on the list");
     expect(await email(NEW)).toBe("not_listed");
-    const html = (await get()).html;
-    const alexRow = html.slice(html.indexOf("Alex (not in Skylight)"), html.indexOf("</select>", html.indexOf("Alex (not in Skylight)")));
-    expect(alexRow).not.toContain('value="Mom"');
-    const at = html.indexOf('value="+15555550101"');
-    const rowWas = formOf(html.slice(html.lastIndexOf("<form", at)), "/rename/commit");
+    const alex = await person("+15555550101");
+    expect(alex).not.toContain('value="Mom"');
+    const rowWas = formOf(alex, "/rename/commit");
     const r = await post("/rename/commit", { ...rowWas, name: "Mom" });
     expect(r.status).toBe(409);
     expect(((await op("texts:senders", [SENDERS])) as any).senders.map((s: any) => s.name)).toEqual(["Mom", "Alex"]);
@@ -257,18 +258,20 @@ describe("privacy", () => {
     expect((await get()).html).not.toMatch(/href="[^"]*\d{7}/);
   });
 
-  it("one page: nothing pinned to the bottom, each name edited where it stands with Save beside it", async () => {
+  it("a row opens the person, whose name is a tap with no Save, and Remove is there (David, 2026-12-24)", async () => {
     await boot();
     const list = (await get()).html;
+    expect(list).not.toMatch(/>Save<|>Remove<|<select/);
+    expect(list.match(/action="\/app\/texts\/people\/person"/g)).toHaveLength(2);
+    const mom = await person();
+    expect(mom).toContain("<h1>Mom</h1>");
+    expect(mom).toMatch(/name="name" value="Mom" class="item choice" aria-pressed="true"/);
+    expect(mom).toMatch(/name="name" value="Gran" class="item choice" aria-pressed="false"/);
+    expect(mom).not.toContain(">Save<");
+    expect(await post("/person", { number: "+15555550199" })).toMatchObject({ status: 404 });
+    expect((await post("/person", { number: "+15555550100" }, "display")).status).toBe(403);
     const ask = (await post("/remove", { number: "+15555550100" })).html;
-    for (const html of [list, ask]) expect(html).not.toContain('class="bar"');
-    expect(list).not.toContain(`${PAGE}/person`);
-    expect(list.match(/>Save<\/button>/g)).toHaveLength(2);
-    const save = list.indexOf(">Save</button>"), remove = list.indexOf(">Remove</button>");
-    expect(list.indexOf('<option value="Mom" selected>')).toBeLessThan(save);
-    expect(save).toBeLessThan(remove);
-    // A screen reader hears whose row Remove is for (Gemini review, 2026-12-05).
-    expect(list).toContain('aria-label="Remove Mom">Remove</button>');
+    for (const html of [list, mom, ask]) expect(html).not.toContain('class="bar"');
     // A delete still asks, with Cancel at the top left.
     expect(ask).toContain(">Remove</button>");
     expect(ask).toMatch(/<div class="nav-bar"><a class="up cancel" href="[^"]+">Cancel<\/a>/);
@@ -285,8 +288,10 @@ describe("privacy", () => {
     // Not a label, not a profile that is no one, not someone already listed (David, 2026-12-05).
     for (const n of ["Sports", "Family", "Special Occasion", "Mom"]) expect(add, n).not.toContain(`value="${n}"`);
     // Alex was listed before names were picked and is not one of Skylight's people: kept, and marked.
-    expect(html).toContain('<option value="Alex" selected>Alex (not in Skylight)</option>');
-    expect(html).toMatch(/<option value="Mom" selected>Mom<\/option>/);
+    expect(html).toContain('<span class="item-name">Alex</span>');
+    const alex = await person("+15555550101");
+    expect(alex).toContain("Alex is not one of the people in Skylight.");
+    expect(alex).not.toContain('aria-pressed="true"');
   });
 
   it("names are escaped as family text", async () => {

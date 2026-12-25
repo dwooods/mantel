@@ -28,6 +28,7 @@ import type { Countdown } from "./countdowns";
 import { covers } from "./event-row";
 import { addDays, parseDate, toLocalIso } from "./google-events";
 import { dayWords } from "./home-words";
+import { shownMealText } from "./meal-links";
 
 export const MODEL = "claude-sonnet-5-6";
 const API_VERSION = "2026-10-21";
@@ -171,7 +172,7 @@ class Lookups {
     );
     rows.sort((a, b) => a.day.localeCompare(b.day));
     return this.#send(rows, ({ m, day }) => {
-      const recipe = recipes ? sendable(m.description, 1500) : "";
+      const recipe = recipes ? sendable(shownMealText(m.description), 1500) : "";
       return { ref: this.#tag("m", { kind: "meal", day, meal: m }), name: sendable(m.title, 200), day: wordy(day), ...(m.category ? { kind: sendable(m.category, 40) } : {}), ...(recipe ? { recipe } : {}) };
     });
   }

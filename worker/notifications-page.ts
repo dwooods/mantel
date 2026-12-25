@@ -1,11 +1,12 @@
 /**
- * Notifications on the phone (David, 2026-12-22). Each device turns them on for itself and picks: an event in 30
- * minutes, a new note, a poll vote, the Smart Life plan ending (unticked at first). The page is its own, not a tab on Manage, for two reasons: it is about this device
+ * Notifications on the phone (David, 2026-12-22). Each device picks for itself, one switch each, and the
+ * tap saves it (David, 2026-12-24): an event in 30 minutes, a new note, a poll vote, the Smart Life plan ending. The
+ * first one on asks the phone's permission and sends a first notification; the last one off takes the device off. The page is its own, not a tab on Manage, for two reasons: it is about this device
  * rather than the household, and it cannot work without a script (push-script.ts), which Manage does not load.
  *
  * Routes, behind Cloudflare Access (index.ts), a signed-in person only, never the display's token:
  *   GET  /app/notifications                 the page
- *   POST /app/notifications/state|save|test|off   JSON, from the page's script, about the device it runs on
+ *   POST /app/notifications/state|save|off   JSON, from the page's script, about the device it runs on
  *   POST /app/notifications/remove          turn off a listed device: the question; /remove/commit does it
  *
  * The list matters for more than tidiness: a push does not pass through Access, so someone taken off the family list
@@ -14,14 +15,14 @@
 import type { Env } from "./env";
 import { readBody, sameOrigin } from "./events";
 import { localDate } from "./google-events";
-import { backTo, cancelTo, escape, renderPage } from "./page-shell";
+import { backTo, cancelTo, escape, renderPage, switchRow } from "./page-shell";
 import { pushFor, type PhoneShown } from "./push-box";
-import { KIND_WORDS, KINDS, OFF_AT_FIRST } from "./push-words";
+import { KIND_WORDS, KINDS } from "./push-words";
 
 const BASE = "/app/notifications";
 const MAX_BODY = 4096;
 const JSON_HEADERS: Record<string, string> = { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" };
-const STYLE = `[hidden]{display:none!important}#notify .btn:disabled{opacity:.6}.steps{margin:.4rem 0;padding-left:1.3rem}.steps li{margin:.3rem 0}.gone{flex:none;min-height:2.75rem;padding:0 .6rem;border:0;background:none;font:inherit;font-weight:700;cursor:pointer}.gone:focus-visible{outline:.15rem solid var(--accent)}`;
+const STYLE = `[hidden]{display:none!important}.steps{margin:.4rem 0;padding-left:1.3rem}.steps li{margin:.3rem 0}.gone{flex:none;min-height:2.75rem;padding:0 .6rem;border:0;background:none;font:inherit;font-weight:700;cursor:pointer}.gone:focus-visible{outline:.15rem solid var(--accent)}`;
 
 const MESSAGES: Record<string, string> = {
   person_required: "Sign in on your own phone to use notifications.",
@@ -30,7 +31,7 @@ const MESSAGES: Record<string, string> = {
   bad_origin: "Request refused. Open this page again and retry.",
   not_found: "That device is already off.",
 };
-const DONE: Record<string, string> = { on: "Notifications are on.", saved: "Saved.", off: "Notifications are off.", removed: "Device removed." };
+const DONE: Record<string, string> = { removed: "Device removed." };
 const errorBox = (code: string): string => `<p class="error">${escape(MESSAGES[code] ?? MESSAGES.unavailable!)}</p>`;
 const json = (status: number, body: unknown): Response => new Response(JSON.stringify(body), { status, headers: JSON_HEADERS });
 const page = (status: number, body: string, script = false, heading = "Notifications"): Response =>
@@ -63,7 +64,6 @@ function deviceRow(p: PhoneShown, env: Env): string {
 }
 
 function body(key: string, phones: PhoneShown[], env: Env, notice: string): string {
-  const chips = KINDS.map((k) => `<label class="chip"><input type="checkbox" name="kind" value="${k}"${OFF_AT_FIRST.includes(k) ? "" : " checked"}>${escape(KIND_WORDS[k])}</label>`).join("");
   return (
     notice +
     `<div id="notify" data-key="${escape(key)}"><div class="card"><h2>This device</h2><p id="n-state" role="status">Checking…</p>` +
@@ -71,12 +71,11 @@ function body(key: string, phones: PhoneShown[], env: Env, notice: string): stri
     `<div id="n-install" hidden><p>On an iPhone or iPad, notifications work only in the Home Screen app.</p><ol class="steps"><li>In Safari, tap Share, then Add to Home Screen.</li><li>Open Mantel from the Home Screen.</li><li>Tap the person at the top right, then Notifications.</li></ol></div>` +
     `<p id="n-old" hidden>This browser can't get notifications. An iPhone needs iOS 16.4 or later.</p>` +
     `<p id="n-blocked" hidden>To allow them on an iPhone, open Settings, then Notifications, then Mantel. Elsewhere, use the browser's site settings. Then open this page again.</p>` +
-    `<form id="n-form" hidden><fieldset><legend class="field-label">Tell me about</legend><div class="chips">${chips}</div></fieldset>` +
-    `<button type="submit" class="btn main" id="n-save">Turn On</button></form>` +
-    `<button type="button" class="btn" id="n-test" hidden>Send Test</button><button type="button" class="btn" id="n-off" hidden>Turn Off</button>` +
+    `<div id="n-kinds" hidden>${KINDS.map((k) => switchRow(k, KIND_WORDS[k], false)).join("")}</div>` +
     `<p id="n-msg" role="status" hidden></p></div></div>` +
     `<p class="note">Every timed event on the calendar counts; all-day ones don't. Your own notes and votes are left out once this phone knows who you are (<a href="/app/more/name">pick your name</a>).</p>` +
-    (phones.length ? `<h2>Devices with notifications on</h2><ul class="list">${phones.map((p) => deviceRow(p, env)).join("")}</ul>` : "") +
+    // The script draws this part again after a change, so it agrees with the switches.
+    `<div id="n-devices">${phones.length ? `<h2>Devices with notifications on</h2><ul class="list">${phones.map((p) => deviceRow(p, env)).join("")}</ul>` : ""}</div>` +
     backTo("/app/more", "Settings")
   );
 }
@@ -86,7 +85,7 @@ const seePage = (code: string): Response => new Response(null, { status: 303, he
 export async function handleNotifications(request: Request, env: Env, pathname: string, user: string | null): Promise<Response> {
   const url = new URL(request.url);
   const action = pathname.slice(BASE.length + 1);
-  const isJson = ["state", "save", "test", "off"].includes(action);
+  const isJson = ["state", "save", "off"].includes(action);
   if (request.method !== (pathname === BASE ? "GET" : "POST")) return new Response("Method not allowed", { status: 405, headers: { "Cache-Control": "no-store", Allow: pathname === BASE ? "GET" : "POST" } });
   const refuse = (status: number, code: string): Response => (isJson ? json(status, { status: code }) : page(status, `${errorBox(code)}${backTo("/app/more", "Settings")}`));
   if (!user) return refuse(403, "person_required");
@@ -111,15 +110,19 @@ export async function handleNotifications(request: Request, env: Env, pathname: 
       }
       const { endpoint, p256dh, auth, kinds } = input;
       if (action === "state") return json(200, { kinds: await box.kindsOf(endpoint) });
-      if (action === "test") return json(200, { status: await box.test(endpoint) });
       if (action === "off") {
         await box.off(endpoint);
         return json(200, { status: "ok" });
       }
       const first = (await box.kindsOf(endpoint)) === null;
-      const outcome = await box.save(user, { endpoint, p256dh, auth, kinds, origin: url.origin, device: deviceOf(request.headers.get("User-Agent")) });
+      let outcome: string = await box.save(user, { endpoint, p256dh, auth, kinds, origin: url.origin, device: deviceOf(request.headers.get("User-Agent")) });
+      // On means they arrive: a first one that can't be sent leaves the device off, and its switch goes back.
+      if (outcome === "ok" && first && (await box.hello(endpoint)) !== "sent") {
+        await box.off(endpoint);
+        outcome = "not_sent";
+      }
       console.log(JSON.stringify({ mantel: "notifications", action: "save", outcome }));
-      return json(outcome === "ok" ? 200 : outcome === "too_many" ? 409 : 400, { status: outcome, first });
+      return json(outcome === "ok" ? 200 : outcome === "too_many" ? 409 : outcome === "not_sent" ? 502 : 400, { status: outcome, first });
     }
     const id = new URLSearchParams(text).get("id") ?? "";
     if (action === "remove") {

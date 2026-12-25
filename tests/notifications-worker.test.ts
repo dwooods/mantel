@@ -117,7 +117,14 @@ async function call(path: string, who: string, init: { method?: string; body?: s
   return { status: res.status, text: await res.text(), headers: res.headers };
 }
 const api = async (action: string, body: unknown, who = "sub-mom") => JSON.parse((await call(`/app/notifications/${action}`, who, { body: JSON.stringify(body) })).text);
-const turnOn = (phone: Phone, kinds = ["event", "note", "vote"], who = "sub-mom") => api("save", { ...phone.sub, kinds }, who);
+const save = (phone: Phone, kinds: string[], who = "sub-mom") => api("save", { ...phone.sub, kinds }, who);
+/** On, with the first notification it sends put aside: what a test counts is what comes after. */
+async function turnOn(phone: Phone, kinds = ["event", "note", "vote"], who = "sub-mom") {
+  const r = await save(phone, kinds, who);
+  push.got = push.got.filter((g) => g.url !== phone.endpoint || phone.open(g.body).notification.title !== "Notifications are on");
+  return r;
+}
+const hello = (phone: Phone) => op("push:hello", [phone.endpoint]);
 const event = (title: string, startsIn: number, more: Record<string, unknown> = {}, id = "7001") => {
   const at = (ms: number) => new Date(Date.now() + ms).toISOString();
   return { id, type: "calendar_event", attributes: { summary: title, starts_at: at(startsIn), ends_at: at(startsIn + 60 * MIN), all_day: false, location: null, recurring: false, ...more }, relationships: { categories: { data: [] } } };
@@ -146,16 +153,15 @@ describe("the encryption", () => {
 });
 
 describe("turning a phone on", () => {
-  it("saves, reads back, tests and turns off, and signs each push with the key the page gave out", async () => {
+  it("saves, reads back, sends a first notification and turns off, and signs each push with the key the page gave out", async () => {
     await boot();
     const phone = new Phone("mom");
     const page = await call("/app/notifications", "sub-mom");
     const key = /data-key="([^"]+)"/.exec(page.text)![1]!;
     expect(await api("state", { endpoint: phone.endpoint })).toEqual({ kinds: null });
-    expect(await turnOn(phone, ["note", "vote", "nonsense"])).toEqual({ status: "ok", first: true });
+    expect(await save(phone, ["note", "vote", "nonsense"])).toEqual({ status: "ok", first: true });
     expect(await api("state", { endpoint: phone.endpoint })).toEqual({ kinds: ["note", "vote"] });
-    expect(await api("test", { endpoint: phone.endpoint })).toEqual({ status: "sent" });
-    expect(push.to(phone)).toEqual([{ title: "Notifications are on", body: "This is a test.", navigate: `${ORIGIN}/app/notifications` }]);
+    expect(push.to(phone)).toEqual([{ title: "Notifications are on", body: "You will see the ones you picked here.", navigate: `${ORIGIN}/app/notifications` }]);
     const sent = push.got[0]!;
     expect(phone.open(sent.body).web_push).toBe(8030);
     const [, jwt, k] = /^vapid t=([^,]+), k=(.+)$/.exec(sent.headers.authorization!)!;
@@ -171,10 +177,25 @@ describe("turning a phone on", () => {
     expect(sent.headers["content-encoding"]).toBe("aes128gcm");
     expect(Number(sent.headers.ttl)).toBeGreaterThan(0);
     // The same token goes with the next push: Apple refuses a new one each time.
-    await api("test", { endpoint: phone.endpoint });
+    await hello(phone);
     expect(push.got[1]!.headers.authorization).toBe(sent.headers.authorization);
+    // Another switch is not another first one.
+    expect(await save(phone, ["note"])).toEqual({ status: "ok", first: false });
+    expect(push.got).toHaveLength(2);
     expect(await api("off", { endpoint: phone.endpoint })).toEqual({ status: "ok" });
-    expect(await api("test", { endpoint: phone.endpoint })).toEqual({ status: "off" });
+    expect(await hello(phone)).toBe("off");
+  });
+
+  it("stays off when the first notification can't be sent, so a switch never says on for a device nothing reaches", async () => {
+    await boot();
+    const phone = new Phone("mom");
+    for (const status of [500, 410]) {
+      push.status = status;
+      expect(await save(phone, ["note"])).toEqual({ status: "not_sent", first: true });
+      expect(await op("push:phones")).toEqual([]);
+    }
+    push.status = 201;
+    expect(await save(phone, ["note"])).toEqual({ status: "ok", first: true });
   });
 
   it("makes one key pair even when two phones ask first at the same moment", async () => {
@@ -202,9 +223,8 @@ describe("turning a phone on", () => {
     await boot();
     const phone = new Phone("mom");
     await turnOn(phone);
-    await api("test", { endpoint: phone.endpoint });
     push.status = 500;
-    await api("test", { endpoint: phone.endpoint });
+    await hello(phone);
     const stored = await op("push:stored");
     const priv = /"d":"([^"]+)"/.exec(stored)![1]!;
     expect(stored).toContain(phone.endpoint);
@@ -378,7 +398,7 @@ describe("a note and a vote", () => {
     push.status = 410;
     expect(await send()).toBe("kept");
     expect((await op("push:phones")).map((p: any) => p.name)).toEqual(["Gran"]);
-    expect(await api("test", { endpoint: mom.endpoint })).toEqual({ status: "off" });
+    expect(await hello(mom)).toBe("off");
   });
 });
 
@@ -431,11 +451,13 @@ describe("two weeks before the Smart Life plan ends", () => {
     expect(push.got).toHaveLength(0);
   });
 
-  it("is on the page, unticked: it is for whoever looks after Mantel", async () => {
+  it("every kind is a switch of its own, off until picked, and there is no Save, test or off button", async () => {
     await boot();
     const page = (await call("/app/notifications", "sub-mom")).text;
-    expect(page).toContain('<input type="checkbox" name="kind" value="plan">Smart Life plan ending');
-    expect(page).toContain('<input type="checkbox" name="kind" value="vote" checked>');
+    const kinds = [...page.matchAll(/<label class="switch-row"><span>([^<]+)<\/span><input type="checkbox" role="switch" class="tog" name="(\w+)" value="on">/g)].map((m) => [m[2], m[1]]);
+    expect(kinds).toEqual([["event", "Event in 30 minutes"], ["note", "New note"], ["vote", "Poll vote"], ["plan", "Smart Life plan ending"]]);
+    expect(page).not.toMatch(/<main[\s\S]*(?:Save|Send Test|Turn On|Turn Off)[\s\S]*<\/main>/);
+    expect((await call("/app/notifications/test", "sub-mom", { body: "{}" })).status).toBe(404);
   });
 });
 
