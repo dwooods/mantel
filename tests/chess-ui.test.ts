@@ -122,3 +122,14 @@ describe("the game panels", () => {
     expect(html).toMatch(/data-act="undo" disabled/);
   });
 });
+
+describe("Chess settings", () => {
+  const settings = { sound: true, speed: "normal", board: "walnut", finish: "boxwood", orientation: "white", camera: "standard", defaultLevel: "easy", defaultPlayers: "last" };
+
+  it("Sound is one switch that asks for the opposite of what shows (David, 2026-12-24; fails if a tap saved what already shows)", () => {
+    for (const sound of [true, false]) {
+      expect(UI.renderSettings({ ...settings, sound })).toContain(`role="switch" aria-checked="${sound}" aria-label="Sound" data-set="sound" data-v="${!sound}"`);
+    }
+    expect(UI.renderSettings(settings)).not.toMatch(/>(Off|On)<\/button>/);
+  });
+});

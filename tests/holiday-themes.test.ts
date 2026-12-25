@@ -98,8 +98,8 @@ describe("the switch", () => {
   });
   it("sits on Settings, Display", () => {
     const html = R.renderSettings({ ...DEFAULTS }, { week: {}, photos: 0, persistent: true }, "display") as string;
-    expect(html).toContain('class="seg-btn on" data-set="themes" data-value="true" aria-pressed="true">On');
-    expect(R.renderSettings({ ...DEFAULTS, themes: false }, { week: {}, photos: 0, persistent: true }, "display")).toContain('class="seg-btn on" data-set="themes" data-value="false" aria-pressed="true">Off');
+    expect(html).toContain('aria-checked="true" aria-label="Holiday themes" data-set="themes" data-value="false"');
+    expect(R.renderSettings({ ...DEFAULTS, themes: false }, { week: {}, photos: 0, persistent: true }, "display")).toContain('aria-checked="false" aria-label="Holiday themes" data-set="themes" data-value="true"');
   });
   it("the page draws the tint, border and scenes on Calendar, Meals, Apps (David, 2026-12-03), House and Photos (2026-12-08), only when the setting is on", () => {
     const src = readFileSync("public/panel.mjs", "utf8");

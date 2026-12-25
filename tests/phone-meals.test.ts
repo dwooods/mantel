@@ -187,10 +187,11 @@ describe("the phone's Meals page (/app/meal-plan)", () => {
   it("Repeats until sits with Every week, in the box the CSS hides while Every week is Off (Gemini review 2)", async () => {
     await boot();
     const res = await send("GET", "/app/meal-plan/add");
-    const card = res.text.match(/<div class="card"><fieldset><legend class="field-label">Every week<\/legend>[\s\S]*?<\/div><\/div>/)?.[0] ?? "";
-    expect(card).toMatch(/name="repeat" value="off" checked/);
+    const card = res.text.match(/<div class="card"><label class="switch-row"><span>Every week<\/span>[\s\S]*?<\/div><\/div>/)?.[0] ?? "";
+    // One switch, off to start with, as Repeats is on an event.
+    expect(card).toContain('<input type="checkbox" role="switch" class="tog" name="repeat" value="on"></label>');
     expect(card).toMatch(/<div class="if-repeat"><label class="field" for="until"><span class="field-label">Repeats until<\/span>/);
-    expect(res.text).toContain(".card:has(input[name=repeat][value=off]:checked) .if-repeat{display:none}");
+    expect(res.text).toContain(".card:not(:has(input[name=repeat]:checked)) .if-repeat{display:none}");
     expect(res.text).not.toContain("when Every week is on");
   });
 
@@ -437,7 +438,7 @@ describe("the phone's Meals page (/app/meal-plan)", () => {
 
   it("a weekly meal needs an end within a year, and the preview shows the library's days", async () => {
     await boot();
-    const base = { title: "Pizza night", mealDate: "2026-11-13", category: "Dinner", repeat: "weekly" };
+    const base = { title: "Pizza night", mealDate: "2026-11-13", category: "Dinner", repeat: "on" };
     const noEnd = await post("/app/meal-plan/add/preview", { ...base, until: "" });
     expect(noEnd.status).toBe(400);
     expect(noEnd.text).toContain("no more than a year later");
@@ -448,6 +449,14 @@ describe("the phone's Meals page (/app/meal-plan)", () => {
     expect(preview.status, preview.text).toBe(200);
     expect(preview.text).toContain("First days");
     expect(preview.text).toContain("Fri, Nov 20");
+    // The preview carries the choice on, and going back to change something leaves the switch on.
+    expect(preview.text).toContain('<input type="hidden" name="repeat" value="on">');
+    expect(noEnd.text).toContain('name="repeat" value="on" checked></label>');
+    // A page opened before the switch still says "weekly": it must not become a one-off.
+    expect((await post("/app/meal-plan/add/preview", { ...base, repeat: "weekly", until: "2026-12-11" })).text).toContain("First days");
+    // The switch off sends nothing at all, and the end date left in the form is not used.
+    const { repeat: _off, ...once } = base;
+    expect((await post("/app/meal-plan/add/preview", { ...once, until: "2026-12-11" })).text).not.toContain("First days");
   });
 
   it("the display's token, a cross-site post and another backend change nothing", async () => {
