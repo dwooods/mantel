@@ -77,6 +77,11 @@ describe("on or off is one switch (David, 2026-12-24), and a pair of Off and On 
   it("the switch's look: at least 48 px tall, and Off is not told by colour alone (the knob moves)", () => {
     expect(CSS).toMatch(/#panel \.switch \{[^}]*min-height: max\(48px, 2\.6em\)/);
     expect(CSS).toMatch(/\.switch\[aria-checked="true"\] \.knob::after \{ left:/);
+    // Long, not stubby (David, 2026-12-24), and On leaves the same gap at the right as Off does at the left.
+    const em = (re: RegExp) => Number(re.exec(CSS)![1]);
+    const [track, tall, off, knob, on] = [em(/\.knob \{[^}]*width: ([\d.]+)em/), em(/\.knob \{[^}]*height: ([\d.]+)em/), em(/\.knob::after \{[^}]*left: ([\d.]+)em/), em(/\.knob::after \{[^}]*width: ([\d.]+)em/), em(/aria-checked="true"\] \.knob::after \{ left: ([\d.]+)em/)];
+    expect(track / tall).toBeGreaterThan(2);
+    expect(track - on - knob).toBeCloseTo(off);
   });
 });
 

@@ -86,6 +86,20 @@ const faults = (wide) => {
   for (const e of document.querySelectorAll("main *")) {
     if (shown(e) && [...e.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim()) && parseFloat(getComputedStyle(e).fontSize) < 13) out.push(`"${e.textContent.trim().slice(0, 24)}" under 13 px`);
   }
+  // The bar's name sits in the middle of the screen, unless a long one would run into the way back.
+  const name = document.querySelector(".nav-bar .bar-title"), up = document.querySelector(".nav-bar .up");
+  if (name && up && shown(name)) {
+    const n = name.getBoundingClientRect(), off = (n.left + n.right) / 2 - wide / 2;
+    if (Math.abs(off) > 1 && (wide - n.width) / 2 > up.getBoundingClientRect().right + 9) out.push(`the bar's name is ${Math.round(off)} px off centre`);
+  }
+  // A switch is long, and its knob keeps the same gap at either end.
+  for (const e of document.querySelectorAll(".tog")) {
+    if (!shown(e)) continue;
+    for (const a of e.getAnimations({ subtree: true })) a.finish(); // a tap may still be sliding it
+    const w = e.getBoundingClientRect().width, k = getComputedStyle(e, "::after"), gap = parseFloat(k.left), moved = k.transform === "none" ? null : new DOMMatrix(k.transform).e;
+    const end = moved ? w - gap - moved - parseFloat(k.width) : gap;
+    if (w < 60 || Math.abs(end - gap) > 0.5) out.push(`a switch is ${Math.round(w)} wide with a ${end} px gap`);
+  }
   return [...new Set(out)];
 };
 

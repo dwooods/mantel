@@ -294,8 +294,8 @@ body.idle #panel button { cursor: none; }
 /* On or off (David's card, 2026-12-24): one switch, as on the phone. The words beside it are inside the button, so they
    are the target too. Off is a grey that stands 3:1 from the card; the knob's side says it without the colour. */
 #panel .switch { display: flex; align-items: center; justify-content: space-between; gap: 0.7em; min-height: max(48px, 2.6em); text-align: left; }
-.knob { position: relative; flex: none; box-sizing: border-box; width: 3.2em; height: 1.9em; border-radius: 1em; background: #7b8494; }
-.knob::after { content: ""; position: absolute; top: 0.2em; left: 0.2em; width: 1.5em; height: 1.5em; border-radius: 50%; background: #fff; }
+.knob { position: relative; flex: none; box-sizing: border-box; width: 4.2em; height: 1.9em; border-radius: 1em; background: #7b8494; }
+.knob::after { content: ""; position: absolute; top: 0.2em; left: 0.2em; width: 2.5em; height: 1.5em; border-radius: 0.75em; background: #fff; }
 .switch[aria-checked="true"] .knob { background: var(--accent); }
 .switch[aria-checked="true"] .knob::after { left: 1.5em; }
 /* A row of Settings that is a switch keeps the row's edge, height and spacing. */

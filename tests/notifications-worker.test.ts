@@ -469,6 +469,11 @@ describe("the page and its scripts", () => {
     await turnOn(phone);
     const page = await call("/app/notifications", "sub-gran");
     expect(page.text).toContain("Mom &lt;i&gt;, iPhone");
+    // Only a phone with no name yet is asked for one.
+    expect(page.text).toContain(`<a href="/app/more/name">pick your name</a>`);
+    const named = (await call("/app/notifications", "sub-mom")).text;
+    expect(named).toContain("Your own notes and votes are left out.");
+    expect(named).not.toContain("pick your name");
     expect(page.text).toContain(`<script src="/app/notifications.js" defer></script>`);
     expect(page.headers.get("Content-Security-Policy")).toContain("script-src 'self'; connect-src 'self'");
     const id = /name="id" value="([^"]+)"/.exec(page.text)![1]!;
