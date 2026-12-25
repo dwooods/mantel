@@ -2951,9 +2951,10 @@ const SYM_ROWS = ["1234567890", "!@#$%^&*()", "-_=+[]{};:", "'\"`~\\|<>,.", "/?"
 
 /**
  * The wall keyboard. `sym` is undefined on every sheet but the Wi-Fi password: there it is false (letters, with a
- * "#+=" key by the space bar) or true (symbols, with "ABC" back to letters, and no Shift).
+ * "#+=" key by the space bar) or true (symbols, with "ABC" back to letters, and no Shift). `lines` is a meal's
+ * instructions: the symbols too, with arrows for the cursor and Return.
  */
-function keyboard(shift, sym) {
+function keyboard(shift, sym, lines = false) {
   const page = sym === true ? SYM_ROWS : KEY_ROWS;
   const up = shift && sym !== true;
   const rows = page.map((row, i) => {
@@ -2965,7 +2966,9 @@ function keyboard(shift, sym) {
     return `<div class="key-row">${lead}${keys}${tail}</div>`;
   }).join("");
   const toggle = sym === undefined ? "" : `<button type="button" class="key key-wide" data-key-act="sym" aria-label="${sym ? "Letters" : "Symbols"}">${sym ? "ABC" : "#+="}</button>`;
-  return `<div class="keys">${rows}<div class="key-row">${toggle}<button type="button" class="key key-space" data-key-act="space">space</button></div></div>`;
+  const arrow = (act, sign, label) => (lines ? `<button type="button" class="key" data-key-act="${act}" aria-label="${label}">${sign}</button>` : "");
+  const enter = lines ? `<button type="button" class="key key-wide" data-key-act="enter">Return</button>` : "";
+  return `<div class="keys">${rows}<div class="key-row">${toggle}${arrow("left", "&larr;", "Cursor left")}<button type="button" class="key key-space" data-key-act="space">space</button>${arrow("right", "&rarr;", "Cursor right")}${enter}</div></div>`;
 }
 
 const longDate = (ymd) => `${dayName(ymd)}, ${monthDay(ymd)}`;
@@ -3703,6 +3706,7 @@ export function mealsForSheet(data, date) {
 
 const MEAL_PROBLEMS = {
   invalid_title: "Give the meal a name (one line, up to 200 characters).",
+  text_too_long: "The instructions are too long. Keep them under 5,000 characters.",
   invalid_date: "Choose a day.",
   invalid_repeat: "That repeat doesn't work. It needs an end date after the first day and within a year of it.",
   duplicate: "That meal is already planned for that day.",
@@ -3758,14 +3762,78 @@ export function liveFor(item, live) {
 /** Whether a fresh meal needs the person to choose which days: a repeating one not already edited on its own. */
 export const needsScope = (live) => Boolean(live && live.recurring === true && live.detached !== true);
 
-/** The edit form, filled from the fresh meal. Only the title, kind and people can be changed here. */
+/** The library's limit on a meal's instructions; the Pi reads no more than this either (src/meal-edits.ts). */
+const MEAL_TEXT_MAX = 5000;
+
+/**
+ * The edit form, filled from the fresh meal: the title, kind, instructions (David, 2026-12-24) and people. The whole
+ * instructions are here, a Google Docs link included. Text at the limit may have been cut on its way here, so it is
+ * never edited: saving it would lose the rest.
+ */
 export function mealEditStart(live) {
+  const raw = typeof live.description === "string" ? live.description : "";
   const values = {
     title: String(live.title || ""),
     category: String(live.category || ""),
+    text: raw.replace(/\r\n?/g, "\n").replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, "").trim(),
     people: Array.isArray(live.profiles) ? live.profiles.filter((p) => typeof p === "string").slice(0, 10) : [],
   };
-  return { values: { ...values, people: [...values.people] }, original: values, shift: false };
+  return { values: { ...values, people: [...values.people] }, original: values, shift: false, textLong: raw.length >= MEAL_TEXT_MAX, caret: values.text.length, textShift: values.text === "", sym: false };
+}
+
+/** The character before or after a place in a text, whole (an emoji is two units). */
+const charBefore = (text, at) => Array.from(text.slice(Math.max(0, at - 2), at)).pop() || "";
+const charAfter = (text, at) => Array.from(text.slice(at, at + 2))[0] || "";
+
+/**
+ * One key on the Instructions page: a character, "space", "enter", "back", "left" or "right", at the cursor. Returns the
+ * text and where the cursor is now. `form` is the edit form's {values: {text}, caret}.
+ */
+export function editText(form, key, shift) {
+  const text = form.values.text;
+  const at = Math.min(Math.max(0, form.caret), text.length);
+  if (key === "left") return { text, caret: at - charBefore(text, at).length };
+  if (key === "right") return { text, caret: at + charAfter(text, at).length };
+  if (key === "back") {
+    const n = charBefore(text, at).length;
+    return { text: text.slice(0, at - n) + text.slice(at), caret: at - n };
+  }
+  const ch = key === "enter" ? "\n" : key === "space" ? " " : shift ? key.toUpperCase() : key;
+  if (Array.from(ch).length !== 1 || text.length + ch.length > MEAL_TEXT_MAX) return { text, caret: at };
+  return { text: text.slice(0, at) + ch + text.slice(at), caret: at + ch.length };
+}
+
+/** The line the cursor is on, gone; the cursor goes to the start of the line that takes its place, or the end. */
+export function removeTextLine(form) {
+  const text = form.values.text;
+  const at = Math.min(Math.max(0, form.caret), text.length);
+  const start = text.lastIndexOf("\n", at - 1) + 1;
+  const end = text.indexOf("\n", at);
+  if (at === 0 && text[0] === "\n") return { text: text.slice(1), caret: 0 };
+  if (end !== -1) return { text: text.slice(0, start) + text.slice(end + 1), caret: start };
+  const left = text.slice(0, Math.max(0, start - 1));
+  return { text: left, caret: left.length };
+}
+
+/** What changed between two texts, line by line, in order: [{gone: line} | {added: line}]. Unchanged lines are left out. */
+export function lineChanges(before, after) {
+  let a = before === "" ? [] : before.split("\n");
+  let b = after === "" ? [] : after.split("\n");
+  while (a.length && b.length && a[0] === b[0]) { a = a.slice(1); b = b.slice(1); }
+  while (a.length && b.length && a[a.length - 1] === b[b.length - 1]) { a = a.slice(0, -1); b = b.slice(0, -1); }
+  // Far more lines than a recipe has: say it all went and all came, rather than work it out.
+  if (a.length * b.length > 250000) return [...a.map((l) => ({ gone: l })), ...b.map((l) => ({ added: l }))];
+  const same = Array.from({ length: a.length + 1 }, () => new Array(b.length + 1).fill(0));
+  for (let i = a.length - 1; i >= 0; i--) for (let j = b.length - 1; j >= 0; j--) same[i][j] = a[i] === b[j] ? same[i + 1][j + 1] + 1 : Math.max(same[i + 1][j], same[i][j + 1]);
+  const out = [];
+  let i = 0;
+  let j = 0;
+  while (i < a.length || j < b.length) {
+    if (i < a.length && j < b.length && a[i] === b[j]) { i++; j++; }
+    else if (i < a.length && (j >= b.length || same[i + 1][j] >= same[i][j + 1])) out.push({ gone: a[i++] });
+    else out.push({ added: b[j++] });
+  }
+  return out;
 }
 
 /** Toggle a person on the meal form; a name Skylight does not list is ignored. */
@@ -3785,6 +3853,7 @@ export function mealEditRequest(meal) {
   const changes = {};
   if (v.title.trim() !== o.title.trim()) changes.title = v.title.trim();
   if (v.category.trim().toLowerCase() !== o.category.trim().toLowerCase()) changes.category = v.category;
+  if (!form.textLong && v.text.trim() !== o.text) changes.description = v.text.trim();
   if (!sameSet(v.people, o.people)) changes.people = v.people;
   if (Object.keys(changes).length === 0) return { ok: false, reason: "nothing_changed" };
   return { ok: true, body: { ref: { id: target.id, date: target.date, version: target.version }, ...(meal.scope ? { scope: meal.scope } : {}), changes } };
@@ -3815,12 +3884,50 @@ function mealForm(meal, people) {
     `<button type="button" class="btn" data-meal-act="close">Close</button></div></header>` +
     (meal.error ? `<div class="banner banner-bad">${esc(mealProblem(meal.error))}</div>` : "") +
     (meal.scope ? `<p class="sheet-note">${esc(mealScopeNote(meal.scope, meal.date))}</p>` : "") +
-    `<button type="button" class="field on" data-meal-field="title"><span class="field-label">Meal</span><span class="field-text">${esc(v.title)}<span class="caret"></span></span></button>` +
+    // Instructions sit beside the name, as Repeats does on the add form, and open their own page (David, 2026-12-24).
+    `<div class="add-row add-row-fields"><button type="button" class="field on" data-meal-field="title"><span class="field-label">Meal</span><span class="field-text">${esc(v.title)}<span class="caret"></span></span></button>` +
+    `<button type="button" class="field field-more" data-meal-act="text"${f.textLong ? " disabled" : ""}><span class="field-label">Instructions</span><span class="field-text">${f.textLong ? "Too long to change here" : esc(v.text.split("\n").find((l) => l.trim()) || "Add")}</span></button></div>` +
     `<div class="add-part"><span class="field-label">Kind</span><div class="people">${kinds}</div></div>` +
     (chips ? `<div class="add-part"><span class="field-label">For (optional)</span><div class="people">${chips}</div></div>` : "") +
     keyboard(f.shift) +
     `<div class="sheet-actions"><button type="button" class="btn btn-primary" data-meal-act="preview"${meal.busy ? " disabled" : ""}>${meal.busy ? "Checking..." : "Preview"}</button></div></div>`
   );
+}
+
+/**
+ * The Instructions page of the edit form (David, 2026-12-24: "i want to be able to edit in Mantel in the kitchen"): the
+ * whole text with a cursor, moved by a tap (panel.mjs) or the arrow keys, over the keyboard with its symbols, which a web
+ * address needs. The text scrolls in its own box when it is longer than the room over the keys. Family text, escaped.
+ */
+function mealTextForm(meal) {
+  const f = meal.form;
+  const text = f.values.text;
+  const at = Math.min(Math.max(0, f.caret), text.length);
+  return (
+    `<div class="sheet sheet-text"><header class="sheet-head"><h2>Instructions</h2><div class="sheet-actions"><button type="button" class="btn" data-meal-act="back">Back</button>` +
+    `<button type="button" class="btn" data-meal-act="close">Close</button></div></header>` +
+    (meal.error ? `<div class="banner banner-bad">${esc(mealProblem(meal.error))}</div>` : "") +
+    // The last <br> gives an empty last line its height; it is not part of the text.
+    `<div class="text-box" data-meal-text>${esc(text.slice(0, at))}<span class="caret"></span>${esc(text.slice(at))}<br></div>` +
+    keyboard(f.textShift, f.sym === true, true) +
+    `<div class="sheet-actions"><button type="button" class="btn text-line" data-meal-act="text-line"${text === "" ? " disabled" : ""}>Remove line</button>` +
+    `<button type="button" class="btn btn-primary" data-meal-act="preview"${meal.busy ? " disabled" : ""}>${meal.busy ? "Checking..." : "Preview"}</button></div></div>`
+  );
+}
+
+/** The most changed lines a preview lists; the rest are counted, so the sheet never scrolls. */
+const PREVIEW_LINES = 6;
+
+/** The instructions' changed lines for the preview, each marked in words as well as struck through. */
+function textChangeRow(before, after) {
+  const all = lineChanges(before, after);
+  const shown = all.length > PREVIEW_LINES ? all.slice(0, PREVIEW_LINES - 1) : all;
+  const line = (c) => {
+    const words = c.gone !== undefined ? c.gone : c.added;
+    return `<span class="text-change"><span class="text-mark">${c.gone !== undefined ? "Remove" : "Add"}</span><span class="text-words${c.gone !== undefined ? " was" : ""}">${esc(words.trim() || "(empty line)")}</span></span>`;
+  };
+  const more = all.length - shown.length;
+  return `<dt>Instructions</dt><dd>${shown.map(line).join("")}${more ? `<span class="text-change text-mark">and ${more} more lines</span>` : ""}</dd>`;
 }
 
 function mealPreview(meal, head) {
@@ -3831,6 +3938,7 @@ function mealPreview(meal, head) {
   const row = (label, was, now) => rows.push(`<dt>${label}</dt><dd><span class="was">${esc(was || "none")}</span> &rarr; ${esc(now || "none")}</dd>`);
   if (a.title !== undefined && a.title !== b.title) row("Meal", b.title, a.title);
   if (a.category !== undefined && a.category !== b.category) row("Kind", b.category, a.category);
+  if (a.description !== undefined && meal.form) rows.push(textChangeRow(meal.form.original.text, a.description || ""));
   if (a.profiles !== undefined) row("For", (b.profiles || []).join(", "), a.profiles.join(", "));
   return (
     `<div class="sheet sheet-small">${head("Save this change?", true)}` +
@@ -4073,6 +4181,7 @@ export function renderMealSheet(meal, people = [], sites = [], textSize = "mediu
   }
   const error = meal.error ? `<div class="banner banner-bad">${esc(mealProblem(meal.error))}</div>` : "";
   if (meal.step === "form" && meal.form) return mealForm(meal, people);
+  if (meal.step === "text" && meal.form) return mealTextForm(meal);
   if (meal.step === "preview" && meal.preview) return mealPreview(meal, head);
   if (meal.step === "scope") {
     const choices = ["one", "future", "all"];

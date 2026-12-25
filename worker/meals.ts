@@ -24,7 +24,8 @@ import { mealPhotosOf, photosFor } from "./meal-photos";
 import { ratingFor, ratingsOf, type Rating } from "./meal-ratings";
 import { sessionFor, type MealEditWish, type MealRemoveWish, type MealWish, type Result } from "./session";
 
-const MAX_BODY = 4096;
+/** Room for the library's 5,000 characters of instructions, escaped as JSON. */
+const MAX_BODY = 32 * 1024;
 const MAX_RANGE_DAYS = 14;
 const ACTIONS = ["create", "update", "delete"] as const;
 type Action = (typeof ACTIONS)[number];
@@ -101,6 +102,8 @@ function pick(raw: Record<string, unknown>): MealInput {
     const changes: Record<string, unknown> = {};
     if (typeof c.title === "string") changes.title = c.title;
     if (typeof c.category === "string") changes.category = c.category;
+    // The instructions, from the kitchen screen too (David, 2026-12-24); "" clears them. The library checks the length.
+    if (typeof c.description === "string") changes.description = c.description;
     if (Array.isArray(c.people) && c.people.length <= 10 && c.people.every((p) => typeof p === "string")) changes.people = c.people;
     out.changes = changes;
   }
@@ -149,8 +152,8 @@ async function mealWrite(request: Request, env: Env, mode: Mode, user: string | 
   if (request.method !== "POST") return new Response("Method not allowed", { status: 405, headers: { "Cache-Control": "no-store", Allow: "POST" } });
   if (!sameOrigin(request)) return json(fail(403, "bad_origin").body, 403);
   if (!(request.headers.get("Content-Type") ?? "").toLowerCase().startsWith("application/json")) return json(fail(415, "json_required").body, 415);
-  const text = await readBody(request);
-  if (text === null || text.length > MAX_BODY) return json(fail(413, "too_large").body, 413);
+  const text = await readBody(request, MAX_BODY);
+  if (text === null) return json(fail(413, "too_large").body, 413);
   let raw: unknown;
   try {
     raw = JSON.parse(text);

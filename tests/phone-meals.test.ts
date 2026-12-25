@@ -303,14 +303,19 @@ describe("the phone's Meals page (/app/meal-plan)", () => {
     expect(series.text).not.toContain('name="mealDate"');
   });
 
-  it("the wall's own route still can't write instructions or move a meal", async () => {
+  it("the wall's own route can change instructions (David, 2026-12-24) but still can't move a meal or write a note", async () => {
     await boot();
     const r = await ref("801");
-    for (const changes of [{ description: "x" }, { date: "2026-11-14" }]) {
+    for (const changes of [{ date: "2026-11-14" }, { note: "x" }]) {
       const res = await send("POST", "/app/meals/commit", { display: true, json: { action: "update", ref: r, changes } });
       expect(res.status, res.text).toBe(400);
     }
     expect(fake.mealUpdates).toHaveLength(0);
+    // Beside the instructions, a day is still left out of what is written.
+    const res = await send("POST", "/app/meals/commit", { display: true, json: { action: "update", ref: r, changes: { description: "x", date: "2026-11-14" } } });
+    expect(res.status, res.text).toBe(200);
+    expect(fake.mealUpdates).toHaveLength(1);
+    expect((fake.mealUpdates[0] as any).body).toMatchObject({ description: "x", date: DAY });
   });
 
   it("a meal's page shows its instructions as text, then Change, Delete, Back", async () => {

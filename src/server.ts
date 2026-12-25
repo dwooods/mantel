@@ -864,8 +864,10 @@ export function createServer(
         req.resume();
         return send(res, 403, JSON.stringify({ ok: false, reason: "not_allowed" }), "application/json");
       }
-      const body = await readBody(req, 2048);
-      if (body === null) return send(res, 413, JSON.stringify({ ok: false, reason: "invalid_title" }), "application/json");
+      // Only an edit carries the instructions (up to 5,000 characters, meal-edits.ts).
+      const edit = mealChange[1] === "edit";
+      const body = await readBody(req, edit ? 32 * 1024 : 2048);
+      if (body === null) return send(res, 413, JSON.stringify({ ok: false, reason: edit ? "text_too_long" : "invalid_title" }), "application/json");
       let input: unknown;
       try {
         input = JSON.parse(body);

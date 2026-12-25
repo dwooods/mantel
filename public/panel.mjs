@@ -1232,8 +1232,45 @@ function drawAdd() {
     state.add.noFind = placesOff;
     if (state.add.mine === undefined) { state.add.mine = []; void loadMine(state.add); }
   }
+  const wrote = sheet.querySelector("[data-meal-text]");
+  const scrolled = wrote ? wrote.scrollTop : 0;
   sheet.innerHTML = state.add ? R.renderAdd(state.add, zone(), names) : state.meal ? R.renderMealSheet(state.meal, names, state.links, state.settings.textSize, state.linksAdd) : R.renderDay(state.day, zone());
   if (!state.add && !state.meal && state.day) pageDay(sheet, state.day);
+  keepCaretSeen(sheet.querySelector("[data-meal-text]"), scrolled);
+}
+
+/** The Instructions page is drawn again on every key: its box stays where it was, moved only as far as the cursor needs. */
+function keepCaretSeen(box, scrolled) {
+  if (!box) return;
+  box.scrollTop = scrolled;
+  const at = box.querySelector(".caret").getBoundingClientRect();
+  const b = box.getBoundingClientRect();
+  const room = at.height / 2;
+  if (at.top < b.top + room) box.scrollTop -= b.top + room - at.top;
+  else if (at.bottom > b.bottom - room) box.scrollTop += at.bottom - (b.bottom - room);
+}
+
+/** A tap in the instructions puts the cursor there. A tap under the last line puts it at the end. */
+function placeCaret(box, event) {
+  const f = state.meal && state.meal.form;
+  if (!f || state.meal.busy || state.meal.step !== "text") return;
+  const hit = document.caretRangeFromPoint ? document.caretRangeFromPoint(event.clientX, event.clientY) : null;
+  if (!hit || !box.contains(hit.startContainer)) return;
+  const upTo = document.createRange();
+  upTo.selectNodeContents(box);
+  upTo.setEnd(hit.startContainer, hit.startOffset);
+  f.caret = Math.min(upTo.toString().length, f.values.text.length);
+  drawAdd();
+}
+
+/** One key on the Instructions page. */
+function typeMealText(meal, key, shift) {
+  const f = meal.form;
+  const now = R.editText(f, key, shift);
+  f.values = { ...f.values, text: now.text };
+  f.caret = now.caret;
+  f.textShift = now.text === "";
+  meal.error = null;
 }
 
 /**
@@ -3129,6 +3166,8 @@ panel.addEventListener("click", (event) => {
   if (state.gridDelete) { if (t && panel.contains(t)) onGridDelete(t.dataset.photoDel); return; }
   // A tap on the add sheet away from any button closes Where's type-ahead list.
   if (!t && state.add && !state.add.suggestOff) { state.add.suggestOff = true; drawAdd(); return; }
+  const words = state.meal && !state.add ? event.target.closest("[data-meal-text]") : null;
+  if (words) { placeCaret(words, event); return; }
   if (!t || !panel.contains(t)) return;
   const d = t.dataset;
   // The meal form has its own keyboard; its keys go to the meal, not to the add sheet.
@@ -4033,6 +4072,17 @@ document.addEventListener("keydown", (e) => {
   if (!state.add && state.day && (e.key === "ArrowLeft" || e.key === "ArrowRight") && state.mode === "panel") {
     e.preventDefault(); onDay({ dayPage: e.key === "ArrowRight" ? "1" : "-1" }); return;
   }
+  // A real keyboard on a meal's Instructions page: Escape is Back, one step.
+  if (!state.add && state.meal && state.meal.step === "text" && state.meal.form && state.mode === "panel" && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    if (e.key === "Escape") { e.preventDefault(); onMeal({ mealAct: "back" }); return; }
+    const named = { Backspace: "back", Enter: "enter", ArrowLeft: "left", ArrowRight: "right", " ": "space" }[e.key];
+    const key = named || (Array.from(e.key).length === 1 ? e.key : null);
+    if (key === null || state.meal.busy) return;
+    e.preventDefault();
+    typeMealText(state.meal, key, false);
+    drawAdd();
+    return;
+  }
   if (!state.add && state.meal && e.key === "Escape" && state.mode === "panel") { e.preventDefault(); state.meal = null; drawAdd(); return; }
   // A real keyboard types the meal's name on the meal form.
   const m = state.meal;
@@ -4519,7 +4569,7 @@ async function sendMeal(kind, step) {
   meal.busy = false;
   if (!result || result.ok !== true) {
     meal.error = reasonOf(result);
-    if (step === "preview") meal.step = kind === "edit" ? "form" : "view";
+    if (step === "preview") meal.step = kind === "edit" ? meal.from || "form" : "view";
   } else if (step === "preview" && result.before) {
     meal.preview = result;
     meal.step = kind === "edit" ? "preview" : "confirm";
@@ -4587,7 +4637,8 @@ function onMeal(d) {
     if (Number.isInteger(i) && meal.items[i]) { meal.index = i; meal.step = "view"; meal.error = null; }
   } else if (d.mealAct === "back") {
     meal.error = null;
-    if (meal.step === "preview") meal.step = "form";
+    if (meal.step === "preview") meal.step = meal.from || "form";
+    else if (meal.step === "text") meal.step = "form";
     else if (meal.step === "form" || meal.step === "scope" || meal.step === "confirm" || meal.step === "site") { meal.step = "view"; meal.preview = null; meal.form = null; meal.scope = undefined; }
     else meal.index = null;
   } else if ((d.mealAct === "edit" || d.mealAct === "delete") && live) {
@@ -4596,7 +4647,22 @@ function onMeal(d) {
   } else if (d.mealScope && meal.step === "scope") {
     const scope = ["one", "future", "all"].includes(d.mealScope) ? d.mealScope : null;
     if (scope) { startMeal(meal.action, scope); return; }
-  } else if (d.mealAct === "preview" && meal.step === "form") { sendMeal("edit", "preview"); return; }
+  } else if (d.mealAct === "text" && meal.step === "form" && meal.form && !meal.form.textLong) { meal.step = "text"; meal.error = null; }
+  // Preview is on both pages of the form; Back from it, or a refusal, returns to the one it was tapped on.
+  else if (d.mealAct === "preview" && (meal.step === "form" || meal.step === "text")) { meal.from = meal.step; sendMeal("edit", "preview"); return; }
+  else if (meal.step === "text" && meal.form) {
+    const f = meal.form;
+    if (d.mealAct === "text-line") {
+      const now = R.removeTextLine(f);
+      f.values = { ...f.values, text: now.text };
+      f.caret = now.caret;
+      f.textShift = now.text === "";
+      meal.error = null;
+    } else if (d.keyAct === "shift") f.textShift = !f.textShift;
+    else if (d.keyAct === "sym") f.sym = !f.sym;
+    else if (d.key || d.keyAct) typeMealText(meal, d.keyAct || d.key, f.textShift && !f.sym);
+    else return;
+  }
   else if (d.mealAct === "save" && meal.step === "preview") { sendMeal("edit", "commit"); return; }
   else if (d.mealAct === "delete-commit" && meal.step === "confirm") { sendMeal("delete", "commit"); return; }
   else if (meal.step === "form" && meal.form) {

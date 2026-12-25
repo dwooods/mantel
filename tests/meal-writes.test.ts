@@ -433,6 +433,24 @@ describe("/app/meals routes", () => {
     expect(fake.mealDeletes).toHaveLength(1);
   });
 
+  it("the display changes a meal's instructions, long ones and clearing included, and nothing else of the meal", async () => {
+    await boot();
+    const long = "1. Bake <b>it</b>.\n" + "é".repeat(4000);
+    const p = await send("POST", "/app/meals/preview", { display: true, json: { action: "update", ref: await ref("801"), changes: { description: long } } });
+    expect(p.status, p.text).toBe(200);
+    expect(p.json().data.changes).toEqual({ description: long });
+    expect(fake.mealUpdates).toEqual([]);
+    const c = await send("POST", "/app/meals/commit", { display: true, json: { action: "update", ref: await ref("801"), changes: { description: long } } });
+    expect(c.status, c.text).toBe(200);
+    expect(c.json().data.meal).toMatchObject({ title: "Tacos", category: "Dinner", description: long });
+    const gone = await send("POST", "/app/meals/commit", { display: true, json: { action: "update", ref: await ref("801"), changes: { description: "" } } });
+    expect(gone.status, gone.text).toBe(200);
+    expect(gone.json().data.meal.description).toBeNull();
+    const over = await send("POST", "/app/meals/preview", { display: true, json: { action: "update", ref: await ref("801"), changes: { description: "x".repeat(5001) } } });
+    expect(over.json().ok).toBe(false);
+    expect(logs.filter((l) => l.includes("Bake"))).toEqual([]);
+  });
+
   it("a service token that is not the display's may not write meals", async () => {
     await boot();
     const other = "fedcba9876543210fedcba9876543210.access";
