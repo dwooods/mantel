@@ -1,6 +1,6 @@
 import { sameOrigin } from "./events";
 import type { Env } from "./env";
-import { escape, statusMeta, switchRow } from "./page-shell";
+import { escape, statusMeta, tapSwitch } from "./page-shell";
 import { backupStatus, setBackupOn, type BackupStatus } from "./photo-backup";
 import { FREE_BYTES, sizeWords, STOP_ALL } from "./photo-storage";
 import { ago, type Row } from "./setup-status";
@@ -9,8 +9,7 @@ import { ago, type Row } from "./setup-status";
  * Set up's Photos tab and status tile for the off-site photo backup (David, 2026-12-06: "Yes, as a follow-up PR").
  *
  * - The tab shows whether the backup is connected, on or off, how many photos are stored, the newest one's day and
- *   when the wall last checked in, then one Off / On choice and one Save (David, 2026-12-04: settings that aren't
- *   Skylight writes save with one Save on the same page, no preview).
+ *   when the wall last checked in, then one switch, and the tap saves it (David, 2026-12-24).
  * - Saving is a person only, from this Worker's own page (Origin checked), with a fixed form value. Off stops new
  *   copies; nothing stored is deleted, and there is no way to delete from here.
  * - Making the bucket is not here: it is a deploy step, because doing it from the phone would mean giving the Worker
@@ -47,7 +46,7 @@ export function photoBackupRow(s: BackupStatus, now: number): Row {
     : { name, href, level: "ok", words: `On. ${photos(s.count)} stored.` };
 }
 
-export function photoBackupPanel(s: BackupStatus, now: number, saved: boolean): string {
+export function photoBackupPanel(s: BackupStatus, now: number): string {
   const intro =
     `<p>This is where photos added on a phone wait for Mantel, and where Mantel copies the ones added at home, once an hour. ` +
     `These are small copies, and they stay, even when a photo is deleted there. A full-size photo waits here only until it is on the NAS.</p>`;
@@ -58,16 +57,15 @@ export function photoBackupPanel(s: BackupStatus, now: number, saved: boolean): 
   const row = photoBackupRow(s, now);
   const newest = s.newest ? dayFromName(s.newest) : null;
   return (
-    `<h2>Photo backup</h2>${saved ? `<p class="done">Saved.</p>` : ""}${intro}` +
+    `<h2>Photo backup</h2>${intro}` +
     `<p class="status-line">${statusMeta(row.level, row.words)}</p>` +
     `<dl><dt>Photos stored</dt><dd>${escape(String(s.count))}</dd>` +
     `<dt>Storage used</dt><dd>${escape(sizeWords(s.bytes))}. It stops at ${escape(sizeWords(STOP_ALL))}, under the ${escape(sizeWords(FREE_BYTES).replace(".0", ""))} that cost nothing.</dd>` +
     (s.originals.on || s.originals.count ? `<dt>Waiting for the NAS</dt><dd>${escape(String(s.originals.count))}</dd>` : "") +
     `<dt>Newest</dt><dd>${escape(newest ?? "None yet")}</dd>` +
     `<dt>Last checked in</dt><dd>${escape(s.wallCheckedAt === null ? "Not yet" : ago(now - s.wallCheckedAt))}</dd></dl>` +
-    `<form method="post" action="${PHOTO_BACKUP_SETUP}"><input type="hidden" name="on" value="off"><div class="card">${switchRow("on", "Keep new photos", s.on)}` +
-    `<p class="note">Off stops new copies, and stops phones adding photos in this app. Small copies already stored stay.</p></div>` +
-    `<button type="submit" class="btn main">Save</button></form>`
+    `<div class="card">${tapSwitch(PHOTO_BACKUP_SETUP, "on", "Keep new photos", s.on)}` +
+    `<p class="note">Off stops new copies, and stops phones adding photos in this app. Small copies already stored stay.</p></div>`
   );
 }
 
@@ -87,7 +85,7 @@ export async function handlePhotoBackupSetup(request: Request, env: Env, user: s
   } catch {
     return plain(502, "The backup couldn't be saved just now.");
   }
-  return new Response(null, { status: 303, headers: { Location: "/app/setup?tab=photos&m=photo_saved", "Cache-Control": "no-store" } });
+  return new Response(null, { status: 303, headers: { Location: "/app/setup?tab=photos", "Cache-Control": "no-store" } });
 }
 
 export { backupStatus };

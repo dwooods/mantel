@@ -122,7 +122,7 @@ const TIMED = { title: "Dentist", date: "2026-11-20", startTime: "15:00", endTim
 /** The new-events part of Set up's Calendars tab: from its heading to the end of its form. */
 function newEventsPart(html: string): string {
   const from = html.indexOf("<h2>New events go to</h2>");
-  return from === -1 ? html : html.slice(from, html.indexOf("</form>", from) + 7);
+  return from === -1 ? html : html.slice(from, html.indexOf('<div class="part">', from));
 }
 
 describe("which backend", () => {
@@ -375,7 +375,7 @@ describe("the new-events default page (its own row on Set up, David's card 2026-
     expect(page.text).not.toContain("<i>Mine</i>");
   });
 
-  it("draws each choice as a chip, the default filled, with no list bullets (David, 2026-12-02: the same look as the phone page)", async () => {
+  it("lists each choice as a row that saves on the tap, the default ticked (David, 2026-12-24)", async () => {
     await boot(SKY);
     const html = (await send("GET", "/app/setup/new-events")).text;
     // The full-width input rule is for text fields only: a bare input{...width:100%} stretched every radio.
@@ -384,10 +384,9 @@ describe("the new-events default page (its own row on Set up, David's card 2026-
     expect(html).toContain(`--accent:${LIGHT.accent}`);
     expect(html).toContain('src:url("/app/font/400.woff2")');
     const form = newEventsPart(html);
-    expect(form).not.toMatch(/<ul|<li/);
-    const rows = [...form.matchAll(/<label class="chip"><input type="radio" name="calendar" value="[^"]+"(?: data-kind="skylight")?( checked)? required>([^<]+)/g)].map((m) => [m[2], Boolean(m[1])]);
+    const rows = [...form.matchAll(/<button type="submit" name="calendar" value="[^"]+" class="item choice" aria-pressed="(true|false)"><span class="item-text"><span class="item-name">([^<]+)/g)].map((m) => [m[2], m[1] === "true"]);
     expect(rows).toEqual([["Mantel example calendar", true], ["No calendar", false]]);
-    expect(form).toContain('<button type="submit" class="btn main">Save</button>');
+    expect(form).not.toContain(">Save<");
   });
 
   it("lists the calendars Mantel can add to and No calendar, with no id, and not the others (fails if non-writable ones were listed or an id shown)", async () => {
@@ -395,7 +394,7 @@ describe("the new-events default page (its own row on Set up, David's card 2026-
     const got = await send("GET", "/app/setup/new-events");
     expect(got.status).toBe(200);
     const page = { text: newEventsPart(got.text) };
-    expect(page.text).toMatch(/name="calendar"[^>]*checked[^>]*>Mantel example calendar</);
+    expect(page.text).toMatch(/name="calendar"[^>]*aria-pressed="true"[^>]*><span class="item-text"><span class="item-name">Mantel example calendar</);
     expect(page.text).toContain("No calendar");
     expect(page.text).toContain("kept in Skylight only");
     expect(page.text).not.toMatch(/\b21\b|\b31\b|SKYLIGHT_WRITE_CALENDAR/);
@@ -413,7 +412,8 @@ describe("the new-events default page (its own row on Set up, David's card 2026-
     await boot({ ...SKY, SKYLIGHT_WRITE_CALENDAR: "" });
     const page = await send("GET", "/app/setup/new-events");
     expect(page.text).toContain("No default is set");
-    expect(page.text).not.toMatch(/name="calendar"[^>]*checked/);
+    expect(page.text).toMatch(/name="calendar"[^>]*aria-pressed="false"/);
+    expect(page.text).not.toMatch(/name="calendar"[^>]*aria-pressed="true"/);
   });
 
   it("saves a default by key, behind the Origin check, and a forged key saves nothing", async () => {
@@ -426,13 +426,10 @@ describe("the new-events default page (its own row on Set up, David's card 2026-
     expect(forged.status).toBe(409);
     expect((await defaultKeys()).listed.defaultState).toBe("unset");
     const saved = await send("POST", "/app/setup/new-events", { noKey: true, form: { calendar: key } });
-    expect(saved.status, saved.text).toBe(200);
-    expect(saved.text).toContain("Default calendar saved.");
     expect((await defaultKeys()).listed).toMatchObject({ defaultState: "set", defaultKey: key });
-    // The page names what is saved, so a tap on another calendar is not read as saved (Gemini review, 2026-12-05).
-    const label = (await defaultKeys()).listed.choices.find((c: any) => c.key === key).label;
-    expect(saved.text).toContain(`Saved: ${label}. To change it, tap another, then Save default.`);
-    expect(saved.text).not.toContain("saved now");
+    // Back on the list, with the tick where the tap was.
+    expect(saved.text).toContain("<h1>Calendars</h1>");
+    expect(saved.text).toMatch(new RegExp(`value="${key}" class="item choice" aria-pressed="true"`));
   });
 
   it("sits on the Calendars page, apart from the Skylight sign-in; Where changes go opens nothing (David's card, 2026-12-05: Tabs)", async () => {
@@ -442,7 +439,7 @@ describe("the new-events default page (its own row on Set up, David's card 2026-
     const calendars = (await send("GET", "/app/setup?tab=calendars")).text;
     expect(calendars).toContain("<h2>New events go to</h2>");
     expect(setup).not.toContain("New events go to");
-    expect(calendars).toMatch(/name="calendar"[^>]*checked[^>]*>Mantel example calendar</);
+    expect(calendars).toMatch(/name="calendar"[^>]*aria-pressed="true"[^>]*><span class="item-text"><span class="item-name">Mantel example calendar</);
     expect(setup).toContain('<li class="tile ok" title="Where changes go: Working.');
     expect(setup).not.toMatch(/href="\/app\/setup\/(skylight|new-events)"/);
     expect(panel("skylight")).toContain("Start Sign-in");
@@ -457,7 +454,8 @@ describe("the new-events default page (its own row on Set up, David's card 2026-
     fake.sourceCalendars = { data: SOURCE_CALENDARS.data.filter((c) => c.id !== "21") };
     const page = await send("GET", "/app/setup/new-events");
     expect(page.text).toContain("The saved default is gone from Skylight");
-    expect(page.text).not.toMatch(/name="calendar"[^>]*checked/);
+    expect(page.text).toMatch(/name="calendar"[^>]*aria-pressed="false"/);
+    expect(page.text).not.toMatch(/name="calendar"[^>]*aria-pressed="true"/);
   });
 });
 

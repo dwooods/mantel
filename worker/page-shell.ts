@@ -193,6 +193,20 @@ export function renderPage(status: number, options: PageOptions): Response {
 export const switchRow = (name: string, words: string, on: boolean): string =>
   `<label class="switch-row"><span>${escape(words)}</span><input type="checkbox" role="switch" class="tog" name="${escape(name)}" value="on"${on ? " checked" : ""}></label>`;
 
+/**
+ * A setting that is on or off and saves by itself: the tap is the save (David, 2026-12-24: "that action of toggle on is
+ * the save as well"). A form of its own, so it works with no script. Sends name=on or name=off, the state asked for.
+ * `fields`: already-escaped hidden inputs.
+ */
+export const tapSwitch = (action: string, name: string, words: string, on: boolean, fields = ""): string =>
+  `<form method="post" action="${escape(action)}" class="switch-row">${fields}<span>${escape(words)}</span><button type="submit" name="${escape(name)}" value="${on ? "off" : "on"}" class="tog" role="switch" aria-checked="${on}" aria-label="${escape(words)}"></button></form>`;
+
+/** One of a list, saved by the tap: a tick marks the one in use. `fields`: already-escaped hidden inputs. */
+export const pickList = (action: string, name: string, choices: { value: string; label: string }[], current: string | null, fields = ""): string =>
+  `<form method="post" action="${escape(action)}">${fields}<ul class="list">` +
+  choices.map((c) => `<li><button type="submit" name="${escape(name)}" value="${escape(c.value)}" class="item choice" aria-pressed="${c.value === current}"><span class="item-text"><span class="item-name">${escape(c.label)}</span></span></button></li>`).join("") +
+  `</ul></form>`;
+
 /** How a connection stands, in the same words and colours on every page (ux-standards section 12). */
 // "warn" (2026-12-09): working, but struggling (the wall's calls slow or some failing, the NAS missed a run). Amber.
 export type Level = "ok" | "warn" | "bad" | "off";

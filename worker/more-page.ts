@@ -10,7 +10,7 @@ import { askShown } from "./ask-page";
 import type { Env } from "./env";
 import { readBody, sameOrigin } from "./events";
 import { roomFor } from "./family-room";
-import { backTo, escape, icon, type IconName, renderPage } from "./page-shell";
+import { backTo, escape, icon, type IconName, pickList, renderPage } from "./page-shell";
 import { skylightNames } from "./texts-people";
 
 const BASE = "/app/more";
@@ -24,9 +24,8 @@ const error = (words: string): string => `<p class="error">${escape(words)}</p>`
 function nameForm(names: string[], current: string | null, problem = ""): string {
   if (!names.length) return `${error("Couldn't read Skylight's people just now. Try again in a minute.")}${backTo(BASE, "Settings")}`;
   return (
-    `${problem ? error(problem) : ""}<form method="post" action="${BASE}/name"><fieldset><legend class="field-label">This phone belongs to</legend><div class="chips">` +
-    names.map((n) => `<label class="chip"><input type="radio" name="name" value="${escape(n)}"${n === current ? " checked" : ""} required>${escape(n)}</label>`).join("") +
-    `</div></fieldset><p class="note">Notes, polls and trivia use this name.</p><button type="submit" class="btn main">Save</button></form>${backTo(BASE, "Settings")}`
+    `${problem ? error(problem) : ""}<p class="note">Pick the person this phone belongs to. Notes, polls and trivia use this name.</p>` +
+    `${pickList(`${BASE}/name`, "name", names.map((n) => ({ value: n, label: n })), current)}${backTo(BASE, "Settings")}`
   );
 }
 

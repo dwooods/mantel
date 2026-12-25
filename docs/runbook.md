@@ -801,8 +801,9 @@ Once, before deploying the change that adds them. In `wrangler.local.jsonc` add 
 "class_name": "PushBox" }`) and the `v6` migration (`{ "tag": "v6", "new_sqlite_classes": ["PushBox"] }`) exactly as
 `wrangler.example.jsonc` has them, then deploy the Worker as usual. There is no key to make or paste: the Worker makes
 its own. Without the binding, Notifications says "not set up" and nothing is sent. Then each phone turns them on under
-Settings (the person at the top right), Notifications. If a phone gets nothing, **Send Test** there tells whether the push service took it; the Worker's
-log has `{"push":"refused","status":...}` when one did not.
+Settings (the person at the top right), Notifications: the first switch turned on sends one, "Notifications are on". If the
+push service doesn't take it the switch goes back off and the page says so; the Worker's log has
+`{"push":"refused","status":...}`. If a phone that was working gets nothing, turn its switches off and on again.
 
 ### Home control: set up (thermostats and lights)
 
@@ -823,7 +824,7 @@ Wrangler var.
    project and on this page, and connect again; or publish the app.
 4. **Tuya.** Fill in the Access ID and Access secret from the Tuya Cloud project's overview, **Save Tuya keys** (it
    checks them with Tuya first). Then save the date the free plan ends (Tuya site: Cloud, Cloud Services, IoT Core,
-   My Subscriptions). Two weeks before it, phones that ticked **Smart Life plan ending** in Settings,
+   My Subscriptions). Two weeks before it, phones that turned on **Smart Life plan ending** in Settings,
    Notifications get one notification; one week before it, Manage and the wall's House screen warn in yellow.
 5. **Extending Tuya's free plan (do it early).** IoT Core's free tier is a *trial*, not a standing free plan: it ends
    on its date unless you extend it by hand, and Tuya reviews each extension before it applies. On

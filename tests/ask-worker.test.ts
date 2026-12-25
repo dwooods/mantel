@@ -67,7 +67,7 @@ const askIt = (q = "When is practice?", who = "sub-mom") => go("/app/ask", who, 
 /** The list's switches as its page shows them. */
 async function people(who = "sub-mom"): Promise<{ key: string; name: string; on: boolean }[]> {
   const { html } = await go("/app/ask/people", who);
-  return [...html.matchAll(/<span>([^<]*)<\/span><input type="checkbox"[^>]*name="on-([0-9a-f]+)"[^>]*?( checked)?>/g)].map((m) => ({ name: m[1]!, key: m[2]!, on: m[3] !== undefined }));
+  return [...html.matchAll(/<span>([^<]*)<\/span><button type="submit" name="on-([0-9a-f]+)"[^>]*aria-checked="(true|false)"/g)].map((m) => ({ name: m[1]!, key: m[2]!, on: m[3] === "true" }));
 }
 const turnOn = (who: string, seen: { key: string }[], on: { key: string }[]) => go("/app/ask/people", who, { seen: seen.map((p) => p.key), ...Object.fromEntries(on.map((p) => [`on-${p.key}`, "on"])) });
 
@@ -77,7 +77,7 @@ async function boot(bindings: Record<string, string> = { ANTHROPIC_API_KEY: KEY 
   sky.accessKeys = { keys: [keys.jwk] };
   sky.categories = { data: [["31", "Mom"], ["32", "Alex"]].map(([id, label]) => ({ id, type: "category", attributes: { label, color: "#1f4fd1", linked_to_profile: true } })) };
   sky.events = { data: [event("501", "Practice", day(1)), event("502", HOSTILE, day(2), {}, []), event("503", "Dentist", day(3), { location: null }, ["32"])] };
-  sky.mealSittings = { data: [{ id: "701", type: "meal_sitting", attributes: { summary: "Tacos", description: "https://example.org/tacos?u=1\nBeef, 1 lb", note: "meal-note-private", instances: [day(1)], recurring: false }, relationships: { meal_category: { data: { id: "31" } } } }] };
+  sky.mealSittings = { data: [{ id: "701", type: "meal_sitting", attributes: { summary: "Tacos", description: "https://example.org/tacos?u=1\nRecipe: https://docs.google.com/document/d/abc\nBeef, 1 lb", note: "meal-note-private", instances: [day(1)], recurring: false }, relationships: { meal_category: { data: { id: "31" } } } }] };
   logs = [];
   mf = start(built, { fake: sky, claude, bindings: { ...BASE, ...bindings }, sessionClass: "TestSession", logs });
   await mf.dispatchFetch(`${ORIGIN}/__test`, { method: "POST", body: JSON.stringify({ op: "seed", args: [sky.credential(60 * 60 * 1000)] }) });
@@ -194,7 +194,7 @@ describe("a question", () => {
     expect(downs.found).toBeLessThanOrEqual(1);
     for (const d of downs.items) expect(Object.keys(d).sort()).toEqual(["day", "name"]);
     const sent = JSON.stringify(claude.seen.map((s) => s.body));
-    for (const never of ["private-note-text", "meal-note-private", "organizer@example.com", "person.one@", "evil.example.com/", "tacos?u=1", "sub-mom", "1234567", "\"501", "\"701", KEY, "test-access", TZ]) expect(sent, never).not.toContain(never);
+    for (const never of ["private-note-text", "meal-note-private", "organizer@example.com", "person.one@", "evil.example.com/", "tacos?u=1", "docs.google", "sub-mom", "1234567", "\"501", "\"701", KEY, "test-access", TZ]) expect(sent, never).not.toContain(never);
     expect(claude.seen[0]!.body.messages[0].content).toMatch(/People in the family: Mom, Alex\.\nAsked by: Mom\./);
   });
 

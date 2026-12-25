@@ -18,6 +18,8 @@
 //     short swipe does nothing; the calendar's filter opens, swipes away and picks a person;
 //   - Ask Mantel: the first visit says what is sent, a sent question says what is happening, and an answer with its links
 //     fits at 390 and 320, light and dark, and at the largest ordinary text;
+//   - settings that save on the tap: a person who can send texts, and the Notifications switches (with stand-ins for the
+//     push service): saved in one tap, and back where it was when that fails;
 //   - Tab reaches the first control with a visible focus ring.
 // Exit 0 only if every check holds. This is Chrome acting as a phone, not Safari on an iPhone: safe areas, the real
 // keyboard, the Home Screen app, sign-in and notifications are only proven on a real one.
@@ -94,8 +96,7 @@ try {
   // Something in every list, with long words.
   const first = await phone(390);
   await first.page.goto(`${SITE}/app/more/name`);
-  await first.page.locator(".chip").first().click();
-  await first.page.getByRole("button", { name: "Save" }).click();
+  await Promise.all([first.page.waitForURL(`${SITE}/app/more`), first.page.locator(".choice").first().click()]);
   await first.page.goto(`${SITE}/app/polls/new`);
   await first.page.locator("[name=question]").fill("What should we have for dinner on Friday after practice?");
   await first.page.locator("[name=choice]").nth(0).fill("Tacos");
@@ -117,7 +118,54 @@ try {
     await shot(first.page, `ask-first-${width}`);
   }
   await first.page.getByRole("button", { name: "Continue" }).click();
+  // Who can send texts: a person's own page, and a tap on a name saves it.
+  await first.page.goto(`${SITE}/app/setup?tab=texts`);
+  await first.page.locator("[name=number]").first().fill("(217) 555-0123");
+  await first.page.locator("label", { hasText: "Avery" }).first().click();
+  await first.page.getByRole("button", { name: "Add", exact: true }).click();
+  await first.page.locator(".item", { hasText: "Avery" }).click();
+  await first.page.locator(".choice").first().waitFor();
+  for (const width of [320, 390]) {
+    await first.page.setViewportSize({ width, height: 844 });
+    const found = await first.page.evaluate(faults, width);
+    check(found.length === 0, `one person who can text at ${width}: ${found.join("; ")}`);
+    await shot(first.page, `texts-person-${width}`);
+  }
+  await first.page.locator(".choice", { hasText: "Blake" }).click();
+  await first.page.locator(".item", { hasText: "Blake" }).waitFor();
+  check((await first.page.locator(".item", { hasText: "Avery" }).count()) === 0, "a tap on another name saves it");
   await first.context.close();
+
+  // Notifications: the tap on a switch is the save, and a switch that couldn't be saved goes back. The browser's push
+  // service and the Worker's answers are stand-ins; what a real iPhone asks is only seen on one.
+  {
+    const { context, page, errors } = await phone(390, "light", "allow");
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, "standalone", { value: true });
+      const sub = { endpoint: "https://web.push.apple.com/x", options: {}, unsubscribe: async () => true, toJSON: () => ({ endpoint: "https://web.push.apple.com/x", keys: { p256dh: "a", auth: "b" } }) };
+      PushManager.prototype.getSubscription = async () => null;
+      PushManager.prototype.subscribe = async () => sub;
+      Object.defineProperty(Notification, "permission", { value: "default" });
+      Notification.requestPermission = async () => "granted";
+    });
+    let answer = { status: "ok", first: true };
+    const sent = [];
+    await page.route("**/app/notifications/*", (r) => { sent.push([new URL(r.request().url()).pathname.split("/").pop(), r.request().postDataJSON().kinds]); return r.fulfill({ json: answer }); });
+    await page.goto(`${SITE}/app/notifications`);
+    const note = page.locator("[name=note]");
+    await page.locator("#n-kinds").waitFor();
+    await page.locator("label", { has: note }).click();
+    await page.getByText("On. The first one is on its way.").waitFor();
+    check(JSON.stringify(sent) === '[["save",["note"]]]' && (await note.isChecked()), `one tap saves a switch: ${JSON.stringify(sent)}`);
+    const found = [...(await page.evaluate(faults, 390)), ...errors];
+    check(found.length === 0, `notifications with the switches: ${found.join("; ")}`);
+    await shot(page, "notifications-on");
+    answer = { status: "bad" };
+    await page.locator("label", { has: page.locator("[name=event]") }).click();
+    await page.getByText("That was not saved. Try again in a minute.").waitFor();
+    check(!(await page.locator("[name=event]").isChecked()) && (await note.isChecked()), "a switch that wasn't saved goes back");
+    await context.close();
+  }
 
   // An answer, with its links, on small screens and with large text.
   for (const [scheme, width, large] of [["light", 390, false], ["dark", 390, false], ["light", 320, false], ["light", 390, true], ["dark", 320, true]]) {

@@ -7,7 +7,7 @@
  *   GET  /app/ask/about     the same words again, any time
  *   POST /app/ask/start     "I have read it"
  *   POST /app/ask           a question; the answer is this page and is kept nowhere
- *   GET  /app/ask/people    who can use it, one switch each and one Save, and this month's cost
+ *   GET  /app/ask/people    who can use it, one switch each that saves by itself, and this month's cost
  *   POST /app/ask/people
  *
  * Rules:
@@ -26,7 +26,7 @@ import { dinnerRows, EVENT_STYLE, eventRow } from "./event-row";
 import { readBody, sameOrigin, todayIn } from "./events";
 import { roomFor, type AskTake } from "./family-room";
 import { dayWords } from "./home-words";
-import { backTo, escape, icon, renderPage, switchRow } from "./page-shell";
+import { backTo, escape, icon, renderPage, tapSwitch } from "./page-shell";
 import { sessionFor } from "./session";
 
 const BASE = "/app/ask";
@@ -163,21 +163,20 @@ async function answer(env: Env, user: string, question: string): Promise<Respons
   );
 }
 
-async function peoplePage(env: Env, user: string, problem = "", done = false): Promise<Response> {
+async function peoplePage(env: Env, user: string, problem = ""): Promise<Response> {
   const got = await roomFor(env)!.askPeople(user, todayIn(env.SKYLIGHT_TIMEZONE ?? "") ?? "0000-00-00");
   if (got === "not_allowed") return settings(403, `<p>${escape("Only someone who has Ask Mantel can change who else does.")}</p>`);
   const nobody = !got.people.some((p) => p.on);
   const rows = got.people
-    .map((p) => `<input type="hidden" name="seen" value="${escape(p.key)}">${switchRow(`on-${p.key}`, `${p.name ?? "No name picked yet"}${p.me ? " (you)" : ""}`, p.on)}`)
+    .map((p) => tapSwitch(PEOPLE, `on-${p.key}`, `${p.name ?? "No name picked yet"}${p.me ? " (you)" : ""}`, p.on, `<input type="hidden" name="seen" value="${escape(p.key)}">`))
     .join("");
   const spent = (got.micro / 1e6).toFixed(2);
   return settings(
     problem ? 400 : 200,
-    (done ? `<p class="done" role="status">Saved.</p>` : "") +
-      (problem ? errorBox(problem) : "") +
+    (problem ? errorBox(problem) : "") +
       `<p>Ask Mantel sends questions, and the events and meals they are about, to an AI. Anthropic has extra rules for anyone under 18, so keep it to adults for now.</p>` +
       (nobody ? `<p class="note">Nobody has it yet. Once someone does, only the people who have it can change this list.</p>` : "") +
-      `<form method="post" action="${PEOPLE}">${rows}<button type="submit" class="btn main">Save</button></form>` +
+      rows +
       `<p class="note">Someone missing? They show here after they open the app on their phone and pick their name: the profile icon at the top right, then Who are you?</p>` +
       `<h2>This month</h2><p>${got.asked} ${got.asked === 1 ? "question" : "questions"}, about $${spent}. It stops at $${MONTH_MICRO / 1e6}.</p>`,
   );
@@ -199,10 +198,10 @@ export async function handleAsk(request: Request, env: Env, pathname: string, us
   const room = roomFor(env)!;
   try {
     if (pathname === PEOPLE) {
-      if (!post) return await peoplePage(env, user, "", new URL(request.url).searchParams.get("saved") === "1");
+      if (!post) return await peoplePage(env, user);
       const seen = form.getAll("seen").slice(0, 100);
       const saved = await room.askSetPeople(user, seen, seen.filter((k) => form.get(`on-${k}`) === "on"));
-      if (saved === "ok") return seeOther(`${PEOPLE}?saved=1`);
+      if (saved === "ok") return seeOther(PEOPLE);
       return await peoplePage(env, user, saved === "nobody" ? "Keep at least one person on, or anyone could turn it on for themselves." : "");
     }
     if (pathname === `${BASE}/about`) return page(200, `${backTo(BASE, "Ask Mantel")}${SENT}`, "What is sent");

@@ -15,7 +15,7 @@
  * - The page is static HTML with no script; a strict CSP keeps it that way. Referrer-Policy is
  *   same-origin (nothing goes to other sites; the outbound link also has noreferrer).
  */
-import { escape, renderPage, statusLine } from "./page-shell";
+import { escape, pickList, renderPage, statusLine } from "./page-shell";
 import { skylightRows } from "./setup-status";
 import type { Env } from "./env";
 import { sessionFor } from "./session";
@@ -71,8 +71,7 @@ function sameOrigin(request: Request): boolean {
   return origin !== null && origin === new URL(request.url).origin;
 }
 
-const SAVED: Record<string, string> = {
-  saved: "Default calendar saved.",
+const NOT_SAVED: Record<string, string> = {
   unknown_calendar: "That calendar is no longer in Skylight. Pick again.",
   unreadable: "Couldn't read Skylight's calendars, so nothing was saved. Try again in a minute.",
 };
@@ -89,16 +88,13 @@ async function defaultForm(stub: NonNullable<ReturnType<typeof sessionFor>>, mes
     const { choices, defaultKey, defaultState, sameLabels } = read.data;
     const state =
       defaultState === "set" ? "" : defaultState === "missing" ? `<p class="note"><strong>The saved default is gone from Skylight.</strong> Add forms open with no calendar chosen until you pick a new one.</p>` : `<p class="note">No default is set. Add forms open with no calendar chosen until you pick one.</p>`;
-    const rows = choices
-      .map((c) => `<label class="chip"><input type="radio" name="calendar" value="${escape(c.key)}"${c.kind === "skylight" ? ` data-kind="skylight"` : ""}${c.key === defaultKey ? " checked" : ""} required>${escape(c.label)}</label>`)
-      .join("");
     const sky = choices.some((c) => c.kind === "skylight");
     return (
-      (message ? `<p class="done">${escape(message)}</p>` : "") +
+      (message ? `<p class="error" role="alert">${escape(message)}</p>` : "") +
       `<p>The add forms, on Mantel and on the phone, open on this calendar. You can still pick another when adding. The Skylight app doesn't use this setting. Calendars you add in Skylight show up here by themselves.</p>${state}` +
       (sameLabels ? `<p class="note">Two calendars have the same name, so their rows look alike. Rename one in the Skylight app.</p>` : "") +
-      `<form method="post" action="${NEW_EVENTS}"><div class="card"><fieldset><legend class="field-label">${defaultState === "set" ? `Saved: ${escape(choices.find((c) => c.key === defaultKey)?.label ?? "")}. To change it, tap another, then Save default.` : "Pick one, then Save default."}</legend><div class="chips">${rows}</div>` +
-      `${sky ? `<p class="note">No calendar: the event is kept in Skylight only and is not copied to Google.</p>` : ""}</fieldset></div><button type="submit" class="btn main">Save</button></form>`
+      pickList(NEW_EVENTS, "calendar", choices.map((c) => ({ value: c.key, label: c.label })), defaultKey ?? null) +
+      (sky ? `<p class="note">No calendar: the event is kept in Skylight only and is not copied to Google.</p>` : "")
     );
   } catch {
     return "";
@@ -181,6 +177,8 @@ export async function handleNewEvents(request: Request, env: Env): Promise<Respo
     if (text.length <= MAX_BODY) key = new URLSearchParams(text).get("calendar");
   }
   const saved = key === null || key === "" ? null : await stub.setDefaultCalendar(key);
-  const code = saved === null ? "unknown_calendar" : saved.ok ? "saved" : saved.error.code === "unknown_calendar" ? "unknown_calendar" : "unreadable";
-  return newEventsPage(code === "saved" ? 200 : code === "unknown_calendar" ? 409 : 503, (await defaultForm(stub, SAVED[code])) || `<p>${escape(SAVED[code]!)}</p>`);
+  // The tap was the save: back to the list it was on, where the tick has moved.
+  if (saved?.ok) return new Response(null, { status: 303, headers: { Location: "/app/setup?tab=calendars", "Cache-Control": "no-store" } });
+  const code = saved?.error.code === "unknown_calendar" ? "unknown_calendar" : "unreadable";
+  return newEventsPage(code === "unknown_calendar" ? 409 : 503, (await defaultForm(stub, NOT_SAVED[code])) || `<p class="error">${escape(NOT_SAVED[code]!)}</p>`);
 }

@@ -10,9 +10,32 @@ import { escape } from "./html";
 
 const MAX_LINKS = 3;
 
+/**
+ * A meal's text as the pages show it: without its Google Docs links. The family keeps them in Skylight and never opens
+ * them from Mantel (David, 2026-12-24: "something we track but not something we need to show"). The words around one
+ * stay; a line that only led up to it ("Recipe:") goes with it. For showing only: the change form keeps the whole text,
+ * so saving a meal never drops the link. public/panel-render.mjs shownMealText has the same rule.
+ */
+export function shownMealText(text: string | null | undefined): string {
+  if (!text) return "";
+  if (!DOCS_LINK.test(text)) return text;
+  return text
+    .split(/\r?\n/)
+    .flatMap((line) => {
+      if (!DOCS_LINK.test(line)) return [line];
+      const rest = line.replace(DOCS_LINKS, "").replace(/\(\s*\)|\[\s*\]|<\s*>/g, "").replace(/[ \t]{2,}/g, " ").replace(/ ([.,;])/g, "$1").trim();
+      return /[\p{L}\p{N}]/u.test(rest) && !/^[^:]{0,30}:$/.test(rest) ? [rest] : [];
+    })
+    .join("\n")
+    .trim();
+}
+
+const DOCS_LINK = /https?:\/\/docs\.google\.com(?![\w.-])/i;
+const DOCS_LINKS = /https?:\/\/docs\.google\.com(?![\w.-])[^\s<>"'`)\]]*/gi;
+
 export function linksIn(...texts: (string | null | undefined)[]): URL[] {
   const found = new Map<string, URL>();
-  for (const word of texts.flatMap((t) => (t ?? "").match(/https:\/\/[^\s<>"]+/gi) ?? [])) {
+  for (const word of texts.flatMap((t) => shownMealText(t).match(/https:\/\/[^\s<>"]+/gi) ?? [])) {
     // A full stop or bracket that ends the sentence isn't part of the address, unless the address opened the bracket.
     let raw = word.replace(/[.,;:!?'*]+$/, "");
     while (/[)\]]$/.test(raw) && !raw.includes(raw.endsWith(")") ? "(" : "[")) raw = raw.slice(0, -1).replace(/[.,;:!?'*]+$/, "");

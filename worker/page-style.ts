@@ -130,5 +130,7 @@ export const PAGE_STYLE =
   `.item-text{flex:1;min-width:0}.item-name{display:block;font-weight:700;overflow-wrap:anywhere}` +
   `.item-meta{display:block;color:var(--soft);font-size:var(--t-small)}` +
   `.item::after{content:"\\203A";color:var(--soft);font-size:1.5rem;line-height:1}.item.fixed{cursor:default}.item.fixed::after{content:none}` +
+  // One of a list, saved by the tap (pickList): a tick on the one in use, not the chevron of a row that opens something.
+  `.item.choice{min-height:3rem}.item.choice::after{content:none}.item.choice[aria-pressed=true]::after{content:"\\2713";color:var(--accent);font-weight:700}` +
   `.sec{font-size:var(--t-body);color:var(--soft);margin:1.6rem 0 .2rem}` +
   `@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition:none!important}}`;

@@ -177,24 +177,24 @@ describe("Set up's Photos tab", () => {
     expect(panel((await person("GET", "/app/setup?tab=photos")).text)).toContain("Working.</span> On. 0 photos stored.");
   });
 
-  it("turns new copies off and on again with one Save, and off refuses new photos but keeps the stored ones", async () => {
+  it("turns new copies off and on again with one tap, and off refuses new photos but keeps the stored ones", async () => {
     boot();
     await call("PUT", `/app/photo-backup/${NAME}`, { body: JPEG });
     const off = await person("POST", "/app/setup/photo-backup", { on: "off" });
     expect(off.status).toBe(303);
-    expect(off.location).toBe("/app/setup?tab=photos&m=photo_saved");
+    expect(off.location).toBe("/app/setup?tab=photos");
     expect(await switchSaved()).toEqual({ on: false });
     const shown = panel((await person("GET", off.location!)).text);
-    expect(shown).toContain("Saved.");
-    expect(shown).toMatch(/<input type="hidden" name="on" value="off"><div class="card"><label class="switch-row"><span>[^<]+<\/span><input type="checkbox" role="switch" class="tog" name="on" value="on"><\/label>/);
+    // The switch is off, its tap asks for on, and there is nothing else to press.
+    expect(shown).toMatch(/<form method="post" action="\/app\/setup\/photo-backup" class="switch-row"><span>Keep new photos<\/span><button type="submit" name="on" value="on" class="tog" role="switch" aria-checked="false"/);
+    expect(shown).not.toContain(">Save<");
 
     const refused = await call("PUT", `/app/photo-backup/usb-20261201-080000-abcdef.jpg`, { body: JPEG });
     expect(refused.status).toBe(409);
     expect(JSON.parse((await call("GET", "/app/photo-backup")).text)).toEqual({ names: [NAME], thumbs: [], on: false });
     expect((await call("GET", `/app/photo-backup/${NAME}`)).status).toBe(200);
 
-    // The form as a browser sends it with the switch on: the hidden Off, then On. The last one counts.
-    expect((await person("POST", "/app/setup/photo-backup", [["on", "off"], ["on", "on"]])).status).toBe(303);
+    expect((await person("POST", "/app/setup/photo-backup", { on: "on" })).status).toBe(303);
     expect(await switchSaved()).toEqual({ on: true });
     expect((await call("PUT", `/app/photo-backup/usb-20261201-080000-abcdef.jpg`, { body: JPEG })).status).toBe(201);
   });

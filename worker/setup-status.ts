@@ -316,7 +316,7 @@ export async function handleSetupStatus(request: Request, env: Env, user: string
   const panels: Record<(typeof TABS)[number]["id"], string> = {
     home: homeTab,
     skylight: `<h2>Skylight sign-in</h2>${skylight}`,
-    photos: photoBackupPanel(backup, now, new URL(request.url).searchParams.get("m") === "photo_saved"),
+    photos: photoBackupPanel(backup, now),
   };
   const notOk = rows.filter((r) => r.level !== "ok");
   const refresh = `<a class="btn" href="/app/setup${open === TABS[0].id ? "" : `?tab=${open}`}">Refresh</a>`;

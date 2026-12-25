@@ -170,11 +170,11 @@ export class PushBox extends DurableObject<Env> {
     return names;
   }
 
-  /** One push to one phone, so a person can see that it works. */
-  async test(endpoint: unknown): Promise<SendResult | "off"> {
+  /** The first push, sent as a phone turns on: it shows that they arrive, and an address nothing can reach is found at once. */
+  async hello(endpoint: unknown): Promise<SendResult | "off"> {
     const phone = typeof endpoint === "string" ? this.#kv.get<Phone>(PHONE + (await idOf(endpoint))) : undefined;
     if (!phone) return "off";
-    return this.#send(phone, { title: "Notifications are on", body: "This is a test.", path: "/app/notifications" }, 300);
+    return this.#send(phone, { title: "Notifications are on", body: "You will see the ones you picked here.", path: "/app/notifications" }, 300);
   }
 
   async tell(kind: Kind, words: PushWords, by?: string): Promise<void> {
