@@ -485,7 +485,7 @@ export async function handleMealsPage(request: Request, env: Env, pathname: stri
         200,
         wholePhoto(name) +
           (asking ? `<p>It comes off every "${escape(m.title ?? "")}".</p>` : "") +
-          `<form method="post" action="${BASE}/photo/remove${asking ? "/commit" : ""}">${carry}<button type="submit" class="btn danger">Remove Photo</button></form>` +
+          `<form method="post" action="${BASE}/photo/remove${asking ? "/commit" : ""}">${carry}<button type="submit" class="btn ${asking ? "main danger" : "danger"}">${asking ? "Yes, Remove" : "Remove Photo"}</button></form>` +
           (asking ? cancelWith(`${BASE}/photo`, carry) : backWith(`${BASE}/meal`, hiddenRef(ref), "Meal")),
         asking ? "Remove this photo?" : "Photo",
         false,
@@ -507,10 +507,10 @@ export async function handleMealsPage(request: Request, env: Env, pathname: stri
     return page(
       status,
       facts(shown(m, ref.date)) +
+        linkButtons(m.description, m.note) +
         problemSaid +
         (mealKey(m.title) ? ratingCard(`${BASE}/rate`, hiddenRef(ref), ratingFor(ratings, m.title), me, ratings !== null) : "") +
         (mealKey(m.title) && env.PHOTO_BACKUP ? photoCard(BASE, hiddenRef(ref), photosFor(photos, m.title), photos !== null) : "") +
-        linkButtons(m.description, m.note) +
         `<form method="post" action="${BASE}/change">${hiddenRef(ref)}<button type="submit" class="btn main">Change</button></form>` +
         `<form method="post" action="${BASE}/delete">${hiddenRef(ref)}<button type="submit" class="btn danger">Delete</button></form>` +
         back(listAt(ref.date, today), "Meals"),

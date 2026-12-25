@@ -258,7 +258,7 @@ try {
   await page.getByRole("button", { name: "Remove Photo" }).click();
   await page.getByRole("heading", { name: "Remove this photo?" }).first().waitFor();
   if (shots) await page.screenshot({ path: path.join(shots, "dish-remove.png") });
-  await page.getByRole("button", { name: "Remove Photo" }).click();
+  await page.getByRole("button", { name: "Yes, Remove" }).click();
   await page.locator(".dish").first().waitFor();
   check((await page.locator(".dish").count()) === 2 && (await keys("meals/")).length === 3, "Remove asks first, takes it off the meal and leaves the stored copy");
 
