@@ -30,6 +30,8 @@ export interface MealItem extends MealRef {
   description: string | null;
   note: string | null;
   profiles: string[];
+  /** Who gave it a thumb up or down on their phone (worker/meal-ratings.ts); missing when nobody has. */
+  rating?: { up: string[]; down: string[] };
 }
 
 export interface MealShape {
@@ -292,7 +294,9 @@ function item(value: unknown): MealItem | null {
   const ref = checkRef(value);
   if (!s || !ref) return null;
   const o = value as Record<string, unknown>;
-  return { ...ref, ...s, description: text(o.description, MAX_TEXT), note: text(o.note, MAX_TEXT) };
+  const r = (typeof o.rating === "object" && o.rating !== null ? o.rating : {}) as Record<string, unknown>;
+  const rating = { up: names(r.up), down: names(r.down) };
+  return { ...ref, ...s, description: text(o.description, MAX_TEXT), note: text(o.note, MAX_TEXT), ...(rating.up.length + rating.down.length ? { rating } : {}) };
 }
 
 function after(value: unknown): { title?: string; category?: string; profiles?: string[] } {

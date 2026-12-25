@@ -9,10 +9,10 @@ export const WHO_STYLE = `.who-line{display:flex;justify-content:space-between;a
 
 export const whoLine = (me: string, base: string): string => `<p class="who-line"><span>You are ${escape(me)}</span><a href="${base}?name=1">Not you?</a></p>`;
 
-/** The names as a list; a tap saves. `use`: what the name is for. `problem`: already-escaped HTML. */
-export function whoForm(base: string, names: string[], current: string | null, use: string, problem = ""): string {
+/** The names as a list; a tap saves. `use`: what the name is for. `problem` and `carry` (hidden fields): already-escaped HTML. */
+export function whoForm(base: string, names: string[], current: string | null, use: string, problem = "", carry = ""): string {
   if (names.length === 0) return `<p class="error">Couldn't read Skylight's people just now. Try again in a minute.</p>`;
-  return `<div class="card"><h2>Who are you?</h2>${problem}<p class="note">${escape(use)}</p>${pickList(`${base}/name`, "name", names.map((n) => ({ value: n, label: n })), current)}</div>`;
+  return `<div class="card"><h2>Who are you?</h2>${problem}<p class="note">${escape(use)}</p>${pickList(`${base}/name`, "name", names.map((n) => ({ value: n, label: n })), current, carry)}</div>`;
 }
 
 /** The person a sent form names, as Skylight spells it, or null when it is none of them. */

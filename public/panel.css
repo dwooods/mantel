@@ -562,6 +562,8 @@ body.clean-show #clock, body.clean-show #date, body.clean-show #weather, body.cl
 .meal-more { flex: none; margin-left: auto; padding-left: 0.4em; font-size: 0.8em; font-weight: 600; color: #5b6270; }
 /* The meal sheet: one fact per line. */
 .meal-fact { margin: 0.2em 0; font-size: 1.15em; display: flex; align-items: center; gap: 0.5em; }
+/* Who liked it, rated on phones (2026-12-24). */
+.thumb { flex: none; width: 1.2em; height: 1.2em; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; }
 /* The meal form's kind chips carry the kind's own drawn icon. */
 .chip-kind { display: inline-flex; align-items: center; gap: 0.4em; }
 /* "Add a meal" sits apart from Delete and Edit, on the left; on the Meals screen, at the end of the filter row. */

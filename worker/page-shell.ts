@@ -53,6 +53,8 @@ export const NAV_ICONS = {
   notifications: `<path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 21h4"/>`,
   trivia: `<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6V14M12 17.5h0"/>`,
   ask: `<path d="M4 4.5h16v11.5h-8.5L7 20v-4H4z"/><path d="M8 9h8M8 12h5"/>`,
+  thumbUp: `<path d="M7 11v9H3.5v-9zM7 11l4-7.5c1.5 0 2.5 1 2.5 2.5V9.5h5a2 2 0 0 1 2 2.4l-1.3 6.5a2 2 0 0 1-2 1.6H7"/>`,
+  thumbDown: `<path d="M7 13V4H3.5v9zM7 13l4 7.5c1.5 0 2.5-1 2.5-2.5v-3.5h5a2 2 0 0 0 2-2.4l-1.3-6.5a2 2 0 0 0-2-1.6H7"/>`,
   more: `<circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/>`,
 } as const;
 export type IconName = keyof typeof NAV_ICONS;

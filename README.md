@@ -724,6 +724,12 @@ meal asks which ones (only this day, this day and later, all) with nothing picke
 commit through the library's meal writes, Skylight backend only, signed-in person only; the meal's id, date and version
 travel only in the page's own form posts.
 
+An open meal also has **Like** and **Dislike** (David, 2026-12-24). Each person has one rating, saved on the tap under the
+name picked on their phone (it asks once, as for polls); tapping it again takes it back. The list shows the counts, and
+the open meal says who, there and on Mantel, where ratings are only shown. A rating belongs to the meal's name, not to one
+day: every "Tacos" shares it, whatever the letter case, and a renamed meal starts without one. Ratings are kept in the
+family room (`worker/meal-ratings.ts`), never in Skylight.
+
 The **Photos** page (`/app/photos`, 2026-12-23) works from anywhere: a signed-in person sees the photos the family added,
 newest first, and adds more. The page's own script draws each picked photo again at the screen's size (1920 on its longest
 side) with a small copy, which leaves its place and camera details on the phone; the Worker takes out any that are left,

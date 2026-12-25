@@ -195,6 +195,34 @@ try {
     await context.close();
   }
 
+  // An open meal, rated: a tap saves by itself, a second tap on the same thumb takes it back, and the list shows it.
+  const dinner = async (page) => {
+    await page.goto(`${SITE}/app/meal-plan`);
+    await page.getByRole("button", { name: "View Meal" }).click();
+  };
+  for (const [scheme, width, large] of [["light", 390, false], ["dark", 390, false], ["light", 320, false], ["light", 320, true]]) {
+    const { context, page, errors } = await phone(width, scheme);
+    await dinner(page);
+    if ((await page.locator(".thumb[aria-pressed=true]").count()) === 0) await page.getByRole("button", { name: /^Like/ }).click();
+    await page.locator(".thumb[aria-pressed=true]").waitFor();
+    if (large) await page.addStyleTag({ content: ":root{font-size:34px!important}" });
+    const found = [...(await page.evaluate(faults, width)), ...errors.splice(0)];
+    check(found.length === 0, `a rated meal ${scheme} ${width}${large ? " large" : ""}: ${found.slice(0, 4).join("; ")}`);
+    if (shots) await page.screenshot({ path: path.join(shots, `meal-rated-${scheme}-${width}${large ? "-large" : ""}.png`), fullPage: true });
+    await page.goto(`${SITE}/app/meal-plan`);
+    check((await page.locator(".tonight .rated").count()) === 1, `a rated meal ${scheme} ${width}: the list shows it`);
+    await context.close();
+  }
+  const undo = await phone(390);
+  await dinner(undo.page);
+  await undo.page.locator(".thumb[aria-pressed=true]").click();
+  await undo.page.locator(".thumb[aria-pressed=true]").waitFor({ state: "detached" });
+  check((await undo.page.locator(".thumb").count()) === 2, "the same thumb again takes the rating back");
+  await dinner(undo.page);
+  await undo.page.getByRole("button", { name: /^Like/ }).click();
+  await undo.page.locator(".thumb[aria-pressed=true]").waitFor();
+  await undo.context.close();
+
   // Three phones at a time: each has its own context, and the pages only read.
   const looks = ["light", "dark"].flatMap((scheme) => [320, 375, 390, 402, 430].map((width) => [scheme, width]));
   await Promise.all([0, 1, 2].map(async () => {

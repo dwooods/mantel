@@ -19,6 +19,8 @@
  *   them. A one-off meal can also move to another day; a repeating one can't (Skylight's app does that).
  * - Only what was changed is sent. Titles, instructions, notes and names are family-typed: escaped, links as text. An https link in
  *   them is also offered as a button that names its site (meal-links.ts).
+ * - Thumbs up or down on an open meal (meal-ratings.ts, David 2026-12-24) save on the tap and draw the meal again; they
+ *   are not a Skylight write, so there is no preview. The meal is read again first, so its name is never taken from the form.
  * - The main action sits under the data, Back last. Add a meal sits above the list (ux-standards section 12's list
  *   exception, as on Calendar).
  */
@@ -34,8 +36,13 @@ import { runMealWrite, type MealInput } from "./meals";
 import { attentionStrip } from "./setup-status";
 import { EVENT_STYLE } from "./event-row";
 import { linkButtons, shownMealText } from "./meal-links";
+import { roomFor } from "./family-room";
+import { mealKey } from "./meal-key";
+import { isVote, ratingCard, ratingCounts, ratingFor, RATING_STYLE, ratingsOf } from "./meal-ratings";
 import { backTo, backWith, cancelTo, cancelWith, escape, icon, renderPage } from "./page-shell";
 import { sessionFor } from "./session";
+import { skylightNames } from "./texts-people";
+import { pickedName, whoForm } from "./who";
 
 const BASE = "/app/meal-plan";
 const DAYS = 14;
@@ -65,6 +72,7 @@ const OWN_MESSAGES: Record<string, string> = {
   scope_not_allowed: "That choice isn't possible for this meal.",
   unsupported: "Skylight doesn't allow that change for this meal.",
   nothing: "Nothing was changed.",
+  rating_failed: "That rating couldn't be saved. Try again in a minute.",
   person_required: "Sign in on your own phone to change meals.",
   not_confirmed: "Sent to Skylight, but it didn't show there afterwards. Check the meals before trying again.",
   outcome_unknown: "Skylight did not answer clearly. Check the meals before trying again.",
@@ -73,6 +81,7 @@ const say = (code: string): string => OWN_MESSAGES[code] ?? message(code);
 
 const STYLE =
   EVENT_STYLE +
+  RATING_STYLE +
   `.day{margin:1.3rem 0 .3rem;color:var(--soft);font-weight:700;font-size:var(--t-small)}.day.now b{display:inline-block;padding:.1rem .6rem;border-radius:1rem;background:var(--flame);color:var(--on-flame)}` +
   `.tonight{border:2px solid var(--flame);padding-top:1rem}.tonight h2{margin:0;font-size:var(--t-title);overflow-wrap:anywhere}.tonight .note{margin:0}` +
   // A meal's row opens it; Change beside it goes straight to the form.
@@ -222,6 +231,8 @@ async function list(request: Request, env: Env): Promise<Response> {
   } catch {
     return failed();
   }
+  const ratings = await ratingsOf(env, meals.map((m) => m.title));
+  const counts = (m: MealSittingDto): string => ratingCounts(ratingFor(ratings, m.title));
   const isDinner = (m: MealSittingDto): boolean => (m.category ?? "").toLowerCase() === "dinner";
   const opens = (m: MealSittingDto, d: string, cls: string, inner: string): string =>
     ID.test(m.id) && VERSION.test(m.version)
@@ -236,10 +247,10 @@ async function list(request: Request, env: Env): Promise<Response> {
   const forWhom = (m: MealSittingDto): string => (m.profiles.length ? `For ${m.profiles.join(", ")}` : "");
   // Tonight's dinner is the reason most people open this page, so it is whole: its recipe opens from here.
   const tonight = (m: MealSittingDto): string =>
-    `<div class="card tonight"><p class="note">${escape(["Dinner tonight", forWhom(m)].filter(Boolean).join(". "))}</p><h2>${escape(m.title || "Untitled")}</h2>${linkButtons(m.description, m.note)}<div class="two">${opens(m, today, "btn", "View Meal")}${change(m, today, "btn")}</div></div>`;
+    `<div class="card tonight"><p class="note">${escape(["Dinner tonight", forWhom(m)].filter(Boolean).join(". "))}</p><h2>${escape(m.title || "Untitled")}</h2>${counts(m)}${linkButtons(m.description, m.note)}<div class="two">${opens(m, today, "btn", "View Meal")}${change(m, today, "btn")}</div></div>`;
   const row = (m: MealSittingDto, d: string): string => {
     const small = [isDinner(m) ? "" : (m.category ?? "Meal"), forWhom(m)].filter(Boolean).join(". ");
-    const opener = opens(m, d, "ev", `<span class="ev-text"><b>${escape(m.title || "Untitled")}</b>${small ? `<small>${escape(small)}</small>` : ""}</span>`);
+    const opener = opens(m, d, "ev", `<span class="ev-text"><b>${escape(m.title || "Untitled")}</b>${small ? `<small>${escape(small)}</small>` : ""}${counts(m)}</span>`);
     return `<div class="pair">${opener}${change(m, d, "quick")}</div>`;
   };
   const days: string[] = [];
@@ -416,7 +427,7 @@ const sameSet = (a: string[], b: string[]): boolean => a.length === b.length && 
 
 export async function handleMealsPage(request: Request, env: Env, pathname: string, user: string | null): Promise<Response> {
   const route = pathname.slice(BASE.length);
-  const posts = ["/meal", "/change", "/change/preview", "/change/commit", "/delete", "/delete/preview", "/delete/commit", "/add/preview", "/add/commit"];
+  const posts = ["/meal", "/rate", "/rate/name", "/change", "/change/preview", "/change/commit", "/delete", "/delete/preview", "/delete/commit", "/add/preview", "/add/commit"];
   const allowed = route === "" ? ["GET"] : route === "/add" ? ["GET", "POST"] : posts.includes(route) ? ["POST"] : null;
   if (allowed === null) return new Response("Not found", { status: 404, headers: { "Cache-Control": "no-store" } });
   if (!allowed.includes(request.method)) return new Response("Method not allowed", { status: 405, headers: { "Cache-Control": "no-store", Allow: allowed.join(", ") } });
@@ -436,10 +447,25 @@ export async function handleMealsPage(request: Request, env: Env, pathname: stri
   if (!found.ok) return problem(found.code === "not_found" ? 404 : found.code === "stale" ? 409 : 503, found.code);
   const m = found.meal;
 
-  if (route === "/meal") {
+  let problemSaid = "";
+  if (route.startsWith("/rate")) {
+    const vote = form.get("vote");
+    const key = mealKey(m.title);
+    if (!isVote(vote) || !key) return problem(400, "bad_request");
+    const saved = await rate(env, user, key, vote, route === "/rate/name" ? form : null);
+    if (saved === "ask") {
+      return page(200, whoForm(`${BASE}/rate`, await skylightNames(env), null, "Picked once on this phone, so your ratings carry your name.", "", hiddenRef(ref) + hidden("vote", vote)) + backWith(`${BASE}/meal`, hiddenRef(ref), "Meal"), "Rate the meal");
+    }
+    if (saved === "failed") problemSaid = `<p class="error" role="alert">${escape(say("rating_failed"))}</p>`;
+  }
+
+  if (route === "/meal" || route.startsWith("/rate")) {
+    const [ratings, me] = await Promise.all([ratingsOf(env, [m.title]), nameOf(env, user)]);
     return page(
-      200,
+      problemSaid ? 503 : 200,
       facts(shown(m, ref.date)) +
+        problemSaid +
+        (mealKey(m.title) ? ratingCard(`${BASE}/rate`, hiddenRef(ref), ratingFor(ratings, m.title), me, ratings !== null) : "") +
         linkButtons(m.description, m.note) +
         `<form method="post" action="${BASE}/change">${hiddenRef(ref)}<button type="submit" class="btn main">Change</button></form>` +
         `<form method="post" action="${BASE}/delete">${hiddenRef(ref)}<button type="submit" class="btn danger">Delete</button></form>` +
@@ -524,6 +550,33 @@ export async function handleMealsPage(request: Request, env: Env, pathname: stri
     return problem(result.status, code);
   }
   return done("Deleted", m.title ?? "", `${scopeWords(chosen, ref.date) ?? dayWords(ref.date)}.`, "Deleted", ref.date, today);
+}
+
+async function nameOf(env: Env, user: string): Promise<string | null> {
+  try {
+    return (await roomFor(env)?.whoIs(user)) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** Saves the rating as this phone's person. `picked`: the form that says who that is, the first time. */
+async function rate(env: Env, user: string, key: string, vote: "up" | "down" | "none", picked: URLSearchParams | null): Promise<"ok" | "ask" | "failed"> {
+  const room = roomFor(env);
+  if (!room) return "failed";
+  let outcome: string;
+  try {
+    if (picked) {
+      const name = pickedName(picked, await skylightNames(env));
+      if (!name) return "ask";
+      await room.setName(user, name);
+    }
+    outcome = await room.rateMeal(user, key, vote);
+  } catch {
+    outcome = "store_failed";
+  }
+  console.log(JSON.stringify({ mantel: "meal-rating", outcome, user }));
+  return outcome === "ok" ? "ok" : outcome === "no_name" ? "ask" : "failed";
 }
 
 async function deletePreview(env: Env, m: MealSittingDto, ref: Ref, scope: Scope | null, user: string): Promise<Response> {

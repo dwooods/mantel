@@ -201,7 +201,7 @@ export async function startDemoWall(opts: DemoWallOptions): Promise<DemoWall> {
     day: async (date) => {
       if (!DATE.test(date)) return { ok: false, reason: "invalid_date" };
       const m = F.dinnerOn(date);
-      const item: MealItem = { id: "7001", date, version: "00000000", title: m.title, category: m.category, recurring: false, detached: false, description: m.description, note: m.note, profiles: [] };
+      const item: MealItem = { id: "7001", date, version: "00000000", title: m.title, category: m.category, recurring: false, detached: false, description: m.description, note: m.note, profiles: [], rating: { up: ["Avery", "Blake"], down: ["Casey"] } };
       return { ok: true, items: [item] };
     },
     previewEdit: unsupported, commitEdit: unsupported, previewRemove: unsupported, commitRemove: unsupported, previewAdd: unsupported, commitAdd: unsupported,

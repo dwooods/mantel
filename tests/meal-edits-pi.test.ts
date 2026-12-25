@@ -55,6 +55,17 @@ describe("what the page may ask for", () => {
   });
 });
 
+describe("a meal's ratings from the Worker (David, 2026-12-24)", () => {
+  const day = async (rating: unknown) => {
+    const r = await editor(recording(() => reply({ status: "ok", items: [{ ...ITEM, rating }] })).fn).day(REF.date);
+    return r.ok ? r.items[0]!.rating : r;
+  };
+  it("keeps the names each way; nothing rated, or nothing it can read, is no rating", async () => {
+    expect(await day({ up: ["Alex"], down: ["Sam", 7], id: "1" })).toEqual({ up: ["Alex"], down: ["Sam"] });
+    for (const none of [undefined, null, "up", {}, { up: [], down: [] }]) expect(await day(none)).toBeUndefined();
+  });
+});
+
 describe("what the page may ask to add", () => {
   it("keeps the name (trimmed), day, kind and people; drops anything else (repeats: meal-repeat-pi.test.ts)", () => {
     expect(checkMealAdd({ title: " Pizza ", date: "2026-11-21", category: "Dinner", people: ["Alex"], note: "x", id: "9" })).toEqual({
