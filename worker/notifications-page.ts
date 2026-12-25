@@ -15,6 +15,7 @@
 import type { Env } from "./env";
 import { readBody, sameOrigin } from "./events";
 import { localDate } from "./google-events";
+import { roomFor } from "./family-room";
 import { backTo, cancelTo, escape, renderPage, switchRow } from "./page-shell";
 import { pushFor, type PhoneShown } from "./push-box";
 import { KIND_WORDS, KINDS } from "./push-words";
@@ -63,7 +64,7 @@ function deviceRow(p: PhoneShown, env: Env): string {
   );
 }
 
-function body(key: string, phones: PhoneShown[], env: Env, notice: string): string {
+function body(key: string, phones: PhoneShown[], env: Env, notice: string, named: boolean): string {
   return (
     notice +
     `<div id="notify" data-key="${escape(key)}"><div class="card"><h2>This device</h2><p id="n-state" role="status">Checking…</p>` +
@@ -73,7 +74,7 @@ function body(key: string, phones: PhoneShown[], env: Env, notice: string): stri
     `<p id="n-blocked" hidden>To allow them on an iPhone, open Settings, then Notifications, then Mantel. Elsewhere, use the browser's site settings. Then open this page again.</p>` +
     `<div id="n-kinds" hidden>${KINDS.map((k) => switchRow(k, KIND_WORDS[k], false)).join("")}</div>` +
     `<p id="n-msg" role="status" hidden></p></div></div>` +
-    `<p class="note">Every timed event on the calendar counts; all-day ones don't. Your own notes and votes are left out once this phone knows who you are (<a href="/app/more/name">pick your name</a>).</p>` +
+    `<p class="note">Every timed event on the calendar counts; all-day ones don't. ${named ? "Your own notes and votes are left out." : `Your own notes and votes are left out once this phone knows who you are (<a href="/app/more/name">pick your name</a>).`}</p>` +
     // The script draws this part again after a change, so it agrees with the switches.
     `<div id="n-devices">${phones.length ? `<h2>Devices with notifications on</h2><ul class="list">${phones.map((p) => deviceRow(p, env)).join("")}</ul>` : ""}</div>` +
     backTo("/app/more", "Settings")
@@ -93,9 +94,14 @@ export async function handleNotifications(request: Request, env: Env, pathname: 
   if (!box) return refuse(503, "not_configured");
   try {
     if (pathname === BASE) {
-      const [key, phones] = await Promise.all([box.publicKey(), box.phones()]);
+      const [key, phones, me] = await Promise.all([
+        box.publicKey(),
+        box.phones(),
+        // A room that can't be read asks for the name, which is harmless.
+        (async () => (await roomFor(env)?.whoIs(user)) ?? null)().catch(() => null),
+      ]);
       const m = url.searchParams.get("m");
-      return page(200, body(key, phones, env, m !== null && Object.hasOwn(DONE, m) ? `<p class="done" role="status">${escape(DONE[m]!)}</p>` : m === "not_found" ? errorBox(m) : ""), true);
+      return page(200, body(key, phones, env, m !== null && Object.hasOwn(DONE, m) ? `<p class="done" role="status">${escape(DONE[m]!)}</p>` : m === "not_found" ? errorBox(m) : "", me !== null), true);
     }
     if (!sameOrigin(request)) return refuse(403, "bad_origin");
     const text = await readBody(request);

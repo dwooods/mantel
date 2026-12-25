@@ -34,15 +34,17 @@ export const PAGE_STYLE =
   `.field{display:block;margin:.8rem 0 0}.field-label{display:block;color:var(--soft);font-size:var(--t-small);font-weight:700;margin:0 0 .3rem}` +
   `fieldset{border:0;padding:0;margin:.8rem 0 0;min-width:0}legend{padding:0}` +
   `input[type=text],input[type=password],input[type=date],input[type=time],input[type=tel],select,textarea{display:block;width:100%;min-width:0;min-height:3rem;padding:.55rem .8rem;font:inherit;color:inherit;background:var(--card);border:1px solid var(--edge);border-radius:var(--r-s)}` +
-  `input[type=date],input[type=time]{-webkit-appearance:none;appearance:none}input::-webkit-date-and-time-value{text-align:left;min-height:1.5em}` +
+  // iOS draws the value at the top of the field, so the value is as tall as the room inside it.
+  `input[type=date],input[type=time]{-webkit-appearance:none;appearance:none}input::-webkit-date-and-time-value{text-align:left;min-height:max(1.5em,1.9rem - 2px);line-height:max(1.5em,1.9rem - 2px)}` +
   `::placeholder{color:var(--soft);opacity:1}` +
   `.chip:has(input:focus-visible),.seg-btn:has(input:focus-visible){${FOCUS}}` +
   // On or off is a switch at the end of its row, as on an iPhone: a real checkbox in a form, or a button that sends at once
-  // (House). The knob's side says it, not the colour alone.
+  // (House). The knob's side says it, not the colour alone. Long and low with an oval knob, as on a current iPhone
+  // (David, 2026-12-24: "The switch could be longer").
   `.switch-row{display:flex;align-items:center;justify-content:space-between;gap:var(--s3);min-height:48px;margin:.6rem 0 0;font-weight:700}` +
-  `.tog{-webkit-appearance:none;appearance:none;position:relative;flex:none;width:52px;height:var(--tap);margin:0;padding:0;border:0;background:none;cursor:pointer}` +
-  `.tog::before{content:"";position:absolute;inset:6px 0;border-radius:16px;background:var(--edge)}.tog::after{content:"";position:absolute;top:9px;left:3px;width:26px;height:26px;border-radius:50%;background:var(--on-fill);transition:transform .15s}` +
-  `.tog:checked::before,.tog[aria-checked=true]::before{background:var(--fill)}.tog:checked::after,.tog[aria-checked=true]::after{transform:translateX(20px)}` +
+  `.tog{-webkit-appearance:none;appearance:none;position:relative;flex:none;width:64px;height:var(--tap);margin:0;padding:0;border:0;background:none;cursor:pointer}` +
+  `.tog::before{content:"";position:absolute;inset:8px 0;border-radius:14px;background:var(--edge)}.tog::after{content:"";position:absolute;top:10px;left:2px;width:38px;height:24px;border-radius:12px;background:var(--on-fill);transition:transform .15s}` +
+  `.tog:checked::before,.tog[aria-checked=true]::before{background:var(--fill)}.tog:checked::after,.tog[aria-checked=true]::after{transform:translateX(22px)}` +
   // The keyboard covers half the screen: a focused field keeps clear of the header and the tab bar.
   `input,select,textarea,button{scroll-margin:5rem 0 7rem}` +
   `.row{display:flex;gap:.75rem}.row>*{flex:1;min-width:0}` +
@@ -90,10 +92,11 @@ export const PAGE_STYLE =
   `.round{display:grid;place-items:center;flex:none;width:var(--tap);height:var(--tap);border-radius:50%;color:var(--accent);text-decoration:none}.plus{background:var(--fill);color:var(--on-fill)}` +
   `.up{display:inline-flex;align-items:center;gap:.15rem;min-height:var(--tap);margin:0 0 0 -.4rem;padding:0 .6rem 0 0;color:var(--accent);font-weight:700;text-decoration:none}.up svg{width:1.3rem;height:1.3rem}button.up{border:0;background:none;font:inherit;font-weight:700;cursor:pointer}.up:active{filter:brightness(.92)}.up.cancel{margin-left:0}` +
   // The way back stays in reach on a long page, as an iPhone's navigation bar does. It covers the notch too.
-  `.nav-bar{position:sticky;top:0;z-index:2;background:var(--paper);margin:calc(-1*(var(--s3) + env(safe-area-inset-top))) calc(-1*var(--s4)) 0;padding:calc(env(safe-area-inset-top) + var(--s2)) var(--s4) 0;display:flex;align-items:center;gap:var(--s2)}.nav-bar form{margin:0}.nav-bar .up{flex:none}` +
+  `.nav-bar{position:sticky;top:0;z-index:2;background:var(--paper);margin:calc(-1*(var(--s3) + env(safe-area-inset-top))) calc(-1*var(--s4)) 0;padding:calc(env(safe-area-inset-top) + var(--s2)) var(--s4) 0;display:grid;grid-template-columns:minmax(max-content,1fr) minmax(0,max-content) minmax(var(--tap),1fr);align-items:center;gap:var(--s2)}.nav-bar form{margin:0}.nav-bar .up{justify-self:start}` +
+  // Equal sides keep the name in the middle of the screen, whatever the way back is called (David's screenshots, 2026-12-24).
   // The page's name moves up into the bar once the big one has scrolled away. Drawn by the scroll itself, with no script;
   // a browser without scroll timelines leaves it out.
-  `.bar-title{display:none}@supports (animation-timeline:scroll()){.bar-title{display:block;flex:1;min-width:0;padding-right:var(--tap);text-align:center;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;opacity:0;animation:arrive linear both;animation-timeline:scroll(root);animation-range:28px 56px}@keyframes arrive{to{opacity:1}}}` +
+  `.bar-title{display:none}@supports (animation-timeline:scroll()){.bar-title{display:block;min-width:0;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;opacity:0;animation:arrive linear both;animation-timeline:scroll(root);animation-range:28px 56px}@keyframes arrive{to{opacity:1}}}` +
   // The five tabs' own pages keep their heading, Add and the profile button in reach the same way.
   `.head.top{position:sticky;top:0;z-index:2;background:var(--paper);margin:calc(-1*(var(--s3) + env(safe-area-inset-top))) calc(-1*var(--s4)) 0;padding:calc(env(safe-area-inset-top) + var(--s2)) var(--s4) var(--s2)}` +
   // The page runs to the screen's edges (viewport-fit=cover, for the Home Screen app): keep clear of the notch, sideways too.

@@ -94,8 +94,8 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .set-row b { font-size: 1.05em; }
 /* On or off: panel.css's switch. */
 .switch { display: flex; align-items: center; justify-content: space-between; gap: 0.7em; min-height: max(48px, 2.6em); text-align: left; }
-.knob { position: relative; flex: none; box-sizing: border-box; width: 3.2em; height: 1.9em; border-radius: 1em; background: #7b8494; }
-.knob::after { content: ""; position: absolute; top: 0.2em; left: 0.2em; width: 1.5em; height: 1.5em; border-radius: 50%; background: #fff; }
+.knob { position: relative; flex: none; box-sizing: border-box; width: 4.2em; height: 1.9em; border-radius: 1em; background: #7b8494; }
+.knob::after { content: ""; position: absolute; top: 0.2em; left: 0.2em; width: 2.5em; height: 1.5em; border-radius: 0.75em; background: #fff; }
 .switch[aria-checked="true"] .knob { background: var(--accent); }
 .switch[aria-checked="true"] .knob::after { left: 1.5em; }
 .switch.set-row { border-bottom: 1px solid var(--line); }
