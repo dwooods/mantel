@@ -11,6 +11,8 @@
 //   - Stop stops the rest; adding turned off says where to turn it on;
 //   - with a NAS at home the file itself follows, byte for byte with its place; one that doesn't arrive says so, and Try
 //     Those Again sends just that; a PNG isn't sent;
+//   - a dish on its meal (2026-12-24): one small copy, upright, no place; a lost answer and Try Again make one photo;
+//     Remove asks first; it never joins Photos;
 //   - the grid's pictures load under the page's own rules, and nothing breaks at 320 and 390 wide.
 // Exit 0 only if every check holds. Chrome acting as a phone: an iPhone's own picker and HEIC are only proven on one.
 //
@@ -205,6 +207,60 @@ try {
   await page.locator("#p-note.error").waitFor();
   check((await page.locator("#p-note").textContent()).startsWith("Adding photos is turned off."), "turned off: says where to turn it on");
   await bucket.delete("settings/backup.json");
+
+  // The dish, on its meal.
+  const dinner = async () => {
+    await page.goto(`${SITE}/app/meal-plan`);
+    await page.getByRole("button", { name: "View Meal" }).click();
+    await page.locator("#mp-form, .dish").first().waitFor();
+    await page.waitForLoadState("networkidle");
+  };
+  const inPhotos = (await keys("photos/")).length;
+  await dinner();
+  await page.locator("#mp-file").setInputFiles([broken]);
+  await page.locator("#mp-say.error").waitFor();
+  check((await page.locator("#mp-say").textContent()) === "This photo couldn't be opened here." && (await page.locator(".pick-photo").isVisible()), "a dish that isn't a picture: says so, and another can be picked");
+  await page.route("**/app/meal-plan/photo/add", async (route) => { await route.fetch(); await route.abort(); }, { times: 1 });
+  await page.locator("#mp-file").setInputFiles([sideways]);
+  await page.locator("#mp-again").waitFor();
+  check((await page.locator("#mp-say").textContent()).startsWith("No answer."), "a dish whose answer is lost: says what to do");
+  if (shots) await page.screenshot({ path: path.join(shots, "dish-lost.png"), fullPage: true });
+  await page.locator("#mp-again").click();
+  await page.locator(".dish").waitFor();
+  const dishes = await keys("meals/");
+  check(dishes.length === 1 && (await page.locator(".dish").count()) === 1, `Try Again makes one photo: ${dishes}`);
+  const dish = Buffer.from(await (await bucket.get(dishes[0])).arrayBuffer());
+  const size = await maker.evaluate(async (s) => { const i = new Image(); i.src = `data:image/jpeg;base64,${s}`; await i.decode(); return `${i.naturalWidth}x${i.naturalHeight}`; }, dish.toString("base64"));
+  check(size === "900x1200" && !dish.includes(PLACE), `the dish is small, upright and has no place in it: ${size}`);
+  for (const f of more.slice(0, 2)) {
+    const had = await page.locator(".dish").count();
+    await page.locator("#mp-file").setInputFiles([f]);
+    await page.waitForFunction((n) => document.querySelectorAll(".dish").length > n, had);
+  }
+  check((await keys("photos/")).length === inPhotos && (await keys("inbox/")).length <= inPhotos, "a dish never joins Photos");
+  for (const [width, scheme, large] of [[390, "light", false], [390, "dark", false], [320, "light", false], [320, "light", true]]) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.emulateMedia({ colorScheme: scheme });
+    await dinner();
+    if (large) await page.addStyleTag({ content: ":root{font-size:34px!important}" });
+    await page.evaluate(() => document.querySelectorAll("img").forEach((i) => { i.loading = "eager"; }));
+    await page.waitForLoadState("networkidle");
+    const over = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+    const small = await page.evaluate(() => [...document.querySelectorAll(".dish,.pick-photo")].filter((b) => b.getBoundingClientRect().height < 44 || b.getBoundingClientRect().width < 44).length);
+    check(over <= 0 && small === 0 && (await drawn()).length === 3 && (await drawn()).every(Boolean), `dishes ${scheme} ${width}${large ? " large" : ""}: ${over} px over, ${small} too small, drawn ${await drawn()}`);
+    if (shots) await page.screenshot({ path: path.join(shots, `dishes-${width}-${scheme}${large ? "-large" : ""}.png`), fullPage: true });
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  await dinner();
+  await page.locator(".dish").first().click();
+  await page.locator(".dish-whole").waitFor();
+  if (shots) await page.screenshot({ path: path.join(shots, "dish-one.png") });
+  await page.getByRole("button", { name: "Remove Photo" }).click();
+  await page.getByRole("heading", { name: "Remove this photo?" }).first().waitFor();
+  if (shots) await page.screenshot({ path: path.join(shots, "dish-remove.png") });
+  await page.getByRole("button", { name: "Remove Photo" }).click();
+  await page.locator(".dish").first().waitFor();
+  check((await page.locator(".dish").count()) === 2 && (await keys("meals/")).length === 3, "Remove asks first, takes it off the meal and leaves the stored copy");
 
   for (const [width, scheme] of [[320, "light"], [320, "dark"], [390, "light"], [390, "dark"]]) {
     await page.setViewportSize({ width, height: 844 });

@@ -4105,6 +4105,8 @@ export function renderMealSheet(meal, people = [], sites = [], textSize = "mediu
     shownMealText(value).trim() ? `<section class="meal-block"><h3>${label}</h3><p class="meal-text-block">${linkedText(value, sites, field, canAdd)}</p></section>` : "";
   const live = liveFor(item, meal.live);
   const rated = live ? ratingFacts(live.rating) : "";
+  // The newest photo of the dish, added on a phone (David, 2026-12-24). Its name is checked, so it can go in an address.
+  const photo = live && /^[0-9a-f]{32}\.jpg$/.test(live.photo || "") ? `<img class="meal-photo" src="/api/meals/photo/${live.photo}" alt="The dish">` : "";
   // A kitchen timer named after this meal (David, 2026-12-07).
   const addBtn = `<button type="button" class="btn meal-add-other" data-meal-act="add">Add a meal</button><button type="button" class="btn" data-meal-act="timer">Timer</button>`;
   const actions = live
@@ -4116,9 +4118,9 @@ export function renderMealSheet(meal, people = [], sites = [], textSize = "mediu
   // A meal with something to read gets the wide sheet, so a recipe fits without scrolling (David, 2026-11-20).
   const hasText = [item.description, item.note].some((t) => shownMealText(t).trim() !== "");
   return (
-    `<div class="sheet ${hasText ? "sheet-meal" : "sheet-small"}">${head(item.title || "", !one)}${error}` +
-    `<p class="meal-fact meal-kind">${kindRow(item.category)}</p>` +
-    `<p class="meal-fact">${esc(day)}</p>${repeats}${who}${rated}` +
+    `<div class="sheet ${hasText || photo ? "sheet-meal" : "sheet-small"}">${head(item.title || "", !one)}${error}` +
+    `<div class="meal-top${hasText ? "" : " meal-top-big"}"><div class="meal-facts"><p class="meal-fact meal-kind">${kindRow(item.category)}</p>` +
+    `<p class="meal-fact">${esc(day)}</p>${repeats}${who}${rated}</div>${photo}</div>` +
     `${block("Instructions", item.description, "description")}${block("Note", item.note, "note")}${actions}</div>`
   );
 }

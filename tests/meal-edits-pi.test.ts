@@ -66,6 +66,30 @@ describe("a meal's ratings from the Worker (David, 2026-12-24)", () => {
   });
 });
 
+describe("a photo of the dish (David, 2026-12-24)", () => {
+  const NAME = `${"ab".repeat(16)}.jpg`;
+  const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2]);
+  it("the day passes on a name that is one of the Worker's, and nothing else", async () => {
+    const day = async (photo: unknown) => {
+      const r = await editor(recording(() => reply({ status: "ok", items: [{ ...ITEM, photo }] })).fn).day(REF.date);
+      return r.ok ? r.items[0]!.photo : r;
+    };
+    expect(await day(NAME)).toBe(NAME);
+    for (const no of [undefined, 7, "../week", `x${NAME}`, "https://example.com/a.jpg"]) expect(await day(no)).toBeUndefined();
+  });
+  it("is asked for by that name only, and must be a whole small JPEG", async () => {
+    const good = recording(() => new Response(JPEG, { status: 200 }));
+    expect([...(await editor(good.fn).photo(NAME))!]).toEqual([...JPEG]);
+    expect(good.calls.map((c) => c.url)).toEqual([`${BASE}/app/meal-photo/${NAME}`]);
+    expect(good.calls[0]!.init.redirect).toBe("manual");
+    expect(await editor(good.fn).photo("../week")).toBeNull();
+    expect(good.calls.length).toBe(1);
+    const big = new Uint8Array(1024 * 1024 + 1);
+    big.set(JPEG);
+    for (const bad of [new Response("<html>", { status: 200 }), new Response(JPEG, { status: 404 }), new Response(big, { status: 200 })]) expect(await editor(recording(() => bad).fn).photo(NAME)).toBeNull();
+  });
+});
+
 describe("what the page may ask to add", () => {
   it("keeps the name (trimmed), day, kind and people; drops anything else (repeats: meal-repeat-pi.test.ts)", () => {
     expect(checkMealAdd({ title: " Pizza ", date: "2026-11-21", category: "Dinner", people: ["Alex"], note: "x", id: "9" })).toEqual({

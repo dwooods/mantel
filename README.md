@@ -730,6 +730,14 @@ the open meal says who, there and on Mantel, where ratings are only shown. A rat
 day: every "Tacos" shares it, whatever the letter case, and a renamed meal starts without one. Ratings are kept in the
 family room (`worker/meal-ratings.ts`), never in Skylight.
 
+**Add Photo** on an open meal puts a photo of the dish there (David, 2026-12-24): on the meal only, never in Photos or the
+slideshow. The phone draws it again at 1200 on its longest side and sends just that, so nothing larger, and no place or
+time, leaves the phone. A meal holds six, newest first, by its name like the ratings; Mantel shows the newest on the open
+meal. Tap a photo for **Remove Photo**, which asks first and takes it off the meal; its stored copy stays, because the
+Worker never deletes from this bucket. The pictures are under `meals/` in the photo backup's private R2 bucket
+(`worker/meal-photos.ts`), count toward the same stop below the free 10 GB, and stop with the same switch on Manage.
+There is no copy on the NAS. Without that bucket a meal has no photos.
+
 The **Photos** page (`/app/photos`, 2026-12-23) works from anywhere: a signed-in person sees the photos the family added,
 newest first, and adds more. The page's own script draws each picked photo again at the screen's size (1920 on its longest
 side) with a small copy, which leaves its place and camera details on the phone; the Worker takes out any that are left,

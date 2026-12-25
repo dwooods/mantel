@@ -32,6 +32,8 @@ export interface MealItem extends MealRef {
   profiles: string[];
   /** Who gave it a thumb up or down on their phone (worker/meal-ratings.ts); missing when nobody has. */
   rating?: { up: string[]; down: string[] };
+  /** The newest photo of the dish, added on a phone (worker/meal-photos.ts); missing when there is none. */
+  photo?: string;
 }
 
 export interface MealShape {
@@ -106,6 +108,8 @@ export interface MealEditor {
   commitRemove(input: unknown): Promise<MealRemoveResult>;
   previewAdd(input: unknown): Promise<MealAddPreviewResult>;
   commitAdd(input: unknown): Promise<MealEditResult>;
+  /** A photo of a dish, as `photo` names it; null when it can't be read. */
+  photo?(name: string): Promise<Buffer | null>;
 }
 
 export interface MealEditorOptions {
@@ -122,6 +126,9 @@ export interface MealEditorOptions {
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const MEAL_ID = /^\d{1,20}$/;
 const VERSION = /^[0-9a-f]{8,64}$/;
+const PHOTO = /^[0-9a-f]{32}\.jpg$/;
+/** The Worker keeps nothing larger (meal-photos.ts). */
+const MAX_PHOTO = 1024 * 1024;
 const CONTROL = /[\u0000-\u001f\u007f]/;
 const MAX_PEOPLE = 10;
 const MAX_NAME = 80;
@@ -296,7 +303,7 @@ function item(value: unknown): MealItem | null {
   const o = value as Record<string, unknown>;
   const r = (typeof o.rating === "object" && o.rating !== null ? o.rating : {}) as Record<string, unknown>;
   const rating = { up: names(r.up), down: names(r.down) };
-  return { ...ref, ...s, description: text(o.description, MAX_TEXT), note: text(o.note, MAX_TEXT), ...(rating.up.length + rating.down.length ? { rating } : {}) };
+  return { ...ref, ...s, description: text(o.description, MAX_TEXT), note: text(o.note, MAX_TEXT), ...(rating.up.length + rating.down.length ? { rating } : {}), ...(typeof o.photo === "string" && PHOTO.test(o.photo) ? { photo: o.photo } : {}) };
 }
 
 function after(value: unknown): { title?: string; category?: string; profiles?: string[] } {
@@ -389,6 +396,22 @@ export class WorkerMealEditor implements MealEditor {
     if (!r.ok) return r;
     const items = Array.isArray(r.data.items) ? r.data.items.slice(0, 50).map(item).filter((i): i is MealItem => i !== null && i.date === date) : [];
     return { ok: true, items };
+  }
+
+  async photo(name: string): Promise<Buffer | null> {
+    if (!PHOTO.test(name)) return null;
+    try {
+      const res = await this.fetchFn(new URL(`/app/meal-photo/${name}`, this.opts.baseUrl).toString(), {
+        redirect: "manual",
+        signal: AbortSignal.timeout(this.timeoutMs),
+        headers: { Accept: "image/jpeg", "CF-Access-Client-Id": this.opts.clientId, "CF-Access-Client-Secret": this.opts.clientSecret },
+      });
+      if (res.status !== 200 || Number(res.headers.get("Content-Length") ?? 0) > MAX_PHOTO) return null;
+      const bytes = Buffer.from(await res.arrayBuffer());
+      return bytes.length <= MAX_PHOTO && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff ? bytes : null;
+    } catch {
+      return null;
+    }
   }
 
   async previewEdit(input: unknown): Promise<MealEditPreviewResult> {

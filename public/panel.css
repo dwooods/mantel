@@ -564,6 +564,11 @@ body.clean-show #clock, body.clean-show #date, body.clean-show #weather, body.cl
 .meal-fact { margin: 0.2em 0; font-size: 1.15em; display: flex; align-items: center; gap: 0.5em; }
 /* Who liked it, rated on phones (2026-12-24). */
 .thumb { flex: none; width: 1.2em; height: 1.2em; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; }
+/* The dish, beside the facts; larger when the meal has no instructions to read. */
+.meal-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 1em; }
+.meal-facts { flex: 1; min-width: 0; }
+.meal-photo { flex: none; width: 13em; height: 9.5em; object-fit: cover; border-radius: 0.6em; background: #e8eaee; }
+.meal-top-big .meal-photo { width: 28em; height: 21em; max-width: 60%; }
 /* The meal form's kind chips carry the kind's own drawn icon. */
 .chip-kind { display: inline-flex; align-items: center; gap: 0.4em; }
 /* "Add a meal" sits apart from Delete and Edit, on the left; on the Meals screen, at the end of the filter row. */

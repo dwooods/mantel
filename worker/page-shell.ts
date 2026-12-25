@@ -76,8 +76,8 @@ export interface PageOptions {
   /** Extra CSS this page alone needs. */
   style?: string;
   /** Load one more of the site's own scripts: true for Where's type-ahead (/app/where.js), or the Notifications page's. */
-  script?: boolean | "/app/notifications.js" | "/app/photos.js";
-  /** The page shows the family's photos (photos-page.ts): its own pictures, and ones just picked, may load. */
+  script?: boolean | "/app/notifications.js" | "/app/photos.js" | "/app/meal-photo.js";
+  /** The page shows the family's photos (photos-page.ts, meal-photos.ts): its own pictures, and ones just picked, may load. */
   photos?: boolean;
   /** Look at the page again after this many seconds, in place (follow-script.ts); with scripts off, a timed reload. */
   refresh?: number;

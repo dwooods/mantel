@@ -1,6 +1,7 @@
 /**
- * Thumbs up or down on a meal (David, 2026-12-24; worker/meal-ratings.ts): rated on phones, read by the Pi with the
- * day's meals. Runs in workerd against a fake Skylight and a fake Cloudflare Access.
+ * Thumbs up or down on a meal (David, 2026-12-24; worker/meal-ratings.ts) and photos of the dish (worker/meal-photos.ts):
+ * given on phones, read by the Pi with the day's meals. Drawing the photo small is the browser's work, checked in
+ * Chrome (scripts/phone-photos-chrome.mjs). Runs in workerd against a fake Skylight and a fake Cloudflare Access.
  */
 import { webcrypto } from "node:crypto";
 import type { Miniflare } from "miniflare";
@@ -71,14 +72,14 @@ afterEach(async () => {
   mf = undefined;
 });
 
-async function boot(bindings: Record<string, string> = SKY): Promise<void> {
+async function boot(bindings: Record<string, string> = SKY, r2Buckets = ["PHOTO_BACKUP"]): Promise<void> {
   fake = new FakeSkylight();
   fake.accessKeys = { keys: [keys.jwk] };
   fake.mealSittings = sittings();
   fake.mealCategories = CATEGORIES;
   fake.categories = { data: ["Parent One", "Parent Two"].map((label, i) => ({ id: String(11 + i), type: "category", attributes: { label, color: "#112233", linked_to_profile: true } })) };
   logs = [];
-  mf = start(built, { fake, bindings, sessionClass: "TestSession", logs });
+  mf = start(built, { fake, bindings, sessionClass: "TestSession", logs, r2Buckets });
   await call("seed", fake.credential(HOUR));
 }
 
@@ -231,5 +232,118 @@ describe("rating a meal", () => {
     expect((await post("/app/meal-plan/rate", { ...r, vote: "love" })).status).toBe(400);
     expect((await post("/app/meal-plan/rate", { ...r, version: "0", vote: "up" })).status).toBe(409);
     expect(await wallRating()).toBeUndefined();
+  });
+});
+
+const seg = (marker: number, body: number[]): number[] => [0xff, marker, (body.length + 2) >> 8, (body.length + 2) & 255, ...body];
+/** A JPEG in outline, with a place written in it. */
+const jpeg = (fill: number, edge = 1200): Uint8Array<ArrayBuffer> =>
+  new Uint8Array([0xff, 0xd8, ...seg(0xe1, [...Buffer.from("Exif\0\0PLACE")]), ...seg(0xc0, [8, 3, 132, edge >> 8, edge & 255, 1, 1, 0x11, 0]), ...seg(0xda, [1, 1, 0, 0, 63, 0]), fill, fill, 0xff, 0xd9]);
+async function add(photo: Uint8Array<ArrayBuffer>, o: { id?: string; r?: object; origin?: string; display?: boolean } = {}): Promise<string> {
+  const form = new FormData();
+  for (const [k, v] of Object.entries(o.r ?? (await ref(o.id ?? "801")))) form.append(k, String(v));
+  form.append("photo", new Blob([photo]), "photo.jpg");
+  const packed = new Response(form);
+  const body = new Uint8Array(await packed.arrayBuffer());
+  const res = await mf!.dispatchFetch(`${ORIGIN}/app/meal-plan/photo/add`, {
+    method: "POST", body,
+    headers: { "Cf-Access-Jwt-Assertion": await accessToken(o.display), Origin: o.origin ?? ORIGIN, "Content-Type": packed.headers.get("Content-Type")!, "Content-Length": String(body.length) },
+  });
+  return `${res.status} ${((await res.json()) as { outcome: string }).outcome}`;
+}
+const open = async (id = "801"): Promise<string[]> => [...(await post("/app/meal-plan/meal", await ref(id))).text.matchAll(/name="photo" value="([^"]+)"/g)].map((m) => m[1]!);
+const bucket = () => mf!.getR2Bucket("PHOTO_BACKUP");
+const stored = async (prefix = "meals/"): Promise<string[]> => (await (await bucket()).list({ prefix })).objects.map((o) => o.key);
+const wallPhoto = async (): Promise<unknown> => (await send("GET", `/app/meals?from=${DAY}&to=${DAY}`, { display: true })).json().items.find((m: any) => m.title.toLowerCase().startsWith("taco"))?.photo;
+
+describe("photos of the dish", () => {
+  it("land on the meal, newest first, with no place left in them; the newest goes to the Pi; Photos and its inbox get nothing", async () => {
+    await boot();
+    expect(await add(jpeg(1))).toBe("201 added");
+    expect(await add(jpeg(2))).toBe("201 added");
+    const on = await open();
+    expect(on.length).toBe(2);
+    expect(await wallPhoto()).toBe(on[0]);
+    const got = await mf!.dispatchFetch(`${ORIGIN}/app/meal-photo/${on[0]}`, { headers: { "Cf-Access-Jwt-Assertion": await accessToken(true) } });
+    const bytes = Buffer.from(await got.arrayBuffer());
+    expect(got.headers.get("Content-Type")).toBe("image/jpeg");
+    expect(bytes.at(-3)).toBe(2);
+    expect(bytes.includes("PLACE")).toBe(false);
+    expect((await stored("")).filter((k) => !k.startsWith("meals/") && !k.startsWith("settings/"))).toEqual([]);
+    expect(await open("802")).toEqual([]);
+  });
+
+  it("the same picture sent twice at once is one photo, and one meal holds six, even with six sent at once", async () => {
+    await boot();
+    const r = await ref("801");
+    const twice = await Promise.all([add(jpeg(1), { r }), add(jpeg(1), { r })]);
+    expect(twice).toContain("201 added");
+    expect(await open()).toHaveLength(1);
+    for (const n of [2, 3, 4, 5]) await add(jpeg(n), { r });
+    const last = await Promise.all([6, 7, 8, 9, 10, 11].map((n) => add(jpeg(n), { r })));
+    expect(last.sort()).toEqual(["201 added", ...Array(5).fill("409 enough")]);
+    expect(await open()).toHaveLength(6);
+    // The room itself holds the line too, for phones that both looked before either had added.
+    const rooms = (await mf!.getDurableObjectNamespace("ROOM")) as any;
+    expect(await rooms.get(rooms.idFromName("family")).addMealPhoto("tacos", `${"ab".repeat(16)}.jpg`)).toBe("enough");
+    expect((await post("/app/meal-plan/meal", r)).text).not.toContain('id="mp-file"');
+  });
+
+  it("Remove asks first, then takes it off the meal and leaves the stored copy; adding it again puts it back", async () => {
+    await boot();
+    await add(jpeg(1));
+    const [photo] = await open();
+    const r = await ref("801");
+    const asked = await post("/app/meal-plan/photo/remove", { ...r, photo: photo! });
+    expect(asked.text).toContain("Remove this photo?");
+    expect(await open()).toEqual([photo]);
+    const gone = await post("/app/meal-plan/photo/remove/commit", { ...r, photo: photo! });
+    expect(gone.status).toBe(200);
+    expect(await open()).toEqual([]);
+    expect(await wallPhoto()).toBeUndefined();
+    expect(await stored()).toEqual([`meals/${photo}`]);
+    expect((await post("/app/meal-plan/photo", { ...r, photo: photo! })).text).toContain("on this meal any more");
+    expect(await add(jpeg(1))).toBe("201 added");
+    expect(await stored()).toHaveLength(1);
+  });
+
+  it("stops below the free storage limit, and when adding photos is turned off", async () => {
+    await boot();
+    await (await bucket()).put("settings/usage.json", JSON.stringify({ bytes: 8.5e9, at: Date.now() }));
+    expect(await add(jpeg(1))).toBe("507 full");
+    await (await bucket()).put("settings/usage.json", JSON.stringify({ bytes: 1000, at: Date.now() }));
+    await (await bucket()).put("settings/backup.json", JSON.stringify({ on: false }));
+    expect(await add(jpeg(1))).toBe("409 off");
+    expect(await stored()).toEqual([]);
+    await (await bucket()).put("settings/backup.json", JSON.stringify({ on: true }));
+    expect(await add(jpeg(1))).toBe("201 added");
+    const usage = JSON.parse(await (await (await bucket()).get("settings/usage.json"))!.text()) as { bytes: number };
+    expect(usage.bytes).toBeGreaterThan(1000);
+  });
+
+  it("refuses another site, the display, a changed meal, a large picture and what isn't one; writes nothing to Skylight or the log", async () => {
+    await boot();
+    const r = await ref("801");
+    const before = JSON.stringify(fake.mealSittings);
+    expect(await add(jpeg(1), { r, origin: "https://evil.example" })).toBe("403 refused");
+    expect(await add(jpeg(1), { r, display: true })).toBe("403 refused");
+    expect(await add(jpeg(1), { r: { ...r, version: "0" } })).toBe("409 stale");
+    expect(await add(jpeg(1, 1920), { r })).toBe("413 too_large");
+    expect(await add(new Uint8Array(1024 * 1024 + 9000), { r })).toBe("413 too_large");
+    expect(await add(new Uint8Array([1, 2, 3]), { r })).toBe("415 not_a_photo");
+    expect(await stored()).toEqual([]);
+    expect(await add(jpeg(1), { r })).toBe("201 added");
+    expect(JSON.stringify(fake.mealSittings)).toBe(before);
+    expect(logs.join("\n")).not.toMatch(/tacos/i);
+    for (const bad of ["../photos/x", "x.jpg", ""]) expect((await send("GET", `/app/meal-photo/${bad}`)).status).toBe(404);
+    expect((await send("GET", `/app/meal-photo/${(await open())[0]}`, { display: "someone-else.access" })).status).toBe(403);
+  });
+
+  it("with no photo storage the meal has no photos and no Add Photo", async () => {
+    await boot(SKY, []);
+    const page = await post("/app/meal-plan/meal", await ref("801"));
+    expect(page.status).toBe(200);
+    expect(page.text).not.toContain("mp-file");
+    expect(await add(jpeg(1))).toBe("503 not_set_up");
   });
 });

@@ -900,6 +900,14 @@ export function createServer(
       return send(res, r.ok ? 200 : 422, JSON.stringify(r), "application/json");
     }
 
+    // A photo of the dish, for the open meal. Its name comes from its bytes, so the page may keep it.
+    if (req.method === "GET" && url.pathname.startsWith("/api/meals/photo/")) {
+      const bytes = (await meals?.photo?.(url.pathname.slice("/api/meals/photo/".length))) ?? null;
+      if (!bytes) return send(res, 404, "Not found");
+      res.writeHead(200, { "Content-Type": "image/jpeg", "Content-Length": bytes.length, "X-Content-Type-Options": "nosniff", "Cache-Control": "private, max-age=86400, immutable" });
+      return void res.end(bytes);
+    }
+
     if (url.pathname === "/api/settings") {
       return send(res, 200, JSON.stringify({ settings: settings.current(), persistent: settings.persistent }), "application/json");
     }

@@ -578,16 +578,22 @@ for (const [size, ts] of [["small", 1.75], ["medium", 2], ["large", 2.3]]) {
 
 // A meal with three links to sites that aren't listed yet (David, 2026-12-24), and Add site's question, with the longest
 // host name a person would meet and the error line: with both lines of ratings: on screen, never scrolling, Add site whole and at least 48 px.
-for (const [size, ts] of [["small", 1.75], ["medium", 2], ["large", 2.3]]) for (const which of ["meal", "ask"]) {
+// "photo" and "photo-only" (2026-12-24): the dish beside those facts, and on a meal with nothing to read.
+for (const [size, ts] of [["small", 1.75], ["medium", 2], ["large", 2.3]]) for (const which of ["meal", "ask", "photo", "photo-only"]) {
   const r = await tab.evaluate(async (size, ts, which) => {
     document.getElementById("panel").style.setProperty("--ts", ts);
     const R = await import("/panel-render.mjs");
     const host = "the-slow-roasted-italian-kitchen.example.com";
     const item = { title: "Grandma's slow roasted chicken with potatoes and gravy", category: "Dinner", recurring: false, repeat: null, profiles: ["Alexandra", "Jordan"], description: `Start by noon.\nhttps://www.${host}/a\nhttps://example.net/potatoes\nPlan: https://docs.example.com/d`, note: "Recipe serves 6 with 12 rolls." };
-    const meal = { date: "2026-12-24", items: [item], index: null, live: [{ ...item, id: "1", date: "2026-12-24", version: "0123abcd", rating: { up: ["Alexandra", "Jordan", "Morgan"], down: ["Casey", "Riley"] } }], step: which === "ask" ? "site" : "view", site: host, siteFailed: true, error: null, busy: false };
+    if (which === "photo-only") item.description = item.note = null;
+    const meal = { date: "2026-12-24", items: [item], index: null, live: [{ ...item, id: "1", date: "2026-12-24", version: "0123abcd", rating: { up: ["Alexandra", "Jordan", "Morgan"], down: ["Casey", "Riley"] }, ...(which.startsWith("photo") ? { photo: `${"ab".repeat(16)}.jpg` } : {}) }], step: which === "ask" ? "site" : "view", site: host, siteFailed: true, error: null, busy: false };
     document.getElementById("sheet").innerHTML = R.renderMealSheet(meal, [], [{ host: "docs.example.com", kind: "doc" }], size, true);
+    // A made-up dish: the page has no Pi behind it here.
+    const pic = document.querySelector(".meal-photo");
+    if (pic) pic.src = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="900"><rect width="1200" height="900" fill="#b98d5f"/><circle cx="600" cy="450" r="380" fill="#fdfaf3"/><circle cx="600" cy="450" r="240" fill="#c4622d"/><circle cx="520" cy="400" r="70" fill="#5f8f3a"/></svg>')}`;
     await document.fonts.ready;
     const s = document.querySelector(".sheet"), b = s.getBoundingClientRect();
+    if (pic && pic.getBoundingClientRect().right > b.right) return { ok: false, h: 0, btn: 0 };
     const btns = [...s.querySelectorAll("button")].map((x) => x.getBoundingClientRect());
     return { ok: b.top >= 0 && b.bottom <= innerHeight && s.scrollHeight <= s.clientHeight + 1 && s.scrollWidth <= s.clientWidth + 1 && btns.every((x) => x.height >= 48 && x.right <= b.right && x.bottom <= b.bottom), h: Math.round(b.height), btn: Math.round(Math.min(...btns.map((x) => x.height))) };
   }, size, ts, which);

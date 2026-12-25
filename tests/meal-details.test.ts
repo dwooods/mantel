@@ -79,3 +79,17 @@ describe("ratings on the open meal (David, 2026-12-24: rated on phones, shown he
     expect(sheet()).not.toMatch(/liked by/i);
   });
 });
+
+describe("the dish's photo on the open meal (David, 2026-12-24)", () => {
+  const item = { dates: ["2026-11-19"], title: "Ziti", category: "Dinner", recurring: false, detached: false, description: null, note: null, profiles: [] };
+  const sheet = (photo?: string) => R.renderMealSheet({ date: "2026-11-19", items: [item], index: null, live: [{ ...item, id: "1", date: "2026-11-19", version: "0123abcd", ...(photo ? { photo } : {}) }] });
+  it("shows it from the Pi in the wide sheet; no photo, or a name that isn't one, shows none", () => {
+    const name = `${"0f".repeat(16)}.jpg`;
+    expect(sheet(name)).toContain(`src="/api/meals/photo/${name}"`);
+    expect(sheet(name)).toMatch(/^<div class="sheet sheet-meal">/);
+    for (const no of [undefined, "https://example.com/a.jpg", `"><b>.jpg`]) {
+      expect(sheet(no)).not.toContain("<img");
+      expect(sheet(no)).toMatch(/^<div class="sheet sheet-small">/);
+    }
+  });
+});
