@@ -39,6 +39,7 @@ Edit `wrangler.local.jsonc`:
 |---|---|
 | `SKYLIGHT_TIMEZONE` | Your IANA zone, for example `America/Los_Angeles` |
 | `GOOGLE_CALENDAR_ID` | The Calendar ID of the Mantel calendar (Google Calendar, calendar settings, "Integrate calendar") |
+| `GOOGLE_READ_CALENDARS` | Optional. Other family calendars to show if Mantel ever has to run without Skylight (see the runbook), as Calendar IDs separated by commas |
 | `SKYLIGHT_FRAME_ID` | Leave the placeholder until you are ready to sign in to Skylight (see Skylight sign-in below). With the placeholder, `sources.skylight` shows `not_configured` and the week is built from Google alone. (Builds before this fix answered `{"error":"not_configured"}` with a placeholder here. Redeploy if you see that.) |
 | `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD` | Leave the placeholders until step 5 |
 

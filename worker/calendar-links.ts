@@ -81,6 +81,7 @@ const MESSAGES: Record<string, string> = {
   not_found: "That calendar is no longer in Skylight.",
   unsupported: "That calendar is where new events are saved, so you cannot unsubscribe from it here.",
   bad_input: "Pick at least one person.",
+  skylight_off: "Subscribed calendars come from Skylight, and Mantel is running without it. They show again when that is turned off in Manage, Skylight tab.",
   rate_limited: "Too many changes in the last ten minutes. Wait a few minutes and try again.",
   person_required: "Only a signed-in person can change calendars.",
   not_configured: "The family calendar is not set up yet.",
@@ -101,6 +102,7 @@ const STATUS: Record<string, number> = {
   bad_input: 400,
   not_a_feed: 409,
   unsupported: 409,
+  skylight_off: 409,
   not_found: 404,
   rate_limited: 429,
   person_required: 403,
@@ -219,6 +221,7 @@ export async function subscribedPanel(env: Env, user: string | null): Promise<st
 }
 
 async function listBody(session: Session, link: string, picked: string[]): Promise<string> {
+  if (await session.fallback()) return `<p class="note">${escape(message("skylight_off"))}</p>`;
   const all = await run(() => session.calendarList(), false);
   const people = (await peopleOf(session)) ?? [];
   const list = all.ok

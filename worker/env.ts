@@ -42,6 +42,11 @@ export interface Env {
   /** The one Google calendar Mantel reads and writes: the family's shared calendar. Personal config; never in the repo. */
   GOOGLE_CALENDAR_ID?: string;
   /**
+   * More Google calendars to show while the Skylight fallback is on: ids with commas between, each shared with the
+   * service account. Read only, and read at no other time. Personal config; never in the repo.
+   */
+  GOOGLE_READ_CALENDARS?: string;
+  /**
    * The Google service account key file's contents, as one string. A Wrangler secret
    * (npx wrangler secret put GOOGLE_SERVICE_ACCOUNT_KEY), never a var in a file.
    */

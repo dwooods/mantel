@@ -19,6 +19,7 @@ import { sessionFor } from "./session";
 import { LIST_STYLE as CAL_STYLE, subscribedPanel } from "./calendar-links";
 import { HOME_STYLE, homePanel } from "./home-setup";
 import { backupStatus, photoBackupPanel, photoBackupRow } from "./photo-backup-setup";
+import { fallbackPanel } from "./fallback-setup";
 import { newEventsPanel, skylightPanel } from "./setup";
 import { LIST_STYLE as TEXT_STYLE, textsPanel } from "./texts-people";
 
@@ -56,6 +57,7 @@ const STYLE =
 /** The tile's short name; the full name stays in the words a screen reader hears. */
 const SHORT: Record<string, string> = {
   Skylight: "Skylight",
+  "Google Calendar": "Google",
   "Where changes go": "Changes",
   "Thermostats (Nest)": "Nest",
   "Lights and plugs (Smart Life)": "Smart Life",
@@ -113,14 +115,28 @@ export function photosRow(backup: Row, health: StoredHealth | null, now: number)
   return { name: "Photos", href: backup.href, level, words: `${nas.words} Backup: ${backup.words}` };
 }
 
+/** The calendar in Skylight's place while the fallback is on, read for real. */
+async function googleRow(session: NonNullable<ReturnType<typeof sessionFor>>, env: Env, now: number): Promise<Row> {
+  const name = "Google Calendar";
+  const today = todayIn(env.SKYLIGHT_TIMEZONE ?? "") ?? new Date(now).toISOString().slice(0, 10);
+  const read = (await withTimeout(Promise.resolve(session.events({ from: today, to: today })) as Promise<unknown>, READ_TIMEOUT_MS).catch(() => null)) as { ok: boolean } | null;
+  return read?.ok ? { name, href: null, level: "ok", words: "Today's calendar can be read." } : { name, href: null, level: "bad", words: "Today's calendar couldn't be read." };
+}
+
 export async function skylightRows(env: Env, now: number, readToday = true): Promise<Row[]> {
   const href = "/app/setup?tab=skylight";
   const session = sessionFor(env);
   if (!session) return [{ name: "Skylight", href, level: "off", words: "No household is set in the Worker's settings." }];
   const rows: Row[] = [];
+  let fallback = false;
   try {
+    fallback = await withTimeout(session.fallback(), READ_TIMEOUT_MS);
     const status = await withTimeout(session.status(), READ_TIMEOUT_MS);
-    if (!status.signedIn) rows.push({ name: "Skylight", href, level: "bad", words: "Signed out. Sign in again in Manage, Skylight tab." });
+    if (fallback) {
+      // Whether Skylight is signed in doesn't matter now; whether the calendar in its place answers does.
+      rows.push({ name: "Skylight", href, level: "off", state: "Turned off", words: "Mantel is running without it." });
+      if (readToday) rows.push(await googleRow(session, env, now));
+    } else if (!status.signedIn) rows.push({ name: "Skylight", href, level: "bad", words: "Signed out. Sign in again in Manage, Skylight tab." });
     else if (!readToday) rows.push({ name: "Skylight", href, level: "ok", words: "Signed in." });
     else {
       const today = todayIn(env.SKYLIGHT_TIMEZONE ?? "") ?? new Date(now).toISOString().slice(0, 10);
@@ -145,7 +161,7 @@ export async function skylightRows(env: Env, now: number, readToday = true): Pro
     name: "Where changes go",
     href: null,
     level: backend === null ? "bad" : "ok",
-    words: backend === "skylight" ? "Skylight. Events, meals and calendars can be changed." : backend === "google" ? "Google Calendar. Meals can't be changed." : "Refused: the write setting isn't a known one.",
+    words: fallback && backend === "skylight" ? "Events in Google Calendar. Meals are kept here." : backend === "skylight" ? "Skylight. Events, meals and calendars can be changed." : backend === "google" ? "Google Calendar. Meals can't be changed." : "Refused: the write setting isn't a known one.",
   });
   try {
     const [seen, health] = await withTimeout(Promise.all([session.wallSeen(), session.wallHealth()]), READ_TIMEOUT_MS);
@@ -293,13 +309,13 @@ export async function handleSetupStatus(request: Request, env: Env, user: string
     homeRows(env, now),
     backupStatus(env).catch(() => ({ state: "unreadable" }) as const),
   ]);
-  const [homeTab, skylight] = await Promise.all([safe(homePanel(request, env, home)), safe(skylightPanel(env))]);
+  const [homeTab, skylight, fallback] = await Promise.all([safe(homePanel(request, env, home)), safe(skylightPanel(env)), safe(fallbackPanel(env))]);
   const health = await (sessionFor(env)?.wallHealth() as Promise<StoredHealth | null> | undefined)?.catch(() => null) ?? null;
   const rows = [...sky, ...home, photosRow(photoBackupRow(backup, now), health, now)];
   const problems = rows.filter((r) => r.level === "bad").length;
   const struggling = rows.filter((r) => r.level === "warn" && !r.state).length;
   const toDo = rows.filter((r) => r.level === "warn" && r.state).length;
-  const unset = rows.filter((r) => r.level === "off").length;
+  const unset = rows.filter((r) => r.level === "off" && !r.state).length;
   // The headline never says everything works while something is broken or not there (rubric re-score 2026-12-05).
   const summary =
     problems > 0
@@ -315,7 +331,7 @@ export async function handleSetupStatus(request: Request, env: Env, user: string
   const build = v?.id ? `Worker build ${escape(v.tag || v.id.slice(0, 8))}${v.timestamp ? `, deployed ${escape(v.timestamp.slice(0, 16).replace("T", " "))} UTC` : ""}. ` : "";
   const panels: Record<(typeof TABS)[number]["id"], string> = {
     home: homeTab,
-    skylight: `<h2>Skylight sign-in</h2>${skylight}`,
+    skylight: `<h2>Skylight sign-in</h2>${skylight}${fallback}`,
     photos: photoBackupPanel(backup, now),
   };
   const notOk = rows.filter((r) => r.level !== "ok");

@@ -600,6 +600,8 @@ export class FakeGoogle {
   /** Hand list results out this many at a time, with a page token. */
   pageSize: number | null = null;
   items: Record<string, unknown>[] = [];
+  /** Other calendars shared with the service account, by id: lists only. Any calendar not here answers 404. */
+  others: Record<string, Record<string, unknown>[]> = {};
   inserts: Record<string, unknown>[] = [];
   /** Bodies of PATCH requests and ids of DELETE requests, in order. */
   patches: Record<string, unknown>[] = [];
@@ -682,12 +684,13 @@ export class FakeGoogle {
     if (this.redirectTo !== null) return new MfResponse(null, { status: 302, headers: { Location: this.redirectTo } });
     if (this.apiStatus !== null) return MfResponse.json({ error: { code: this.apiStatus, message: "leak-check-google-message" } }, { status: this.apiStatus });
     const base = `/calendar/v3/calendars/${encodeURIComponent(GOOGLE_CALENDAR)}/events`;
-    if (url.pathname === base && request.method === "GET") {
+    const other = Object.entries(this.others).find(([id]) => url.pathname === `/calendar/v3/calendars/${encodeURIComponent(id)}/events`);
+    if ((url.pathname === base || other) && request.method === "GET") {
       const min = Date.parse(url.searchParams.get("timeMin") ?? "");
       const max = Date.parse(url.searchParams.get("timeMax") ?? "");
       const startOf = (e: any): number => Date.parse(e.start?.dateTime ?? `${e.start?.date}T08:00:00Z`);
       const endOf = (e: any): number => Date.parse(e.end?.dateTime ?? `${e.end?.date}T08:00:00Z`);
-      const matching = this.items.filter((e) => endOf(e) > min && startOf(e) < max);
+      const matching = (other ? other[1] : this.items).filter((e) => endOf(e) > min && startOf(e) < max);
       if (this.pageSize === null) return MfResponse.json({ items: matching });
       const from = Number(url.searchParams.get("pageToken") ?? "0");
       const page = matching.slice(from, from + this.pageSize);
@@ -722,7 +725,8 @@ export class FakeGoogle {
           const merged = { ...found[key], ...value };
           for (const k of Object.keys(merged)) if (merged[k] === null) delete merged[k];
           found[key] = merged;
-        } else found[key] = value;
+        } else if (key === "extendedProperties") found[key] = { private: { ...found[key]?.private, ...value.private } };
+        else found[key] = value;
       }
       found.updated = this.stamp();
       return MfResponse.json(found);
