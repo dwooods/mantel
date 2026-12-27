@@ -146,11 +146,14 @@ export async function skylightPanel(env: Env): Promise<string> {
   }
 }
 
+const FALLBACK_NOTE = `<p class="note">New events go to Google Calendar while Mantel runs without Skylight (Manage, Skylight tab).</p>`;
+
 /** The new-events default, as the Calendars page under Settings shows it. Empty when Skylight can't be asked. */
 export async function newEventsPanel(env: Env): Promise<string> {
   const stub = sessionFor(env);
   if (!stub) return "";
   try {
+    if (await stub.fallback()) return FALLBACK_NOTE;
     if (!(await stub.status()).signedIn) return `<p class="note">Sign in to Skylight first (the Skylight tab) to pick where new events go.</p>`;
     return (await defaultForm(stub)) || `<p class="error">Skylight's calendars couldn't be read right now.</p>`;
   } catch {
@@ -165,6 +168,7 @@ export async function handleNewEvents(request: Request, env: Env): Promise<Respo
   const stub = sessionFor(env);
   if (!stub) return newEventsPage(503, "<p>Skylight is not configured for this Worker (frame id missing).</p>");
   if (request.method === "POST" && !sameOrigin(request)) return newEventsPage(403, "<p>Request refused.</p>");
+  if (await stub.fallback()) return newEventsPage(request.method === "GET" ? 200 : 409, FALLBACK_NOTE);
   if (request.method === "GET") {
     const status = await stub.status();
     if (!status.signedIn) return newEventsPage(200, `<p>Not signed in to Skylight, so the calendars can't be listed.</p><a class="btn main" href="/app/setup?tab=skylight">Sign In</a>`);

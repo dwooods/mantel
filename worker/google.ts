@@ -19,7 +19,8 @@
  *   the access token to www.googleapis.com. The key's own token_uri field is ignored.
  *   Redirects are not followed (the Workers runtime has no "error" mode, so they are
  *   left unfollowed and the 3xx answer is treated as a failure).
- * - One calendar only: the configured one. No method takes a calendar, and nothing lists calendars.
+ * - One calendar is written: the configured one. No method takes a calendar, and nothing lists calendars.
+ *   household() also reads the calendars in GOOGLE_READ_CALENDARS, for the Skylight fallback; they are never written.
  * - One scope only: calendar.events.
  * - Every write is two methods with the same arguments: a preview that changes nothing,
  *   and a commit that runs every check again, writes, and reads back.
@@ -125,6 +126,13 @@ export interface GoogleEventDto {
   version: string;
 }
 
+/** An event for the Skylight fallback: also whether it is on the calendar Mantel writes to, and who Mantel said it is for. */
+export interface HouseholdEvent {
+  event: GoogleEventDto;
+  own: boolean;
+  profileIds: string[];
+}
+
 export interface CreatePreview {
   action: "create";
   title: string;
@@ -136,6 +144,8 @@ export interface CreatePreview {
 
 export interface CreateOutcome {
   event: GoogleEventDto;
+  /** Who the event is for as Google holds it now. Only when the call said who. */
+  profileIds?: string[];
   /** False when the write succeeded but the read-back did not. */
   confirmed: boolean;
 }
@@ -168,6 +178,8 @@ export interface DeletePreview {
 }
 export interface WriteOutcome {
   event: GoogleEventDto | null;
+  /** Who the event is for as Google holds it now. Only when the call said who. */
+  profileIds?: string[];
   /** False when the write succeeded but the read-back did not. */
   confirmed: boolean;
 }
@@ -198,7 +210,31 @@ export function googleFor(env: Env): DurableObjectStub<GoogleSession> | null {
   return env.GOOGLE.get(env.GOOGLE.idFromName("household"));
 }
 
+/** Where Mantel keeps who an event is for: a private property only this service account's project can see. */
+const PEOPLE_PROPERTY = "mantelPeople";
+const PEOPLE_IDS = /^\d{1,20}(,\d{1,20}){0,9}$/;
+function peopleOn(raw: RawEvent): string[] {
+  const value = (raw.extendedProperties as { private?: Record<string, unknown> } | undefined)?.private?.[PEOPLE_PROPERTY];
+  return typeof value === "string" && PEOPLE_IDS.test(value) ? value.split(",") : [];
+}
+/** Who a write says the event is for, as the property's value; undefined when it does not say. */
+function peopleAsked(input: unknown): string | undefined {
+  const ids = (input as { profileIds?: unknown } | null)?.profileIds;
+  if (ids === undefined) return undefined;
+  const value = Array.isArray(ids) ? ids.join(",") : null;
+  if (value === null || (value !== "" && !PEOPLE_IDS.test(value))) throw refused("bad_input");
+  return value;
+}
+
+/** The extra calendars to read, from GOOGLE_READ_CALENDARS: ids with commas between. Null when any of them is malformed. */
+export function readCalendars(env: Env): string[] | null {
+  const ids = (env.GOOGLE_READ_CALENDARS ?? "").split(",").map((id) => id.trim()).filter((id) => id !== "");
+  return ids.every((id) => CALENDAR_ID.test(id)) ? [...new Set(ids)].filter((id) => id !== env.GOOGLE_CALENDAR_ID) : null;
+}
+
 interface RawEvent {
+  extendedProperties?: unknown;
+  iCalUID?: unknown;
   id?: unknown;
   status?: unknown;
   summary?: unknown;
@@ -225,8 +261,7 @@ export class GoogleSession extends DurableObject<Env> {
     return this.env.SKYLIGHT_TIMEZONE ?? "";
   }
 
-  #calendarPath(): string {
-    const id = this.env.GOOGLE_CALENDAR_ID ?? "";
+  #calendarPath(id = this.env.GOOGLE_CALENDAR_ID ?? ""): string {
     if (!CALENDAR_ID.test(id)) throw unavailable();
     return `/calendars/${encodeURIComponent(id)}/events`;
   }
@@ -367,6 +402,10 @@ export class GoogleSession extends DurableObject<Env> {
 
   /** Events on the configured calendar from the start of `from` to the end of `to`, both local days. */
   async #list(from: string, to: string): Promise<GoogleEventDto[]> {
+    return (await this.#listRaw(from, to, this.#calendarPath())).map((e) => e.dto);
+  }
+
+  async #listRaw(from: string, to: string, path: string): Promise<{ dto: GoogleEventDto; raw: RawEvent }[]> {
     const fromTime = parseDate(from);
     const toTime = parseDate(to);
     if (fromTime === null || toTime === null || toTime < fromTime || (toTime - fromTime) / DAY_MS >= MAX_RANGE_DAYS) {
@@ -381,14 +420,14 @@ export class GoogleSession extends DurableObject<Env> {
       maxResults: "250",
       timeZone: tz,
     });
-    const events: GoogleEventDto[] = [];
+    const events: { dto: GoogleEventDto; raw: RawEvent }[] = [];
     let pageToken: string | undefined;
     for (let page = 0; page < MAX_PAGES; page++) {
       if (pageToken) query.set("pageToken", pageToken);
-      const body = (await this.#api("GET", `${this.#calendarPath()}?${query.toString()}`)) as { items?: unknown; nextPageToken?: unknown };
+      const body = (await this.#api("GET", `${path}?${query.toString()}`)) as { items?: unknown; nextPageToken?: unknown };
       for (const raw of Array.isArray(body.items) ? (body.items as RawEvent[]) : []) {
         const dto = this.#toDto(raw);
-        if (dto) events.push(dto);
+        if (dto) events.push({ dto, raw });
       }
       if (typeof body.nextPageToken !== "string") return events;
       pageToken = body.nextPageToken;
@@ -449,6 +488,30 @@ export class GoogleSession extends DurableObject<Env> {
     return this.#run(() => this.#list(range?.from, range?.to));
   }
 
+  /**
+   * Everything the Skylight fallback shows: the calendar Mantel writes to, and the ones it only reads. One that can't
+   * be read fails the whole read. An event that is on two of them (an invitation) is given once, Mantel's own copy first.
+   */
+  household(range: { from: string; to: string }): Promise<Result<HouseholdEvent[]>> {
+    return this.#run(async () => {
+      const others = readCalendars(this.env);
+      if (others === null) throw unavailable();
+      const paths = [this.#calendarPath(), ...others.map((id) => this.#calendarPath(id))];
+      const lists = await Promise.all(paths.map((path) => this.#listRaw(range?.from, range?.to, path)));
+      const seen = new Set<string>();
+      const out: HouseholdEvent[] = [];
+      lists.forEach((list, i) => {
+        for (const { dto, raw } of list) {
+          const key = typeof raw.iCalUID === "string" ? `${raw.iCalUID}|${dto.start}` : null;
+          if (key !== null && seen.has(key)) continue;
+          if (key !== null) seen.add(key);
+          out.push({ event: dto, own: i === 0, profileIds: i === 0 ? peopleOn(raw) : [] });
+        }
+      });
+      return out;
+    });
+  }
+
   // ----- writes: preview, then commit, same arguments -----
 
   /** Changes nothing. Returns exactly what createEvent would write, or why it would be refused. */
@@ -460,12 +523,14 @@ export class GoogleSession extends DurableObject<Env> {
   createEvent(input: CreateEventInput): Promise<Result<CreateOutcome>> {
     return this.#commit(async () => {
       const { event } = await this.#checkCreate(input);
+      const people = peopleAsked(input);
       this.#spend();
-      const written = this.#toDto((await this.#api("POST", this.#calendarPath(), this.#body(event))) as RawEvent);
+      const written = this.#toDto((await this.#api("POST", this.#calendarPath(), this.#body(event, false, people))) as RawEvent);
       if (!written) throw unavailable();
       try {
-        const readBack = await this.#get(written.googleEventId);
-        if (readBack) return { event: readBack, confirmed: true };
+        const raw = await this.#getRaw(written.googleEventId);
+        const readBack = this.#toDto(raw);
+        if (readBack) return { event: readBack, confirmed: true, ...(people !== undefined ? { profileIds: peopleOn(raw) } : {}) };
       } catch {
         // The write happened. Say so, and say it was not confirmed.
       }
@@ -482,11 +547,13 @@ export class GoogleSession extends DurableObject<Env> {
   updateEvent(input: UpdateEventInput): Promise<Result<WriteOutcome>> {
     return this.#commit(async () => {
       const { eventId, event } = await this.#checkUpdate(input);
+      const people = peopleAsked(input);
       this.#spend();
-      const written = this.#toDto((await this.#api("PATCH", this.#eventPath(eventId), this.#body(event, true))) as RawEvent);
+      const written = this.#toDto((await this.#api("PATCH", this.#eventPath(eventId), this.#body(event, true, people))) as RawEvent);
       try {
-        const readBack = await this.#get(eventId);
-        if (readBack) return { event: readBack, confirmed: true };
+        const raw = await this.#getRaw(eventId);
+        const readBack = this.#toDto(raw);
+        if (readBack) return { event: readBack, confirmed: true, ...(people !== undefined ? { profileIds: peopleOn(raw) } : {}) };
       } catch {
         // The write happened. Say so, and say it was not confirmed.
       }
@@ -538,11 +605,14 @@ export class GoogleSession extends DurableObject<Env> {
 
   /** One event by id, or null if Google has it as cancelled. Throws GOOGLE_NOT_FOUND if it is not there. */
   async #get(eventId: string): Promise<GoogleEventDto | null> {
-    return this.#toDto((await this.#api("GET", this.#eventPath(eventId))) as RawEvent);
+    return this.#toDto(await this.#getRaw(eventId));
+  }
+  async #getRaw(eventId: string): Promise<RawEvent> {
+    return (await this.#api("GET", this.#eventPath(eventId))) as RawEvent;
   }
 
-  /** The request body for a create, or for an edit that replaces every field Mantel sets. */
-  #body(event: NormalizedEvent, replacing = false): Record<string, unknown> {
+  /** The request body for a create, or for an edit that replaces every field Mantel sets. `people`: who it is for, when said. */
+  #body(event: NormalizedEvent, replacing = false, people?: string): Record<string, unknown> {
     const tz = this.#timezone;
     // In a PATCH, a null clears a field. An edit sets both forms of each time so a timed
     // event can become all-day and back, and clears a location that was removed.
@@ -555,7 +625,9 @@ export class GoogleSession extends DurableObject<Env> {
       ? { date: addDays(event.endDate!, 1), dateTime: clear, timeZone: clear }
       : { dateTime: new Date(event.endMs!).toISOString(), timeZone: tz, date: clear };
     const drop = (o: Record<string, unknown>) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined));
-    return drop({ summary: event.title, location: event.location ?? clear, start: drop(start), end: drop(end) });
+    // Google merges these properties in a PATCH, so other apps' are kept, and an empty value clears Mantel's.
+    const extendedProperties = people === undefined ? undefined : { private: { [PEOPLE_PROPERTY]: people } };
+    return drop({ summary: event.title, location: event.location ?? clear, start: drop(start), end: drop(end), extendedProperties });
   }
 
   /** The event an edit or delete names, if it may be changed: a one-off, at the version the caller was shown. */

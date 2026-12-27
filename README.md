@@ -822,7 +822,8 @@ that calendar is linked in Skylight.
 - Access is a service account key, not a sign-in. The key file is one Wrangler secret (`GOOGLE_SERVICE_ACCOUNT_KEY`).
   Mantel signs a short request with the private key, trades it for an access token that lasts about an hour, and keeps only
   that token in the object's storage. There is no sign-in page, no consent screen and no refresh token.
-- One calendar only, set by `GOOGLE_CALENDAR_ID`. No method takes a calendar, and nothing lists calendars.
+- Writes go to one calendar only, set by `GOOGLE_CALENDAR_ID`. No method takes a calendar, and nothing lists calendars.
+  `GOOGLE_READ_CALENDARS` names more calendars to read, used only while Mantel runs without Skylight (below).
 - One scope only: `https://www.googleapis.com/auth/calendar.events`.
 - Two hosts only, fixed in code: `oauth2.googleapis.com` for the token and `www.googleapis.com` for the calendar. The
   signed request goes only to the first and the access token only to the second. The key file's own `token_uri` is
@@ -959,6 +960,27 @@ service token (David, 2026-11-19 and 2026-11-20). Writes go through the library'
   mutation-checked. Run against real Skylight: one one-off add (with one person) and one one-off delete, from Mantel
   (2026-11-20). Not yet: an edit, a change of people on an edit, any repeating meal.
 
+### Running without Skylight (off by default)
+
+Skylight has no official API, so it can break without warning. Manage, Skylight tab, **Run without Skylight** is a
+switch for that day. It is off until a signed-in person turns it on, and nothing turns it on by itself.
+
+| | Switch off | Switch on |
+|---|---|---|
+| Events | Skylight | Google Calendar: the Mantel calendar, plus any in `GOOGLE_READ_CALENDARS` (read only) |
+| Meals | Skylight | Mantel's own store in the Durable Object, starting empty, with the same repeats and scopes |
+| People and meal kinds | Skylight | The last good Skylight read, kept in the Durable Object |
+| Lists, chores, subscribed calendars | Skylight | Not shown |
+
+- It needs `WRITE_BACKEND` set to `skylight`, the Google key, and every named calendar shared with the service account.
+  Turning it on reads every calendar first and refuses if one can't be read. Turning it off always works.
+- One unreadable calendar later fails the whole read, so a calendar is never silently missing.
+- Repeating events show but can only be added or changed in Google Calendar.
+- Nothing is copied either way. Meals planned in Skylight don't appear, and meals added while it is on stay in Mantel.
+- The names of people on an event are kept on the Google event as private properties (ids only), because Google has no
+  field for them. Events added in Google Calendar itself show with no person.
+- Tested against fakes only. Real Google writes through this path, and a real outage, are untested.
+
 ### Changing the calendar
 
 Under the default backend only the Mantel Google calendar can be changed (see the Skylight section above for the other). A person signed in through Access can add, edit and delete. A service
@@ -1029,6 +1051,7 @@ config because Wrangler does not merge files, and a test keeps it in step with `
 | `ACCESS_TEAM_DOMAIN` | Your Access team host, for example `your-team.cloudflareaccess.com` |
 | `ACCESS_AUD` | The Access application's audience tag |
 | `GOOGLE_CALENDAR_ID` | The Mantel calendar's id, placeholder `your_calendar_id` |
+| `GOOGLE_READ_CALENDARS` | Optional. More calendar ids to read while running without Skylight, separated by commas. Each must be shared with the service account |
 | `WRITE_BACKEND` | `google` (default) or `skylight`; anything else refuses every write |
 | `SKYLIGHT_WRITE_CALENDAR` | Retired. Read once, only to carry an old install's choice over as the default calendar (see above); remove it afterwards. New installs leave it unset and pick the default on the setup page. Placeholder `your_skylight_calendar_id` |
 

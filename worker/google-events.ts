@@ -14,6 +14,8 @@ export interface CreateEventInput {
   end: string;
   allDay?: boolean;
   location?: string;
+  /** Who it is for, as Mantel's ids for the family's people. Set only by the Skylight fallback; no route passes it on. */
+  profileIds?: string[];
 }
 
 export interface NormalizedEvent {

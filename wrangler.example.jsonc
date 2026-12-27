@@ -44,6 +44,8 @@
     "ACCESS_AUD": "your_access_audience_tag",
     "DISPLAY_CLIENT_ID": "your_display_client_id",
     "GOOGLE_CALENDAR_ID": "your_calendar_id",
+    // Optional: more calendars to read while Mantel runs without Skylight, ids separated by commas (docs/runbook.md).
+    // "GOOGLE_READ_CALENDARS": "your_other_calendar_id",
     "WRITE_BACKEND": "google",
     "SKYLIGHT_WRITE_CALENDAR": "your_skylight_calendar_id",
     // Keep "off". For a live event-write test David has said yes to, the deploy command sets an end time in UTC

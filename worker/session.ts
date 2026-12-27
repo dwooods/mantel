@@ -19,11 +19,15 @@ import { traceOn } from "./trace-window";
 import { DurableObject } from "cloudflare:workers";
 import { createSkylight } from "@davidwoods/skylight-mcp";
 import type {
-  CreateEventInput, CreateMealInput, CreatePreview, MealOccurrences, MealRepeat, MealRepeatInput, RepeatNotice, DeleteEventInput, DeleteMealInput, DeletePreview, EventDto, MealSittingDto, Skylight, UpdateEventInput, UpdateMealInput, UpdateMealPreview, UpdatePreview,
+  CreateEventInput, CreateMealInput, CreatePreview, MealOccurrences, MealRepeat, MealRepeatInput, RepeatNotice, DeleteEventInput, DeleteMealInput, DeletePreview, EventDto, MealCategoryDto, MealSittingDto, ProfileDto, Skylight, UpdateEventInput, UpdateMealInput, UpdateMealPreview, UpdatePreview,
 } from "@davidwoods/skylight-mcp";
 import { beginLogin, completeLogin } from "@davidwoods/skylight-mcp/setup";
 import type { Env } from "./env";
 import { isSignedOut } from "./errors";
+import { googleFor } from "./google";
+import { ownCalendar } from "./own-calendar";
+import { ownMeals } from "./own-meals";
+import { refused } from "./refusal";
 import { credentialStore, pendingStore, type StoredCredential } from "./stores";
 
 export interface SessionError {
@@ -139,6 +143,16 @@ const NO_CALENDAR_LABEL = "No calendar";
 const NO_CALENDAR_PREVIEW = "No calendar (Skylight only)";
 const DEFAULT_CALENDAR_KEY = "default-calendar";
 const KEY_SECRET_KEY = "calendar-key-secret";
+/**
+ * The Skylight fallback (David, 2026-12-26: "build now, keep off"). While FALLBACK_KEY holds true, nothing here asks
+ * Skylight: the calendar is Google's (own-calendar.ts) and meals are Mantel's own (own-meals.ts). A person turns it on
+ * and off on the phone (fallback-setup.ts); it never turns itself on. The names and colours of people, and the kinds of
+ * meal, are kept from the last good Skylight read, because in an outage there is nowhere else to get them.
+ */
+const FALLBACK_KEY = "skylight-fallback";
+const PEOPLE_KEY = "known-people";
+const KINDS_KEY = "known-meal-kinds";
+const MEAL_KINDS: MealCategoryDto[] = ["Breakfast", "Lunch", "Dinner", "Snack"].map((name, i) => ({ id: String(i + 1), name }));
 
 /** One place an event may be added. `key` is opaque: stable across reads, reveals nothing about the id. */
 export interface CalendarChoice {
@@ -155,6 +169,8 @@ export interface CalendarChoices {
   defaultState: "set" | "unset" | "missing";
   /** True when two choices show the same label, so rows cannot be told apart by name. */
   sameLabels: boolean;
+  /** Set only while the Skylight fallback is on: repeating events can't be added. */
+  noRepeats?: true;
 }
 
 /** Which event an edit or delete means: what a read returned for it. Held only while a sheet is open. */
@@ -347,15 +363,6 @@ function shownMeal(m: MealSittingDto): ShownMeal {
   return { title: m.title ?? "", category: m.category, recurring: m.recurring, detached: m.detached, description: m.description, note: m.note, profiles: m.profiles };
 }
 
-/** A refusal Mantel makes itself, before or instead of asking Skylight. Crosses RPC as name and code. */
-class MantelWriteError extends Error {
-  constructor(readonly code: string) {
-    super(code);
-    this.name = "MantelWriteError";
-  }
-}
-const refused = (code: string): MantelWriteError => new MantelWriteError(code);
-
 /**
  * A read Mantel makes before a write (its duplicate check). If it fails, nothing was sent, so the
  * answer is read_failed, like the library's own read; never outcome_unknown. A signed-out error
@@ -486,6 +493,8 @@ export function sessionFor(env: Env): DurableObjectStub<SkylightSession> | null 
 
 export class SkylightSession extends DurableObject<Env> {
   #client: Skylight | null = null;
+  /** What answers in Skylight's place while the fallback is on. */
+  #own: Skylight | null = null;
   /** Commits wait for the one before, so each one's duplicate check sees the last one's event. */
   #writes: Promise<unknown> = Promise.resolve();
   /** Commits running under a one-use ticket, so a second commit with the same ticket waits for the first. */
@@ -505,6 +514,7 @@ export class SkylightSession extends DurableObject<Env> {
   }
 
   #skylight(): Skylight {
+    if (this.fallback()) return this.#ownSkylight();
     if (!this.#client) {
       this.#client = createSkylight({
         frameId: this.env.SKYLIGHT_FRAME_ID ?? "",
@@ -516,6 +526,47 @@ export class SkylightSession extends DurableObject<Env> {
       });
     }
     return this.#client;
+  }
+
+  #ownSkylight(): Skylight {
+    if (!this.#own) {
+      const google = googleFor(this.env);
+      if (!google) throw refused("not_configured");
+      const kv = this.ctx.storage.kv;
+      const people = () => kv.get<ProfileDto[]>(PEOPLE_KEY) ?? [];
+      const categories = () => kv.get<MealCategoryDto[]>(KINDS_KEY) ?? MEAL_KINDS;
+      const none = async () => [];
+      this.#own = {
+        calendar: ownCalendar(google, people, this.env.SKYLIGHT_TIMEZONE ?? ""),
+        profiles: { list: async () => people() },
+        meals: ownMeals({ kv, people, categories }),
+        labels: { list: none },
+        chores: { list: none },
+        lists: { list: none, items: none },
+      };
+    }
+    return this.#own;
+  }
+
+  /** Whether Mantel is running without Skylight. */
+  fallback(): boolean {
+    return this.ctx.storage.kv.get<boolean>(FALLBACK_KEY) === true;
+  }
+
+  /** Turns the fallback on or off. Waits for a write that is running, so no write starts in one place and ends in the other. */
+  setFallback(on: boolean): Promise<void> {
+    const flip = this.#writes.then(() => {
+      if (on === true) this.ctx.storage.kv.put(FALLBACK_KEY, true);
+      else this.ctx.storage.kv.delete(FALLBACK_KEY);
+    });
+    this.#writes = flip.catch(() => undefined);
+    return flip;
+  }
+
+  /** Keeps a good read for the fallback, written only when it changed. */
+  #remember<T>(key: string, result: Result<T[]>): Result<T[]> {
+    if (result.ok && result.data.length > 0 && JSON.stringify(this.ctx.storage.kv.get(key)) !== JSON.stringify(result.data)) this.ctx.storage.kv.put(key, result.data);
+    return result;
   }
 
   async #read<T>(fn: (skylight: Skylight) => Promise<T>): Promise<Result<T>> {
@@ -530,8 +581,8 @@ export class SkylightSession extends DurableObject<Env> {
     }
   }
 
-  profiles() {
-    return this.#read((s) => s.profiles.list());
+  async profiles() {
+    return this.#remember(PEOPLE_KEY, await this.#read((s) => s.profiles.list()));
   }
   labels() {
     return this.#read((s) => s.labels.list());
@@ -551,8 +602,8 @@ export class SkylightSession extends DurableObject<Env> {
   recipes() {
     return this.#read((s) => s.meals.recipes());
   }
-  mealCategories() {
-    return this.#read((s) => s.meals.categories());
+  async mealCategories() {
+    return this.#remember(KINDS_KEY, await this.#read((s) => s.meals.categories()));
   }
   lists() {
     return this.#read((s) => s.lists.list());
@@ -624,7 +675,8 @@ export class SkylightSession extends DurableObject<Env> {
     const sources = await skylight.calendar.sources();
     const rows: { id: string | null; key: string; label: string; kind: "google" | "skylight" }[] = [];
     for (const s of sources) if (s.writable) rows.push({ id: s.id, key: await this.#keyFor(s.id), label: s.label, kind: "google" });
-    rows.push({ id: null, key: NO_CALENDAR_KEY, label: NO_CALENDAR_LABEL, kind: "skylight" });
+    // "No calendar" is Skylight's own, so there is none without Skylight.
+    if (skylight !== this.#own) rows.push({ id: null, key: NO_CALENDAR_KEY, label: NO_CALENDAR_LABEL, kind: "skylight" });
     return rows;
   }
 
@@ -659,6 +711,8 @@ export class SkylightSession extends DurableObject<Env> {
   calendarChoices(): Promise<Result<CalendarChoices>> {
     return this.#read(async (s) => {
       const rows = await this.#writable(s);
+      // One calendar, so it is the default. The saved one is Skylight's: left as it is for when Skylight is back.
+      if (s === this.#own) return { choices: rows.map(({ key, label, kind }) => ({ key, label, kind })), defaultKey: rows[0]!.key, defaultState: "set", sameLabels: false, noRepeats: true };
       let stored = this.ctx.storage.kv.get<string>(DEFAULT_CALENDAR_KEY);
       if (stored === undefined) {
         const configured = this.env.SKYLIGHT_WRITE_CALENDAR;
@@ -681,6 +735,7 @@ export class SkylightSession extends DurableObject<Env> {
   /** Stores the default, chosen by key from the setup page. A key matching no writable calendar now is refused. */
   setDefaultCalendar(key: string): Promise<Result<{ saved: true }>> {
     return this.#read(async (s) => {
+      if (s === this.#own) throw refused("skylight_off");
       const id = await this.#resolve(s, key);
       this.ctx.storage.kv.put(DEFAULT_CALENDAR_KEY, id);
       return { saved: true as const };

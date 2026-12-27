@@ -83,6 +83,8 @@ export const STATUS: Record<string, number> = {
   invalid_feed_address: 400,
   feed_rejected: 422,
   not_a_feed: 409,
+  // Something only Skylight has, while the Skylight fallback is on.
+  skylight_off: 409,
   unknown_profile: 400,
   unknown_meal_category: 400,
   invalid_repeat: 400,
@@ -471,19 +473,19 @@ const MESSAGES: Record<string, string> = {
   rate_limited: "Too many changes in the last ten minutes. Wait a few minutes and try again.",
   person_required: "Only a signed-in person can add events.",
   not_configured: "The family calendar is not set up yet.",
-  unknown_person: "Skylight has no one by that name. Pick people from the list.",
+  unknown_person: "No one has that name. Pick people from the list.",
   ambiguous_person: "Two people in Skylight share a name, so it isn't clear which you mean.",
   SKYLIGHT_SIGNED_OUT: "Can't reach Skylight right now (signed out).",
-  not_confirmed: "Sent to Skylight, but it didn't show there afterwards. Check the calendar before adding it again.",
-  outcome_unknown: "Skylight did not answer clearly. Check the calendar before adding it again.",
+  not_confirmed: "Sent, but it didn't show afterwards. Check the calendar before adding it again.",
+  outcome_unknown: "No clear answer came back. Check the calendar before adding it again.",
   skylight_refused: "Skylight refused the change.",
   calendar_not_writable: "Skylight doesn't let that calendar be changed here. Pick another.",
-  unknown_calendar: "That calendar is no longer in Skylight. Pick another.",
+  unknown_calendar: "That calendar is gone. Pick another.",
   calendar_required: "Pick a calendar for this event.",
   repeat_end_required: "Pick the day the repeats end.",
   invalid_interval: "Every needs a whole number from 1 to 99.",
   invalid_repeat: "That repeat can't be used. The end must be after the first day and no more than a year later.",
-  repeat_unsupported: "Repeating events can only be added to Skylight.",
+  repeat_unsupported: "Repeating events can't be added here. Turn Repeats off to add it once.",
   GOOGLE_SIGNED_OUT: "Can't reach the family calendar right now (signed out).",
   GOOGLE_FORBIDDEN: "Google refused the change. The calendar may no longer be shared.",
   bad_origin: "Request refused. Open this page again and retry.",
@@ -671,7 +673,8 @@ function form(v: FormValues, error?: string, people: string[] = [], backend: Bac
     `</div>` +
     (calendars !== null ? `<div class="card">${calendarPicker(v, calendars, fresh)}</div>` : "") +
     // Repeats are written through the Skylight library only (the Google path refuses them), so only there.
-    (backend === "skylight" ? repeatCard(v) : "") +
+    // Nor while the Skylight fallback is on.
+    (backend === "skylight" && !(typeof calendars === "object" && calendars?.noRepeats) ? repeatCard(v) : "") +
     (calendars === "unreadable" ? `</form>` : `<div class="bar"><button type="submit" class="btn main">Preview</button></div></form>`)
   );
 }
