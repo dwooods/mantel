@@ -12,6 +12,7 @@
  *   POST /app/countdowns/save             change one (every field is sent again)
  *   POST /app/countdowns/delete           delete: the question
  *   POST /app/countdowns/delete/commit
+ *   /app/countdowns/birthdays...          the birthdays that count down by themselves (birthdays-page.ts)
  *
  * Rules:
  * - A signed-in person only, never the display's service token (the wall reads them at GET /app/room).
@@ -19,6 +20,8 @@
  *   does not add twice.
  * - The name is family text: cleaned in the room, escaped here.
  */
+import { MAX_BIRTHDAYS } from "./birthdays";
+import { BIRTHDAYS, handleBirthdays, isBirthdays, personHref } from "./birthdays-page";
 import { LOOK_EMOJI, LOOK_GROUPS, LOOK_TABLE, LOOKS, MAX_AHEAD_DAYS, MAX_MILESTONE_NAME, MAX_MILESTONES, MAX_COUNTDOWN_NAME, MAX_COUNTDOWNS, daysBetween, leftText, type Countdown, type Unit } from "./countdowns";
 import type { Env } from "./env";
 import { readBody, sameOrigin } from "./events";
@@ -35,7 +38,7 @@ export const COUNTDOWNS_STYLE =
   `.cd-row .n{flex:none;max-width:40%;text-align:center;font-weight:700;color:var(--accent)}.cd-row .n b{display:block;font-size:var(--t-title);line-height:1.1}.cd-row .n small{color:inherit}` +
   `.cd h2{margin:.6rem 0 .1rem}.cd .meta{color:var(--soft);font-size:var(--t-small);margin:0 0 .4rem;font-weight:700}` +
   `.cd .left{color:var(--accent)}.row2{display:flex;gap:.5rem;margin-top:.6rem}.row2 .btn{flex:1 1 0;min-height:2.9rem}` +
-  `.ms-row{display:flex;flex-wrap:wrap;gap:.5rem;margin-bottom:.8rem}.ms-row input[type=text]{flex:1 1 9rem;width:auto}.ms-row input[type=date]{flex:1 1 9.5rem;width:auto}.ms-hint{margin:0 0 .5rem}.row-del{display:flex;justify-content:flex-end;margin-top:1.2rem}.row-del .btn{width:auto;min-height:var(--tap);padding:0 1.2rem;font-size:var(--t-small)}.hint{display:block;color:var(--soft);font-size:var(--t-small);margin-top:.2rem}`;
+  `.ms-row{display:flex;flex-wrap:wrap;gap:.5rem;margin-bottom:.8rem}.ms-row input[type=text]{flex:1 1 9rem;width:auto}.ms-row input[type=date]{flex:1 1 9.5rem;width:auto}.ms-hint{margin:0 0 .5rem}.row-del{display:flex;justify-content:flex-end;margin-top:1.2rem}.row-del .btn{width:auto;min-height:var(--tap);padding:0 1.2rem;font-size:var(--t-small)}.bd{display:flex;gap:.75rem}.bd .field{flex:1 1 0;min-width:0}.hint{display:block;color:var(--soft);font-size:var(--t-small);margin-top:.2rem}`;
 
 function page(status: number, body: string, heading = "Countdowns", title = "Countdowns", add = false): Response {
   return renderPage(status, { title, heading, section: "countdowns", body, style: COUNTDOWNS_STYLE, ...(add ? { add: { href: `${BASE}/add`, label: "Add Countdown" } } : {}) });
@@ -53,6 +56,10 @@ const MESSAGES: Record<string, string> = {
   bad_input: "Pick an icon and Days or Sleeps.",
   bad_time: "Pick a time, or leave it blank for all day.",
   bad_milestone: "Each milestone needs a name and a day from today to the day before.",
+  no_people: "Couldn't read who is on the calendar just now. Try again in a minute.",
+  no_person: "That person isn't on the calendar any more.",
+  bad_birthday: "Pick a month and a day that month has.",
+  too_many_birthdays: `There are already ${MAX_BIRTHDAYS} birthdays. Remove one first.`,
   too_many: `There are already ${MAX_COUNTDOWNS} countdowns. Delete one first.`,
 };
 const STATUS: Record<string, number> = { person_required: 403, not_configured: 503, store_failed: 503, bad_origin: 403, too_large: 413, not_found: 404, bad_name: 400, bad_date: 400, bad_input: 400, bad_time: 400, bad_milestone: 400, too_many: 409 };
@@ -142,7 +149,7 @@ function row(c: Countdown, today: string): string {
   const [n, unit] = /^\d+ /.test(left) ? left.split(" ") : ["", ""];
   const next = [...(c.milestones ?? [])].sort((a, b) => (a.date < b.date ? -1 : 1)).find((m) => m.date >= today);
   return (
-    `<li><a class="cd-row${days === 0 ? " now" : ""}" href="${BASE}/change?id=${encodeURIComponent(c.id)}"><span class="em" aria-hidden="true">${LOOK_EMOJI[c.look]}</span>` +
+    `<li><a class="cd-row${days === 0 ? " now" : ""}" href="${c.person === undefined ? `${BASE}/change?id=${encodeURIComponent(c.id)}` : personHref(c.person)}"><span class="em" aria-hidden="true">${LOOK_EMOJI[c.look]}</span>` +
     `<span class="txt"><b>${escape(c.name)}</b><small>${escape(dayText(c.date))}</small>${next ? `<small>Next: ${escape(next.name)}, ${escape(next.date === today ? "today" : dayText(next.date))}</small>` : ""}</span>` +
     `<span class="n">${n ? `<b>${n}</b> <small>${unit}</small>` : escape(left)}</span></a></li>`
   );
@@ -176,17 +183,21 @@ const addPage = (status: number, today: string, draft?: Draft, error?: string): 
 
 type Room = NonNullable<ReturnType<typeof roomFor>>;
 
-/** The page: a done or error line, then the countdowns. */
+/** The family's own, without the birthdays: what can be changed and deleted here, and what counts against the most kept. */
+const typed = (list: Countdown[]): Countdown[] => list.filter((c) => c.person === undefined);
+
+/** The page: a done or error line, the countdowns, then the way to the birthdays. */
 function listPage(list: Countdown[], today: string, m: string): Response {
   const top = DONE[m] ? `<p class="done" role="status">${escape(DONE[m]!)}</p>` : MESSAGES[m] ? errorBox(m) : "";
-  const full = list.length >= MAX_COUNTDOWNS;
+  const full = typed(list).length >= MAX_COUNTDOWNS;
   return page(
     200,
     top +
       (list.length
         ? `<ul class="cds">${list.map((c) => row(c, today)).join("")}</ul>`
         : `<p>Nothing to count down to yet.</p><p class="note">A birthday, a trip, the last day of school: add one and it counts down beside today's date.</p><a class="btn main" href="${BASE}/add">Add Countdown</a>`) +
-      (full && m !== "too_many" ? `<p class="note">${escape(MESSAGES.too_many!)}</p>` : ""),
+      (full && m !== "too_many" ? `<p class="note">${escape(MESSAGES.too_many!)}</p>` : "") +
+      `<ul class="list"><li><a class="item" href="${BIRTHDAYS}"><span class="item-text"><span class="item-name">Birthdays</span><span class="item-meta">They count down by themselves in their month</span></span></a></li></ul>`,
     undefined,
     undefined,
     list.length > 0 && !full,
@@ -212,16 +223,18 @@ export async function handleCountdowns(request: Request, env: Env, pathname: str
   const room = user === null ? null : roomFor(env);
   const code = user === null ? "person_required" : room ? null : "not_configured";
   const today = todayIn(env);
+  const frame = { page: (status: number, body: string, heading: string, title: string) => page(status, body, heading, title), errorBox, audit: (action: string, outcome: string) => audit(action, outcome, user) };
   if (request.method === "GET") {
-    if (pathname !== BASE && pathname !== `${BASE}/change` && pathname !== `${BASE}/add`) return new Response("Not found", { status: 404, headers: { "Cache-Control": "no-store" } });
+    if (!isBirthdays(pathname) && pathname !== BASE && pathname !== `${BASE}/change` && pathname !== `${BASE}/add`) return new Response("Not found", { status: 404, headers: { "Cache-Control": "no-store" } });
     if (code) return page(STATUS[code] ?? 503, errorBox(code));
     try {
+      if (isBirthdays(pathname)) return await handleBirthdays(request, env, room!, today, frame, null);
       if (pathname === `${BASE}/change`) {
-        const c = (await room!.countdowns(today)).find((x) => x.id === url.searchParams.get("id"));
+        const c = typed(await room!.countdowns(today)).find((x) => x.id === url.searchParams.get("id"));
         return c ? page(200, changeBody(c, today), "Change countdown", "Change countdown") : seeList("not_found");
       }
       const list = await room!.countdowns(today);
-      if (pathname === `${BASE}/add`) return list.length < MAX_COUNTDOWNS ? addPage(200, today) : seeList("too_many");
+      if (pathname === `${BASE}/add`) return typed(list).length < MAX_COUNTDOWNS ? addPage(200, today) : seeList("too_many");
       return listPage(list, today, url.searchParams.get("m") ?? "");
     } catch {
       return page(503, errorBox("store_failed"));
@@ -236,6 +249,7 @@ export async function handleCountdowns(request: Request, env: Env, pathname: str
   const form = new URLSearchParams(text);
   const id = form.get("id") ?? "";
   try {
+    if (isBirthdays(pathname)) return await handleBirthdays(request, env, r, today, frame, form);
     switch (pathname) {
       case `${BASE}/add`: {
         const draft = draftOf(form);
@@ -251,12 +265,12 @@ export async function handleCountdowns(request: Request, env: Env, pathname: str
         audit("save", outcome, user);
         if (outcome === "ok") return seeList("saved");
         if (outcome === "not_found") return seeList(outcome);
-        const c = (await r.countdowns(today)).find((x) => x.id === id);
+        const c = typed(await r.countdowns(today)).find((x) => x.id === id);
         if (!c) return seeList("not_found");
         return page(STATUS[outcome] ?? 400, changeBody(c, today, draft, outcome), "Change countdown", "Change countdown");
       }
       case `${BASE}/delete`: {
-        const c = (await r.countdowns(today)).find((x) => x.id === id);
+        const c = typed(await r.countdowns(today)).find((x) => x.id === id);
         if (!c) return seeList("not_found");
         return page(
           200,

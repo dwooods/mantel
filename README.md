@@ -1263,7 +1263,8 @@ shows nothing.
 ### Family countdowns (2026-12-17)
 
 Anyone signed in on a phone adds a countdown ("Christmas", "Trip to the lake") and Mantel counts down to it. Only what
-the family types in counts down; holidays and calendar birthdays never do by themselves. Nothing is written to Skylight.
+the family types in counts down, and the birthdays it gave (below); holidays never do by themselves. Nothing is written
+to Skylight.
 
 - **Stored** in the family room (`worker/family-room.ts`, the same `ROOM` Durable Object as polls and trivia) under one
   key, `countdowns`. No new binding or secret. Rules in `worker/countdowns.ts`: a name up to 30 characters, a day from
@@ -1279,6 +1280,12 @@ the family types in counts down; holidays and calendar birthdays never do by the
   the time and milestones, Save, and Delete (which asks first). `GET /app/countdowns/add` is the add form, opened by
   the + at the top right. The routes that write are `POST /app/countdowns/add`, `/save`, `/delete` and `/delete/commit`, same-origin,
   answered by a redirect to the list. The audit line never carries the name or the date.
+- **Birthdays** (2026-12-27; `worker/birthdays.ts`, `worker/birthdays-page.ts`): `/app/countdowns/birthdays` lists the
+  people on the calendar, each with a month and a day, given once and never a year. From the 1st of that month through
+  the day, "Alex's birthday" counts down by itself, every year, wherever countdowns show. It is worked out at each read
+  and never stored; the months and days are kept in the room under `birthdays`. February 29 is the 28th in a year without
+  one. A Birthday countdown the family typed for the same day with that person's name in it stands alone. Birthdays do not
+  count against the 12. The kitchen side is unchanged: it reads them as ordinary countdowns.
 - **`GET /app/room?parts=countdowns`** (a signed-in person or the display's token): `{ status, countdowns: [{ id, name, date, look, unit }] }`, nearest first.
 
 **On Mantel:** the Pi reads them every 5 minutes (`src/countdowns.ts`, cleaned field by field) and the page asks

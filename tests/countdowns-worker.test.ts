@@ -55,8 +55,9 @@ async function accessToken(who: Who): Promise<string> {
   return `${header}.${payload}.${b64url(new Uint8Array(sig))}`;
 }
 
+let sky: FakeSkylight;
 async function boot(): Promise<void> {
-  const sky = new FakeSkylight();
+  sky = new FakeSkylight();
   sky.accessKeys = { keys: [keys.jwk] };
   sky.categories = PEOPLE;
   logs = [];
@@ -338,5 +339,113 @@ describe("rules", () => {
     await boot();
     expect((await get("/app/more")).html).toContain('href="/app/countdowns"');
     expect((await get("/app/countdowns")).html).toContain('aria-current="page"');
+  });
+});
+
+describe("birthdays (2026-12-27)", () => {
+  /** The key a person's row carries. */
+  const keyOf = (html: string, name: string): string => new RegExp(`birthdays/person\\?who=([0-9a-f]{16})"[^>]*><span class="item-text"><span class="item-name">${name}<`).exec(html)?.[1] ?? "";
+  const list = async (): Promise<string> => (await get("/app/countdowns/birthdays")).html;
+  const save = async (name: string, month: string, dayOfMonth: string, who: Who = "sub-mom") => post("/app/countdowns/birthdays/save", { who: keyOf(await list(), name), month, day: dayOfMonth }, who);
+  /** Today's month and day, so the birthday is on whatever day the tests run. */
+  const now = () => ({ month: String(Number(day(0).slice(5, 7))), day: String(Number(day(0).slice(8))) });
+
+  it("lists the people on the calendar, not Family, and a saved birthday this month reaches the wall by itself", async () => {
+    await boot();
+    const html = await list();
+    for (const n of ["Mom", "Gran", "Alex"]) expect(keyOf(html, n), n).not.toBe("");
+    expect(keyOf(html, "Family")).toBe("");
+    expect((await room()).countdowns).toEqual([]);
+    const r = await save("Gran", now().month, now().day);
+    expect(r.location, r.html).toBe("/app/countdowns/birthdays?m=saved");
+    const [c, ...rest] = (await room()).countdowns;
+    expect(rest).toEqual([]);
+    // Only the fields the wall shows: not whose it is in a field of its own.
+    expect(Object.keys(c).sort()).toEqual(["added", "date", "id", "look", "name", "unit"]);
+    expect(c).toMatchObject({ name: "Gran's birthday", date: day(0), look: "birthday", added: `${day(0).slice(0, 7)}-01` });
+    expect(await list()).toContain("counting down now");
+  });
+
+  it("another month's birthday is kept and says when it starts, and nothing counts down yet", async () => {
+    await boot();
+    const other = Number(now().month) === 6 ? "7" : "6";
+    await save("Alex", other, "9");
+    expect((await room()).countdowns).toEqual([]);
+    expect(await list()).toContain(other === "6" ? "June 9, counts down from June 1" : "July 9, counts down from July 1");
+  });
+
+  it("its row on Countdowns opens the person's birthday; the countdown's own address and Delete do not touch it", async () => {
+    await boot();
+    await save("Gran", now().month, now().day);
+    const { id } = (await room()).countdowns[0];
+    const html = (await get("/app/countdowns")).html;
+    expect(html).toContain(`class="cd-row now" href="/app/countdowns/birthdays/person?who=${keyOf(await list(), "Gran")}"`);
+    expect((await get(`/app/countdowns/change?id=${id}`)).location).toBe("/app/countdowns?m=not_found");
+    expect((await post("/app/countdowns/delete/commit", { id })).location).toBe("/app/countdowns?m=not_found");
+    expect((await room()).countdowns).toHaveLength(1);
+  });
+
+  it("birthdays do not use up the twelve the family may add", async () => {
+    await boot();
+    await save("Gran", now().month, now().day);
+    for (let i = 0; i < 12; i++) {
+      expect((await get("/app/countdowns")).html, `with ${i}`).not.toContain("There are already 12");
+      expect((await get("/app/countdowns/add")).status, `with ${i}`).toBe(200);
+      expect((await add(`Trip ${i}`, day(20 + i), "trip")).location).toBe("/app/countdowns?m=added");
+    }
+    expect((await add("One more", day(40), "trip")).location).toBe("/app/countdowns?m=too_many");
+  });
+
+  it("a day the month does not have is refused and keeps what was picked", async () => {
+    await boot();
+    const r = await save("Mom", "2", "30");
+    expect(r.status).toBe(400);
+    expect(r.html).toContain("Pick a month and a day that month has.");
+    expect(r.html).toContain('<option value="30" selected>');
+    expect(await list()).not.toContain("February");
+  });
+
+  it("with Skylight failing, or someone gone from it, a saved birthday still counts down and can be changed", async () => {
+    await boot();
+    await save("Gran", now().month, now().day);
+    sky.categories = { data: PEOPLE.data.filter((p) => p.attributes.label !== "Gran") };
+    // The library keeps the people it read; signing out and in again drops them.
+    const again = async () => { await op("signOut"); await op("seed", [sky.credential(60 * 60 * 1000)]); };
+    await again();
+    let html = await list();
+    expect(keyOf(html, "Gran")).not.toBe("");
+    expect(html).toContain("Not on the calendar now");
+    sky.failing.add("/categories");
+    await again();
+    html = await list();
+    expect(html).toContain("read who is on the calendar just now");
+    expect(html).not.toContain("Not on the calendar now");
+    expect((await room()).countdowns).toHaveLength(1);
+    expect((await save("Gran", "2", "29")).location).toBe("/app/countdowns/birthdays?m=saved");
+  });
+
+  it("Remove asks first, then the countdown is gone", async () => {
+    await boot();
+    await save("Gran", now().month, now().day);
+    const who = keyOf(await list(), "Gran");
+    const ask = await post("/app/countdowns/birthdays/remove", { who });
+    expect(ask.html).toContain("Remove this birthday?");
+    expect((await room()).countdowns).toHaveLength(1);
+    expect((await post("/app/countdowns/birthdays/remove/commit", { who })).location).toBe("/app/countdowns/birthdays?m=removed");
+    expect((await room()).countdowns).toEqual([]);
+  });
+
+  it("the display, another origin and a made-up person are refused, and no name or day reaches the logs", async () => {
+    await boot();
+    const who = keyOf(await list(), "Gran");
+    const fields = { who, ...now() };
+    expect((await get("/app/countdowns/birthdays", DISPLAY)).status).toBe(403);
+    expect((await post("/app/countdowns/birthdays/save", fields, DISPLAY)).status).toBe(403);
+    expect((await post("/app/countdowns/birthdays/save", fields, "sub-mom", "https://evil.example")).status).toBe(403);
+    expect((await post("/app/countdowns/birthdays/save", { ...fields, who: "0123456789abcdef" })).location).toBe("/app/countdowns/birthdays?m=no_person");
+    expect((await room()).countdowns).toEqual([]);
+    await post("/app/countdowns/birthdays/save", fields);
+    expect(logs.join("\n")).toContain('"birthday"');
+    expect(logs.join("\n")).not.toContain("Gran");
   });
 });
