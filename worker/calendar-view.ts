@@ -16,7 +16,7 @@ import { daysOf, LIST_DAYS, monthFrom, type View } from "./calendar-days";
 import type { Env } from "./env";
 import { todayIn } from "./events";
 import { fromCalendar } from "./came-from";
-import { covers, dinnerRows, EVENT_STYLE, eventRow } from "./event-row";
+import { covers, dayOrder, dinnerRows, EVENT_STYLE, eventRow } from "./event-row";
 import { addDays, parseDate, toLocalIso } from "./google-events";
 import { dayWords } from "./home-words";
 import { escape, icon, renderPage } from "./page-shell";
@@ -113,6 +113,7 @@ export async function calendarView(request: Request, env: Env): Promise<Response
     const past = e.allDay ? c.to < today : end !== null && !Number.isNaN(end) && toLocalIso(end, tz).slice(0, 16) <= nowLocal;
     for (const [d, list] of byDay) if (d >= c.from && d <= c.to) list.push({ e, from: c.from, past });
   }
+  for (const list of byDay.values()) list.sort((a, b) => dayOrder(a.e, b.e));
 
   // Tonight's dinner, as the wall pins it: the meal, the way to plan one, or nothing when meals can't be read.
   const dinner = (d: string): string => {

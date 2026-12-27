@@ -264,6 +264,26 @@ describe("Home (David's brief, 2026-12-22)", () => {
     for (const none of ["<h2>Notes</h2>", "<h2>Open polls</h2>", "<h2>Coming up</h2>", "Trivia is on", "couldn't be read", "Couldn't read"]) expect(html, none).not.toContain(none);
   });
 
+  it("puts each day once and in order, whatever order Skylight sends (fails if an evening event came after the next day's all-day one)", async () => {
+    await boot();
+    const allDay = (id: string, title: string, n: number) => event(id, title, 0, 0, { all_day: true, starts_at: `${day(n)}T00:00:00Z`, ends_at: `${day(n + 1)}T00:00:00Z` });
+    const timed = (id: string, title: string, n: number, hour: string) => {
+      const at = (min: string) => new Date(Date.parse(`${day(n)}T${hour}:${min}:00Z`) - shift * 3_600_000).toISOString();
+      return event(id, title, 0, 0, { starts_at: at("00"), ends_at: at("30") });
+    };
+    sky.events = { data: [timed("722", "Morning game", 1, "09"), allDay("723", "Birthday", 2), timed("724", "Evening game", 1, "19"), allDay("721", "Holiday", 1)] };
+    const { html } = await get("/app/");
+    const ahead = html.slice(html.indexOf("<h2>Coming up</h2>"));
+    expect(ahead.match(/<p class="when">/g)).toHaveLength(2);
+    const at = ["Holiday", "Morning game", "Evening game", "Birthday"].map((w) => ahead.indexOf(w));
+    expect(at).not.toContain(-1);
+    expect(at).toEqual([...at].sort((a, b) => a - b));
+    const cal = (await get("/app/calendar")).html;
+    const there = ["Holiday", "Morning game", "Evening game", "Birthday"].map((w) => cal.indexOf(`<b>${w}`));
+    expect(there).not.toContain(-1);
+    expect(there).toEqual([...there].sort((a, b) => a - b));
+  });
+
   it("shows tomorrow under its day, the nearest countdowns and an open poll", async () => {
     await boot();
     sky.events = { data: [event("710", "Concert", 24 * 60, 25 * 60)] };

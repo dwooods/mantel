@@ -16,7 +16,7 @@ import { byDate, daysBetween, leftText, LOOK_EMOJI, type Countdown } from "./cou
 import type { Env } from "./env";
 import { localDate, todayIn } from "./events";
 import { FROM_HOME } from "./came-from";
-import { covers, dinnerRows, EVENT_STYLE, eventRow, named, opens, span } from "./event-row";
+import { covers, dayOrder, dinnerRows, EVENT_STYLE, eventRow, named, opens, span } from "./event-row";
 import { roomFor, wallPoll, type WallPoll } from "./family-room";
 import { addDays, toLocalIso } from "./google-events";
 import { dayWords, greeting, untilText } from "./home-words";
@@ -143,7 +143,7 @@ export async function handleHomePage(request: Request, env: Env, user: string | 
       const end = e.allDay ? null : e.end ? toLocalIso(Date.parse(e.end), tz).slice(0, 16) : start;
       return [{ e, ...c, start, end }];
     });
-    const now_ = rows.filter((r) => r.from <= today && r.to >= today);
+    const now_ = rows.filter((r) => r.from <= today && r.to >= today).sort((a, b) => dayOrder(a.e, b.e));
     const over = now_.filter((r) => r.end !== null && r.end <= nowLocal);
     const left = now_.filter((r) => !over.includes(r));
     // What is next: the first timed event still to start, else one that is under way.
@@ -158,6 +158,7 @@ export async function handleHomePage(request: Request, env: Env, user: string | 
     let last = "";
     ahead = rows
       .filter((r) => r.from > today)
+      .sort((a, b) => a.from.localeCompare(b.from) || dayOrder(a.e, b.e))
       .slice(0, MAX_AHEAD)
       .map((r) => {
         const label = r.from === last ? "" : `<p class="when">${r.from === addDays(today, 1) ? "Tomorrow" : escape(dayWords(r.from))}</p>`;

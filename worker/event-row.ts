@@ -99,6 +99,11 @@ export function covers(e: EventDto, tz: string): { from: string; to: string } | 
   return { from, to };
 }
 
+/** The order of one day's events: all-day first, then by when they start. Skylight's own order can't be trusted for this:
+ * an evening event can start after midnight UTC, and then came after the next day's all-day ones (2026-12-27). */
+export const dayOrder = (a: EventDto, b: EventDto): number =>
+  Number(b.allDay) - Number(a.allDay) || (a.allDay ? 0 : (Date.parse(a.start ?? "") || 0) - (Date.parse(b.start ?? "") || 0));
+
 /** Whether Mantel can change this event at all. */
 export const canChange = (e: EventDto): boolean => e.editable && (e.source === "skylight" || e.source === "google");
 
