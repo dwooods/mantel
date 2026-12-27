@@ -1,0 +1,304 @@
+/**
+ * The house guide on the phone (David, 2026-12-26; anyone in the family edits it). Who is here on top, then the items,
+ * then the guest Wi-Fi. A row opens its own page to change or delete it, and the round + adds (ux-standards section 12). A list
+ * Mantel keeps itself saves in one tap, no preview; a delete asks first. Nothing here touches Skylight.
+ *
+ * Apple's guidelines used: a switch lives in a list row and says what it affects (toggles); short row text, with the detail
+ * behind the row (lists and tables); choices before typing, and a password field is never filled in (entering data); a
+ * pop-up for one of a few fixed choices (pop-up buttons).
+ *
+ * Routes, all behind Cloudflare Access (index.ts):
+ *   GET  /app/guide                       the list
+ *   GET  /app/guide/add, /change?id=      the forms
+ *   GET  /app/guide/wifi                  the guest network's form: no script runs on it
+ *   GET  /app/guide/stay                  the house-sitter's days
+ *   POST /app/guide/babysitter, /guest    the switches: the tap is the save
+ *   POST /app/guide/stay/save, /stay/off
+ *   POST /app/guide/add, /save, /delete (asks), /delete/commit
+ *   POST /app/guide/wifi/save, /wifi/remove (asks), /wifi/remove/commit
+ *
+ * Rules: a signed-in person only, never the display's token; every POST carries this Worker's own Origin and a capped
+ * body; a done POST answers 303, so a reload does nothing twice. The Wi-Fi password is never sent back to a page, not
+ * even after a mistake in the form, and never logged.
+ */
+import { dayText } from "./countdowns-page";
+import type { Env } from "./env";
+import { readBody, sameOrigin } from "./events";
+import { guideClock, roomFor } from "./family-room";
+import { GUIDE_ICONS, MAX_GUIDE_AHEAD, MAX_GUIDE_ITEMS, MAX_GUIDE_LINES, MAX_GUIDE_TEXT, MAX_GUIDE_TITLE, SITTERS, type GuideHere, type GuideItem, type Sitter, type When } from "./guide";
+import { cancelTo, escape, renderPage, switchRow, tapSwitch, type PageOptions } from "./page-shell";
+
+const BASE = "/app/guide";
+const WIFI = `${BASE}/wifi`;
+const STAY = `${BASE}/stay`;
+const MAX_BODY = 8192;
+
+const GUIDE_STYLE =
+  `.em{flex:none;font-size:1.6rem;line-height:1}` +
+  // Only the fields the picked "When" uses show. Without :has() they all do, and the room drops what does not belong.
+  `@supports selector(:has(*)){.g-days,.g-date,.g-time{display:none}form:has(option[value=weekly]:checked) .g-days,form:has(option[value=once]:checked) .g-date,form:has(option:is([value=daily],[value=weekly],[value=once]):checked) .g-time{display:block}form:has(input[name=open]:checked) .g-pass{display:none}}` +
+  `.row-del{display:flex;justify-content:flex-end;margin-top:1.2rem}.row-del .btn{width:auto;min-height:var(--tap);padding:0 1.2rem;font-size:var(--t-small)}.hint{display:block;color:var(--soft);font-size:var(--t-small);margin-top:.2rem}`;
+
+const page = (status: number, body: string, heading = "House guide", more: Partial<PageOptions> = {}): Response => renderPage(status, { title: heading, heading, section: "guide", body, style: GUIDE_STYLE, ...more });
+
+const PROBLEMS: Record<string, [status: number, words: string]> = {
+  person_required: [403, "Only a signed-in person can change the house guide."],
+  not_configured: [503, "The house guide isn't set up yet."],
+  store_failed: [503, "Couldn't reach the house guide. Try again in a minute."],
+  bad_origin: [403, "Request refused. Open this page again and retry."],
+  too_large: [413, "That is too much text."],
+  not_found: [404, "That one is gone. Someone may have deleted it."],
+  bad_title: [400, `Type a title, up to ${MAX_GUIDE_TITLE} letters.`],
+  bad_text: [400, `Keep the instructions to ${MAX_GUIDE_TEXT} letters and ${MAX_GUIDE_LINES} lines.`],
+  bad_who: [400, "Pick who needs it."],
+  bad_stay: [400, "Pick a first and a last day, from today to a year ahead."],
+  no_wifi: [409, "Add the guest Wi-Fi first."],
+  bad_days: [400, "Pick at least one day of the week."],
+  bad_date: [400, "Pick a date from today to a year ahead."],
+  bad_time: [400, "Pick a time, or leave it blank."],
+  bad_input: [400, "Pick an icon and when."],
+  too_many: [409, `The guide is full, at ${MAX_GUIDE_ITEMS}. Delete one first.`],
+  bad_wifi_name: [400, "Type the network's name as it shows on a phone, with no space at either end."],
+  bad_wifi_password: [400, "Type the password: 8 to 63 letters, with no space at either end."],
+};
+const problem = (code: string): [number, string] => PROBLEMS[code] ?? PROBLEMS.store_failed!;
+const errorBox = (code: string): string => `<p class="error">${escape(problem(code)[1])}</p>`;
+const DONE: Record<string, string> = { stay: "House-sitter saved.", added: "Added.", saved: "Saved.", deleted: "Deleted.", wifi: "Guest Wi-Fi saved.", nowifi: "Guest Wi-Fi removed." };
+
+const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const WHEN_WORDS: Record<When, string> = { any: "Any time", daily: "Every day", weekly: "Some days of the week", once: "One day" };
+const SITTER_WORDS: Record<Sitter, string> = { babysitter: "Babysitter", housesitter: "House-sitter" };
+const emoji = (key: string): string => (GUIDE_ICONS.find((i) => i.key === key) ?? GUIDE_ICONS[0]).emoji;
+
+/** "7:30 AM" for "07:30". */
+function clock(time: string): string {
+  const [h, m] = time.split(":").map(Number) as [number, number];
+  return `${h % 12 || 12}:${String(m).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`;
+}
+
+/** "Every day, 7:30 AM", "Mon and Thu", "Today", "Any time". */
+export function whenWords(i: Pick<GuideItem, "when" | "days" | "date" | "time">, today: string): string {
+  const day =
+    i.when === "weekly" ? (i.days ?? []).map((d) => DAYS[d]).join(", ").replace(/, (\w+)$/, " and $1")
+    : i.when === "once" ? (i.date === today ? "Today" : dayText(i.date ?? ""))
+    : WHEN_WORDS[i.when];
+  return i.time ? `${day}, ${clock(i.time)}` : day;
+}
+
+const stayWords = (s: { from: string; to: string }): string => (s.from === s.to ? dayText(s.from) : `${dayText(s.from)} to ${dayText(s.to)}`);
+
+/** Who is here today, for the row on Family: "Babysitter and Guest are on". Null when nobody is. */
+export function hereWords(h: GuideHere, today: string): string | null {
+  const on = [h.babysitter ? "Babysitter" : "", h.housesitter && h.housesitter.from <= today ? "House-sitter" : "", h.guest ? "Guest" : ""].filter(Boolean);
+  return on.length ? `${on.join(", ").replace(/, ([^,]+)$/, " and $1")} ${on.length > 1 ? "are" : "is"} on` : null;
+}
+
+interface Draft {
+  title: string;
+  icon: string;
+  text: string;
+  who: string[];
+  when: string;
+  days: string[];
+  date: string;
+  time: string;
+}
+const BLANK: Draft = { title: "", icon: "note", text: "", who: [...SITTERS], when: "daily", days: [], date: "", time: "" };
+const draftOf = (i: GuideItem): Draft => ({ title: i.title, icon: i.icon, text: i.text, who: i.who, when: i.when, days: (i.days ?? []).map(String), date: i.date ?? "", time: i.time ?? "" });
+const typed = (f: URLSearchParams): Draft => ({ title: f.get("title") ?? "", icon: f.get("icon") ?? "", text: f.get("text") ?? "", who: f.getAll("who"), when: f.get("when") ?? "", days: f.getAll("day"), date: f.get("date") ?? "", time: f.get("time") ?? "" });
+
+const hidden = (name: string, value: string): string => `<input type="hidden" name="${name}" value="${escape(value)}">`;
+const pop = (name: string, words: string, options: [value: string, label: string][], now: string): string =>
+  `<label class="field"><span class="field-label">${words}</span><select name="${name}">${options.map(([v, l]) => `<option value="${v}"${v === now ? " selected" : ""}>${escape(l)}</option>`).join("")}</select></label>`;
+
+function fields(d: Draft, today: string): string {
+  const last = new Date(Date.parse(`${today}T12:00:00Z`) + MAX_GUIDE_AHEAD * 86_400_000).toISOString().slice(0, 10);
+  return (
+    `<label class="field"><span class="field-label">Title</span><input type="text" name="title" value="${escape(d.title)}" maxlength="${MAX_GUIDE_TITLE}" placeholder="Feed the dog" autocomplete="off" required></label>` +
+    // A line break first: a browser drops the first one inside a textarea.
+    `<label class="field"><span class="field-label">Instructions</span><textarea name="text" rows="5" maxlength="${MAX_GUIDE_TEXT}" placeholder="One scoop, twice a day. The food is in the pantry.">\n${escape(d.text)}</textarea></label>` +
+    pop("icon", "Icon", GUIDE_ICONS.map((i) => [i.key, `${i.emoji} ${i.name}`]), d.icon) +
+    `<fieldset class="field"><legend class="field-label">For</legend><div class="chips">${SITTERS.map((w) => `<label class="chip"><input type="checkbox" name="who" value="${w}"${d.who.includes(w) ? " checked" : ""}>${SITTER_WORDS[w]}</label>`).join("")}</div></fieldset>` +
+    pop("when", "When", (Object.keys(WHEN_WORDS) as When[]).map((w) => [w, WHEN_WORDS[w]]), d.when) +
+    `<fieldset class="field g-days"><legend class="field-label">Days</legend><div class="chips">${DAYS.map((n, k) => `<label class="chip"><input type="checkbox" name="day" value="${k}"${d.days.includes(String(k)) ? " checked" : ""}>${n}</label>`).join("")}</div></fieldset>` +
+    `<label class="field g-date"><span class="field-label">Date</span><input type="date" name="date" value="${escape(d.date)}" min="${today}" max="${last}"><span class="hint">It goes from the guide the day after.</span></label>` +
+    `<label class="field g-time"><span class="field-label">Time (optional)</span><input type="time" name="time" value="${escape(d.time)}"></label>`
+  );
+}
+
+const addPage = (status: number, today: string, d: Draft, error?: string): Response =>
+  page(status, `<form method="post" action="${BASE}/add">${error ? errorBox(error) : ""}<div class="card">${fields(d, today)}</div><button type="submit" class="btn main">Add</button></form>${cancelTo(BASE)}`, "Add to the guide");
+
+const changePage = (status: number, today: string, id: string, d: Draft, error?: string): Response =>
+  page(
+    status,
+    `<form method="post" action="${BASE}/save">${error ? errorBox(error) : ""}${hidden("id", id)}<div class="card">${fields(d, today)}</div><button type="submit" class="btn main">Save</button>` +
+      `<div class="row-del"><button type="submit" class="btn danger" formaction="${BASE}/delete" formnovalidate>Delete</button></div></form>${cancelTo(BASE)}`,
+    "Change this",
+  );
+
+function row(i: GuideItem, today: string): string {
+  return `<li><a class="item" href="${BASE}/change?id=${encodeURIComponent(i.id)}"><span class="em" aria-hidden="true">${emoji(i.icon)}</span><span class="item-text"><span class="item-name">${escape(i.title)}</span><span class="item-meta">${escape(whenWords(i, today))}${i.who.length === 1 ? ` · ${SITTER_WORDS[i.who[0]!]} only` : ""}</span></span></a></li>`;
+}
+
+function listPage(g: { items: GuideItem[]; here: GuideHere; wifi: string | null }, today: string, m: string): Response {
+  const full = g.items.length >= MAX_GUIDE_ITEMS;
+  return page(
+    200,
+    (DONE[m] ? `<p class="done" role="status">${DONE[m]}</p>` : m in PROBLEMS ? errorBox(m) : "") +
+      `<h2>Who's here</h2>` +
+      tapSwitch(`${BASE}/babysitter`, "on", "Babysitter", g.here.babysitter !== null) +
+      `<p class="note">${g.here.babysitter === null ? "Puts tonight's list on the kitchen calendar until 6 AM." : `On until 6 AM ${g.here.babysitter.slice(0, 10) === today ? "today" : "tomorrow"}.`}</p>` +
+      (g.wifi === null ? "" : tapSwitch(`${BASE}/guest`, "on", "Guest", g.here.guest) + `<p class="note">${g.here.guest ? "A Guest Wi-Fi button is on the kitchen calendar. Turn this off when they leave." : "Puts a Guest Wi-Fi button on the kitchen calendar. It shows a code to scan."}</p>`) +
+      `<ul class="list"><li><a class="item" href="${STAY}"><span class="item-text"><span class="item-name">House-sitter</span><span class="item-meta">${escape(g.here.housesitter ? stayWords(g.here.housesitter) : "Pick the days, and it turns itself off")}</span></span></a></li></ul>` +
+      `<h2>What to do</h2>` +
+      (g.items.length
+        ? `<ul class="list">${g.items.map((i) => row(i, today)).join("")}</ul>`
+        : `<p>Nothing here yet.</p><p class="note">Feeding the dog, trash day, a package to bring in, who to call: add what a house-sitter needs to know.</p><a class="btn main" href="${BASE}/add">Add</a>`) +
+      (full && m !== "too_many" ? `<p class="note">${escape(PROBLEMS.too_many![1])}</p>` : "") +
+      `<h2>Wi-Fi</h2><ul class="list"><li><a class="item" href="${WIFI}"><span class="em" aria-hidden="true">\u{1F4F6}</span><span class="item-text"><span class="item-name">Guest Wi-Fi</span><span class="item-meta">${g.wifi === null ? "Add it, and a guest scans a code to join" : escape(g.wifi)}</span></span></a></li></ul>`,
+    undefined,
+    g.items.length > 0 && !full ? { add: { href: `${BASE}/add`, label: "Add to the guide" } } : {},
+  );
+}
+
+/** The network's form. The saved password is never shown: changing the network means typing it again. */
+function wifiPage(status: number, saved: string | null, name: string, open: boolean, error?: string): Response {
+  return page(
+    status,
+    `<form method="post" action="${WIFI}/save" autocomplete="off">${error ? errorBox(error) : ""}<div class="card">` +
+      `<label class="field"><span class="field-label">Network name</span><input type="text" name="ssid" value="${escape(name)}" maxlength="32" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" required></label>` +
+      switchRow("open", "No password", open) +
+      // A text field, so it can be checked while typing. It is the family's own network, typed on the family's own phone.
+      `<label class="field g-pass"><span class="field-label">Password</span><input type="text" name="key" maxlength="64" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" data-1p-ignore data-lpignore="true">${saved !== null ? `<span class="hint">One is saved but not shown. To change anything, type it again.</span>` : ""}</label></div>` +
+      `<p class="note">The House guide shows a code that joins this network. Anyone in the kitchen can scan it, so use your guest network, not your main one.</p>` +
+      `<button type="submit" class="btn main">Save</button>` +
+      (saved !== null ? `<div class="row-del"><button type="submit" class="btn danger" formaction="${WIFI}/remove" formnovalidate>Remove</button></div>` : "") +
+      `</form>${cancelTo(BASE)}`,
+    "Guest Wi-Fi",
+    { noScript: true },
+  );
+}
+
+function stayPage(status: number, today: string, on: boolean, d: { from: string; to: string }, error?: string): Response {
+  const last = new Date(Date.parse(`${today}T12:00:00Z`) + MAX_GUIDE_AHEAD * 86_400_000).toISOString().slice(0, 10);
+  // A stay under way keeps its first day, which is before today.
+  const day = (name: string, words: string, value: string): string =>
+    `<label class="field"><span class="field-label">${words}</span><input type="date" name="${name}" value="${escape(value)}" min="${name === "from" && value && value < today ? escape(value) : today}" max="${last}" required></label>`;
+  return page(
+    status,
+    `<form method="post" action="${STAY}/save">${error ? errorBox(error) : ""}<div class="card">${day("from", "First day", d.from)}${day("to", "Last day", d.to)}</div>` +
+      `<p class="note">Their list for each day is on the kitchen calendar from the first day through the last, then turns itself off.</p>` +
+      `<button type="submit" class="btn main">Save</button>${on ? `<div class="row-del"><button type="submit" class="btn" formaction="${STAY}/off" formnovalidate>Turn Off</button></div>` : ""}</form>${cancelTo(BASE)}`,
+    "House-sitter",
+  );
+}
+
+const see = (code: string): Response => new Response(null, { status: 303, headers: { Location: `${BASE}?m=${code}`, "Cache-Control": "no-store" } });
+const missing = (): Response => new Response("Not found", { status: 404, headers: { "Cache-Control": "no-store" } });
+
+/** Never a title, an instruction or anything of the Wi-Fi: only what was done and how it ended. */
+function audit(action: string, outcome: string, user: string | null): void {
+  console.log(JSON.stringify({ mantel: "guide-write", action, outcome, user }));
+}
+
+const question = (what: string, words: string, action: string, fieldsHtml: string, button: string, back: string): Response =>
+  page(200, `<div class="card"><h2>${what}</h2></div><p>${words}</p><form method="post" action="${action}">${fieldsHtml}<button type="submit" class="btn main danger">${button}</button></form>${cancelTo(back)}`, `${button} this?`);
+
+export async function handleGuide(request: Request, env: Env, pathname: string, user: string | null): Promise<Response> {
+  const url = new URL(request.url);
+  const room = user === null ? null : roomFor(env);
+  const refuse = (code: string): Response => page(problem(code)[0], errorBox(code));
+  const code = user === null ? "person_required" : "not_configured";
+  const clock = guideClock(env);
+  const today = clock.slice(0, 10);
+  const part = pathname.slice(BASE.length);
+  if (request.method === "GET") {
+    if (!["", "/add", "/change", "/stay", "/wifi"].includes(part)) return missing();
+    if (!room) return refuse(code);
+    try {
+      const g = await room.guide(clock);
+      if (part === "/add") return g.items.length < MAX_GUIDE_ITEMS ? addPage(200, today, BLANK) : see("too_many");
+      if (part === "/wifi") return wifiPage(200, g.wifi, g.wifi ?? "", false);
+      if (part === "/stay") return stayPage(200, today, g.here.housesitter !== null, g.here.housesitter ?? { from: today, to: "" });
+      if (part === "/change") {
+        const i = g.items.find((x) => x.id === url.searchParams.get("id"));
+        return i ? changePage(200, today, i.id, draftOf(i)) : see("not_found");
+      }
+      return listPage(g, today, url.searchParams.get("m") ?? "");
+    } catch {
+      return refuse("store_failed");
+    }
+  }
+  if (request.method !== "POST") return new Response("Method not allowed", { status: 405, headers: { "Cache-Control": "no-store", Allow: "GET, POST" } });
+  if (!sameOrigin(request)) return refuse("bad_origin");
+  const text = await readBody(request, MAX_BODY);
+  if (text === null) return refuse("too_large");
+  if (!room) return refuse(code);
+  const form = new URLSearchParams(text);
+  const id = form.get("id") ?? "";
+  try {
+    switch (part) {
+      case "/babysitter":
+      case "/guest": {
+        const to = form.get("on");
+        if (to !== "on" && to !== "off") return see("bad_input");
+        const outcome = part === "/guest" ? await room.setGuest(to === "on", clock) : (await room.setBabysitter(to === "on", clock), "ok");
+        audit(`${part.slice(1)}_${to}`, outcome, user);
+        return outcome === "ok" ? new Response(null, { status: 303, headers: { Location: BASE, "Cache-Control": "no-store" } }) : see(outcome);
+      }
+      case "/stay/save": {
+        const d = { from: form.get("from") ?? "", to: form.get("to") ?? "" };
+        const outcome = await room.setHousesitter(d, clock);
+        audit("housesitter_on", outcome, user);
+        return outcome === "ok" ? see("stay") : stayPage(400, today, (await room.guide(clock)).here.housesitter !== null, d, outcome);
+      }
+      case "/stay/off": {
+        await room.setHousesitter(null, clock);
+        audit("housesitter_off", "ok", user);
+        return new Response(null, { status: 303, headers: { Location: BASE, "Cache-Control": "no-store" } });
+      }
+      case "/add": {
+        const d = typed(form);
+        const { outcome } = await room.addGuide(d, today);
+        audit("add", outcome, user);
+        return outcome === "ok" ? see("added") : outcome === "too_many" ? see(outcome) : addPage(problem(outcome)[0], today, d, outcome);
+      }
+      case "/save": {
+        const d = typed(form);
+        const outcome = await room.editGuide(id, d, today);
+        audit("save", outcome, user);
+        return outcome === "ok" ? see("saved") : outcome === "not_found" ? see(outcome) : changePage(problem(outcome)[0], today, id, d, outcome);
+      }
+      case "/delete": {
+        const i = (await room.guide(clock)).items.find((x) => x.id === id);
+        return i ? question(`${emoji(i.icon)} ${escape(i.title)}`, "It goes from the guide for everyone. This can't be undone.", `${BASE}/delete/commit`, hidden("id", i.id), "Delete", BASE) : see("not_found");
+      }
+      case "/delete/commit": {
+        const outcome = await room.deleteGuide(id, today);
+        audit("delete", outcome, user);
+        return see(outcome === "ok" ? "deleted" : outcome);
+      }
+      case "/wifi/save": {
+        const name = form.get("ssid") ?? "";
+        const open = form.get("open") === "on";
+        const outcome = await room.setGuestWifi({ name, password: form.get("key") ?? "", open });
+        audit("wifi", outcome, user);
+        return outcome === "ok" ? see("wifi") : wifiPage(problem(outcome)[0], (await room.guide(clock)).wifi, name, open, outcome);
+      }
+      case "/wifi/remove": {
+        const { wifi } = await room.guide(clock);
+        return wifi === null ? see("nowifi") : question(`\u{1F4F6} ${escape(wifi)}`, "Guests can't scan a code to join any more. The network itself doesn't change.", `${WIFI}/remove/commit`, "", "Remove", BASE);
+      }
+      case "/wifi/remove/commit": {
+        await room.clearGuestWifi(clock);
+        audit("wifi_remove", "ok", user);
+        return see("nowifi");
+      }
+    }
+  } catch {
+    audit(part.slice(1), "store_failed", user);
+    return see("store_failed");
+  }
+  return missing();
+}

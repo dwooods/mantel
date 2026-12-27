@@ -7,9 +7,10 @@
 import { byDate } from "./countdowns";
 import type { Env } from "./env";
 import { todayIn } from "./events";
-import { roomFor, wallPoll } from "./family-room";
+import { guideClock, roomFor, wallPoll } from "./family-room";
 import { countdownRow, noteCard, NOTE_STYLE, pollRow } from "./home-page";
 import { escape, icon, renderPage, type IconName } from "./page-shell";
+import { hereWords } from "./guide-page";
 import { textsFor } from "./texts";
 import { textsBase } from "./texts-mail";
 
@@ -26,7 +27,7 @@ export async function handleFamilyPage(request: Request, env: Env, user: string 
   const today = todayIn(tz);
   const room = roomFor(env);
   const texts = textsFor(env);
-  const [notes, polls, countdowns, trivia] = await Promise.allSettled([texts?.list(), room?.polls(), today ? room?.countdowns(today) : undefined, room?.trivia()]);
+  const [notes, polls, countdowns, trivia, guide] = await Promise.allSettled([texts?.list(), room?.polls(), today ? room?.countdowns(today) : undefined, room?.trivia(), room?.guide(guideClock(env))]);
   const failed = (what: string): string => `<p class="error">${what} couldn't be read just now.</p>`;
 
   const now = Date.now();
@@ -48,11 +49,13 @@ export async function handleFamilyPage(request: Request, env: Env, user: string 
       ? failed("Countdowns")
       : `<ul class="list">${list.map((c) => countdownRow(c, today!)).join("")}${link("/app/countdowns", "countdowns", list.length ? "Add or change" : "Add a countdown", "It shows beside today's date")}</ul>`;
   const game = trivia.status === "fulfilled" && trivia.value?.game && trivia.value.game.phase !== "done";
+  const g = guide.status === "fulfilled" ? guide.value : undefined;
+  const guideWords = guide.status === "rejected" ? "Couldn't be read just now" : (g && today && hereWords(g.here, today)) || "For a babysitter, a house-sitter or a guest";
   return page(
     200,
     // A running game is the one thing that can't wait: it goes first, as on Home.
     (trivia.status === "rejected" ? failed("Trivia") : game ? `<ul class="list">${link("/app/trivia", "trivia", "Trivia is on", "Answer from this phone")}</ul>` : "") +
-      `<h2>House</h2><ul class="list">${link("/app/house", "house", "Thermostats and lights", "And the volume")}</ul>` +
+      `<h2>House</h2><ul class="list">${link("/app/house", "house", "Thermostats and lights", "And the volume")}${link("/app/guide", "guide", "House guide", guideWords)}</ul>` +
       (texts && textsBase(env) ? `<h2>Notes</h2>${noteBody}${writeNote}` : "") +
       `<h2>Polls</h2>${pollBody}` +
       `<h2>Countdowns</h2>${countBody}`,

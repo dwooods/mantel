@@ -1042,6 +1042,8 @@ body.clean-show #clock, body.clean-show #date, body.clean-show #weather, body.cl
 .app-icon-trivia { background: #6a3f8a; color: #fff; }
 .app-icon-trivia svg { width: 70%; height: 70%; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
 .app-icon-polls { background: #2f6f5e; color: #fff; }
+.app-icon-guide { background: #7a4a1e; color: #fff; }
+.app-icon-guide svg { width: 66%; height: 66%; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .app-icon-polls svg { width: 70%; height: 70%; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
 .trivia { height: 100%; container-type: size; display: grid; grid-template-columns: minmax(0, 1fr) minmax(14em, 26cqw); gap: min(2.5em, 2.5cqw); align-items: stretch; }
 .tv-wait { display: flex; align-items: center; justify-content: center; }
@@ -1389,3 +1391,30 @@ body.clean-show #clock, body.clean-show #date, body.clean-show #weather, body.cl
 #panel .vol-stepper button:disabled { border-color: var(--line); }
 #panel .playing-sheet .btn:not(.btn-primary) { border: 0.12em solid #b9c9dc; }
 #panel .playing-sheet .playing-row > .field-label { font-size: 1em; font-weight: 600; color: var(--ink); }
+
+/* The house guide (David, 2026-12-26). Its line on Calendar while someone is here: one row under the header, a tap opens the
+   guide. The line never wraps: the page takes out what does not fit and counts it (drawGuideBand). */
+#pguide { flex: none; min-width: 0; }
+#pguide:empty { display: none; }
+.guide-bar { display: flex; gap: 0.6em; margin-top: 0.6em; }
+#panel .guide-band { display: flex; flex: 1 1 0; min-width: 0; align-items: center; gap: 0.9em; min-height: max(3em, 48px); padding: 0.3em 1em; border-radius: 0.8em; background: #fbefe0; color: var(--ink); text-align: left; }
+/* A guest's button beside a sitter's line is as wide as its words. */
+#panel .guide-band + .guide-guest { flex: none; }
+.guide-band .gb-title { flex: none; font-weight: 700; color: #7a4a1e; }
+.guide-band .gb-items { flex: 1 1 0; min-width: 0; display: flex; gap: 1.4em; overflow: hidden; white-space: nowrap; }
+.guide-band .gb-item { flex: none; display: inline-flex; align-items: center; gap: 0.4em; max-width: 100%; }
+.guide-band .gb-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* The only one left still has to fit: its name is cut, not the row. */
+.guide-band .gb-item:only-child { flex: 0 1 auto; min-width: 0; }
+.guide-band .gb-past { color: var(--soft); }
+.guide-band .gb-more { flex: none; font-weight: 600; color: #7a4a1e; }
+.guide-band .row-go { flex: none; color: #7a4a1e; font-size: 1.6em; line-height: 1; }
+.guide-em { flex: none; font-size: 1.25em; line-height: 1; }
+.sheet.guide-sheet { width: min(46em, 94%); }
+.guide-sheet .day-list h3 { margin: 0.5em 0 0.35em; font-size: 1em; color: #5b6270; }
+.guide-sheet li:first-child h3 { margin-top: 0; }
+#sheet .guide-sheet .day-row .guide-em { font-size: 1.7em; }
+.guide-em svg { display: block; width: 1em; height: 1em; margin: 0 0.12em; fill: none; stroke: var(--accent); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.guide-sheet div.day-row { box-sizing: border-box; }
+.guide-sheet .guide-peek { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.guide-sheet .guide-text { margin: 0; font-size: 1.35em; line-height: 1.4; white-space: pre-wrap; overflow-wrap: anywhere; }

@@ -32,7 +32,7 @@ export const PAGE_HEADERS: Readonly<Record<string, string>> = {
 export { escape };
 
 /** The sections of the site, as the home page and the top bar name them. */
-export type Section = "home" | "calendar" | "meals" | "family" | "notes" | "photos" | "house" | "polls" | "trivia" | "countdowns" | "notifications" | "setup" | "more" | "ask";
+export type Section = "home" | "calendar" | "meals" | "family" | "notes" | "photos" | "house" | "polls" | "trivia" | "countdowns" | "guide" | "notifications" | "setup" | "more" | "ask";
 
 /** Line icons in the wall's rail style (24-unit box, drawn with the current colour). Decorative: a word is always beside them. */
 export const NAV_ICONS = {
@@ -50,6 +50,7 @@ export const NAV_ICONS = {
   setup: `<path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/>`,
   polls: `<path d="M5 20V11M12 20V5M19 20v-6"/>`,
   countdowns: `<path d="M7 3h10M7 21h10M8 3c0 5 8 6 8 9s-8 4-8 9M16 3c0 5-8 6-8 9s8 4 8 9"/>`,
+  guide: `<path d="M12 6.5C10 5 7 4.5 3.5 4.5v13.5c3.5 0 6.5.5 8.5 2 2-1.5 5-2 8.5-2V4.5C17 4.5 14 5 12 6.5zM12 6.5V20"/>`,
   notifications: `<path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 21h4"/>`,
   trivia: `<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6V14M12 17.5h0"/>`,
   ask: `<path d="M4 4.5h16v11.5h-8.5L7 20v-4H4z"/><path d="M8 9h8M8 12h5"/>`,
@@ -79,6 +80,8 @@ export interface PageOptions {
   script?: boolean | "/app/notifications.js" | "/app/photos.js" | "/app/meal-photo.js";
   /** The page shows the family's photos (photos-page.ts, meal-photos.ts): its own pictures, and ones just picked, may load. */
   photos?: boolean;
+  /** A secret is typed here (the guest Wi-Fi's password): no script runs, as on the settings pages. */
+  noScript?: boolean;
   /** Look at the page again after this many seconds, in place (follow-script.ts); with scripts off, a timed reload. */
   refresh?: number;
 }
@@ -111,7 +114,7 @@ const TABS: Nav[] = [
 ];
 const SIDEBAR: { group: string; items: Nav[] }[] = [
   { group: "", items: TABS },
-  { group: "In Family", items: [["house", "/app/house", "house", "House"], ["notes", "/app/notes", "note", "Notes"], ["polls", "/app/polls", "polls", "Polls"], ["countdowns", "/app/countdowns", "countdowns", "Countdowns"]] },
+  { group: "In Family", items: [["house", "/app/house", "house", "House"], ["notes", "/app/notes", "note", "Notes"], ["polls", "/app/polls", "polls", "Polls"], ["countdowns", "/app/countdowns", "countdowns", "Countdowns"], ["guide", "/app/guide", "guide", "House guide"]] },
   { group: "Settings", items: [["more", "/app/more", "person", "Settings"], ["notifications", "/app/notifications", "notifications", "Notifications"], ["setup", "/app/setup", "setup", "Manage"]] },
 ];
 /** Sections one level down: the page they sit under, which a phone's tab bar marks and the link above the heading opens. */
@@ -121,6 +124,7 @@ const UNDER: Partial<Record<Section, { tab: Section | null; href: string; name: 
   trivia: { tab: "family", href: "/app/family", name: "Family" },
   countdowns: { tab: "family", href: "/app/family", name: "Family" },
   house: { tab: "family", href: "/app/family", name: "Family" },
+  guide: { tab: "family", href: "/app/family", name: "Family" },
   // Opened from the field on Home, and only by the people who have it (ask-page.ts), so no list names it.
   ask: { tab: "home", href: "/app/", name: "Home" },
   notifications: { tab: null, href: "/app/more", name: "Settings" },
@@ -175,7 +179,7 @@ function head(o: PageOptions, back: string): string {
 export function renderPage(status: number, options: PageOptions): Response {
   const title = options.title ? `${escape(options.title)} · Mantel` : "Mantel";
   // Keys and sign-ins are typed on the settings pages: no script runs there.
-  const scripts = options.section === "setup" ? [] : ["/app/shell.js", ...(options.script ? [options.script === true ? "/app/where.js" : options.script] : [])];
+  const scripts = options.section === "setup" || options.noScript ? [] : ["/app/shell.js", ...(options.script ? [options.script === true ? "/app/where.js" : options.script] : [])];
   const again = options.refresh !== undefined && Number.isInteger(options.refresh) && options.refresh > 0 ? Math.min(options.refresh, 600) : 0;
   if (again && scripts.length) scripts.push("/app/follow.js");
   // A comment can't come from family text (escape leaves no "<"), so only a page's own way back is moved.

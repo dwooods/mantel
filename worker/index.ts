@@ -47,7 +47,8 @@ import { handleMeals } from "./meals";
 import { handleNewEvents, handleSetup } from "./setup";
 import { handleTextEmail, handleTexts } from "./texts";
 import { handleTextsPeople } from "./texts-people";
-import { handleRoom, handleRoomTrivia, handleRoomVote } from "./family-room";
+import { handleRoom, handleRoomTrivia, handleRoomVote, handleRoomWifi } from "./family-room";
+import { handleGuide } from "./guide-page";
 import { handleHistory } from "./history";
 import { handleSmiles } from "./smiles";
 import { handleTrivia } from "./trivia-page";
@@ -189,6 +190,8 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
   if (pathname === "/app/polls" || pathname.startsWith("/app/polls/")) return handlePolls(request, env, pathname, access.user, ctx);
   // Family countdowns (countdowns-page.ts): a signed-in person only. The wall reads them from /app/room too.
   if (pathname === "/app/countdowns" || pathname.startsWith("/app/countdowns/")) return handleCountdowns(request, env, pathname, access.user);
+  // The house guide (guide-page.ts): a signed-in person only. Mantel reads it from /app/room too.
+  if (pathname === "/app/guide" || pathname.startsWith("/app/guide/")) return handleGuide(request, env, pathname, access.user);
   // Ask Mantel (ask-page.ts): a signed-in person on its list only.
   if (pathname === "/app/ask" || pathname.startsWith("/app/ask/")) return handleAsk(request, env, pathname, access.user);
   if (pathname === "/app/room") return handleRoom(request, env, writer);
@@ -196,6 +199,7 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
   if (pathname === "/app/history") return handleHistory(request, env, writer);
   // Jokes and quotes (smiles.ts): they take turns with the history line on the same card.
   if (pathname === "/app/smiles") return handleSmiles(request, env, writer);
+  if (pathname === "/app/room/wifi") return handleRoomWifi(request, env, isDisplay(env, access.service));
   if (pathname === "/app/room/vote") return handleRoomVote(request, env, isDisplay(env, access.service), ctx);
   // Family trivia (trivia-page.ts): phones join and answer as a signed-in person; the wall's buttons use its own token.
   if (pathname === "/app/trivia" || pathname.startsWith("/app/trivia/")) return handleTrivia(request, env, pathname, access.user);

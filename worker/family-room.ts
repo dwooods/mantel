@@ -17,7 +17,10 @@
  * - meal ratings (meal-ratings.ts) under `meal-rating:<name of the meal>`: each person's thumb up or down. Which photos
  *   are on a meal (meal-photos.ts) under `meal-photos:<name of the meal>`: names only, the pictures are in R2.
  *
- * It holds names, family-typed words and times only; never a credential, an email address or a Skylight id. The words
+ * - the house guide (guide.ts): its items (`guide:items`), who is here (`guide:here`) and the guest Wi-Fi (`guide:wifi`).
+ *
+ * It holds names, family-typed words and times; never a sign-in, an email address or a Skylight id. The one secret here is
+ * the guest Wi-Fi's password, which only `guestWifi` returns and only the display's token may ask for. The words
  * are untrusted display text: every screen escapes them. Each method runs without an await, so two phones voting at
  * the same moment are applied one after the other, never interleaved.
  */
@@ -29,6 +32,7 @@ import { localDate } from "./google-events";
 import type { HistDay } from "./history-lines";
 import type { SmileDay } from "./smiles-lines";
 import { byDate, checkCountdown, MAX_COUNTDOWNS, wallCountdown, type Countdown, type CountdownCode, type CountdownInput } from "./countdowns";
+import { babysitterEnds, checkGuide, checkStay, checkWifi, clockIn, guideOrder, MAX_GUIDE_ITEMS, NOBODY, stillHere, wifiText, type GuestWifi, type GuideCode, type GuideHere, type GuideInput, type GuideItem, type WifiCode } from "./guide";
 import { BANK } from "./trivia-bank";
 import type { Rating, Vote } from "./meal-ratings";
 import { isMealPhoto, MAX_PER_MEAL } from "./meal-photos";
@@ -74,6 +78,10 @@ export type RoomOutcome = "ok" | "not_found" | "closed" | "bad_input" | "too_man
 const POLLS = "polls";
 /** Family countdowns (countdowns.ts), nearest first. */
 const COUNTDOWNS = "countdowns";
+/** The house guide (guide.ts). */
+const G_ITEMS = "guide:items";
+const G_HERE = "guide:here";
+const G_WIFI = "guide:wifi";
 const T_GAME = "trivia:game";
 const T_WINS = "trivia:wins";
 const T_SEEN = "trivia:seen";
@@ -422,6 +430,100 @@ export class FamilyRoom extends DurableObject<Env> {
     return "ok";
   }
 
+  // ----- The house guide (guide.ts) -----
+
+  /** Items still good on `today`: one for a single day is forgotten the day after. Writes back only on change. */
+  #guide(today: string): GuideItem[] {
+    const all = this.#kv.get<GuideItem[]>(G_ITEMS) ?? [];
+    const kept = all.filter((i) => i.when !== "once" || (i.date ?? "") >= today);
+    if (kept.length !== all.length) this.#kv.put(G_ITEMS, kept);
+    return kept.sort(guideOrder);
+  }
+
+  /** Who is here at `clock` (the household's, as text). One whose time is over is forgotten. */
+  #here(clock: string): GuideHere {
+    const kept = this.#kv.get<GuideHere>(G_HERE) ?? NOBODY;
+    const now = stillHere(kept, clock);
+    if (now.babysitter !== kept.babysitter || now.housesitter !== kept.housesitter) this.#kv.put(G_HERE, now);
+    return now;
+  }
+
+  /** The items, who is here, and the guest network's name (never its password). A guest needs a network to be here for. */
+  async guide(clock: string): Promise<{ items: GuideItem[]; here: GuideHere; wifi: string | null }> {
+    const wifi = this.#kv.get<GuestWifi>(G_WIFI)?.name ?? null;
+    const here = this.#here(clock);
+    return { items: this.#guide(clock.slice(0, 10)), here: { ...here, guest: here.guest && wifi !== null }, wifi };
+  }
+
+  async addGuide(input: GuideInput, today: string, now = Date.now()): Promise<{ outcome: RoomOutcome | GuideCode | "too_many"; id?: string }> {
+    const checked = checkGuide(input, today);
+    if (!checked.ok) return { outcome: checked.code };
+    const all = this.#guide(today);
+    if (all.length >= MAX_GUIDE_ITEMS) return { outcome: "too_many" };
+    const item: GuideItem = { id: crypto.randomUUID(), ...checked.value, at: now };
+    this.#kv.put(G_ITEMS, [...all, item]);
+    return { outcome: "ok", id: item.id };
+  }
+
+  /** Change one in place: every field is sent again, so one left out is cleared. */
+  async editGuide(id: unknown, input: GuideInput, today: string): Promise<RoomOutcome | GuideCode> {
+    const all = this.#guide(today);
+    const at = all.findIndex((x) => x.id === id);
+    if (at < 0) return "not_found";
+    const checked = checkGuide(input, today);
+    if (!checked.ok) return checked.code;
+    all[at] = { id: all[at]!.id, ...checked.value, at: all[at]!.at };
+    this.#kv.put(G_ITEMS, all);
+    return "ok";
+  }
+
+  async deleteGuide(id: unknown, today: string): Promise<RoomOutcome> {
+    const all = this.#guide(today);
+    const kept = all.filter((x) => x.id !== id);
+    if (kept.length === all.length) return "not_found";
+    this.#kv.put(G_ITEMS, kept);
+    return "ok";
+  }
+
+  /** The babysitter's switch: on until 6 the next morning. */
+  async setBabysitter(on: boolean, clock: string): Promise<void> {
+    this.#kv.put(G_HERE, { ...this.#here(clock), babysitter: on ? babysitterEnds(clock) : null });
+  }
+
+  /** The house-sitter's days, or null for none. */
+  async setHousesitter(stay: { from: unknown; to: unknown } | null, clock: string): Promise<"ok" | "bad_stay"> {
+    const checked = stay && checkStay(stay.from, stay.to, clock.slice(0, 10));
+    if (stay && !checked) return "bad_stay";
+    this.#kv.put(G_HERE, { ...this.#here(clock), housesitter: checked });
+    return "ok";
+  }
+
+  /** The guest's switch: on until it is turned off. Refused without a network, which is all a guest gets. */
+  async setGuest(on: boolean, clock: string): Promise<"ok" | "no_wifi"> {
+    if (on && !this.#kv.get<GuestWifi>(G_WIFI)) return "no_wifi";
+    this.#kv.put(G_HERE, { ...this.#here(clock), guest: on });
+    return "ok";
+  }
+
+  async setGuestWifi(input: { name: unknown; password: unknown; open: boolean }): Promise<"ok" | WifiCode> {
+    const checked = checkWifi(input);
+    if (!checked.ok) return checked.code;
+    this.#kv.put(G_WIFI, checked.value);
+    return "ok";
+  }
+
+  /** The network goes, and the guest's switch with it: a new network later must not show by itself. */
+  async clearGuestWifi(clock: string): Promise<void> {
+    this.#kv.put(G_HERE, { ...this.#here(clock), guest: false });
+    this.#kv.delete(G_WIFI);
+  }
+
+  /** What Mantel turns into a code. The only method that returns the password: the caller checks it is the display. */
+  async guestWifi(): Promise<{ name: string; text: string } | null> {
+    const w = this.#kv.get<GuestWifi>(G_WIFI);
+    return w ? { name: w.name, text: wifiText(w) } : null;
+  }
+
   // ----- Meal ratings (meal-ratings.ts) -----
 
   /** The ratings kept under these keys; a meal nobody has rated is left out. */
@@ -613,10 +715,19 @@ export function todayIn(env: Env, now = Date.now()): string {
   return localDate(now, tz);
 }
 
+/** The household's clock, for the house guide. */
+export const guideClock = (env: Env, now = Date.now()): string => {
+  try {
+    return clockIn(env.SKYLIGHT_TIMEZONE ?? "UTC", now);
+  } catch {
+    return clockIn("UTC", now);
+  }
+};
+
 const HEADERS: Record<string, string> = { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" };
 
 /**
- * GET /app/room?parts=polls[,trivia][,countdowns]: what the wall shows from the room, for a signed-in person or the display's token. One
+ * GET /app/room?parts=polls[,trivia][,countdowns][,guide]: what the wall shows from the room, for a signed-in person or the display's token. One
  * Durable Object call, nothing else, so the wall may read it often while a poll is open on screen. Unknown parts are
  * ignored, so the games thread can add `trivia` without breaking an older wall.
  */
@@ -631,7 +742,29 @@ export async function handleRoom(request: Request, env: Env, reader: string | nu
     if (parts.has("polls")) body.polls = (await room.polls()).map(wallPoll);
     if (parts.has("trivia")) body.trivia = await room.trivia();
     if (parts.has("countdowns")) body.countdowns = (await room.countdowns(todayIn(env))).map((c) => wallCountdown(c, todayIn(env, c.at)));
+    if (parts.has("guide")) {
+      const g = await room.guide(guideClock(env));
+      // Whether there is a guest network, not its name: this part is read often, and the name shows only with the code.
+      body.guide = { ...g.here, wifi: g.wifi !== null, items: g.items.map(({ at: _at, ...item }) => item) };
+    }
     return new Response(JSON.stringify(body), { headers: HEADERS });
+  } catch {
+    return new Response(JSON.stringify({ status: "unavailable" }), { status: 503, headers: HEADERS });
+  }
+}
+
+/**
+ * GET /app/room/wifi: the guest network's name and the text of its code, for Mantel's House guide. It holds the password,
+ * so the display's service token only: a signed-in phone is refused too. Asked for when someone opens the code, not on a timer.
+ */
+export async function handleRoomWifi(request: Request, env: Env, display: boolean): Promise<Response> {
+  if (request.method !== "GET") return new Response("Method not allowed", { status: 405, headers: { "Cache-Control": "no-store", Allow: "GET" } });
+  if (!display) return new Response(JSON.stringify({ status: "not_allowed" }), { status: 403, headers: HEADERS });
+  const room = roomFor(env);
+  if (!room) return new Response(JSON.stringify({ status: "not_configured" }), { headers: HEADERS });
+  try {
+    const wifi = await room.guestWifi();
+    return new Response(JSON.stringify(wifi ? { status: "ok", ...wifi } : { status: "not_set" }), { headers: HEADERS });
   } catch {
     return new Response(JSON.stringify({ status: "unavailable" }), { status: 503, headers: HEADERS });
   }

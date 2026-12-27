@@ -104,7 +104,7 @@ const faults = (wide) => {
 };
 
 const LONG = "https://example.com/averyveryverylongaddresswithnobreaksanywhereinit/abcdefghijklmnop";
-const PAGES = ["", "calendar", "calendar?view=week", "calendar?view=month", "add", "meal-plan", "meal-plan/add", "family", "notes", "polls", "polls/new", "countdowns", "countdowns/add", "trivia", "photos", "house", "more", "more/name", "ask", "ask/about", "ask/people", "notifications", "setup", "setup?tab=skylight", "setup?tab=calendars", "setup?tab=texts", "setup?tab=photos", "not-a-page"];
+const PAGES = ["", "calendar", "calendar?view=week", "calendar?view=month", "add", "meal-plan", "meal-plan/add", "family", "notes", "polls", "polls/new", "countdowns", "countdowns/add", "guide", "guide/add", "guide/stay", "guide/wifi", "trivia", "photos", "house", "more", "more/name", "ask", "ask/about", "ask/people", "notifications", "setup", "setup?tab=skylight", "setup?tab=calendars", "setup?tab=texts", "setup?tab=photos", "not-a-page"];
 
 try {
   // Something in every list, with long words.
@@ -123,6 +123,16 @@ try {
   await first.page.goto(`${SITE}/app/notes`);
   await first.page.locator("textarea").fill(`Practice runs late.\n${LONG}`);
   await first.page.locator("main button[type=submit]").click();
+  // The house guide's form shows only the fields its "When" uses, with no script; the Wi-Fi form, a password only when there is one.
+  await first.page.goto(`${SITE}/app/guide/add`);
+  for (const [when, want] of [["daily", ".g-time"], ["weekly", ".g-days .g-time"], ["once", ".g-date .g-time"], ["any", ""]]) {
+    await first.page.locator("[name=when]").selectOption(when);
+    const seen = await first.page.evaluate(() => [".g-days", ".g-date", ".g-time"].filter((c) => document.querySelector(c).getClientRects().length).join(" "));
+    check(seen === want, `guide, ${when}: shows ${seen || "no more fields"}`);
+  }
+  await first.page.goto(`${SITE}/app/guide/wifi`);
+  await first.page.locator("[name=open]").check();
+  check(!(await first.page.locator("[name=key]").isVisible()), "guest Wi-Fi: no password field with No password on");
   // Ask Mantel's first visit, before this person goes on.
   for (const width of [320, 390]) {
     await first.page.setViewportSize({ width, height: 844 });
