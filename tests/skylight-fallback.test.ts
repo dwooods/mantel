@@ -351,7 +351,7 @@ describe("Mantel's own meals", () => {
   const WEEKLY = { every: "week", interval: 1, until: "2026-12-10" };
   const THURSDAYS = ["2026-11-12", "2026-11-19", "2026-11-26", "2026-12-03", "2026-12-10"];
 
-  it("start empty and stay apart from Skylight's: nothing is copied either way (fails if Skylight's meals were imported)", async () => {
+  it("start empty when no copy was made yet, and nothing goes back to Skylight (fails if a meal added here were written there)", async () => {
     await boot();
     expect((await list("2026-11-10")).map((m: any) => m.title)).toEqual(["Tacos"]);
     await flip("on");
@@ -486,5 +486,154 @@ describe("Mantel's own meals", () => {
     await call("google:seed", google.token(HOUR));
     await call("setFallback", true);
     expect((await call("mealCategories")).data.map((c: any) => c.name)).toEqual(["Breakfast", "Lunch", "Dinner", "Snack"]);
+  });
+});
+
+describe("the copy of Skylight's meals", () => {
+  /** Days from today, on the clock the Worker itself uses. */
+  const T = (n: number): string => {
+    const today = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Los_Angeles", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+    return new Date(Date.parse(`${today}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+  };
+  const CODES = ["SU", "MO", "TU", "WE", "TH", "FR", "SA"];
+  const code = (day: string) => CODES[new Date(`${day}T00:00:00Z`).getUTCDay()]!;
+  const meal = (id: string, summary: string, instances: string[], rrule: string | null = null, more = {}) => ({
+    id, type: "meal_sitting",
+    attributes: { summary, instances, recurring: rrule !== null, rrule, description: null, note: null, ...more },
+    relationships: { meal_category: { data: { id: "31" } }, meal_recipe: { data: null }, profiles: { data: [{ id: "11", type: "category" }] } },
+  });
+  /** Skylight's meals: a one-off, and a weekly one with its third day taken out. */
+  const weekly = () => meal("802", "Oatmeal", [T(2), T(9), T(23), T(30), T(37), T(44), T(51)], `FREQ=WEEKLY;INTERVAL=1;WKST=SU;BYDAY=${code(T(2))}`);
+  const oneOff = () => meal("801", "Tacos", [T(1)], null, { description: "Brown the beef.\nhttps://www.example.com/tacos", note: "Mild" });
+  const setMeals = (...data: unknown[]) => void (fake.mealSittings = { data });
+  const list = async (from: string, to = from) => (await call("mealSittings", { from, to })).data;
+  const days = async (title: string, to = T(56)) => (await list(T(-7), to)).filter((m: any) => m.title === title).flatMap((m: any) => m.dates).sort();
+  const copied = async () => {
+    await boot();
+    setMeals(oneOff(), weekly());
+    await call("copyNow");
+  };
+
+  it("makes itself on an alarm that any good read of meals starts, then every hour (fails if it waited for a screen)", async () => {
+    await boot();
+    expect(await call("alarmAt")).toBeNull();
+    await list(T(0));
+    const first = (await call("alarmAt")) - Date.now();
+    expect(first).toBeGreaterThan(0);
+    expect(first).toBeLessThanOrEqual(60_000);
+    fake.seen.length = 0;
+    await call("copyNow");
+    expect(skylightCalls().length).toBeGreaterThan(0);
+    const next = (await call("alarmAt")) - Date.now();
+    expect(next).toBeGreaterThan(59 * 60_000);
+    expect(next).toBeLessThanOrEqual(HOUR);
+    expect((await call("mealCopy")).at).toBeGreaterThan(Date.now() - 60_000);
+  });
+
+  it("is not made where the switch could never be used (fails if every household were read hourly)", async () => {
+    await boot({ ...ENV, GOOGLE_SERVICE_ACCOUNT_KEY: "" });
+    await list(T(0));
+    expect(await call("alarmAt")).toBeNull();
+  });
+
+  it("never shows while Skylight is used, and is what meals start from once the switch is on (fails if it showed early or not at all)", async () => {
+    await copied();
+    setMeals();
+    expect(await list(T(-7), T(56))).toEqual([]);
+    await call("signOut");
+    await flip("on");
+    fake.seen.length = 0;
+    const [tacos] = await list(T(1));
+    expect(tacos).toMatchObject({ title: "Tacos", dates: [T(1)], category: "Dinner", description: "Brown the beef.\nhttps://www.example.com/tacos", note: "Mild", repeat: null, recurring: false, profileIds: ["11"] });
+    expect(tacos.profiles).toHaveLength(1);
+    expect(tacos.id).toMatch(KITCHEN_ID);
+    expect(tacos.id).not.toBe("801");
+    expect(tacos.version).toMatch(KITCHEN_VERSION);
+    expect(await days("Oatmeal")).toEqual([T(2), T(9), T(23), T(30), T(37), T(44), T(51)]);
+    // A series goes on after the days that were copied.
+    expect(await days("Oatmeal", T(60))).toContain(T(58));
+    expect(skylightCalls()).toEqual([]);
+  });
+
+  it("copied meals change and delete like any other, a series by scope", async () => {
+    await copied();
+    await flip("on");
+    const ref = async (title: string, date: string) => {
+      const m = (await list(date)).find((x: any) => x.title === title);
+      return { id: m.id, date, version: m.version };
+    };
+    expect((await call("updateMeal", { ...(await ref("Tacos", T(1))), changes: { title: "Fish tacos" } })).ok).toBe(true);
+    expect((await call("deleteMeal", { ...(await ref("Oatmeal", T(9))), scope: "future" })).ok).toBe(true);
+    expect(await days("Fish tacos")).toEqual([T(1)]);
+    expect(await days("Tacos")).toEqual([]);
+    expect(await days("Oatmeal")).toEqual([T(2)]);
+  });
+
+  it("a rule Mantel can't work out keeps the days Skylight gave (fails if they were dropped or guessed)", async () => {
+    await boot();
+    setMeals(meal("803", "Pizza", [T(3), T(4), T(20)], "FREQ=WEEKLY;COUNT=3"), meal("804", "Curry", [T(3), T(4)], `FREQ=WEEKLY;INTERVAL=1;WKST=SU;BYDAY=${code(T(3))}`));
+    await call("copyNow");
+    await flip("on");
+    expect(await days("Pizza", T(80))).toEqual([T(3), T(4), T(20)]);
+    // A rule that doesn't fit the days Skylight gave with it.
+    expect(await days("Curry", T(80))).toEqual([T(3), T(4)]);
+  });
+
+  it("a failed read or an empty answer keeps the last copy, and it tries again (fails if either wiped it)", async () => {
+    await copied();
+    const before = await call("mealCopy");
+    expect(before.meals).toBe(2);
+    setMeals();
+    await call("copyNow");
+    expect(await call("mealCopy")).toEqual(before);
+    await call("signOut");
+    await call("copyNow");
+    expect(await call("mealCopy")).toEqual(before);
+    expect((await call("alarmAt")) - Date.now()).toBeGreaterThan(59 * 60_000);
+  });
+
+  it("off and on again brings nothing in twice and nothing deleted back (fails if each turn copied again)", async () => {
+    await copied();
+    await flip("on");
+    const tacos = (await list(T(1))).find((m: any) => m.title === "Tacos");
+    await call("deleteMeal", { id: tacos.id, date: T(1), version: tacos.version });
+    await flip("off");
+    await flip("on");
+    await flip("on");
+    expect(await days("Tacos")).toEqual([]);
+    expect(await days("Oatmeal")).toHaveLength(7);
+  });
+
+  it("a second outage starts from the newer copy, and keeps what a person added (fails if either were lost or doubled)", async () => {
+    await copied();
+    await flip("on");
+    for (const [title, date] of [["Soup", T(5)], ["Stew", T(6)]]) expect((await call("createMeal", { title, date, category: "dinner" })).ok).toBe(true);
+    const tacos = (await list(T(1))).find((m: any) => m.title === "Tacos");
+    expect((await call("updateMeal", { id: tacos.id, date: T(1), version: tacos.version, changes: { title: "Fish tacos" } })).ok).toBe(true);
+    await flip("off");
+    // Skylight works again: Tacos moved, and somebody retyped Soup there.
+    setMeals(meal("901", "Tacos", [T(4)]), meal("902", "soup", [T(5)]));
+    await call("copyNow");
+    await flip("on");
+    expect((await list(T(-7), T(56))).map((m: any) => `${m.title} ${m.dates}`).sort()).toEqual([`Fish tacos ${T(1)}`, `Soup ${T(5)}`, `Stew ${T(6)}`, `Tacos ${T(4)}`]);
+  });
+
+  it("nothing is read from Skylight while the switch is on, and copying starts again after it", async () => {
+    await copied();
+    await flip("on");
+    fake.seen.length = 0;
+    await call("copyNow");
+    expect(skylightCalls()).toEqual([]);
+    expect(await call("alarmAt")).toBeNull();
+    await flip("off");
+    expect(await call("alarmAt")).not.toBeNull();
+  });
+
+  it("Manage says how fresh the copy is, or that there is none", async () => {
+    await boot();
+    expect((await send("GET", "/app/setup?tab=skylight")).text).toContain("meals would start empty");
+    await list(T(0));
+    await call("copyNow");
+    expect((await send("GET", "/app/setup?tab=skylight")).text).toMatch(/Meals start from a copy of the next eight weeks in Skylight, last made \w{3}, \w{3} \d+, \d+:\d\d [AP]M\./);
   });
 });

@@ -1,6 +1,6 @@
 /**
  * Meals Mantel keeps itself, used only while the Skylight fallback is on (David, 2026-12-26: "only be used once
- * breaks"). Nothing is copied from Skylight and nothing is copied back.
+ * breaks"). They start from the last copy of Skylight's (meal-copy.ts); nothing is copied back.
  *
  * It answers the same calls as the library's `meals`, with the same refusals, so every page, preview, duplicate check
  * and limit in session.ts works on it unchanged:
@@ -15,17 +15,18 @@ import { addDays, parseDate } from "./google-events";
 import { refused } from "./refusal";
 import { fallsOn, readRule, seriesDates, skippedMonths } from "./repeat-dates";
 
-const PREFIX = "own-meal:";
+export const OWN_MEAL_PREFIX = "own-meal:";
+const PREFIX = OWN_MEAL_PREFIX;
 const MAX_TITLE = 200;
 const MAX_TEXT = 5000;
 const CONTROL = /[\u0000-\u001f\u007f]/;
 const MAX_DAYS = 400;
 
 /** A meal as stored. The kind is kept by name, so it outlives Skylight's ids. */
-interface OwnMeal {
+export interface OwnMeal {
   id: string;
-  title: string;
-  category: string;
+  title: string | null;
+  category: string | null;
   description: string | null;
   note: string | null;
   profileIds: string[];
@@ -36,6 +37,8 @@ interface OwnMeal {
   skips: string[];
   /** A day of a series that was changed on its own. */
   detached: boolean;
+  /** Came from Skylight's copy and nobody has changed it here, so a newer copy may replace it. */
+  copied?: true;
 }
 
 type Scope = "one" | "future" | "all" | null;
@@ -61,28 +64,30 @@ function dayOf(raw: unknown): string {
   if (parseDate(raw) === null) throw refused("bad_input");
   return raw as string;
 }
-const onDay = (m: OwnMeal, day: string): boolean => (m.repeat ? fallsOn(m.repeat, m.date, day) && !m.skips.includes(day) : m.date === day);
+export const onDay = (m: Pick<OwnMeal, "date" | "repeat" | "skips">, day: string): boolean => (m.repeat ? fallsOn(m.repeat, m.date, day) && !m.skips.includes(day) : m.date === day);
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
 
 /** A fingerprint of what a screen was shown: not of which other days a series has lost. */
 async function versionOf(m: OwnMeal): Promise<string> {
-  const { skips: _skips, ...shown } = m;
+  const { skips: _skips, copied: _copied, ...shown } = m;
   const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(shown)));
   return [...new Uint8Array(hash).slice(0, 8)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/** Digits, as Skylight's meal ids are: the kitchen screen accepts nothing else. */
+export function newMealId(kv: DurableObjectStorage["kv"]): string {
+  for (;;) {
+    const [a, b] = crypto.getRandomValues(new Uint32Array(2));
+    const id = `${(a! % 900_000_000) + 100_000_000}${String(b! % 1_000_000).padStart(6, "0")}`;
+    if (kv.get(PREFIX + id) === undefined) return id;
+  }
 }
 
 export function ownMeals({ kv, people, categories }: OwnMealsOptions): Skylight["meals"] {
   const all = (): OwnMeal[] => [...kv.list<OwnMeal>({ prefix: PREFIX })].map(([, m]) => m);
   const put = (m: OwnMeal): void => kv.put(PREFIX + m.id, m);
   const drop = (m: OwnMeal): void => void kv.delete(PREFIX + m.id);
-  /** Digits, as Skylight's meal ids are: the kitchen screen accepts nothing else. */
-  const newId = (): string => {
-    for (;;) {
-      const [a, b] = crypto.getRandomValues(new Uint32Array(2));
-      const id = `${(a! % 900_000_000) + 100_000_000}${String(b! % 1_000_000).padStart(6, "0")}`;
-      if (kv.get(PREFIX + id) === undefined) return id;
-    }
-  };
+  const newId = (): string => newMealId(kv);
 
   const known = (ids: readonly string[]): ProfileDto[] => ids.flatMap((id) => people().find((p) => p.id === id) ?? []);
   const checkPeople = (raw: unknown): string[] => {
@@ -159,6 +164,7 @@ export function ownMeals({ kv, people, categories }: OwnMealsOptions): Skylight[
       after.date = changes.date = c.date;
     }
     if (same({ ...after, profileIds: [...after.profileIds].sort() }, { ...meal, profileIds: [...meal.profileIds].sort() })) throw refused("bad_input");
+    delete after.copied;
     return { meal, after, scope, changes };
   };
 
@@ -187,7 +193,7 @@ export function ownMeals({ kv, people, categories }: OwnMealsOptions): Skylight[
       }
       const order = categories().map((c) => c.name);
       const found = all().map((m) => ({ m, dates: days.filter((d) => onDay(m, d)) })).filter((x) => x.dates.length > 0);
-      found.sort((a, b) => a.dates[0]!.localeCompare(b.dates[0]!) || order.indexOf(a.m.category) - order.indexOf(b.m.category) || a.m.title.localeCompare(b.m.title));
+      found.sort((a, b) => a.dates[0]!.localeCompare(b.dates[0]!) || order.indexOf(a.m.category ?? "") - order.indexOf(b.m.category ?? "") || (a.m.title ?? "").localeCompare(b.m.title ?? ""));
       return Promise.all(found.map((x) => dto(x.m, x.dates)));
     },
     recipes: async () => [],

@@ -26,7 +26,8 @@ import type { Env } from "./env";
 import { isSignedOut } from "./errors";
 import { googleFor } from "./google";
 import { ownCalendar } from "./own-calendar";
-import { ownMeals } from "./own-meals";
+import { copyInfo, copyRange, keepCopy, takeCopy } from "./meal-copy";
+import { newMealId, ownMeals } from "./own-meals";
 import { refused } from "./refusal";
 import { credentialStore, pendingStore, type StoredCredential } from "./stores";
 
@@ -150,6 +151,9 @@ const KEY_SECRET_KEY = "calendar-key-secret";
  * meal, are kept from the last good Skylight read, because in an outage there is nowhere else to get them.
  */
 const FALLBACK_KEY = "skylight-fallback";
+/** How often Skylight's meals are copied for the fallback, and how soon after a good read the first copy is made. */
+const COPY_EVERY_MS = 60 * 60_000;
+const COPY_SOON_MS = 60_000;
 const PEOPLE_KEY = "known-people";
 const KINDS_KEY = "known-meal-kinds";
 const MEAL_KINDS: MealCategoryDto[] = ["Breakfast", "Lunch", "Dinner", "Snack"].map((name, i) => ({ id: String(i + 1), name }));
@@ -491,6 +495,14 @@ export function sessionFor(env: Env): DurableObjectStub<SkylightSession> | null 
   return env.SESSION.get(env.SESSION.idFromName(frameId));
 }
 
+function todayFor(timezone: string | undefined): string | null {
+  try {
+    return new Intl.DateTimeFormat("en-CA", { timeZone: timezone ?? "", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+  } catch {
+    return null;
+  }
+}
+
 export class SkylightSession extends DurableObject<Env> {
   #client: Skylight | null = null;
   /** What answers in Skylight's place while the fallback is on. */
@@ -556,11 +568,54 @@ export class SkylightSession extends DurableObject<Env> {
   /** Turns the fallback on or off. Waits for a write that is running, so no write starts in one place and ends in the other. */
   setFallback(on: boolean): Promise<void> {
     const flip = this.#writes.then(() => {
-      if (on === true) this.ctx.storage.kv.put(FALLBACK_KEY, true);
-      else this.ctx.storage.kv.delete(FALLBACK_KEY);
+      const { kv } = this.ctx.storage;
+      if (on !== true) {
+        kv.delete(FALLBACK_KEY);
+        return this.#scheduleCopy();
+      }
+      if (this.fallback()) return;
+      kv.put(FALLBACK_KEY, true);
+      try {
+        this.ctx.storage.transactionSync(() => takeCopy(kv, () => newMealId(kv)));
+      } catch {
+        // The copy is a help, not a condition: the calendar must still come back when meals can't.
+        console.error(JSON.stringify({ mantel: "meal-copy", outcome: "not_taken" }));
+      }
     });
     this.#writes = flip.catch(() => undefined);
     return flip;
+  }
+
+  /** When Skylight's meals were last copied for the fallback. */
+  mealCopy(): { at: number; meals: number } | null {
+    return copyInfo(this.ctx.storage.kv);
+  }
+
+  /** Copies wait for an alarm, never for a screen. Only a household whose switch could be used has them made. */
+  async #scheduleCopy(): Promise<void> {
+    if (this.env.WRITE_BACKEND !== "skylight" || !googleFor(this.env)) return;
+    try {
+      if ((await this.ctx.storage.getAlarm()) === null) await this.ctx.storage.setAlarm(Date.now() + COPY_SOON_MS);
+    } catch {
+      // A read must not fail because the copy could not be planned; the next read plans it.
+    }
+  }
+
+  /** The hourly copy of Skylight's meals (meal-copy.ts). This object's alarm is only for that. */
+  override async alarm(): Promise<void> {
+    // While the fallback is on there is nothing to copy. The next good read after it plans the next copy.
+    if (this.fallback()) return;
+    try {
+      const today = todayFor(this.env.SKYLIGHT_TIMEZONE);
+      if (today) {
+        const range = copyRange(today);
+        const read = await this.#read((s) => s.meals.sittings(range));
+        if (read.ok && !this.fallback()) keepCopy(this.ctx.storage.kv, read.data, range, Date.now());
+      }
+    } catch {
+      console.error(JSON.stringify({ mantel: "meal-copy", outcome: "not_kept" }));
+    }
+    await this.ctx.storage.setAlarm(Date.now() + COPY_EVERY_MS);
   }
 
   /** Keeps a good read for the fallback, written only when it changed. */
@@ -596,8 +651,10 @@ export class SkylightSession extends DurableObject<Env> {
   chores(options: { date: string; profile?: string }) {
     return this.#read((s) => s.chores.list(options));
   }
-  mealSittings(range: { from: string; to: string }) {
-    return this.#read((s) => s.meals.sittings(range));
+  async mealSittings(range: { from: string; to: string }) {
+    const read = await this.#read((s) => s.meals.sittings(range));
+    if (read.ok && !this.fallback()) await this.#scheduleCopy();
+    return read;
   }
   recipes() {
     return this.#read((s) => s.meals.recipes());

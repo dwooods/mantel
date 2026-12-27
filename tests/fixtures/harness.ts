@@ -55,6 +55,14 @@ export class TestSession extends SkylightSession {
   seed(credential: StoredCredential): void {
     this.ctx.storage.kv.put("credential", credential);
   }
+  /** The hourly copy, run now. As on the real clock, the alarm that fires is used up first. */
+  async copyNow(): Promise<void> {
+    await this.ctx.storage.deleteAlarm();
+    await this.alarm();
+  }
+  alarmAt(): Promise<number | null> {
+    return this.ctx.storage.getAlarm();
+  }
   raw(): StoredCredential | null {
     return this.ctx.storage.kv.get<StoredCredential>("credential") ?? null;
   }
@@ -126,7 +134,7 @@ const OPS = new Set([
   "seed", "raw", "savePending", "takePendingTwice", "breakCommits",
   "profiles", "labels", "sources", "events", "previewCreateEvent", "createEvent", "previewUpdateEvent", "updateEvent", "previewDeleteEvent", "deleteEvent", "chores", "mealSittings", "recipes", "mealCategories", "lists", "listItems",
   "previewCreateMeal", "createMeal", "previewUpdateMeal", "updateMeal", "previewDeleteMeal", "deleteMeal",
-  "status", "signOut", "calendarChoices", "setDefaultCalendar", "fallback", "setFallback",
+  "status", "signOut", "calendarChoices", "setDefaultCalendar", "fallback", "setFallback", "mealCopy", "copyNow", "alarmAt",
 ]);
 
 export default {
