@@ -18,6 +18,7 @@
  *   are on a meal (meal-photos.ts) under `meal-photos:<name of the meal>`: names only, the pictures are in R2.
  *
  * - the house guide (guide.ts): its items (`guide:items`), who is here (`guide:here`) and the guest Wi-Fi (`guide:wifi`).
+ * - birthdays (birthdays.ts) under `birthdays`: a person's name to a month and a day, never a year.
  *
  * It holds names, family-typed words and times; never a sign-in, an email address or a Skylight id. The one secret here is
  * the guest Wi-Fi's password, which only `guestWifi` returns and only the display's token may ask for. The words
@@ -31,6 +32,7 @@ import type { Env } from "./env";
 import { localDate } from "./google-events";
 import type { HistDay } from "./history-lines";
 import type { SmileDay } from "./smiles-lines";
+import { birthdayCountdowns, MAX_BIRTHDAYS, type Birthday, type Birthdays } from "./birthdays";
 import { byDate, checkCountdown, MAX_COUNTDOWNS, wallCountdown, type Countdown, type CountdownCode, type CountdownInput } from "./countdowns";
 import { babysitterEnds, checkGuide, checkStay, checkWifi, clockIn, guideOrder, MAX_GUIDE_ITEMS, NOBODY, stillHere, wifiText, type GuestWifi, type GuideCode, type GuideHere, type GuideInput, type GuideItem, type WifiCode } from "./guide";
 import { BANK } from "./trivia-bank";
@@ -78,6 +80,8 @@ export type RoomOutcome = "ok" | "not_found" | "closed" | "bad_input" | "too_man
 const POLLS = "polls";
 /** Family countdowns (countdowns.ts), nearest first. */
 const COUNTDOWNS = "countdowns";
+/** Each person's birthday, month and day only (birthdays.ts). */
+const BIRTHDAYS = "birthdays";
 /** The house guide (guide.ts). */
 const G_ITEMS = "guide:items";
 const G_HERE = "guide:here";
@@ -389,9 +393,22 @@ export class FamilyRoom extends DurableObject<Env> {
     return kept.sort(byDate);
   }
 
-  /** Every countdown still to come or today, nearest first. */
+  /** Every countdown still to come or today, nearest first: what the family added, and this month's birthdays. */
   async countdowns(today: string): Promise<Countdown[]> {
-    return this.#countdowns(today);
+    const typed = this.#countdowns(today);
+    return [...typed, ...birthdayCountdowns(await this.birthdays(), today, typed)].sort(byDate);
+  }
+
+  async birthdays(): Promise<Birthdays> {
+    return this.#kv.get<Birthdays>(BIRTHDAYS) ?? {};
+  }
+
+  /** Save a person's birthday, or forget it (null). The caller checks the name is on its list and the day is real. */
+  async setBirthday(name: string, birthday: Birthday | null): Promise<"ok" | "too_many_birthdays"> {
+    const others = Object.entries(this.#kv.get<Birthdays>(BIRTHDAYS) ?? {}).filter(([n]) => n !== name);
+    if (birthday && others.length >= MAX_BIRTHDAYS) return "too_many_birthdays";
+    this.#kv.put(BIRTHDAYS, Object.fromEntries(birthday ? [...others, [name, { month: birthday.month, day: birthday.day }]] : others));
+    return "ok";
   }
 
   /** Add one. Anyone signed in may (everyone can do everything); a countdown carries no name, so no "who are you". */
