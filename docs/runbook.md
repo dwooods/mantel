@@ -139,6 +139,25 @@ Any other value refuses every write on purpose. For `"skylight"`, the calendar i
 The audit line shows which backend took each write: `npx wrangler tail -c wrangler.local.jsonc`. On Skylight, edit and
 delete are refused (`unsupported`) until the edit screens exist; switch back to `google` to edit or delete Mantel's own events.
 
+## Skylight stops working: run without it
+
+First check it is Skylight, not the sign-in: if Manage says signed out, sign in again (above). Use this only when
+signing in doesn't help or Skylight's API has changed.
+
+Get ready before an outage, once:
+
+1. In Google Calendar, share each family calendar with the service account's address, "See all event details" is enough.
+   The Mantel calendar already has more than that.
+2. Put their Calendar IDs in `GOOGLE_READ_CALENDARS` in `wrangler.local.jsonc`, separated by commas, and deploy.
+3. Manage, Skylight tab: under "If Skylight stops working" it should say Google Calendar answers.
+4. Open Mantel's calendar and meals once after the deploy, with Skylight working, so the names and colours are kept.
+
+In an outage: Manage, Skylight tab, turn on **Run without Skylight**. Meals start empty. Repeating events are added or
+changed in Google Calendar.
+
+When Skylight works again: turn the switch off. Events added to the Mantel calendar reach Skylight only if that calendar
+is linked there. Meals added in the meantime are not copied, so retype the ones you want.
+
 ## The Google key leaks or is lost
 
 1. Cut it off: delete the key in the Google Cloud console (service accounts, Keys), or unshare the Mantel calendar

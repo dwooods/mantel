@@ -38,6 +38,7 @@ import { handlePhotos } from "./photos-page";
 import { PHOTOS_JS } from "./photos-script";
 import { handleMealPhoto, PHOTO_AT } from "./meal-photos";
 import { MEAL_PHOTO_JS } from "./meal-photos-script";
+import { FALLBACK_SETUP, handleFallbackSetup } from "./fallback-setup";
 import { handlePhotoBackupSetup, PHOTO_BACKUP_SETUP } from "./photo-backup-setup";
 import { handleHomeSetup } from "./home-setup";
 import { handleFamilyPage } from "./family-page";
@@ -224,6 +225,7 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
   if (pathname === "/app/setup/home" || pathname.startsWith("/app/setup/home/")) return handleHomeSetup(request, env, pathname);
   if (pathname === "/app/setup/skylight" || pathname.startsWith("/app/setup/skylight/")) return handleSetup(request, env, pathname);
   if (pathname === "/app/setup/new-events") return handleNewEvents(request, env);
+  if (pathname === FALLBACK_SETUP) return handleFallbackSetup(request, env, access.user);
   if (pathname === PHOTO_BACKUP_SETUP) return handlePhotoBackupSetup(request, env, access.user);
   return plain(404, "Not found");
 }

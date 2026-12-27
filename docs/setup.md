@@ -128,6 +128,9 @@ without Google yet. If you would rather Mantel write to a Google calendar that S
 calendar [shared with the service account](https://support.google.com/calendar/answer/37082) at "Make changes and see
 all event details".
 
+Setting Google up also makes the "Run without Skylight" switch usable, for the day Skylight breaks. See
+[the runbook](runbook.md#skylight-stops-working-run-without-it).
+
 ## 5. Skylight
 
 1. **Find your frame ID:** sign in to the Skylight web app; it lands on

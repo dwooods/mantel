@@ -126,7 +126,7 @@ const OPS = new Set([
   "seed", "raw", "savePending", "takePendingTwice", "breakCommits",
   "profiles", "labels", "sources", "events", "previewCreateEvent", "createEvent", "previewUpdateEvent", "updateEvent", "previewDeleteEvent", "deleteEvent", "chores", "mealSittings", "recipes", "mealCategories", "lists", "listItems",
   "previewCreateMeal", "createMeal", "previewUpdateMeal", "updateMeal", "previewDeleteMeal", "deleteMeal",
-  "status", "signOut", "calendarChoices", "setDefaultCalendar",
+  "status", "signOut", "calendarChoices", "setDefaultCalendar", "fallback", "setFallback",
 ]);
 
 export default {
