@@ -1301,34 +1301,44 @@ reveal shows once per countdown ("It's Christmas!" with snow, confetti for the o
 closes it; never for Plain). Settings > Calendar > Countdowns Off stops the reads and shows none of it. The demo screen
 has four made-up countdowns (`DEMO_DATE=2026-12-24` shows Christmas Eve, `2026-12-25` the day and its reveal).
 
-### House guide (2026-12-26)
+### House guide (2026-12-27)
 
-What a babysitter, a house-sitter or a guest needs: feeding the dog, trash day, a package coming, who to call, the guest
-Wi-Fi. Anyone signed in on a phone types it; nothing is looked up, and nothing goes to Skylight.
+The one page a family leaves for a babysitter or a house-sitter: who to call, the instructions, and what needs doing and
+when; and the guest Wi-Fi. Anyone signed in on a phone types it; nothing is looked up, and nothing goes to Skylight.
 
-- **Kept in the family room** (`FamilyRoom`), three keys: the items, who is here, the guest Wi-Fi. No new binding or
-  secret. Rules in `worker/guide.ts`: up to 20 items, a title up to 40 characters, instructions up to 500 characters and
-  12 lines, one of 16 icons, for the babysitter, the house-sitter or both, and when: any time, every day, days of the
-  week, or one day (gone the day after). A time is optional.
+- **Kept in the family room** (`FamilyRoom`), four keys: the page, today's ticks, who is here, the guest Wi-Fi. No new
+  binding or secret. Rules in `worker/guide.ts`:
+  - **Contacts** and **Instructions**: a box of plain text each, typed or pasted, up to 12,000 characters.
+  - **To do**: up to 40 tasks of one line, up to 80 characters: every day, days of the week, or one day (gone the day
+    after). A time is optional. Several lines typed at once are several tasks.
+  - **Ticks** are for one day; tomorrow the list starts clear.
+- **The first guide's entries** (2026-12-26, a form for each) are read as this page until it is first changed: one with a
+  day is a task, and its instructions go under its name in Instructions; the rest go there whole, or into Contacts if
+  they had the phone icon. The first change stores the page and drops the old entries, so the Worker from before can't
+  show a guide after that.
 - **Who's here**, set from a phone anywhere, each without undoing the others:
   - **Babysitter**: a switch. Ends by itself at 6 the next morning.
   - **House-sitter**: a first and a last day. Starts and ends by itself.
   - **Guest**: a switch, offered once a guest Wi-Fi is saved. Stays on until someone turns it off.
-- **Phone page** (`worker/guide-page.ts`, a signed-in person only): `GET /app/guide`, `/add`, `/change?id=`, `/stay` and
-  `/wifi`. The writes are same-origin POSTs; a delete asks first.
-- **`GET /app/room?parts=guide`** (a signed-in person or the display's token): the items, who is here, and whether a
-  guest Wi-Fi is set. Never its name or password.
+- **Phone page** (`worker/guide-page.ts`, a signed-in person only): `GET /app/guide`, `/edit`, `/add`, `/change?id=`,
+  `/stay` and `/wifi`. A task ticked off today says so, with the time. The writes are same-origin POSTs; a delete asks first.
+- **`GET /app/room?parts=guide`** (a signed-in person or the display's token): the page, today's ticks, who is here, and
+  whether a guest Wi-Fi is set. Never its name or password.
+- **`POST /app/room/guide`** (the display's token only): tick a task off, or take the tick back. Refused for any day but
+  today and for a task that isn't due.
 - **`GET /app/room/wifi`** (the display's token only): the network's name and the text of its code. The password is in
   that text, so a signed-in phone is refused, and the phone page never shows it again once saved.
 
 **On Mantel:** the Pi reads the guide every minute (`src/guide.ts`) and the page asks `GET /api/guide` every 30 seconds.
-While a sitter is here, one line on Calendar shows their part of today, then what is good to know; what doesn't fit is
-counted, and a tap opens their list with the day's calendar events among it. While a guest is here, a Guest Wi-Fi button
-shows the code to scan. The **House guide** tile on Apps always opens the guide. The Pi turns the Wi-Fi text into a
-picture and drops it. **Anyone who can touch Mantel can scan the code and join, so use the router's guest network.**
+While a sitter is here, one line on Calendar shows today's tasks; what doesn't fit is counted, done and past ones first. A
+tap opens the page: today's tasks, each with a box to tick, among the day's calendar events; then contacts, instructions,
+and tasks for other days. It is laid out in columns and turns like a page when it is longer than one. A tick needs the
+internet; one that doesn't save says so and goes back. While a guest is here, a Guest Wi-Fi button shows the code to scan.
+The **House guide** tile on Apps always opens the page. The Pi turns the Wi-Fi text into a picture and drops it. **Anyone
+who can touch Mantel can read the page, scan the code and join, so use the router's guest network, and leave alarm codes out.**
 
-`scripts/guide-wiring.mjs` checks the line, the list and the code in Chrome, in both orientations at all three text sizes.
-Not verified: a real phone scanning the code, a real iPhone, and the Pi.
+`scripts/guide-wiring.mjs` checks the line, the page, the ticks and the code in Chrome, in both orientations at all three
+text sizes. Not verified: a real phone scanning the code, a real iPhone, and the Pi.
 
 ### Ask Mantel (2026-12-23)
 

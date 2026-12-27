@@ -1,10 +1,11 @@
 /**
- * The house guide (2026-12-26) through the real Worker code in workerd: FamilyRoom, the /app/guide pages,
+ * The house guide (2026-12-27) through the real Worker code in workerd: FamilyRoom, the /app/guide pages,
  * GET /app/room?parts=guide and GET /app/room/wifi, with a fake Cloudflare Access. Nothing real is read or written, and
  * the network here is made up.
  *
  * What matters: the guest Wi-Fi's password reaches the display's token and nothing else (no page, no phone, no log, no
- * other route); an item for one day is gone the day after; a babysitter ends the next morning and a
+ * other route); nothing typed into the first guide is lost; a task for one day is gone the day after; a tick lasts for its
+ * day and only Mantel makes one; a babysitter ends the next morning and a
  * house-sitter after their last day, by themselves; only a signed-in person changes anything; family text is
  * escaped and never logged; a mistake keeps what was typed.
  */
@@ -94,88 +95,187 @@ const day = (n: number): string => {
   const today = new Intl.DateTimeFormat("en-CA", { timeZone: BASE.SKYLIGHT_TIMEZONE, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
   return new Date(Date.parse(`${today}T12:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 };
-const add = (over: Record<string, string | string[]> = {}, who: Who = "sub-mom") => post("/app/guide/add", { title: "Feed the dog", icon: "dog", text: "One scoop.\nPantry.", who: ["babysitter", "housesitter"], when: "daily", date: "", time: "07:30", ...over }, who);
-const BOTH = ["babysitter", "housesitter"];
+const add = (over: Record<string, string | string[]> = {}, who: Who = "sub-mom") => post("/app/guide/add", { title: "Feed the dog", when: "daily", date: "", time: "07:30", ...over }, who);
+async function tick(body: unknown, who: Who = DISPLAY): Promise<any> {
+  const res = await mf!.dispatchFetch(`${ORIGIN}/app/room/guide`, { method: "POST", headers: { "Cf-Access-Jwt-Assertion": await accessToken(who), "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  return { ...((await res.json()) as any), http: res.status };
+}
 const SECRET = "made;up:pass,word\\1";
 
-describe("items", () => {
+describe("the page", () => {
+  it("keeps contacts and instructions, lines and all, and shows both boxes filled in", async () => {
+    await boot();
+    const r = await post("/app/guide/edit", { contacts: "Avery 555-0100\r\n Vet\u202E 555-0123 ", notes: "Dog\r\n\r\n\r\n\r\nOne scoop." });
+    expect(r.location).toBe("/app/guide?m=saved");
+    const { guide } = await room();
+    expect([guide.contacts, guide.notes]).toEqual(["Avery 555-0100\nVet 555-0123", "Dog\n\nOne scoop."]);
+    expect((await get("/app/guide")).html).toContain("Dog\n\nOne scoop.");
+    expect((await get("/app/guide/edit")).html).toContain(">\nDog\n\nOne scoop.</textarea>");
+  });
+
+  it("refuses a box that is too long, keeps what was typed in both, and saves neither", async () => {
+    await boot();
+    const r = await post("/app/guide/edit", { contacts: "Keep me", notes: "x".repeat(12_001) });
+    expect([r.status, r.html.includes("too long"), r.html.includes(">\nKeep me</textarea>")]).toEqual([400, true, true]);
+    expect((await room()).guide.contacts).toBe("");
+    expect((await post("/app/guide/edit", { contacts: "\u00e9".repeat(12_000), notes: "x".repeat(12_000) })).status).toBe(303);
+  });
+
+  it("saving the boxes leaves the tasks, and the other way round", async () => {
+    await boot();
+    await add();
+    await post("/app/guide/edit", { contacts: "A", notes: "B" });
+    await add({ title: "Second" });
+    const { guide } = await room();
+    expect([guide.contacts, guide.notes, guide.tasks.length]).toEqual(["A", "B", 2]);
+  });
+});
+
+describe("the first guide", () => {
+  const old = (n: number, over: Record<string, unknown>) => ({ id: `0f00000${n}-aaaa-4bbb-8ccc-dddddddddddd`, title: `Item ${n}`, icon: "note", text: "", who: ["babysitter", "housesitter"], when: "any", at: n, ...over });
+  const items = [
+    old(1, { title: "Feed the dog", text: "One scoop.\nPantry.", when: "daily", time: "07:30" }),
+    old(2, { title: "Trash", when: "weekly", days: [1, 4], who: ["housesitter"] }),
+    old(3, { title: "Vet", icon: "phone", text: "555-0123" }),
+    old(4, { title: "Spare key", text: "Blue bowl." }),
+  ];
+  const becomes = {
+    contacts: "Vet\n555-0123",
+    notes: "Feed the dog\nOne scoop.\nPantry.\n\nSpare key\nBlue bowl.",
+    tasks: [{ id: items[0]!.id, title: "Feed the dog", when: "daily", time: "07:30" }, { id: items[1]!.id, title: "Trash (house-sitter)", when: "weekly", days: [1, 4] }],
+  };
+
+  it("becomes the one page with every word kept, and stays so through the first change", async () => {
+    await boot();
+    await op("room:oldGuide", [items]);
+    expect((await room()).guide).toMatchObject(becomes);
+    await add({ title: "New" });
+    const { guide } = await room();
+    expect(guide).toMatchObject({ contacts: becomes.contacts, notes: becomes.notes });
+    expect(guide.tasks.map((t: any) => t.title)).toEqual(["Feed the dog", "New", "Trash (house-sitter)"]);
+  });
+
+  it("does not come back once its tasks and words are deleted", async () => {
+    await boot();
+    await op("room:oldGuide", [items]);
+    for (const t of becomes.tasks) await post("/app/guide/delete/commit", { id: t.id });
+    await post("/app/guide/edit", { contacts: "", notes: "" });
+    expect((await room()).guide).toMatchObject({ contacts: "", notes: "", tasks: [] });
+  });
+
+  it("the fullest one still fits the boxes, so it can be saved again", async () => {
+    await boot();
+    await op("room:oldGuide", [Array.from({ length: 20 }, (_v, n) => old(n % 10, { title: "t".repeat(40), text: `${"x".repeat(40)}\n`.repeat(12).trim(), who: ["babysitter"], at: n }))]);
+    const { contacts, notes } = (await room()).guide;
+    expect((await post("/app/guide/edit", { contacts, notes })).location).toBe("/app/guide?m=saved");
+    expect((await room()).guide.notes).toBe(notes);
+  });
+});
+
+describe("tasks", () => {
   it("adds each kind; Mantel reads them in order, with only the fields that belong to when", async () => {
     await boot();
-    await add({ title: "Call the vet", icon: "phone", when: "any", time: "09:00", day: ["1"], date: day(3) });
-    await add({ title: "Package", icon: "package", when: "once", date: day(2), time: "" });
-    await add({ title: "Trash out", icon: "trash", who: "housesitter", when: "weekly", day: ["4", "1", "4"], text: "" });
-    const r = await add();
+    await add({ title: "Package", when: "once", date: day(2), time: "" });
+    await add({ title: "Trash out", when: "weekly", day: ["4", "1", "4"], date: day(3) });
+    const r = await add({ day: ["1"] });
     expect(r.status, r.html).toBe(303);
     expect(r.location).toBe("/app/guide?m=added");
     const { http, status, guide } = await room();
-    expect([http, status, guide.babysitter, guide.housesitter, guide.guest, guide.wifi]).toEqual([200, "ok", null, null, false, false]);
-    expect(guide.items.map(({ id: _id, ...i }: any) => i)).toEqual([
-      { title: "Feed the dog", icon: "dog", text: "One scoop.\nPantry.", who: BOTH, when: "daily", time: "07:30" },
-      { title: "Trash out", icon: "trash", text: "", who: ["housesitter"], when: "weekly", days: [1, 4], time: "07:30" },
-      { title: "Package", icon: "package", text: "One scoop.\nPantry.", who: BOTH, when: "once", date: day(2) },
-      { title: "Call the vet", icon: "phone", text: "One scoop.\nPantry.", who: BOTH, when: "any" },
+    expect([http, status, guide.babysitter, guide.housesitter, guide.guest, guide.wifi, guide.day, guide.done]).toEqual([200, "ok", null, null, false, false, day(0), []]);
+    expect(guide.tasks.map(({ id: _id, ...t }: any) => t)).toEqual([
+      { title: "Feed the dog", when: "daily", time: "07:30" },
+      { title: "Trash out", when: "weekly", days: [1, 4], time: "07:30" },
+      { title: "Package", when: "once", date: day(2) },
     ]);
     const { html } = await get("/app/guide");
     expect(html).toContain("Every day, 7:30 AM");
-    expect(html).toContain("Mon and Thu, 7:30 AM \u00b7 House-sitter only");
+    expect(html).toContain("Mon and Thu, 7:30 AM");
   });
 
-  it("an item for one day stays through its day and is gone the day after", async () => {
+  it("several lines are several tasks, in the order typed; one bad line saves none", async () => {
+    await boot();
+    await add({ title: "Feed the dog\r\n\r\n Water bowl \r\nWalk", time: "" });
+    expect((await room()).guide.tasks.map((t: any) => t.title)).toEqual(["Feed the dog", "Water bowl", "Walk"]);
+    const r = await add({ title: `Fine\n${"x".repeat(81)}` });
+    expect([r.status, r.html.includes("up to 80 letters a line"), r.html.includes(">\nFine\n")]).toEqual([400, true, true]);
+    expect((await room()).guide.tasks).toHaveLength(3);
+  });
+
+  it("a task for one day stays through its day and is gone the day after", async () => {
     await boot();
     await add({ when: "once", date: day(0) });
-    expect((await room()).guide.items).toHaveLength(1);
-    expect((await op("room:guide", [`${day(0)}T23:59`])).items).toHaveLength(1);
-    expect((await op("room:guide", [`${day(1)}T00:00`])).items).toHaveLength(0);
+    expect((await room()).guide.tasks).toHaveLength(1);
+    expect((await op("room:guide", [`${day(0)}T23:59`])).tasks).toHaveLength(1);
+    expect((await op("room:guide", [`${day(1)}T00:00`])).tasks).toHaveLength(0);
   });
 
   it("refuses what can't be saved and keeps what was typed", async () => {
     await boot();
     for (const [over, words] of [
-      [{ title: " " }, "Type a title"],
-      [{ title: "x".repeat(41) }, "Type a title"],
-      [{ text: "x".repeat(501) }, "Keep the instructions"],
-      [{ text: "a\n".repeat(13) + "b" }, "Keep the instructions"],
-      [{ who: [] }, "Pick who needs it"],
-      [{ who: "guest" }, "Pick who needs it"],
+      [{ title: " \n " }, "Type what to do"],
       [{ when: "weekly" }, "at least one day"],
       [{ when: "weekly", day: ["7"] }, "at least one day"],
       [{ when: "once", date: day(-1) }, "Pick a date"],
       [{ when: "once", date: "" }, "Pick a date"],
       [{ time: "25:00" }, "Pick a time"],
-      [{ icon: "nope" }, "Pick an icon"],
-      [{ when: "nope" }, "Pick an icon"],
+      [{ when: "any" }, "Pick when"],
     ] as [Record<string, string | string[]>, string][]) {
       const r = await add({ title: "Keep me", ...over });
       expect(r.status, words).toBe(400);
       expect(r.html).toContain(words);
-      if (!("title" in over)) expect(r.html).toContain('value="Keep me"');
+      if (!("title" in over)) expect(r.html).toContain(">\nKeep me</textarea>");
     }
-    expect((await room()).guide.items).toHaveLength(0);
+    expect((await room()).guide.tasks).toHaveLength(0);
   });
 
-  it("stops at twenty", async () => {
+  it("stops at forty, and says so without losing what was typed", async () => {
     await boot();
-    for (let i = 0; i < 20; i++) expect((await add({ title: `Thing ${i}` })).location).toBe("/app/guide?m=added");
-    expect((await add()).location).toBe("/app/guide?m=too_many");
-    expect((await room()).guide.items).toHaveLength(20);
+    const some = (n: number) => add({ title: Array.from({ length: n }, (_v, i) => `Thing ${i}`).join("\n") });
+    await some(39);
+    const r = await some(2);
+    expect([r.status, r.html.includes("holds 40 tasks"), r.html.includes("Thing 1</textarea>")]).toEqual([409, true, true]);
+    await some(1);
+    expect((await room()).guide.tasks).toHaveLength(40);
     expect((await get("/app/guide")).html).not.toContain("/app/guide/add");
   });
 
   it("changes one in place, clearing what is left out; deletes only after asking", async () => {
     await boot();
     await add();
-    const { id } = (await room()).guide.items[0];
-    const form = await get(`/app/guide/change?id=${id}`);
-    expect(form.html).toContain('value="07:30"');
-    expect(form.html).toContain(">\nOne scoop.\nPantry.</textarea>");
-    expect((await post("/app/guide/save", { id, title: "Feed both dogs", icon: "dog", text: "", who: "babysitter", when: "any", time: "07:30" })).location).toBe("/app/guide?m=saved");
-    expect((await room()).guide.items).toEqual([{ id, title: "Feed both dogs", icon: "dog", text: "", who: ["babysitter"], when: "any" }]);
-    const ask = await post("/app/guide/delete", { id });
-    expect(ask.html).toContain("can't be undone");
-    expect((await room()).guide.items).toHaveLength(1);
+    const { id } = (await room()).guide.tasks[0];
+    expect((await get(`/app/guide/change?id=${id}`)).html).toContain('value="07:30"');
+    expect((await post("/app/guide/save", { id, title: "Feed both dogs", when: "weekly", day: "2", time: "" })).location).toBe("/app/guide?m=saved");
+    expect((await room()).guide.tasks).toEqual([{ id, title: "Feed both dogs", when: "weekly", days: [2] }]);
+    expect((await post("/app/guide/delete", { id })).html).toContain("can't be undone");
+    expect((await room()).guide.tasks).toHaveLength(1);
     expect((await post("/app/guide/delete/commit", { id })).location).toBe("/app/guide?m=deleted");
-    expect((await room()).guide.items).toHaveLength(0);
-    expect((await post("/app/guide/save", { id, title: "x", icon: "dog", text: "", who: "babysitter", when: "any" })).location).toBe("/app/guide?m=not_found");
+    expect((await room()).guide.tasks).toHaveLength(0);
+    expect((await post("/app/guide/save", { id, title: "x", when: "daily" })).location).toBe("/app/guide?m=not_found");
+  });
+});
+
+describe("ticking a task off", () => {
+  it("shows on Mantel and on the phone, can be taken back, and is gone tomorrow", async () => {
+    await boot();
+    await add({ title: "Feed\nWalk" });
+    const [feed, walk] = (await room()).guide.tasks.map((t: any) => t.id);
+    expect(await tick({ id: feed, on: true, date: day(0) })).toEqual({ http: 200, status: "ok", done: [feed] });
+    await tick({ id: walk, on: true, date: day(0) });
+    await tick({ id: walk, on: false, date: day(0) });
+    expect((await room()).guide.done).toEqual([feed]);
+    expect((await get("/app/guide")).html.match(/Done today at \d+:\d\d [AP]M/g)).toHaveLength(1);
+    expect(Object.keys((await op("room:guide", [`${day(1)}T00:00`])).done)).toEqual([]);
+  });
+
+  it("is refused for another day, for a task not due today or gone, for a bad body, and from a phone", async () => {
+    await boot();
+    await add();
+    await add({ title: "Later", when: "once", date: day(2) });
+    const [today, later] = (await room()).guide.tasks.map((t: any) => t.id);
+    for (const body of [{ id: today, on: true, date: day(-1) }, { id: later, on: true, date: day(0) }, { id: "x", on: true, date: day(0) }]) expect((await tick(body)).http).toBe(404);
+    for (const body of [{ id: today, on: "true", date: day(0) }, { id: today, on: true }, { id: "x".repeat(300), on: true, date: day(0) }]) expect((await tick(body)).http).toBe(400);
+    expect(await tick({ id: today, on: true, date: day(0) }, "sub-mom")).toEqual({ http: 403, status: "not_allowed" });
+    expect((await room()).guide.done).toEqual([]);
   });
 });
 
@@ -312,22 +412,23 @@ describe("who, and whose words", () => {
   it("the display and another site change nothing", async () => {
     await boot();
     await add();
-    const { id } = (await room()).guide.items[0];
-    const tries: [string, Record<string, string>][] = [["/add", { title: "x", icon: "dog", who: "babysitter", when: "any" }], ["/save", { id, title: "x", icon: "dog", who: "babysitter", when: "any" }], ["/delete/commit", { id }], ["/babysitter", { on: "on" }], ["/guest", { on: "on" }], ["/stay/save", { from: day(0), to: day(1) }], ["/stay/off", {}], ["/wifi/save", { ssid: "Example", key: "password1" }], ["/wifi/remove/commit", {}]];
+    const { id } = (await room()).guide.tasks[0];
+    const tries: [string, Record<string, string>][] = [["/edit", { contacts: "x", notes: "x" }], ["/add", { title: "x", when: "daily" }], ["/save", { id, title: "x", when: "daily" }], ["/delete/commit", { id }], ["/babysitter", { on: "on" }], ["/guest", { on: "on" }], ["/stay/save", { from: day(0), to: day(1) }], ["/stay/off", {}], ["/wifi/save", { ssid: "Example", key: "password1" }], ["/wifi/remove/commit", {}]];
     for (const [p, f] of tries) {
       expect((await post(`/app/guide${p}`, f, DISPLAY)).status, p).toBe(403);
       expect((await post(`/app/guide${p}`, f, "sub-mom", "https://elsewhere.example")).status, p).toBe(403);
     }
     expect((await get("/app/guide", DISPLAY)).status).toBe(403);
     const { guide } = await room();
-    expect([guide.babysitter, guide.housesitter, guide.guest, guide.wifi, guide.items.length, guide.items[0].title]).toEqual([null, null, false, false, 1, "Feed the dog"]);
+    expect([guide.babysitter, guide.housesitter, guide.guest, guide.wifi, guide.tasks.length, guide.tasks[0].title, guide.contacts]).toEqual([null, null, false, false, 1, "Feed the dog", ""]);
   });
 
   it("escapes the words everywhere and keeps them out of the log", async () => {
     await boot();
-    await add({ title: "<b>Dog</b>", text: "</textarea><script>1</script>" });
-    const { id } = (await room()).guide.items[0];
-    for (const html of [(await get("/app/guide")).html, (await get(`/app/guide/change?id=${id}`)).html, (await post("/app/guide/delete", { id })).html]) {
+    await add({ title: "<b>Dog</b>" });
+    await post("/app/guide/edit", { contacts: "<b>Dog</b>", notes: "</textarea><script>1</script>" });
+    const { id } = (await room()).guide.tasks[0];
+    for (const html of [(await get("/app/guide")).html, (await get("/app/guide/edit")).html, (await get(`/app/guide/change?id=${id}`)).html, (await post("/app/guide/delete", { id })).html]) {
       expect(html).not.toContain("<b>Dog");
       expect(html).not.toContain("<script>1");
     }

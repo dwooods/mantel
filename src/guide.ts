@@ -1,31 +1,23 @@
 /**
- * The house guide, the Pi's side (David, 2026-12-26). This server asks Mantel's own Worker for it (GET
- * /app/room?parts=guide) every minute, so a babysitter turned on shows soon after the tap; keeps a cleaned copy; and hands it to the
- * page, which works out what today holds, and who is still here, in the household's own time zone (so a babysitter's part
- * ends on time from a kept copy too).
+ * The house guide, the Pi's side (David, 2026-12-27: one page with "the contacts, things that need to get done and when they
+ * need to get done"). This server asks Mantel's own Worker for it (GET /app/room?parts=guide) every minute, so a babysitter
+ * turned on shows soon after the tap; keeps a cleaned copy; and hands it to the page, which works out what today holds, and
+ * who is still here, in the household's own time zone (so a babysitter's part ends on time from a kept copy too).
  *
  * Rules, as for the countdowns (countdowns.ts):
  * - Fixed https host and headers; redirects are never followed; the token is never returned, logged or put in a URL.
  * - What comes back is rebuilt field by field: hidden characters dropped, lengths capped. The page escapes it.
  * - A failed read keeps the last good guide: a house-sitter still needs it when the internet is down.
+ * - A task ticked off goes to the Worker (POST /app/room/guide), which keeps it; nothing is kept here that it didn't take.
  * - The guest Wi-Fi (GET /app/room/wifi) is asked for only when someone opens its code. The answer holds the password, so
  *   it is turned into a picture here and dropped: never kept, logged, or sent to the page as text.
  */
 import { qrSvg } from "./qr.js";
 
-export const GUIDE_ICONS = ["note", "dog", "cat", "fish", "food", "medicine", "trash", "recycling", "package", "mail", "plants", "keys", "phone", "bed", "car", "house"] as const;
-export type GuideIcon = (typeof GUIDE_ICONS)[number];
-
-export type Sitter = "babysitter" | "housesitter";
-export const SITTERS: readonly Sitter[] = ["babysitter", "housesitter"];
-
-export interface GuideItem {
+export interface GuideTask {
   id: string;
   title: string;
-  icon: GuideIcon;
-  text: string;
-  who: Sitter[];
-  when: "any" | "daily" | "weekly" | "once";
+  when: "daily" | "weekly" | "once";
   days?: number[];
   date?: string;
   time?: string;
@@ -40,9 +32,14 @@ export interface GuideView {
   guest: boolean;
   /** A guest network is set, so the code can be asked for. */
   wifi: boolean;
-  items: GuideItem[];
+  contacts: string;
+  notes: string;
+  tasks: GuideTask[];
+  /** The tasks ticked off, and the day they were: by tomorrow they count for nothing, even from an old copy. */
+  day: string;
+  done: string[];
 }
-export const NO_GUIDE = { babysitter: null, housesitter: null, guest: false, wifi: false, items: [] };
+export const NO_GUIDE = { babysitter: null, housesitter: null, guest: false, wifi: false, contacts: "", notes: "", tasks: [], day: "", done: [] };
 export type WifiView = { state: "ok"; name: string; qr: string } | { state: "not_set" | "unavailable" };
 
 export interface GuideOptions {
@@ -58,10 +55,10 @@ const DATE = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 const CLOCK = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])T([01]\d|2[0-3]):[0-5]\d$/;
 const HIDDEN = /[\u0000-\u001F\u007F-\u009F\u200B-\u200F\u2028\u2029\u202A-\u202E\u2066-\u2069]/g;
-export const MAX_TITLE = 40;
-export const MAX_TEXT = 500;
-export const MAX_LINES = 12;
-export const MAX_ITEMS = 20;
+export const MAX_TITLE = 80;
+export const MAX_TEXT = 12_000;
+export const MAX_LINES = 400;
+export const MAX_TASKS = 40;
 
 const line = (raw: string): string => raw.replace(HIDDEN, " ").replace(/\s+/g, " ").trim();
 const cap = (s: string, max: number): string => {
@@ -69,29 +66,28 @@ const cap = (s: string, max: number): string => {
   return chars.length > max ? `${chars.slice(0, max - 1).join("").trimEnd()}…` : s;
 };
 
-/** One item from the Worker, or null when what it is or when it is for can't be read. An icon Mantel doesn't know is a note. */
-export function readItem(v: unknown): GuideItem | null {
+const lines = (v: unknown): string => (typeof v === "string" ? cap(v.split("\n").slice(0, MAX_LINES).map(line).join("\n").trim(), MAX_TEXT) : "");
+
+/** One task from the Worker, or null when what it is or when it is for can't be read. */
+export function readTask(v: unknown): GuideTask | null {
   if (!v || typeof v !== "object") return null;
-  const i = v as Record<string, unknown>;
-  if (typeof i.id !== "string" || !ID.test(i.id) || typeof i.title !== "string") return null;
-  const title = cap(line(i.title), MAX_TITLE);
-  if (!title) return null;
-  const text = typeof i.text === "string" ? cap(i.text.split("\n").slice(0, MAX_LINES).map(line).join("\n").trim(), MAX_TEXT) : "";
-  // Whom it is for: both when that can't be read, so nothing a sitter needs is hidden.
-  const who = SITTERS.filter((w) => Array.isArray(i.who) && i.who.includes(w));
-  const out: GuideItem = { id: i.id, title, icon: GUIDE_ICONS.includes(i.icon as GuideIcon) ? (i.icon as GuideIcon) : "note", text, who: who.length ? who : [...SITTERS], when: "any" };
-  if (i.when === "weekly") {
-    const days = Array.isArray(i.days) ? i.days.filter((d): d is number => Number.isInteger(d) && d >= 0 && d <= 6) : [];
-    if (!days.length) return null;
-    out.days = days;
-  } else if (i.when === "once") {
-    if (typeof i.date !== "string" || !DATE.test(i.date)) return null;
-    out.date = i.date;
-  } else if (i.when !== "any" && i.when !== "daily") return null;
-  out.when = i.when;
-  if (out.when !== "any" && typeof i.time === "string" && TIME.test(i.time)) out.time = i.time;
+  const t = v as Record<string, unknown>;
+  if (typeof t.id !== "string" || !ID.test(t.id) || typeof t.title !== "string") return null;
+  const title = cap(line(t.title), MAX_TITLE);
+  if (!title || (t.when !== "daily" && t.when !== "weekly" && t.when !== "once")) return null;
+  const out: GuideTask = { id: t.id, title, when: t.when };
+  if (t.when === "weekly") {
+    out.days = Array.isArray(t.days) ? t.days.filter((d): d is number => Number.isInteger(d) && d >= 0 && d <= 6) : [];
+    if (!out.days.length) return null;
+  }
+  if (t.when === "once") {
+    if (typeof t.date !== "string" || !DATE.test(t.date)) return null;
+    out.date = t.date;
+  }
+  if (typeof t.time === "string" && TIME.test(t.time)) out.time = t.time;
   return out;
 }
+const ids = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string" && ID.test(x)).slice(0, MAX_TASKS) : []);
 
 const clock = (v: unknown): string | null => (typeof v === "string" && CLOCK.test(v) ? v : null);
 function stay(v: unknown): { from: string; to: string } | null {
@@ -104,6 +100,8 @@ export class WallGuide {
   private readonly fetchFn: typeof fetch;
   private readonly timeoutMs: number;
   private polling: Promise<void> | null = null;
+  /** Goes up with each tick, so a read that began before it doesn't bring the old ticks back. */
+  private ticks = 0;
 
   constructor(private readonly opts: GuideOptions) {
     this.fetchFn = opts.fetchFn ?? fetch;
@@ -128,19 +126,31 @@ export class WallGuide {
   }
 
   private async read(): Promise<void> {
+    const before = this.ticks;
     const { status, body } = await this.ask("/app/room?parts=guide");
     if (status === 200 && body.status === "not_configured") {
       this.view = { state: "not_configured", ...NO_GUIDE };
       return;
     }
     const g = body.guide as Record<string, unknown> | undefined;
-    // An older Worker without the guide answers "ok" and no guide: nothing to show yet.
-    if (status !== 200 || body.status !== "ok" || !g || !Array.isArray(g.items)) {
+    // An older Worker answers "ok" with no guide, or without tasks: nothing to show yet.
+    if (status !== 200 || body.status !== "ok" || !g || !Array.isArray(g.tasks)) {
       this.view = { ...this.view, state: (status >= 300 && status < 400) || status === 401 || status === 403 ? "not_allowed" : "unavailable" };
       return;
     }
-    const items = (g.items as unknown[]).slice(0, MAX_ITEMS).map(readItem).filter((i): i is GuideItem => i !== null);
-    this.view = { state: "ok", babysitter: clock(g.babysitter), housesitter: stay(g.housesitter), guest: g.guest === true, wifi: g.wifi === true, items };
+    const tasks = g.tasks.slice(0, MAX_TASKS).map(readTask).filter((t): t is GuideTask => t !== null);
+    const ticked = before === this.ticks ? { day: typeof g.day === "string" && DATE.test(g.day) ? g.day : "", done: ids(g.done) } : { day: this.view.day, done: this.view.done };
+    this.view = { state: "ok", babysitter: clock(g.babysitter), housesitter: stay(g.housesitter), guest: g.guest === true, wifi: g.wifi === true, contacts: lines(g.contacts), notes: lines(g.notes), tasks, ...ticked };
+  }
+
+  /** Tick a task off for `date`, the day the page shows, or take the tick back. Refused here for a task Mantel doesn't have. */
+  async tick(id: unknown, on: unknown, date: unknown): Promise<{ ok: boolean; day?: string; done?: string[] }> {
+    if (!this.view.tasks.some((t) => t.id === id) || typeof on !== "boolean" || typeof date !== "string" || !DATE.test(date)) return { ok: false };
+    const { status, body } = await this.ask("/app/room/guide", { id, on, date });
+    if (status !== 200 || body.status !== "ok") return { ok: false };
+    this.ticks++;
+    this.view = { ...this.view, day: date, done: ids(body.done) };
+    return { ok: true, day: date, done: this.view.done };
   }
 
   /** The guest network's name and its code as a picture. */
@@ -155,15 +165,16 @@ export class WallGuide {
     }
   }
 
-  /** A read of the Worker: its HTTP status (0 when it can't be reached) and its JSON object, or an empty one. */
-  private async ask(path: string): Promise<{ status: number; body: Record<string, unknown> }> {
+  /** Ask the Worker, or send it `json`: its HTTP status (0 when it can't be reached) and its JSON object, or an empty one. */
+  private async ask(path: string, json?: Record<string, unknown>): Promise<{ status: number; body: Record<string, unknown> }> {
     let status = 0;
     try {
       const res = await this.fetchFn(new URL(path, this.opts.baseUrl).toString(), {
-        method: "GET",
+        method: json ? "POST" : "GET",
         redirect: "manual",
         signal: AbortSignal.timeout(this.timeoutMs),
-        headers: { Accept: "application/json", "CF-Access-Client-Id": this.opts.clientId, "CF-Access-Client-Secret": this.opts.clientSecret },
+        headers: { Accept: "application/json", ...(json ? { "Content-Type": "application/json" } : {}), "CF-Access-Client-Id": this.opts.clientId, "CF-Access-Client-Secret": this.opts.clientSecret },
+        ...(json ? { body: JSON.stringify(json) } : {}),
       });
       status = res.status;
       const raw = await res.text();

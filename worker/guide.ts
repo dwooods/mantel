@@ -1,70 +1,70 @@
 /**
- * The house guide (David, 2026-12-26: "Can these be instructions. Key events, what to do feeding dogs, packages coming,
- * trash day"): what a babysitter or a house-sitter needs to know. The family types it on a phone (guide-page.ts);
- * Mantel shows all of it behind a tile, and, while someone is here, their part of today on the calendar. It lives in the
- * family room (family-room.ts). Nothing here touches Skylight, and nothing is looked up: a package is an item someone typed.
+ * The house guide: the one page a family leaves for a babysitter or a house-sitter (David, 2026-12-27: "There is usually 1
+ * page we create, the contacts, things that need to get done and when they need to get done"). It holds who to call, the
+ * instructions, and the to-do list. The family types it on a phone (guide-page.ts); Mantel shows it behind a tile, and,
+ * while someone is here, today's tasks on the calendar. It lives in the family room (family-room.ts). Nothing here touches
+ * Skylight, and nothing is looked up: a package is a task someone typed.
  *
  * Rules kept here, so the room and the page agree:
- * - An item is a title, an icon, instructions, and when it is for: any time, every day, some days of the week, or one
- *   day. All but "any time" may have a time. An item for one day is gone the day after.
- * - An item is for the babysitter, the house-sitter, or both.
+ * - Contacts and instructions are plain text, typed or pasted, lines kept.
+ * - A task is one line and when it is for: every day, some days of the week, or one day, with a time or none. A task for
+ *   one day is gone the day after. Several lines typed at once are several tasks.
+ * - A task can be ticked off for today. Ticks are for one day: tomorrow the list starts clear.
  * - Who is here (David, 2026-12-26: "a babysitter watching the kids for the night or house-sitter watching house for a
  *   couple of days or a guest is over for WiFi"): three switches of their own, so tonight's babysitter does not undo next
  *   week's house-sitter. A babysitter ends by itself at 6 the next morning, a house-sitter after their last day; a guest
  *   stays until someone turns it off. Times are the household's own wall clock, compared as text ("2026-12-27T06:00").
- * - Title and instructions are family text: cleaned here, escaped by every screen.
+ * - Everything typed is family text: cleaned here, escaped by every screen.
  * - The guest Wi-Fi's password is written, never read back to a phone. Only the display's token may fetch the text that
  *   Mantel turns into a code (GET /app/room/wifi). It is never logged.
  */
 import { daysBetween } from "./countdowns";
 import { cleanLine } from "./family-room";
-import { GUIDE_ICONS, type GuideIcon } from "./guide-icons";
 
-export { GUIDE_ICONS, type GuideIcon } from "./guide-icons";
-
-export const MAX_GUIDE_TITLE = 40;
-export const MAX_GUIDE_TEXT = 500;
-export const MAX_GUIDE_LINES = 12;
-export const MAX_GUIDE_ITEMS = 20;
-/** How far ahead an item for one day may be: a year. */
+export const MAX_GUIDE_TITLE = 80;
+/** For contacts and for instructions, each: a long page, and more than the first guide's items could ever add up to. */
+export const MAX_GUIDE_TEXT = 12_000;
+export const MAX_GUIDE_LINES = 400;
+export const MAX_GUIDE_TASKS = 40;
+/** How far ahead a task for one day may be: a year. */
 export const MAX_GUIDE_AHEAD = 366;
 
-export const SITTERS = ["babysitter", "housesitter"] as const;
-export type Sitter = (typeof SITTERS)[number];
-
-export const WHENS = ["any", "daily", "weekly", "once"] as const;
+export const WHENS = ["daily", "weekly", "once"] as const;
 export type When = (typeof WHENS)[number];
 
-export interface GuideItem {
+export interface GuideTask {
   id: string;
   title: string;
-  icon: GuideIcon;
-  /** The instructions, lines kept. May be empty: "Trash out" says it all. */
-  text: string;
-  /** Who needs it: one or both. */
-  who: Sitter[];
   when: When;
   /** weekly: days of the week, 0 Sunday to 6 Saturday, in order. */
   days?: number[];
   /** once: YYYY-MM-DD in the household's zone. */
   date?: string;
-  /** "HH:MM", never on "any". */
+  /** "HH:MM". */
   time?: string;
   /** When it was added: a steady order between two alike. */
   at: number;
 }
+export interface GuidePage {
+  contacts: string;
+  notes: string;
+  tasks: GuideTask[];
+}
+/** The day's ticks: a task's id and the time it was ticked, "HH:MM". */
+export interface GuideDone {
+  day: string;
+  at: Record<string, string>;
+}
 
-export interface GuideInput {
+export interface TaskInput {
+  /** One task a line. */
   title: unknown;
-  icon: unknown;
-  text: unknown;
-  who: unknown[];
   when: unknown;
   days: unknown[];
   date: unknown;
   time: unknown;
 }
-export type GuideCode = "bad_title" | "bad_text" | "bad_who" | "bad_days" | "bad_date" | "bad_time" | "bad_input";
+export type GuideCode = "bad_title" | "bad_days" | "bad_date" | "bad_time" | "bad_input";
 
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 
@@ -82,18 +82,14 @@ export function cleanLines(v: unknown): string | null {
   return Array.from(text).length > MAX_GUIDE_TEXT || text.split("\n").length > MAX_GUIDE_LINES ? null : text;
 }
 
-/** An item's fields checked against `today`, or why they can't be saved. Fields that don't belong to its "when" are dropped. */
-export function checkGuide(input: GuideInput, today: string): { ok: true; value: Omit<GuideItem, "id" | "at"> } | { ok: false; code: GuideCode } {
-  const title = cleanLine(input.title, MAX_GUIDE_TITLE);
-  if (!title) return { ok: false, code: "bad_title" };
-  const text = cleanLines(input.text);
-  if (text === null) return { ok: false, code: "bad_text" };
-  const icon = GUIDE_ICONS.find((i) => i.key === input.icon)?.key;
+/** What was typed, one task a line, checked against `today`; or why it can't be saved. Fields that don't belong to its "when" are dropped. */
+export function checkTasks(input: TaskInput, today: string): { ok: true; value: Omit<GuideTask, "id" | "at">[] } | { ok: false; code: GuideCode } {
+  const lines = (typeof input.title === "string" ? input.title : "").split(/\r\n?|\n/).filter((l) => l.trim());
+  const titles = lines.map((l) => cleanLine(l, MAX_GUIDE_TITLE));
+  if (!titles.length || titles.includes(null)) return { ok: false, code: "bad_title" };
   const when = WHENS.find((w) => w === input.when);
-  if (!icon || !when) return { ok: false, code: "bad_input" };
-  const who = SITTERS.filter((w) => input.who.includes(w));
-  if (!who.length) return { ok: false, code: "bad_who" };
-  const value: Omit<GuideItem, "id" | "at"> = { title, icon, text, who, when };
+  if (!when) return { ok: false, code: "bad_input" };
+  const value: Omit<GuideTask, "id" | "at" | "title"> = { when };
   if (when === "weekly") {
     const days = [...new Set(input.days.map(Number))].filter((d) => Number.isInteger(d) && d >= 0 && d <= 6).sort();
     if (!days.length) return { ok: false, code: "bad_days" };
@@ -104,17 +100,58 @@ export function checkGuide(input: GuideInput, today: string): { ok: true; value:
     if (ahead === null || ahead < 0 || ahead > MAX_GUIDE_AHEAD) return { ok: false, code: "bad_date" };
     value.date = input.date as string;
   }
-  if (when !== "any" && input.time !== undefined && input.time !== "") {
+  if (input.time !== undefined && input.time !== "") {
     if (typeof input.time !== "string" || !TIME.test(input.time)) return { ok: false, code: "bad_time" };
     value.time = input.time;
   }
-  return { ok: true, value };
+  return { ok: true, value: titles.map((title) => ({ title: title!, ...value })) };
 }
 
-/** Every day, then days of the week, then single days by date, then any time; by time inside each, then as added. */
-export function guideOrder(a: GuideItem, b: GuideItem): number {
-  const rank: Record<When, number> = { daily: 0, weekly: 1, once: 2, any: 3 };
-  return rank[a.when] - rank[b.when] || (a.date ?? "").localeCompare(b.date ?? "") || (a.time ?? "").localeCompare(b.time ?? "") || a.at - b.at;
+/** Whether a task is for `date`. */
+export function taskOn(t: Pick<GuideTask, "when" | "days" | "date">, date: string): boolean {
+  if (t.when === "weekly") return (t.days ?? []).includes(new Date(`${date}T12:00:00Z`).getUTCDay());
+  return t.when === "daily" || t.date === date;
+}
+
+/** Every day, then days of the week, then single days by date; by time inside each, then as added. */
+export function taskOrder(a: GuideTask, b: GuideTask): number {
+  return WHENS.indexOf(a.when) - WHENS.indexOf(b.when) || (a.date ?? "").localeCompare(b.date ?? "") || (a.time ?? "").localeCompare(b.time ?? "") || a.at - b.at;
+}
+
+/** An entry of the first guide (PR 154, live for a day): a form for each, with an icon and whom it was for. */
+export interface OldItem {
+  id: string;
+  title: string;
+  icon: string;
+  text: string;
+  who: string[];
+  when: When | "any";
+  days?: number[];
+  date?: string;
+  time?: string;
+  at: number;
+}
+
+/**
+ * The first guide's entries as the one page, with nothing typed lost: one with a day becomes a task, and its instructions
+ * go under its name in the instructions; one for any time goes there whole, or into the contacts if it had the phone icon.
+ */
+export function fromItems(items: OldItem[]): GuidePage {
+  const page: GuidePage = { contacts: "", notes: "", tasks: [] };
+  const contacts: string[] = [];
+  const notes: string[] = [];
+  for (const i of [...items].sort((a, b) => a.at - b.at)) {
+    const title = i.who.length === 1 ? `${i.title} (${i.who[0] === "babysitter" ? "babysitter" : "house-sitter"})` : i.title;
+    const words = [title, i.text].filter(Boolean).join("\n");
+    if (i.when === "any") (i.icon === "phone" ? contacts : notes).push(words);
+    else {
+      page.tasks.push({ id: i.id, title, when: i.when, ...(i.days ? { days: i.days } : {}), ...(i.date ? { date: i.date } : {}), ...(i.time ? { time: i.time } : {}), at: i.at });
+      if (i.text) notes.push(words);
+    }
+  }
+  page.contacts = contacts.join("\n\n");
+  page.notes = notes.join("\n\n");
+  return page;
 }
 
 // ----- who is here -----

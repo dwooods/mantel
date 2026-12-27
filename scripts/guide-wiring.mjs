@@ -1,14 +1,15 @@
 #!/usr/bin/env node
-// The house guide on Mantel (David, 2026-12-26). Runs the demo wall (made-up household) and the real page in Chrome, at
+// The house guide on Mantel (David, 2026-12-27). Runs the demo wall (made-up household) and the real page in Chrome, at
 // 1920x1080 and 1080x1920, at Small, Medium and Large, and checks:
-//   - a sitter here: one line on Week and Month, at least 48 px tall, nothing past its edge, and every item of today and
-//     every one good to know either shown or counted; no day's list runs over its tile because of it. Nobody here: no
-//     line, no room taken; a guest: a button for the code, with no way into the guide;
-//   - the tile is on Apps, Timer still last; it opens the guide, which fits, never scrolls, and shows every row once
-//     across its pages, today's calendar events among them; every button is at least 48 px;
-//   - a row opens its instructions, whole; Back and Escape return to the list; Close closes;
-//   - Guest Wi-Fi shows its code, and nothing the page is sent holds the password.
-// Each is done with the demo's guide and with the longest one the phone accepts. Exit 0 only if every check holds.
+//   - a sitter here: one line on Week and Month, at least 48 px tall, nothing past its edge, and every task of today either
+//     shown or counted; no day's list runs over its tile because of it. Nobody here: no line, no room taken; a guest: a
+//     button for the code, with no way into the guide;
+//   - the tile is on Apps, Timer still last; it opens the guide, which fits, never scrolls, and shows every row and every
+//     word whole and once across its pages; every button is at least 48 px;
+//   - a tap ticks a task off, on the page and in the line, and a second tap takes it back; one that didn't save says so and
+//     goes back;
+//   - Guest Wi-Fi shows its code, Back and Escape return, and nothing the page is sent holds the password.
+// Each is done with the demo's guide and with a very long one. Exit 0 only if every check holds.
 //
 // Not part of `npm test` (it needs Chrome and a build):
 //   npm run build && npm i --no-save puppeteer-core && node scripts/guide-wiring.mjs [shot-folder]
@@ -36,11 +37,13 @@ const demo = await startDemoWall({ port: PORT, here: ["housesitter"], offsetMs: 
 const browser = await puppeteer.launch({ executablePath: process.env.CHROME || "/usr/bin/google-chrome", args: ["--no-sandbox", "--no-proxy-server"] });
 const errors = [];
 
-// The longest guide the phone accepts: twenty items, each at its limits.
-const LONG_TEXT = Array.from({ length: 12 }, (_v, i) => `${i + 1}. Wipe every paw dry by the door first.`).join("\n").slice(0, 500);
+// A guide far longer than a real one: forty tasks at their limit, and a long page in each box.
+const LONG_NOTES = Array.from({ length: 60 }, (_v, i) => `Note ${i + 1}. Wipe every paw dry by the door first, then hang the towel on the hook to the left of the washing machine so it dries before the next walk.`).join("\n");
+const ids = Array.from({ length: 40 }, (_v, i) => `0e0000${String(i).padStart(2, "0")}-aaaa-4bbb-8ccc-dddddddddddd`);
 const long = {
   state: "ok", babysitter: "2099-01-01T06:00", housesitter: { from: "2020-01-01", to: "2099-01-01" }, guest: true, wifi: true,
-  items: Array.from({ length: 20 }, (_v, i) => ({ id: `0e0000${String(i).padStart(2, "0")}-aaaa-4bbb-8ccc-dddddddddddd`, who: ["babysitter", "housesitter"], title: `Give both dogs their dinner, number ${i + 1}`.padEnd(40, "!"), icon: "dog", text: LONG_TEXT, when: i < 14 ? "daily" : i < 17 ? "any" : "weekly", ...(i < 14 ? { time: `${String(6 + i).padStart(2, "0")}:15` } : i < 17 ? {} : { days: [0, 1, 2, 3, 4, 5, 6] }) })),
+  contacts: Array.from({ length: 12 }, (_v, i) => `Contact ${i + 1}: (217) 555-01${String(i).padStart(2, "0")}`).join("\n"), notes: LONG_NOTES, day: "", done: [],
+  tasks: ids.map((id, i) => ({ id, title: `Give both dogs their dinner in the garage, number ${i + 1}`.padEnd(80, "!"), when: i < 20 ? "daily" : "once", ...(i < 20 ? { time: `${String(4 + i).padStart(2, "0")}:15` } : { date: "2099-01-01" }) })),
 };
 
 /** Text size, as Settings saves it. */
@@ -89,11 +92,23 @@ const sheet = (p) => p.evaluate(() => {
   const s = document.querySelector("#sheet .sheet");
   if (!s || document.getElementById("sheet").hidden) return null;
   const r = s.getBoundingClientRect();
+  const clip = s.querySelector(".guide-clip");
+  const c = clip && clip.getBoundingClientRect();
+  // A box counts as shown when all of it is inside the page; one partly inside is cut.
+  const where = (q) => (!c || q.right < c.left + 1 || q.left > c.right - 1 ? "off" : q.left >= c.left - 1 && q.right <= c.right + 1 && q.top >= c.top - 1 && q.bottom <= c.bottom + 1 ? "in" : "cut");
+  const rows = [], cut = [];
+  for (const li of s.querySelectorAll(".guide-list li, h3")) { const w = where(li.getBoundingClientRect()); if (w === "in") rows.push(li); else if (w === "cut") cut.push(li.textContent); }
+  // Every line of the text, as the browser laid it out.
+  let lines = 0, all = 0;
+  for (const t of s.querySelectorAll(".guide-text")) {
+    const range = document.createRange();
+    range.selectNodeContents(t);
+    for (const q of range.getClientRects()) { if (q.width < 10) continue; /* a space hanging past the end of a line */ all++; const w = where(q); if (w === "in") lines++; else if (w === "cut") cut.push(`text at ${Math.round(q.left)},${Math.round(q.top)}`); }
+  }
   return {
-    fits: s.scrollHeight <= s.clientHeight + 1 && s.scrollWidth <= s.clientWidth + 1 && r.top >= 0 && r.bottom <= innerHeight,
+    fits: s.scrollHeight <= s.clientHeight + 1 && s.scrollWidth <= s.clientWidth + 1 && r.top >= 0 && r.bottom <= innerHeight, cut,
     small: [...s.querySelectorAll("button")].filter((b) => { const q = b.getBoundingClientRect(); return q.height < 48 || q.width < 48; }).map((b) => b.textContent),
-    rows: [...s.querySelectorAll(".day-row .ev-title")].map((e) => e.textContent),
-    heads: [...s.querySelectorAll("li h3")].map((e) => e.textContent),
+    rows: rows.filter((e) => e.tagName === "LI").map((e) => e.querySelector(".ev-title").textContent), heads: rows.filter((e) => e.tagName === "H3").map((e) => e.textContent), lines, all,
     title: s.querySelector("h2").textContent, text: s.textContent, qr: !!s.querySelector(".phone-qr svg"),
     next: !!s.querySelector('[data-guide-page="1"]:not([disabled])'),
   };
@@ -104,7 +119,7 @@ try {
     const at = `${w}x${h} ${size}${guide ? ", longest" : ""}`;
     const name = `${w}-${size}${guide ? "-long" : ""}`;
     const p = await open(w, h, guide);
-    const today = guide ? 20 : 6;
+    const today = guide ? 20 : 5;
     for (const view of ["week", "month"]) {
       await tap(p, `[data-cal-view="${view}"]`, 500);
       const b = await band(p);
@@ -119,26 +134,39 @@ try {
     const title = guide ? "House guide" : "House-sitter";
     check(s && s.title === title, `${at}: the line opens the guide`);
     const rows = [], heads = [];
-    for (let page = 1; ; page++) {
+    let lines = 0, all = 0, pages = 1;
+    for (; ; pages++) {
       s = await sheet(p);
-      check(s.fits && !s.small.length, `${at}: page ${page} fits, buttons 48 px ${s.small.join(", ")}`);
-      rows.push(...s.rows); heads.push(...s.heads);
-      if (SHOTS && page < 3) await p.screenshot({ path: path.join(SHOTS, `${name}-guide${page}.png`) });
-      if (!s.next || page > 40) break;
+      check(s.fits && !s.small.length && !s.cut.length, `${at}: page ${pages} fits, nothing cut, buttons 48 px ${[...s.small, ...s.cut].slice(0, 3).join(", ")}`);
+      rows.push(...s.rows); heads.push(...s.heads); lines += s.lines; all = s.all;
+      if (SHOTS && pages < 3) await p.screenshot({ path: path.join(SHOTS, `${name}-guide${pages}.png`) });
+      if (!s.next || pages > 40) break;
       await tap(p, '[data-guide-page="1"]', 120);
     }
-    const want = guide ? guide.items.map((i) => i.title) : ["Feed the dog", "Dinner for the dog", "Trash out", "Package coming", "Water the plants", "Who to call", "Spare key"];
-    check(want.every((t) => rows.filter((r) => r === t).length === 1), `${at}: every item once across the pages`);
+    const want = guide ? guide.tasks.map((t) => t.title) : ["Feed the dog", "Dinner for the dog", "Black bin to the curb", "Bring in the big package", "Water the plants", "Last walk"];
+    check(want.every((t) => rows.filter((r) => r === t).length === 1), `${at}: every task once across the ${pages} pages`);
+    check(all > 0 && lines === all, `${at}: every line of the text once (${lines} of ${all})`);
     check(rows.length > want.length, `${at}: today's events are among them`);
-    check(heads.join() === (guide ? "Today,Good to know" : "Today,Other days,Good to know"), `${at}: the parts in order (${heads.join()})`);
-    if (!guide) check(!rows.includes("Bedtime"), `${at}: the babysitter's bedtime is not among them`);
-    await tap(p, "[data-guide-row]");
-    s = await sheet(p);
-    check(s.fits && !s.small.length && s.title !== title, `${at}: the instructions fit`);
-    if (guide) check(s.text.includes(LONG_TEXT), `${at}: the instructions are whole`);
-    if (SHOTS) await p.screenshot({ path: path.join(SHOTS, `${name}-item.png`) });
-    await tap(p, "[data-guide=back]");
-    check((await sheet(p)).title === title, `${at}: Back is the list`);
+    check(heads.join() === "Today,Contacts,Instructions,Other days", `${at}: the parts in order (${heads.join()})`);
+    if (!guide) {
+      check(pages === 1, `${at}: a real guide is one page`);
+      const box = '[data-guide-tick^="0d000002"]';
+      const ticked = () => p.$eval(box, (b) => b.getAttribute("aria-checked"));
+      const inLine = () => p.$$eval("#pguide .gb-item", (n) => n.some((x) => x.textContent.includes("\u2713") && x.textContent.includes("Dinner")));
+      const before = await ticked();
+      await tap(p, box, 400);
+      check(before === "false" && (await ticked()) === "true", `${at}: a tap ticks a task off`);
+      if (size === "small" && w > h) check(await inLine(), `${at}: and in the line`);
+      if (SHOTS) await p.screenshot({ path: path.join(SHOTS, `${name}-ticked.png`) });
+      await tap(p, box, 400);
+      check((await ticked()) === "false" && !(await inLine()), `${at}: a second tap takes it back`);
+    } else {
+      // The long guide is only this page's: the demo has no such task, so the tick is refused as it would be offline.
+      while (await p.$('[data-guide-page="-1"]:not([disabled])')) await tap(p, '[data-guide-page="-1"]', 60);
+      await tap(p, "[data-guide-tick]", 500);
+      s = await sheet(p);
+      check((await p.$eval("[data-guide-tick]", (b) => b.getAttribute("aria-checked"))) === "false" && s.text.includes("That didn't save") && s.fits && !s.cut.length, `${at}: a tick that didn't save says so and goes back`);
+    }
     await tap(p, "[data-guide=wifi]", 500);
     s = await sheet(p);
     check(s.qr && s.fits && !s.small.length && s.text.includes("Example Guest"), `${at}: Guest Wi-Fi shows its code`);
@@ -164,7 +192,7 @@ try {
   }
   const off = await open(1920, 1080, { ...long, babysitter: null, housesitter: null, guest: false });
   check((await band(off)) === null && (await off.$eval("#pguide", (e) => e.getBoundingClientRect().height)) === 0, "nobody here: no line and no room taken");
-  const bare = await open(1920, 1080, { state: "ok", babysitter: "2099-01-01T06:00", housesitter: null, guest: true, wifi: false, items: [] });
+  const bare = await open(1920, 1080, { state: "ok", babysitter: "2099-01-01T06:00", housesitter: null, guest: true, wifi: false, contacts: "", notes: "", tasks: [], day: "", done: [] });
   await tap(off, '[data-cal-view="month"]', 500);
   const plain = await off.$eval("#pview", (v) => v.scrollHeight - v.clientHeight);
   check(plain <= MONTH_EDGE, `Month alone is ${plain} px over (its border), as with the line`);

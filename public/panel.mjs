@@ -502,20 +502,41 @@ state.guide = null;
 state.guideSheet = null;
 async function loadGuide() {
   let r = null;
+  const before = state.guideTicks;
   try { r = await getJson("/api/guide"); } catch { return; /* keep what is shown */ }
-  if (!r || !Array.isArray(r.items) || JSON.stringify(r) === JSON.stringify(state.guide)) return;
+  // A read that began before a tick would bring the old ticks back for a moment.
+  if (!r || !Array.isArray(r.tasks) || before !== state.guideTicks || JSON.stringify(r) === JSON.stringify(state.guide)) return;
   state.guide = r;
+  guideChanged();
+}
+state.guideTicks = 0;
+function guideChanged() {
   if (state.mode === "panel" && (state.view === "calendar" || (state.view === "apps" && !state.appsOpen))) draw();
-  // The list is measured again; an item someone is reading stays as it was.
-  if (state.guideSheet && state.guideSheet.step === "list") { state.guideSheet.pages = null; drawAdd(); }
+  if (state.guideSheet && state.guideSheet.step === "page") drawAdd();
+}
+/** A task ticked off, or its tick taken back: shown at once, and put back if the Worker didn't take it. */
+async function tickGuide(sh, id) {
+  const { today } = localNow();
+  const g = state.guide;
+  if (sh.busy) return;
+  sh.busy = true;
+  sh.failed = false;
+  const old = g.day === today ? g.done : [];
+  const on = !old.includes(id);
+  state.guideTicks++;
+  state.guide = { ...g, day: today, done: on ? [...old, id] : old.filter((x) => x !== id) };
+  guideChanged();
+  const r = await postJson("/api/guide/tick", { id, on, date: today });
+  state.guideTicks++;
+  sh.busy = false;
+  const ok = !!r && r.ok === true && Array.isArray(r.done);
+  state.guide = { ...state.guide, day: ok ? r.day : today, done: ok ? r.done : old };
+  sh.failed = !ok;
+  guideChanged();
 }
 function guideSittersNow() {
   const { today, minutes } = localNow();
   return R.guideSitters(state.guide, today, minutes);
-}
-function guideRowsNow() {
-  const d = state.reading.data;
-  return R.guideRows(R.guideItems(state.guide, guideSittersNow()), d && d.events ? d.events.items : [], localNow().today, zone());
 }
 function drawGuideBand() {
   $("pguide").innerHTML = state.view === "calendar" ? R.guideBand(state.guide, localNow().today, localNow().minutes) : "";
@@ -533,10 +554,10 @@ function drawGuideBand() {
 function onGuide(d) {
   const sh = state.guideSheet;
   if (d.guide === "close") state.guideSheet = null;
-  else if (d.guide === "back" && !sh.guest) { sh.step = "list"; sh.wifi = null; }
+  else if (d.guide === "back" && !sh.guest) { sh.step = "page"; sh.wifi = null; }
   else if (d.guide === "wifi") { void openGuestWifi(sh); return; }
+  else if (d.guideTick) { void tickGuide(sh, d.guideTick); return; }
   else if (d.guidePage) sh.page = Math.max(0, (sh.page | 0) + Number(d.guidePage));
-  else if (d.guideRow !== undefined) { const r = guideRowsNow()[Number(d.guideRow)]; if (r && r.item) { sh.step = "item"; sh.item = r.item; } }
   drawAdd();
 }
 /** The code is asked for each time it is opened and forgotten when it is left. */
@@ -551,13 +572,45 @@ async function openGuestWifi(sh) {
   sh.wifi = r && r.state === "ok" ? { status: "ready", name: r.name, qr: r.qr } : { status: r && r.state === "not_set" ? "not_set" : "failed" };
   drawAdd();
 }
+/**
+ * The guide is one page of text in columns, as on paper: one column when all of it fits in one, two when Mantel is on its
+ * side, and more pages of those when it is longer still. The browser breaks the columns; this gives them their height.
+ */
 function drawGuide(sheet) {
   const sh = state.guideSheet;
-  const rows = guideRowsNow();
-  const put = () => { sheet.innerHTML = R.renderGuide(state.guide, sh, rows, guideSittersNow()); };
-  if (sh.step === "list" && sh.count !== rows.length) { sh.count = rows.length; sh.pages = null; }
-  put();
-  if (sh.step === "list" && !sh.pages && rows.length) pageList(sheet, sh, put);
+  const d = state.reading.data;
+  const { today } = localNow();
+  const rows = state.guide ? R.guideToday(state.guide.tasks, d && d.events ? d.events.items : [], today, zone()) : [];
+  const put = (pages) => { sh.pages = pages; sheet.innerHTML = R.renderGuide(state.guide, sh, rows, today, guideSittersNow()); return sheet.querySelector(".guide-clip"); };
+  let clip = put(1);
+  if (!clip || sh.step !== "page") return;
+  const box = clip.parentElement;
+  if (box.scrollHeight <= box.clientHeight) { sh.page = 0; return; }
+  // Longer than one column. The room for it is what is left of the tallest sheet, with the page buttons there or without.
+  const wide = innerWidth > innerHeight;
+  const lay = (pages, split) => {
+    clip = put(pages);
+    const sheetBox = clip.parentElement;
+    const cols = clip.firstElementChild;
+    const tallest = sheetBox.clientHeight;
+    clip.style.height = "0px";
+    clip.style.height = `${Math.floor(tallest - sheetBox.scrollHeight)}px`;
+    cols.classList.add(wide ? "guide-two" : "guide-one");
+    cols.classList.toggle("guide-split", split);
+    // To the fraction: rounded, the pages drift out of line by the fifth.
+    const step = cols.getBoundingClientRect().width + parseFloat(getComputedStyle(cols).columnGap);
+    return { cols, step, pages: Math.ceil((cols.scrollWidth - 1) / step) };
+  };
+  if ((wide && lay(1, true).pages === 1) || lay(1, false).pages === 1) { sh.page = 0; return; }
+  const { cols, step, pages } = lay(9, false);
+  sh.page = Math.min(sh.page | 0, pages - 1);
+  const height = clip.style.height;
+  if (pages !== 9) {
+    const again = put(pages);
+    again.style.height = height;
+    again.firstElementChild.className = cols.className;
+    again.firstElementChild.style.transform = `translateX(${-sh.page * step}px)`;
+  } else cols.style.transform = `translateX(${-sh.page * step}px)`;
 }
 function countdownsOn() {
   return !state.settings || state.settings.countdowns !== false;
@@ -3301,7 +3354,7 @@ panel.addEventListener("click", (event) => {
   if (d.week) { goWeek(d.week === "today" ? "today" : Number(d.week)); return; }
   if (d.appsPage !== undefined) { goAppsPage(Number(d.appsPage) === -1 ? -1 : 1); return; }
   if (d.youtube !== undefined) { openPick(Number(d.youtube), d.youtube); return; }
-  if (d.guide === "open") { state.guideSheet = { step: "list" }; drawAdd(); return; }
+  if (d.guide === "open") { state.guideSheet = { step: "page" }; drawAdd(); return; }
   if (d.guide === "guest") { state.guideSheet = { step: "wifi", guest: true }; void openGuestWifi(state.guideSheet); return; }
   if (d.pollsQr === "open") { void openPollsQr(); return; }
   if (d.appsOpen !== undefined) { if (d.appsOpen === "youtube") { state.appsOpen = "youtube"; state.appsPage = 0; draw(); } else if (d.appsOpen === "word") openWord(); else if (d.appsOpen === "trivia") openTrivia(); else if (d.appsOpen === "sky") openSky(); else if (d.appsOpen === "hop") openHop(); else if (d.appsOpen === "chess") openChess(); return; }
@@ -4104,7 +4157,7 @@ document.addEventListener("keydown", (e) => {
     return;
   }
   if (state.guideSheet && state.mode === "panel") {
-    if (e.key === "Escape") { e.preventDefault(); onGuide({ guide: state.guideSheet.step === "list" || state.guideSheet.guest ? "close" : "back" }); }
+    if (e.key === "Escape") { e.preventDefault(); onGuide({ guide: state.guideSheet.step === "page" || state.guideSheet.guest ? "close" : "back" }); }
     return;
   }
   // The Countdowns sheet closes only by its Close button (David, 2026-12-17).

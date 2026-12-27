@@ -41,7 +41,7 @@ import { SettingsStore } from "../settings.js";
 import type { WallNote } from "../texts.js";
 import type { WallPoll } from "../room.js";
 import type { WallCountdown } from "../countdowns.js";
-import type { GuideItem } from "../guide.js";
+import type { GuideTask } from "../guide.js";
 import { Viewer, type ViewerProcess } from "../viewer.js";
 import { VolumeService } from "../volume.js";
 import type { WeatherSource } from "../weather.js";
@@ -316,8 +316,17 @@ export async function startDemoWall(opts: DemoWallOptions): Promise<DemoWall> {
   };
 
   // The house guide (2026-12-26), with whoever `opts.here` says. The network is made up: its code joins nothing.
-  const item = (n: number, i: Omit<GuideItem, "id" | "who"> & Partial<Pick<GuideItem, "who">>): GuideItem => ({ id: `0d00000${n}-aaaa-4bbb-8ccc-dddddddddddd`, who: ["babysitter", "housesitter"], ...i });
+  const task = (n: number, t: Omit<GuideTask, "id">): GuideTask => ({ id: `0d00000${n}-aaaa-4bbb-8ccc-dddddddddddd`, ...t });
   const weekday = (d: string) => new Date(`${d}T12:00:00Z`).getUTCDay();
+  const guideTasks = [
+    task(1, { title: "Feed the dog", when: "daily", time: "07:30" }),
+    task(2, { title: "Dinner for the dog", when: "daily", time: "17:30" }),
+    task(3, { title: "Black bin to the curb", when: "weekly", days: [weekday(plus(0)), weekday(plus(3))].sort(), time: "19:00" }),
+    task(4, { title: "Bring in the big package", when: "once", date: plus(0) }),
+    task(5, { title: "Water the plants", when: "weekly", days: [weekday(plus(2))] }),
+    task(6, { title: "Last walk", when: "daily", time: "21:00" }),
+  ];
+  let guideDone = [guideTasks[0]!.id];
   const guide = {
     current: () => ({
       state: "ok" as const,
@@ -325,17 +334,17 @@ export async function startDemoWall(opts: DemoWallOptions): Promise<DemoWall> {
       housesitter: opts.here?.includes("housesitter") ? { from: plus(0), to: plus(3) } : null,
       guest: opts.here?.includes("guest") === true,
       wifi: true,
-      items: [
-        item(1, { title: "Feed the dog", who: ["housesitter"], icon: "dog", when: "daily", time: "07:30", text: "One scoop of dry food. The bag is in the pantry, on the floor.\nFresh water every time.\n\nNo table scraps, even if he asks nicely." }),
-        item(2, { title: "Dinner for the dog", icon: "food", when: "daily", time: "17:30", text: "One scoop, and half a can from the fridge." }),
-        item(3, { title: "Trash out", who: ["housesitter"], icon: "trash", when: "weekly", days: [weekday(plus(0)), weekday(plus(3))].sort(), time: "19:00", text: "Black bin every time. The blue bin goes out every other week.\nWheels to the curb." }),
-        item(4, { title: "Package coming", who: ["housesitter"], icon: "package", when: "once", date: plus(0), text: "A big box. Please bring it in from the porch." }),
-        item(5, { title: "Water the plants", who: ["housesitter"], icon: "plants", when: "weekly", days: [weekday(plus(2))], text: "Kitchen window and the front step." }),
-        item(6, { title: "Who to call", icon: "phone", when: "any", text: "Avery: (217) 555-0123\nBlake: (217) 555-0124\nVet: (217) 555-0150" }),
-        item(7, { title: "Spare key", who: ["housesitter"], icon: "keys", when: "any", text: "With the neighbors at number 12." }),
-        item(8, { title: "Bedtime", who: ["babysitter"], icon: "bed", when: "daily", time: "20:30", text: "Teeth first. One chapter, then lights out.\nThe hall light stays on." }),
-      ],
+      contacts: "Avery: (217) 555-0123\nBlake: (217) 555-0124\nNeighbors, number 12: (217) 555-0131\nVet, open until 6: (217) 555-0150",
+      notes: "Dog\nOne scoop of dry food each time, and half a can from the fridge at dinner. The bag is in the pantry. No table scraps, even if he asks nicely.\n\nTrash\nThe blue bin goes out every other week. Wheels to the curb.\n\nHouse\nThe spare key is with the neighbors. The back door sticks, so lift it as you close it.",
+      tasks: guideTasks,
+      day: plus(0),
+      done: guideDone,
     }),
+    tick: async (id: unknown, on: unknown, date: unknown) => {
+      if (!guideTasks.some((t) => t.id === id) || date !== plus(0)) return { ok: false };
+      guideDone = [...guideDone.filter((x) => x !== id), ...(on ? [id as string] : [])];
+      return { ok: true, day: plus(0), done: guideDone };
+    },
     wifi: async () => ({ state: "ok" as const, name: "Example Guest", qr: qrSvg("WIFI:T:WPA;S:Example Guest;P:not-a-real-one;;") }),
   };
 

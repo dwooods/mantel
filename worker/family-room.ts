@@ -17,7 +17,7 @@
  * - meal ratings (meal-ratings.ts) under `meal-rating:<name of the meal>`: each person's thumb up or down. Which photos
  *   are on a meal (meal-photos.ts) under `meal-photos:<name of the meal>`: names only, the pictures are in R2.
  *
- * - the house guide (guide.ts): its items (`guide:items`), who is here (`guide:here`) and the guest Wi-Fi (`guide:wifi`).
+ * - the house guide (guide.ts): its page (`guide:page`), today's ticks (`guide:done`), who is here (`guide:here`) and the guest Wi-Fi (`guide:wifi`).
  *
  * It holds names, family-typed words and times; never a sign-in, an email address or a Skylight id. The one secret here is
  * the guest Wi-Fi's password, which only `guestWifi` returns and only the display's token may ask for. The words
@@ -32,7 +32,7 @@ import { localDate } from "./google-events";
 import type { HistDay } from "./history-lines";
 import type { SmileDay } from "./smiles-lines";
 import { byDate, checkCountdown, MAX_COUNTDOWNS, wallCountdown, type Countdown, type CountdownCode, type CountdownInput } from "./countdowns";
-import { babysitterEnds, checkGuide, checkStay, checkWifi, clockIn, guideOrder, MAX_GUIDE_ITEMS, NOBODY, stillHere, wifiText, type GuestWifi, type GuideCode, type GuideHere, type GuideInput, type GuideItem, type WifiCode } from "./guide";
+import { babysitterEnds, checkStay, checkTasks, checkWifi, cleanLines, clockIn, fromItems, MAX_GUIDE_TASKS, NOBODY, stillHere, taskOn, taskOrder, wifiText, type GuestWifi, type GuideCode, type GuideDone, type GuideHere, type GuidePage, type OldItem, type TaskInput, type WifiCode } from "./guide";
 import { BANK } from "./trivia-bank";
 import type { Rating, Vote } from "./meal-ratings";
 import { isMealPhoto, MAX_PER_MEAL } from "./meal-photos";
@@ -79,6 +79,9 @@ const POLLS = "polls";
 /** Family countdowns (countdowns.ts), nearest first. */
 const COUNTDOWNS = "countdowns";
 /** The house guide (guide.ts). */
+const G_PAGE = "guide:page";
+const G_DONE = "guide:done";
+/** The first guide's items (PR 154), read until the page is first changed. */
 const G_ITEMS = "guide:items";
 const G_HERE = "guide:here";
 const G_WIFI = "guide:wifi";
@@ -432,12 +435,14 @@ export class FamilyRoom extends DurableObject<Env> {
 
   // ----- The house guide (guide.ts) -----
 
-  /** Items still good on `today`: one for a single day is forgotten the day after. Writes back only on change. */
-  #guide(today: string): GuideItem[] {
-    const all = this.#kv.get<GuideItem[]>(G_ITEMS) ?? [];
-    const kept = all.filter((i) => i.when !== "once" || (i.date ?? "") >= today);
-    if (kept.length !== all.length) this.#kv.put(G_ITEMS, kept);
-    return kept.sort(guideOrder);
+  /** The page, without tasks for a day gone by. Until it is first changed, it is made from the first guide's items. */
+  #guide(today: string): GuidePage {
+    const page = this.#kv.get<GuidePage>(G_PAGE) ?? fromItems(this.#kv.get<OldItem[]>(G_ITEMS) ?? []);
+    return { ...page, tasks: page.tasks.filter((t) => t.when !== "once" || (t.date ?? "") >= today).sort(taskOrder) };
+  }
+  #saveGuide(page: GuidePage): void {
+    this.#kv.put(G_PAGE, page);
+    this.#kv.delete(G_ITEMS);
   }
 
   /** Who is here at `clock` (the household's, as text). One whose time is over is forgotten. */
@@ -448,41 +453,65 @@ export class FamilyRoom extends DurableObject<Env> {
     return now;
   }
 
-  /** The items, who is here, and the guest network's name (never its password). A guest needs a network to be here for. */
-  async guide(clock: string): Promise<{ items: GuideItem[]; here: GuideHere; wifi: string | null }> {
+  /** The page, today's ticks, who is here, and the guest network's name (never its password). A guest needs a network to be here for. */
+  async guide(clock: string): Promise<GuidePage & { done: Record<string, string>; here: GuideHere; wifi: string | null }> {
     const wifi = this.#kv.get<GuestWifi>(G_WIFI)?.name ?? null;
     const here = this.#here(clock);
-    return { items: this.#guide(clock.slice(0, 10)), here: { ...here, guest: here.guest && wifi !== null }, wifi };
+    const today = clock.slice(0, 10);
+    const done = this.#kv.get<GuideDone>(G_DONE);
+    return { ...this.#guide(today), done: done?.day === today ? done.at : {}, here: { ...here, guest: here.guest && wifi !== null }, wifi };
   }
 
-  async addGuide(input: GuideInput, today: string, now = Date.now()): Promise<{ outcome: RoomOutcome | GuideCode | "too_many"; id?: string }> {
-    const checked = checkGuide(input, today);
-    if (!checked.ok) return { outcome: checked.code };
-    const all = this.#guide(today);
-    if (all.length >= MAX_GUIDE_ITEMS) return { outcome: "too_many" };
-    const item: GuideItem = { id: crypto.randomUUID(), ...checked.value, at: now };
-    this.#kv.put(G_ITEMS, [...all, item]);
-    return { outcome: "ok", id: item.id };
+  /** The contacts and the instructions, saved together. */
+  async setGuideText(input: { contacts: unknown; notes: unknown }, today: string): Promise<"ok" | "too_long"> {
+    const contacts = cleanLines(input.contacts);
+    const notes = cleanLines(input.notes);
+    if (contacts === null || notes === null) return "too_long";
+    this.#saveGuide({ ...this.#guide(today), contacts, notes });
+    return "ok";
+  }
+
+  /** A task for each line typed: all of them, or none. */
+  async addTasks(input: TaskInput, today: string, now = Date.now()): Promise<"ok" | "too_many" | GuideCode> {
+    const checked = checkTasks(input, today);
+    if (!checked.ok) return checked.code;
+    const page = this.#guide(today);
+    if (page.tasks.length + checked.value.length > MAX_GUIDE_TASKS) return "too_many";
+    this.#saveGuide({ ...page, tasks: [...page.tasks, ...checked.value.map((t, k) => ({ id: crypto.randomUUID(), ...t, at: now + k }))] });
+    return "ok";
   }
 
   /** Change one in place: every field is sent again, so one left out is cleared. */
-  async editGuide(id: unknown, input: GuideInput, today: string): Promise<RoomOutcome | GuideCode> {
-    const all = this.#guide(today);
-    const at = all.findIndex((x) => x.id === id);
+  async editTask(id: unknown, input: TaskInput, today: string): Promise<RoomOutcome | GuideCode> {
+    const page = this.#guide(today);
+    const at = page.tasks.findIndex((t) => t.id === id);
     if (at < 0) return "not_found";
-    const checked = checkGuide(input, today);
+    const checked = checkTasks(input, today);
     if (!checked.ok) return checked.code;
-    all[at] = { id: all[at]!.id, ...checked.value, at: all[at]!.at };
-    this.#kv.put(G_ITEMS, all);
+    if (checked.value.length > 1) return "bad_title";
+    page.tasks[at] = { id: page.tasks[at]!.id, ...checked.value[0]!, at: page.tasks[at]!.at };
+    this.#saveGuide(page);
     return "ok";
   }
 
-  async deleteGuide(id: unknown, today: string): Promise<RoomOutcome> {
-    const all = this.#guide(today);
-    const kept = all.filter((x) => x.id !== id);
-    if (kept.length === all.length) return "not_found";
-    this.#kv.put(G_ITEMS, kept);
+  async deleteTask(id: unknown, today: string): Promise<RoomOutcome> {
+    const page = this.#guide(today);
+    const tasks = page.tasks.filter((t) => t.id !== id);
+    if (tasks.length === page.tasks.length) return "not_found";
+    this.#saveGuide({ ...page, tasks });
     return "ok";
+  }
+
+  /** Tick a task off for today, or take the tick back. `date` is the day Mantel shows: a tap just after midnight must not tick the new day's. */
+  async tickTask(id: string, on: boolean, date: string, clock: string): Promise<{ outcome: "ok" | "not_found"; done: Record<string, string> }> {
+    const { tasks, done } = await this.guide(clock);
+    const task = tasks.find((t) => t.id === id);
+    if (date !== clock.slice(0, 10) || !task || !taskOn(task, date)) return { outcome: "not_found", done };
+    const at = { ...done };
+    if (!on) delete at[id];
+    else at[id] ??= clock.slice(11);
+    this.#kv.put(G_DONE, { day: date, at } satisfies GuideDone);
+    return { outcome: "ok", done: at };
   }
 
   /** The babysitter's switch: on until 6 the next morning. */
@@ -743,9 +772,10 @@ export async function handleRoom(request: Request, env: Env, reader: string | nu
     if (parts.has("trivia")) body.trivia = await room.trivia();
     if (parts.has("countdowns")) body.countdowns = (await room.countdowns(todayIn(env))).map((c) => wallCountdown(c, todayIn(env, c.at)));
     if (parts.has("guide")) {
-      const g = await room.guide(guideClock(env));
+      const now = guideClock(env);
+      const g = await room.guide(now);
       // Whether there is a guest network, not its name: this part is read often, and the name shows only with the code.
-      body.guide = { ...g.here, wifi: g.wifi !== null, items: g.items.map(({ at: _at, ...item }) => item) };
+      body.guide = { ...g.here, wifi: g.wifi !== null, contacts: g.contacts, notes: g.notes, tasks: g.tasks.map(({ at: _at, ...task }) => task), day: now.slice(0, 10), done: Object.keys(g.done) };
     }
     return new Response(JSON.stringify(body), { headers: HEADERS });
   } catch {
@@ -800,6 +830,34 @@ export async function handleRoomVote(request: Request, env: Env, display: boolea
     if (outcome === "ok" && poll && was !== choice) ctx.waitUntil(tellPhones(env, "vote", voteWords(wallPoll(poll), name, choice, was !== null), name));
     console.log(JSON.stringify({ mantel: "polls-write", action: "wall_vote", outcome, user: "display" }));
     return new Response(JSON.stringify({ status: outcome, ...(poll ? { poll: wallPoll(poll) } : {}) }), { status: outcome === "bad_input" ? 400 : outcome === "not_found" ? 404 : 200, headers: HEADERS });
+  } catch {
+    return new Response(JSON.stringify({ status: "unavailable" }), { status: 503, headers: HEADERS });
+  }
+}
+
+/**
+ * POST /app/room/guide: a task ticked off on Mantel (David, 2026-12-27), or its tick taken back. The display's service token
+ * only. Body: {"id", "on", "date"}, JSON, at most 200 bytes; `date` is the day the list was drawn for. Answers {"status":
+ * outcome, "done": today's ticked ids}.
+ */
+export async function handleRoomGuide(request: Request, env: Env, display: boolean): Promise<Response> {
+  if (request.method !== "POST") return new Response("Method not allowed", { status: 405, headers: { "Cache-Control": "no-store", Allow: "POST" } });
+  if (!display) return new Response(JSON.stringify({ status: "not_allowed" }), { status: 403, headers: HEADERS });
+  const room = roomFor(env);
+  if (!room) return new Response(JSON.stringify({ status: "not_configured" }), { headers: HEADERS });
+  let body: Record<string, unknown>;
+  try {
+    const raw = await request.text();
+    if (raw.length > 200) throw new Error("too large");
+    body = JSON.parse(raw) as Record<string, unknown>;
+    if (typeof body.id !== "string" || typeof body.on !== "boolean" || typeof body.date !== "string") throw new Error("bad fields");
+  } catch {
+    return new Response(JSON.stringify({ status: "bad_input" }), { status: 400, headers: HEADERS });
+  }
+  try {
+    const { outcome, done } = await room.tickTask(body.id as string, body.on as boolean, body.date as string, guideClock(env));
+    console.log(JSON.stringify({ mantel: "guide-write", action: body.on ? "tick" : "untick", outcome, user: "display" }));
+    return new Response(JSON.stringify({ status: outcome, done: Object.keys(done) }), { status: outcome === "ok" ? 200 : 404, headers: HEADERS });
   } catch {
     return new Response(JSON.stringify({ status: "unavailable" }), { status: 503, headers: HEADERS });
   }
