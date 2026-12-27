@@ -25,7 +25,7 @@ import type { EventDto, MealSittingDto } from "@davidwoods/skylight-mcp";
 import { costMicro, MAX_CALLS, MAX_LOOKED_UP, MAX_TOKENS } from "./ask-limits";
 import { MAX_DAYS, MAX_DAYS_WORDS, MAX_QUESTION, sendable, SYSTEM, TOOLS, untag, type AskLink } from "./ask-words";
 import type { Countdown } from "./countdowns";
-import { covers } from "./event-row";
+import { covers, dayOrder } from "./event-row";
 import { addDays, parseDate, toLocalIso } from "./google-events";
 import { dayWords } from "./home-words";
 import { shownMealText } from "./meal-links";
@@ -142,7 +142,7 @@ class Lookups {
       seen.add(same);
       return [{ e, ...c }];
     });
-    rows.sort((a, b) => a.from.localeCompare(b.from) || Number(b.e.allDay) - Number(a.e.allDay) || (a.e.start ?? "").localeCompare(b.e.start ?? ""));
+    rows.sort((a, b) => a.from.localeCompare(b.from) || dayOrder(a.e, b.e));
     return this.#send(rows, ({ e, from, to }) => {
       const people = e.profiles.map((p) => sendable(p, 60)).filter(Boolean);
       const place = sendable(e.location, 120);
