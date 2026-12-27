@@ -150,6 +150,17 @@ export async function startDemoPhone(opts: { port: number; wallPort?: number | n
   const post = async (who: string, where: string, body: string) =>
     mf.dispatchFetch(`${ORIGIN}${where}`, { method: "POST", redirect: "manual", headers: { "Cf-Access-Jwt-Assertion": await token(person(who)), Origin: ORIGIN, "Content-Type": "application/x-www-form-urlencoded" }, body }).then((r) => r.arrayBuffer());
   for (const p of PEOPLE) await post(p.label, "/app/more/name", `name=${p.label}`);
+  // The house guide (2026-12-26). The network is made up.
+  for (const g of [
+    { title: "Feed the dog", icon: "dog", when: "daily", time: "07:30", text: "One scoop of dry food. The bag is in the pantry." },
+    { title: "Trash out", icon: "trash", when: "weekly", time: "19:00", day: "4", text: "Wheels to the curb." },
+    { title: "Who to call", icon: "phone", when: "any", text: "Avery: (217) 555-0123" },
+    { title: "Bedtime", icon: "bed", when: "daily", time: "20:30", text: "Teeth first. One chapter, then lights out." },
+  ]) {
+    const who = g.title === "Who to call" ? ["babysitter", "housesitter"] : g.title === "Bedtime" ? ["babysitter"] : ["housesitter"];
+    await post("Avery", "/app/guide/add", new URLSearchParams([...Object.entries(g), ...who.map((w) => ["who", w])] as [string, string][]).toString());
+  }
+  await post("Avery", "/app/guide/wifi/save", "ssid=Example+Guest&key=not-a-real-one");
   const asking = await (await mf.dispatchFetch(`${ORIGIN}/app/ask/people`, { headers: first })).text();
   const keys = [...asking.matchAll(/name="seen" value="([0-9a-f]+)"/g)].map((m) => m[1]!);
   if (process.env.DEMO_ASK !== "off") await post("Avery", "/app/ask/people", keys.map((k) => `seen=${k}&on-${k}=on`).join("&"));

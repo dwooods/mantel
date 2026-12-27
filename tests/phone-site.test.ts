@@ -251,7 +251,7 @@ describe("the wall reports its own health; Manage's Wall and Photos tiles read i
 
 describe("one frame on every page (navigation redesign, David 2026-12-05)", () => {
   const TABS = ["/app/", "/app/calendar", "/app/meal-plan", "/app/photos", "/app/family"];
-  const SIDEBAR = [...TABS, "/app/house", "/app/notes", "/app/polls", "/app/countdowns", "/app/more", "/app/notifications", "/app/setup"];
+  const SIDEBAR = [...TABS, "/app/house", "/app/notes", "/app/polls", "/app/countdowns", "/app/guide", "/app/more", "/app/notifications", "/app/setup"];
   const links = (html: string, cls: string): string[] => [...html.matchAll(new RegExp(`<a class="${cls}" href="([^"]+)"`, "g"))].map((m) => m[1]!);
   const current = (html: string, cls: string): string[] => [...html.matchAll(new RegExp(`<a class="${cls}" href="([^"]+)" aria-current="page"`, "g"))].map((m) => m[1]!);
 
@@ -285,6 +285,7 @@ describe("one frame on every page (navigation redesign, David 2026-12-05)", () =
       ["/app/trivia", null, ["/app/family"], "/app/family"],
       ["/app/countdowns", "/app/countdowns", ["/app/family"], "/app/family"],
       ["/app/house", "/app/house", ["/app/family"], "/app/family"],
+      ["/app/guide", "/app/guide", ["/app/family"], "/app/family"],
       ["/app/photos", "/app/photos", ["/app/photos"], null],
       ["/app/more", "/app/more", [], null],
       ["/app/notifications", "/app/notifications", [], "/app/more"],
@@ -341,7 +342,7 @@ describe("one frame on every page (navigation redesign, David 2026-12-05)", () =
     expect(links(text, "item")).toEqual(["/app/more/name", "/app/notifications", "/app/setup?tab=calendars", "/app/setup?tab=texts", "/app/setup"]);
     expect(text).toContain('<a class="btn" href="/cdn-cgi/access/logout">Sign Out</a>');
     const family = (await get("/app/family")).text;
-    expect(links(family, "item")).toEqual(["/app/house", "/app/notes", "/app/polls", "/app/countdowns"]);
+    expect(links(family, "item")).toEqual(["/app/house", "/app/guide", "/app/notes", "/app/polls", "/app/countdowns"]);
     const setup = (await get("/app/setup")).text;
     expect([...setup.matchAll(/<label for="tab-([a-z]+)">([^<]+)<\/label>/g)].map((m) => m[2])).toEqual(["Home", "Skylight", "Photos"]);
     // The first tab is open unless the address names another; exactly one is.

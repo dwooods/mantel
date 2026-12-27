@@ -23,6 +23,7 @@ import { dismissedFileFor, WallTexts } from "./texts.js";
 import { WallVolumeLink } from "./wall-volume.js";
 import { roomDismissedFileFor, WallRoom } from "./room.js";
 import { WallCountdowns } from "./countdowns.js";
+import { NO_GUIDE, WallGuide } from "./guide.js";
 import { WallHistory } from "./history-live.js";
 import { forSettings, WallSmiles } from "./smiles-live.js";
 import { WallTrivia } from "./trivia.js";
@@ -255,6 +256,7 @@ export function createServer(
   countdowns?: Pick<WallCountdowns, "current" | "poll" | "phoneQr">,
   volumeLink?: Pick<WallVolumeLink, "report">,
   chess?: Pick<ChessStore, "overview" | "game" | "save" | "rename" | "remove" | "setGuests" | "setPrefs" | "setSettings">,
+  guide?: Pick<WallGuide, "current" | "wifi">,
 ): http.Server {
   // The phone's Polls page, as a code on the poll's sheet: the Worker's own host (personal config, never in the repo).
   const allowed = new Set([...LOOPBACK, ...config.allowedHosts]);
@@ -545,6 +547,14 @@ export function createServer(
         return send(res, 200, JSON.stringify(countdowns ? { state: qr ? "ok" : "failed", qr } : { state: "not_configured", qr: null }), "application/json");
       }
       return send(res, 200, JSON.stringify(countdowns ? countdowns.current() : { state: "not_configured", countdowns: [] }), "application/json");
+    }
+
+    // The house guide (src/guide.ts; David, 2026-12-26): the cleaned list, and the guest Wi-Fi's code when it is opened.
+    if (url.pathname === "/api/guide" || url.pathname === "/api/guide/wifi") {
+      if (req.method !== "GET") return send(res, 405, "Method not allowed");
+      const none = { state: "not_configured", ...NO_GUIDE };
+      const body = url.pathname === "/api/guide" ? (guide?.current() ?? none) : ((await guide?.wifi()) ?? { state: "not_set" });
+      return send(res, 200, JSON.stringify(body), "application/json");
     }
 
     // Family polls (src/room.ts; David, 2026-12-12): the page reads the cleaned list, with ?fresh=1 while a poll's sheet
@@ -1171,6 +1181,8 @@ async function main() {
   room?.start(30_000);
   const countdowns = worker ? new WallCountdowns({ ...worker, enabled: () => settings.current().countdowns }) : undefined;
   countdowns?.start();
+  const guide = worker ? new WallGuide(worker) : undefined;
+  guide?.start();
   const words = new WordGame(wordFileFor(config.settingsFile));
   await words.load();
   const arcade = new ArcadeScores(arcadeFileFor(config.settingsFile));
@@ -1192,7 +1204,7 @@ async function main() {
     ? new WallVolumeLink({ ...worker, level: () => settings.current().volume, setLevel: async (level) => (await settings.update({ volume: level })).ok, log: (m) => console.log(m) })
     : undefined;
   volumeLink?.start();
-  const server = createServer(config, library, weather, week, settings, events, editor, meals, measure, ownPlaces, undefined, undefined, undefined, usb, wifi, homeControl, links, texts, room, words, trivia, arcade, history, smiles, countdowns, volumeLink, chess);
+  const server = createServer(config, library, weather, week, settings, events, editor, meals, measure, ownPlaces, undefined, undefined, undefined, usb, wifi, homeControl, links, texts, room, words, trivia, arcade, history, smiles, countdowns, volumeLink, chess, guide);
   setInterval(() => library.refresh().catch(() => undefined), config.rescanSeconds * 1000).unref();
   if (config.uploadPort) {
     const uploads = createUploadServer({

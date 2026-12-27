@@ -497,6 +497,68 @@ async function loadCountdowns() {
   checkReveal();
   if (state.cdSheet) drawAdd();
 }
+// The house guide (David, 2026-12-26). The Pi reads it from the Worker every minute; the page asks the Pi every 30 seconds.
+state.guide = null;
+state.guideSheet = null;
+async function loadGuide() {
+  let r = null;
+  try { r = await getJson("/api/guide"); } catch { return; /* keep what is shown */ }
+  if (!r || !Array.isArray(r.items) || JSON.stringify(r) === JSON.stringify(state.guide)) return;
+  state.guide = r;
+  if (state.mode === "panel" && (state.view === "calendar" || (state.view === "apps" && !state.appsOpen))) draw();
+  // The list is measured again; an item someone is reading stays as it was.
+  if (state.guideSheet && state.guideSheet.step === "list") { state.guideSheet.pages = null; drawAdd(); }
+}
+function guideSittersNow() {
+  const { today, minutes } = localNow();
+  return R.guideSitters(state.guide, today, minutes);
+}
+function guideRowsNow() {
+  const d = state.reading.data;
+  return R.guideRows(R.guideItems(state.guide, guideSittersNow()), d && d.events ? d.events.items : [], localNow().today, zone());
+}
+function drawGuideBand() {
+  $("pguide").innerHTML = state.view === "calendar" ? R.guideBand(state.guide, localNow().today, localNow().minutes) : "";
+  const box = $("pguide").querySelector("[data-guide=open] .gb-items");
+  if (!box) return;
+  // What doesn't fit is counted: what is over goes first, then the latest.
+  const more = $("pguide").querySelector(".gb-more");
+  let left = 0;
+  while (box.scrollWidth > box.clientWidth + 1 && box.children.length > 1) {
+    (box.querySelector(".gb-past") || box.lastElementChild).remove();
+    more.hidden = false;
+    more.textContent = `+${++left} more`;
+  }
+}
+function onGuide(d) {
+  const sh = state.guideSheet;
+  if (d.guide === "close") state.guideSheet = null;
+  else if (d.guide === "back" && !sh.guest) { sh.step = "list"; sh.wifi = null; }
+  else if (d.guide === "wifi") { void openGuestWifi(sh); return; }
+  else if (d.guidePage) sh.page = Math.max(0, (sh.page | 0) + Number(d.guidePage));
+  else if (d.guideRow !== undefined) { const r = guideRowsNow()[Number(d.guideRow)]; if (r && r.item) { sh.step = "item"; sh.item = r.item; } }
+  drawAdd();
+}
+/** The code is asked for each time it is opened and forgotten when it is left. */
+async function openGuestWifi(sh) {
+  const w = { status: "loading" };
+  sh.step = "wifi";
+  sh.wifi = w;
+  drawAdd();
+  let r = null;
+  try { r = await getJson("/api/guide/wifi"); } catch { r = null; }
+  if (state.guideSheet !== sh || sh.wifi !== w) return;
+  sh.wifi = r && r.state === "ok" ? { status: "ready", name: r.name, qr: r.qr } : { status: r && r.state === "not_set" ? "not_set" : "failed" };
+  drawAdd();
+}
+function drawGuide(sheet) {
+  const sh = state.guideSheet;
+  const rows = guideRowsNow();
+  const put = () => { sheet.innerHTML = R.renderGuide(state.guide, sh, rows, guideSittersNow()); };
+  if (sh.step === "list" && sh.count !== rows.length) { sh.count = rows.length; sh.pages = null; }
+  put();
+  if (sh.step === "list" && !sh.pages && rows.length) pageList(sheet, sh, put);
+}
 function countdownsOn() {
   return !state.settings || state.settings.countdowns !== false;
 }
@@ -1220,6 +1282,7 @@ function drawAdd() {
   if (state.home) { sheet.hidden = false; sheet.innerHTML = R.renderHome(state.home); return; }
   if (state.calTime) { sheet.hidden = false; sheet.innerHTML = R.renderCalendarTime(state.calTime, state.settings && state.settings.sleep); return; }
   if (state.pollsQr) { sheet.hidden = false; sheet.innerHTML = R.renderPollsQr(state.pollsQr); return; }
+  if (state.guideSheet) { sheet.hidden = false; drawGuide(sheet); return; }
   if (state.cdSheet) { sheet.hidden = false; sheet.innerHTML = R.renderCountdownsSheet(state.countdowns, new Date(), zone(), state.cdSheet.qr); return; }
   if (state.phone) { sheet.hidden = false; sheet.innerHTML = R.renderPhoneUpload(state.phone); return; }
   if (state.usb) { sheet.hidden = false; sheet.innerHTML = R.renderUsbImport(state.usb); return; }
@@ -1235,7 +1298,7 @@ function drawAdd() {
   const wrote = sheet.querySelector("[data-meal-text]");
   const scrolled = wrote ? wrote.scrollTop : 0;
   sheet.innerHTML = state.add ? R.renderAdd(state.add, zone(), names) : state.meal ? R.renderMealSheet(state.meal, names, state.links, state.settings.textSize, state.linksAdd) : R.renderDay(state.day, zone());
-  if (!state.add && !state.meal && state.day) pageDay(sheet, state.day);
+  if (!state.add && !state.meal && state.day) pageList(sheet, state.day, () => { sheet.innerHTML = R.renderDay(state.day, zone()); });
   keepCaretSeen(sheet.querySelector("[data-meal-text]"), scrolled);
 }
 
@@ -1278,7 +1341,7 @@ function typeMealText(meal, key, shift) {
  * page bar, when the pages are not known; this measures the rows and the room left for them, sets the pages and
  * draws again at the page holding the event last opened. A list that fits is one page, with no bar.
  */
-function pageDay(sheet, day) {
+function pageList(sheet, day, put) {
   const list = sheet.querySelector(".day-list[data-measure]");
   const box = sheet.querySelector(".sheet");
   if (!list || !box) return;
@@ -1289,7 +1352,7 @@ function pageDay(sheet, day) {
   for (let tries = 0; tries < 12; tries++) {
     day.pages = R.dayPages(heights, room);
     day.page = typeof day.from === "number" ? R.dayPageOf(day.pages, day.from) : Math.min(day.page | 0, day.pages.length - 1);
-    sheet.innerHTML = R.renderDay(day, zone());
+    put();
     const now = sheet.querySelector(".sheet");
     if (!now || now.scrollHeight <= now.clientHeight) return;
     room -= 8; // Rounding left the page a little over: take a row less where it is tight.
@@ -2873,6 +2936,7 @@ function draw() {
   // The people row under the header, on Calendar only (Week and Month alike).
   if (state.person && !R.personShown(data, state.person)) state.person = null;
   $("pwho").innerHTML = state.view === "calendar" ? R.whoRow(data, state.person) : "";
+  drawGuideBand();
   if (monthShown()) { drawMonth(); return; }
   const away = (state.view === "calendar" || state.view === "meals") && state.weekOffset !== 0;
   const other = away ? state.weeks.get(state.weekOffset) : null;
@@ -2903,7 +2967,7 @@ function draw() {
   else if (state.view === "apps" && state.appsOpen === "chess") { view.innerHTML = ""; clearTheme(); }
   else if (state.view === "apps" && state.appsOpen === "trivia") { view.innerHTML = R.renderTrivia(state.trivia, Date.now()); clearTheme(); }
   else if (state.view === "apps" && picks) { view.innerHTML = R.renderApps(picks, { page: state.appsPage, perPage: state.appsPer }); fitApps(); clearTheme(); }
-  else if (state.view === "apps") { view.innerHTML = R.renderAppsHome(state.apps, state.viewer && state.viewer.hidden ? state.viewer.app : null, R.railTimerShown(state.timers) ? R.railTimerLabel(state.timers, Date.now()) : null, !!(state.settings && state.settings.polls)); clearTheme(); }
+  else if (state.view === "apps") { view.innerHTML = R.renderAppsHome(state.apps, state.viewer && state.viewer.hidden ? state.viewer.app : null, R.railTimerShown(state.timers) ? R.railTimerLabel(state.timers, Date.now()) : null, !!(state.settings && state.settings.polls), !!state.guide && state.guide.state !== "not_configured"); clearTheme(); }
   else if (state.view === "house") {
     $("pbanner").innerHTML = R.houseBanner(house.read);
     view.innerHTML = R.renderHouse(house.read, house.pending, { tz: zone(), now: Date.now(), open: house.open });
@@ -2979,10 +3043,11 @@ function tick() {
   // Left alone, the panel goes back to this week's calendar. An open Countdowns sheet is left open (David,
   // 2026-12-17: "do not auto close it"): the screensaver and sleep still come over it, and it is there after.
   // Week or Month stays as chosen (David, 2026-11-27); the month goes back to this one.
-  if (state.mode === "panel" && idleMs >= idleLimitMs && (state.view !== "calendar" || state.weekOffset !== 0 || state.monthOffset !== 0 || state.weekPick || state.add || state.day || state.meal || state.usb || state.phone || state.photosAdd || state.person || state.timerSheet || state.gridDelete || state.pollSheet || state.pollsQr)) {
+  if (state.mode === "panel" && idleMs >= idleLimitMs && (state.view !== "calendar" || state.weekOffset !== 0 || state.monthOffset !== 0 || state.weekPick || state.add || state.day || state.meal || state.usb || state.phone || state.photosAdd || state.person || state.timerSheet || state.gridDelete || state.pollSheet || state.pollsQr || state.guideSheet)) {
     state.weekPick = null;
     state.pollSheet = null;
     state.pollsQr = null;
+    state.guideSheet = null;
     leaveWord();
     leaveTrivia();
     leaveSky();
@@ -3148,6 +3213,8 @@ panel.addEventListener("click", (event) => {
     if (t && panel.contains(t) && t.dataset.countdowns === "close") closeCountdowns();
     return;
   }
+  // So does the house guide's.
+  if (state.guideSheet) { if (t && panel.contains(t)) onGuide(t.dataset); return; }
   // So does Apps > Polls' code sheet; its one button is Close.
   if (state.pollsQr) {
     if (t && panel.contains(t) && t.dataset.pollsQr === "close") closePollsQr();
@@ -3234,6 +3301,8 @@ panel.addEventListener("click", (event) => {
   if (d.week) { goWeek(d.week === "today" ? "today" : Number(d.week)); return; }
   if (d.appsPage !== undefined) { goAppsPage(Number(d.appsPage) === -1 ? -1 : 1); return; }
   if (d.youtube !== undefined) { openPick(Number(d.youtube), d.youtube); return; }
+  if (d.guide === "open") { state.guideSheet = { step: "list" }; drawAdd(); return; }
+  if (d.guide === "guest") { state.guideSheet = { step: "wifi", guest: true }; void openGuestWifi(state.guideSheet); return; }
   if (d.pollsQr === "open") { void openPollsQr(); return; }
   if (d.appsOpen !== undefined) { if (d.appsOpen === "youtube") { state.appsOpen = "youtube"; state.appsPage = 0; draw(); } else if (d.appsOpen === "word") openWord(); else if (d.appsOpen === "trivia") openTrivia(); else if (d.appsOpen === "sky") openSky(); else if (d.appsOpen === "hop") openHop(); else if (d.appsOpen === "chess") openChess(); return; }
   if (d.appsBack !== undefined) { leaveWord(); leaveTrivia(); leaveSky(); leaveHop(); state.appsOpen = null; draw(); return; }
@@ -3993,6 +4062,7 @@ function sleepNow() {
   state.add = null;
   state.day = null;
   state.meal = null;
+  state.guideSheet = null;
   drawAdd();
   setMode("sleep");
   // A person pressed Sleep: ask now, even if an off failed a moment ago.
@@ -4031,6 +4101,10 @@ document.addEventListener("keydown", (e) => {
   }
   if (state.pollsQr && state.mode === "panel") {
     if (e.key === "Escape") { e.preventDefault(); closePollsQr(); }
+    return;
+  }
+  if (state.guideSheet && state.mode === "panel") {
+    if (e.key === "Escape") { e.preventDefault(); onGuide({ guide: state.guideSheet.step === "list" || state.guideSheet.guest ? "close" : "back" }); }
     return;
   }
   // The Countdowns sheet closes only by its Close button (David, 2026-12-17).
@@ -4726,6 +4800,8 @@ async function begin() {
   void loadNotes();
   void loadCountdowns();
   setInterval(() => void loadCountdowns(), 60000);
+  void loadGuide();
+  setInterval(() => void loadGuide(), 30000);
   setInterval(loadNotes, 15000);
   void loadPolls();
   setInterval(() => void loadPolls(), 15000);

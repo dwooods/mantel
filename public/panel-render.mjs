@@ -1904,7 +1904,153 @@ export function renderPollsQr(p) {
   return `<div class="sheet sheet-small phone-sheet polls-qr-sheet">${head}${body}</div>`;
 }
 
-export function renderAppsHome(apps, playing = null, timerLeft = null, polls = false) {
+// ---- The house guide (David, 2026-12-26: "Can these be instructions. Key events, what to do feeding dogs, packages
+// coming, trash day") ---- Typed on a phone; behind its tile on Apps always, and today's part on Calendar while a
+// babysitter or a house-sitter is here (David, 2026-12-26: "babysitter watching the kids for the night or house-sitter ...
+// or a guest is over for WiFi").
+// The icons are worker/guide-icons.ts's (a test holds them equal).
+export const GUIDE_EMOJI = {
+  note: "\u{1F4DD}", dog: "\u{1F436}", cat: "\u{1F431}", fish: "\u{1F41F}", food: "\u{1F963}", medicine: "\u{1F48A}", trash: "\u{1F5D1}\uFE0F", recycling: "\u267B\uFE0F",
+  package: "\u{1F4E6}", mail: "\u{1F4EC}", plants: "\u{1FAB4}", keys: "\u{1F511}", phone: "\u{1F4DE}", bed: "\u{1F6CF}\uFE0F", car: "\u{1F697}", house: "\u{1F3E0}",
+};
+const guideIcon = (key) => `<span class="guide-em" aria-hidden="true">${GUIDE_EMOJI[key] || GUIDE_EMOJI.note}</span>`;
+const GUIDE_ICON = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6.5C10 5 7 4.5 3.5 4.5v13.5c3.5 0 6.5.5 8.5 2 2-1.5 5-2 8.5-2V4.5C17 4.5 14 5 12 6.5zM12 6.5V20"/></svg>`;
+/** A calendar event's mark, drawn: the emoji for one shows a date of its own (July 17). */
+const GUIDE_CAL = `<svg viewBox="0 0 24 24"><path d="M3 10h18M8 3v4M16 3v4"/><rect x="3" y="5" width="18" height="16" rx="2"/></svg>`;
+const GUIDE_DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+
+/** "7:30 AM", "5 PM": as the calendar's own times read. */
+const guideClock = (time) => cdTimeWords(time).replace(":00", "");
+
+export function guideTile() {
+  return `<button type="button" class="app-launch app-guide" data-guide="open" aria-label="House guide"><span class="app-icon app-icon-guide">${GUIDE_ICON}</span><span class="app-name">House guide</span></button>`;
+}
+
+/** Whether an item is for `date` (YYYY-MM-DD). "Any time" is for no day in particular. */
+export function guideOn(item, date) {
+  if (item.when === "daily") return true;
+  if (item.when === "weekly") return (item.days || []).includes(new Date(`${date}T12:00:00Z`).getUTCDay());
+  return item.when === "once" && item.date === date;
+}
+
+/** The items for `date`: those with no time first, as an all-day event is, then by time. */
+export function guideFor(items, date) {
+  return (items || []).filter((i) => guideOn(i, date)).sort((a, b) => (a.time || "").localeCompare(b.time || ""));
+}
+
+/** When an item is for, on any day but today: "Monday and Thursday, 7:30 AM", "Fri, Jan 2". */
+export function guideWhen(item) {
+  const day = item.when === "weekly" ? (item.days || []).map((d) => GUIDE_DAYS[d]).join(", ").replace(/, (\w+)$/, " and $1")
+    : item.when === "once" ? longDate(item.date) : item.when === "daily" ? "Every day" : "";
+  return [day, guideClock(item.time)].filter(Boolean).join(", ");
+}
+
+/**
+ * Which sitters are here now. Worked out from the times themselves, so each ends when it should even while the internet
+ * is down and the copy is old.
+ */
+export function guideSitters(guide, today, minutes) {
+  if (!guide) return [];
+  const clock = `${today}T${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
+  const stay = guide.housesitter;
+  return [guide.babysitter && guide.babysitter > clock ? "babysitter" : "", stay && stay.from <= today && stay.to >= today ? "housesitter" : ""].filter(Boolean);
+}
+
+/** The items the sitters here need; all of them when nobody is. */
+export function guideItems(guide, sitters) {
+  return ((guide && guide.items) || []).filter((i) => !sitters.length || (i.who || sitters).some((w) => sitters.includes(w)));
+}
+const guideName = (sitters) => (sitters.length === 1 ? (sitters[0] === "babysitter" ? "Babysitter" : "House-sitter") : "House guide");
+
+/**
+ * Every row of the guide, in order: today's items and the calendar's events together by time, then the items for other
+ * days, then what is good to know on any day. `head` is on the first row of each part. An item for a day gone by is left
+ * out here too, for when the internet is down and the list is old.
+ */
+export function guideRows(items, events, today, tz) {
+  const minute = (e) => new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: tz || undefined }).format(new Date(e.start));
+  const list = items || [];
+  const now = [
+    ...guideFor(list, today).map((item) => ({ item, at: item.time || "", when: guideClock(item.time) })),
+    ...eventsOn(events, today, tz).map((e) => ({ title: e.title, at: e.allDay ? "" : minute(e), when: e.allDay ? "All day" : timeRange(e, tz) })),
+  ].sort((a, b) => a.at.localeCompare(b.at));
+  const other = list.filter((i) => i.when !== "any" && !guideOn(i, today) && !(i.when === "once" && i.date < today)).map((item) => ({ item, when: guideWhen(item) }));
+  const any = list.filter((i) => i.when === "any").map((item) => ({ item, when: "" }));
+  return [["Today", now], ["Other days", other], ["Good to know", any]].flatMap(([head, rows]) => rows.map((r, k) => (k ? r : { ...r, head })));
+}
+
+/**
+ * Who is here, on Calendar: one line. For a sitter, their part of today and then what is good to know, and a tap opens
+ * their guide; for a guest, a button for the Wi-Fi code. An item whose time has passed by more than an hour is marked, so
+ * the page can leave those out first when the line is full (drawGuideBand).
+ */
+export function guideBand(guide, today, minutes) {
+  if (!guide) return "";
+  const sitters = guideSitters(guide, today, minutes);
+  const guest = guide.guest && guide.wifi;
+  if (!sitters.length && !guest) return "";
+  const items = guideItems(guide, sitters);
+  const due = [...guideFor(items, today), ...items.filter((i) => i.when === "any")].map((i) => {
+    const [h, m] = (i.time || "").split(":").map(Number);
+    const past = i.time && h * 60 + m + 60 < minutes;
+    return `<span class="gb-item${past ? " gb-past" : ""}">${guideIcon(i.icon)}${i.time ? `<b>${guideClock(i.time)}</b>` : ""}<span class="gb-name">${esc(i.title)}</span></span>`;
+  });
+  const list = sitters.length
+    ? `<button type="button" class="guide-band" data-guide="open"><span class="gb-title">${guideName(sitters)}</span><span class="gb-items">${due.join("") || `<span class="gb-none">Nothing to do today</span>`}</span><span class="gb-more" hidden></span><span class="row-go" aria-hidden="true">&rsaquo;</span></button>`
+    : "";
+  const wifi = guest ? `<button type="button" class="guide-band guide-guest" data-guide="guest"><span class="gb-title">Guest Wi-Fi</span>${sitters.length ? "" : `<span class="gb-items"><span class="gb-none">Tap for the code</span></span>`}<span class="row-go" aria-hidden="true">&rsaquo;</span></button>` : "";
+  return `<div class="guide-bar">${list}${wifi}</div>`;
+}
+
+/**
+ * `sh` is {step: "list" | "item" | "wifi", guest?, item?, pages?, page?, wifi?: {status, name, qr}}; `rows` from
+ * guideRows; `sitters` from guideSitters. `guest`: opened by a guest, who gets the code and no way into the guide.
+ */
+export function renderGuide(guide, sh, rows, sitters = []) {
+  const head = (title, back) =>
+    `<header class="sheet-head"><h2>${title}</h2><div class="sheet-actions">${back ? `<button type="button" class="btn" data-guide="back">Back</button>` : ""}<button type="button" class="btn" data-guide="close">Close</button></div></header>`;
+  const note = (t) => `<p class="sheet-note">${t}</p>`;
+  if (sh.step === "item") {
+    const i = sh.item;
+    const when = guideWhen(i);
+    return `<div class="sheet guide-sheet">${head(`${guideIcon(i.icon)} ${esc(i.title)}`, true)}${when ? note(esc(when)) : ""}<p class="guide-text">${esc(i.text)}</p></div>`;
+  }
+  if (sh.step === "wifi") {
+    const w = sh.wifi || { status: "loading" };
+    const qr = w.status === "ready" ? safeQr(w.qr) : null;
+    return `<div class="sheet sheet-small phone-sheet">${head("Guest Wi-Fi", !sh.guest)}` +
+      (w.status === "loading" ? note("Getting the code ready...")
+        : qr ? `<div class="phone-qr">${qr}</div><p class="phone-steps">Point a phone's camera at the code to join <b>${esc(w.name)}</b>.</p>`
+        : w.status === "not_set" ? note("No guest Wi-Fi is set. Add it on a phone: Family, House guide, Guest Wi-Fi.")
+        : note(`The code isn't ready. ${sh.guest ? "Close this" : "Go back"} and try again in a minute.`)) + `</div>`;
+  }
+  // Paged by measured heights, never scrolled, as a day's list is (renderDay, pageGuide in panel.mjs).
+  const measured = Array.isArray(sh.pages) && sh.pages.length > 0;
+  const page = measured ? Math.min(Math.max(0, sh.page | 0), sh.pages.length - 1) : 0;
+  const from = measured ? sh.pages[page] : 0;
+  const to = measured && page + 1 < sh.pages.length ? sh.pages[page + 1] : rows.length;
+  const lis = rows.slice(from, to).map((r, k) => {
+    const more = r.item && r.item.text;
+    const inner = (r.item ? guideIcon(r.item.icon) : `<span class="guide-em" aria-hidden="true">${GUIDE_CAL}</span>`) +
+      `<span class="row-text"><span class="ev-title">${esc(r.item ? r.item.title : r.title)}</span>${r.when ? `<span class="ev-when">${esc(r.when)}</span>` : ""}${more ? `<span class="ev-when guide-peek">${esc(r.item.text.split("\n")[0])}</span>` : ""}</span>`;
+    return `<li>${r.head ? `<h3>${r.head}</h3>` : ""}` +
+      (more ? `<button type="button" class="day-row" data-guide-row="${from + k}">${inner}<span class="row-go" aria-hidden="true">&rsaquo;</span></button>` : `<div class="day-row">${inner}</div>`) + `</li>`;
+  }).join("");
+  const paged = measured ? sh.pages.length > 1 : rows.length > 1;
+  const bar = paged
+    ? `<div class="usb-pages day-pages"><button type="button" class="btn usb-arrow" data-guide-page="-1" aria-label="Previous page"${page === 0 ? " disabled" : ""}>\u2039</button>` +
+      `<span class="usb-page" aria-live="polite">Page ${page + 1} of ${measured ? sh.pages.length : 9}</span>` +
+      `<button type="button" class="btn usb-arrow" data-guide-page="1" aria-label="Next page"${measured && page === sh.pages.length - 1 ? " disabled" : ""}>\u203A</button></div>`
+    : "<span></span>";
+  const wifi = guide && guide.wifi ? `<button type="button" class="btn" data-guide="wifi">Guest Wi-Fi</button>` : "";
+  const none = !guideItems(guide, sitters).length;
+  return `<div class="sheet guide-sheet">${head(guideName(sitters), false)}` +
+    (none ? note(guide && guide.state === "ok" ? "Nothing added yet. On a phone, open Family, then House guide." : "The guide can't be read just now. It tries again every minute.") : "") +
+    (lis ? `<ul class="day-list"${measured ? "" : " data-measure"}>${lis}</ul>` : "") +
+    (paged || wifi ? `<div class="sheet-actions usb-foot">${bar}${wifi}</div>` : "") + `</div>`;
+}
+
+export function renderAppsHome(apps, playing = null, timerLeft = null, polls = false, guide = false) {
   // The kitchen Timer is an app of the wall's own (David, 2026-12-08): always last, whatever the Pi's file lists,
   // and there even while the list is read or when the file is missing, so a timer can always be started.
   const timer = timerTile(timerLeft);
@@ -1922,7 +2068,7 @@ export function renderAppsHome(apps, playing = null, timerLeft = null, polls = f
   });
   // The picks tile goes where the Pi's file places it among the others (first when it says nothing).
   const at = Number.isInteger(apps && apps.youtubeAt) ? Math.min(Math.max(apps.youtubeAt, 0), tiles.length) : 0;
-  const all = [...tiles.slice(0, at), yt, ...tiles.slice(at), wordTile(), triviaTile(), skyTile(), hopTile(), chessTile(), polls ? pollsTile() : "", timer].filter(Boolean);
+  const all = [...tiles.slice(0, at), yt, ...tiles.slice(at), wordTile(), triviaTile(), skyTile(), hopTile(), chessTile(), polls ? pollsTile() : "", guide ? guideTile() : "", timer].filter(Boolean);
   // Big tiles centred on the screen (David, 2026-12-03: "we have a lot of space"): one row up to 4 apps, then
   // smaller tiles in rows of 4 (5 to 8) or 5 (9 or more), so added apps never push a tile off the screen.
   const fit = all.length <= 4 ? "few" : all.length <= 8 ? "some" : "many";

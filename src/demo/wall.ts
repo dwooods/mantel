@@ -17,6 +17,7 @@
  *   DEMO_TIME=17:30        the time of day it starts at (the clock then runs on)
  *   DEMO_PORT=8787         the wall's port (the screen service must be on 8788: the page asks there)
  *   DEMO_TEXT_SIZE=large   small, medium or large
+ *   DEMO_HERE=babysitter   who is here, on Calendar: babysitter, housesitter, guest, or several with commas
  *   http://127.0.0.1:8787/demo                 this list, with links
  *   http://127.0.0.1:8787/demo/text            drops the next made-up text onto the wall (it lands within 15 s)
  *   POST /demo/event (JSON, from the phone demo) puts an event added on the phone on the wall's week
@@ -40,6 +41,7 @@ import { SettingsStore } from "../settings.js";
 import type { WallNote } from "../texts.js";
 import type { WallPoll } from "../room.js";
 import type { WallCountdown } from "../countdowns.js";
+import type { GuideItem } from "../guide.js";
 import { Viewer, type ViewerProcess } from "../viewer.js";
 import { VolumeService } from "../volume.js";
 import type { WeatherSource } from "../weather.js";
@@ -90,6 +92,8 @@ export interface DemoWallOptions {
   screenPort?: number;
   offsetMs?: number;
   textSize?: "small" | "medium" | "large";
+  /** Who is here, for the house guide's line on Calendar. */
+  here?: ("babysitter" | "housesitter" | "guest")[];
   /** Smaller photos for tests. */
   photoSize?: { w: number; h: number };
   log?: (line: string) => void;
@@ -311,6 +315,30 @@ export async function startDemoWall(opts: DemoWallOptions): Promise<DemoWall> {
     phoneQr: () => qrSvg("https://family.example.com/app/countdowns"),
   };
 
+  // The house guide (2026-12-26), with whoever `opts.here` says. The network is made up: its code joins nothing.
+  const item = (n: number, i: Omit<GuideItem, "id" | "who"> & Partial<Pick<GuideItem, "who">>): GuideItem => ({ id: `0d00000${n}-aaaa-4bbb-8ccc-dddddddddddd`, who: ["babysitter", "housesitter"], ...i });
+  const weekday = (d: string) => new Date(`${d}T12:00:00Z`).getUTCDay();
+  const guide = {
+    current: () => ({
+      state: "ok" as const,
+      babysitter: opts.here?.includes("babysitter") ? `${plus(1)}T06:00` : null,
+      housesitter: opts.here?.includes("housesitter") ? { from: plus(0), to: plus(3) } : null,
+      guest: opts.here?.includes("guest") === true,
+      wifi: true,
+      items: [
+        item(1, { title: "Feed the dog", who: ["housesitter"], icon: "dog", when: "daily", time: "07:30", text: "One scoop of dry food. The bag is in the pantry, on the floor.\nFresh water every time.\n\nNo table scraps, even if he asks nicely." }),
+        item(2, { title: "Dinner for the dog", icon: "food", when: "daily", time: "17:30", text: "One scoop, and half a can from the fridge." }),
+        item(3, { title: "Trash out", who: ["housesitter"], icon: "trash", when: "weekly", days: [weekday(plus(0)), weekday(plus(3))].sort(), time: "19:00", text: "Black bin every time. The blue bin goes out every other week.\nWheels to the curb." }),
+        item(4, { title: "Package coming", who: ["housesitter"], icon: "package", when: "once", date: plus(0), text: "A big box. Please bring it in from the porch." }),
+        item(5, { title: "Water the plants", who: ["housesitter"], icon: "plants", when: "weekly", days: [weekday(plus(2))], text: "Kitchen window and the front step." }),
+        item(6, { title: "Who to call", icon: "phone", when: "any", text: "Avery: (217) 555-0123\nBlake: (217) 555-0124\nVet: (217) 555-0150" }),
+        item(7, { title: "Spare key", who: ["housesitter"], icon: "keys", when: "any", text: "With the neighbors at number 12." }),
+        item(8, { title: "Bedtime", who: ["babysitter"], icon: "bed", when: "daily", time: "20:30", text: "Teeth first. One chapter, then lights out.\nThe hall light stays on." }),
+      ],
+    }),
+    wifi: async () => ({ state: "ok" as const, name: "Example Guest", qr: qrSvg("WIFI:T:WPA;S:Example Guest;P:not-a-real-one;;") }),
+  };
+
   const appsFile = path.join(tmp, "apps.json");
   writeFileSync(appsFile, F.APPS_FILE);
   const apps = parseApps(F.APPS_FILE);
@@ -337,6 +365,9 @@ export async function startDemoWall(opts: DemoWallOptions): Promise<DemoWall> {
     history,
     smiles,
     countdowns,
+    undefined,
+    undefined,
+    guide,
   );
 
   // The demo's own routes go first; everything else is the real server.
@@ -427,7 +458,7 @@ async function main(): Promise<void> {
   const size = process.env.DEMO_TEXT_SIZE;
   if (size && !["small", "medium", "large"].includes(size)) throw new Error("DEMO_TEXT_SIZE must be small, medium or large");
   const offsetMs = clockOffset(process.env);
-  const demo = await startDemoWall({ port, offsetMs, ...(size ? { textSize: size as "small" | "medium" | "large" } : {}), log: (l) => console.log(l) });
+  const demo = await startDemoWall({ port, offsetMs, here: (process.env.DEMO_HERE ?? "").split(",").filter((w): w is "babysitter" | "housesitter" | "guest" => ["babysitter", "housesitter", "guest"].includes(w)), ...(size ? { textSize: size as "small" | "medium" | "large" } : {}), log: (l) => console.log(l) });
   const base = `http://127.0.0.1:${port}`;
   console.log(`\nMantel demo: ${base}/   (open in Chrome, window 1920x1080)`);
   console.log(`  Drop a text onto Mantel: ${base}/demo/text`);

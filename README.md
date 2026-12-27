@@ -385,14 +385,16 @@ weather), as the code is today (2026-12-17):
 - **Today in history**: with no live lines for the day, the card falls back to the bundled, hand-read snapshot
   (`public/history/on-this-day.json`).
 - **Countdowns**: the last list read stays, and the page counts it down on Mantel's own clock and time zone.
+- **House guide**: the last guide read stays, and a babysitter's or house-sitter's part still ends on time by Mantel's
+  own clock. The guest Wi-Fi code needs the internet: it is asked for only when someone opens it.
 - **Polls**: the last copy stays on screen, but a vote is refused (votes go to the Worker).
 - **Trivia**: stops. The game lives in the Worker's family room; after 15 seconds without a read Mantel shows the
   trouble.
 - **Texts, House, the doorbell and the apps** stop, and the viewer says "No internet".
 - **Changes** to events and meals are refused, never queued to send later.
 
-The kept copies of quotes, history, countdowns and polls are held in the Pi server's memory, so a restart while
-offline clears them (history then shows the snapshot; quotes, countdowns and polls show nothing until a read works).
+The kept copies of quotes, history, countdowns, the house guide and polls are held in the Pi server's memory, so a restart while
+offline clears them (history then shows the snapshot; quotes, countdowns, the guide and polls show nothing until a read works).
 
 ## Wi-Fi on Mantel
 
@@ -616,7 +618,7 @@ in `tests/design-tokens.test.ts`). The styles are in `worker/page-style.ts`, and
   address, the person as a place in Skylight's list and never a name. It turns up to a year either way.
   Tonight's dinner opens that meal. An event, a meal or the add form opened from here or from Home remembers the page it
   was opened from (`worker/came-from.ts`, in the address): Back returns there, and View Calendar opens the same view and day.
-- **Family** (`/app/family`): the house, notes, polls and countdowns, and trivia while a game is on. Games
+- **Family** (`/app/family`): the house, the house guide, notes, polls and countdowns, and trivia while a game is on. Games
   that play only on Mantel are not listed (David, 2026-12-23).
 - **Settings** (`/app/more`, the old More address): the name this phone uses, Notifications, Calendars, Who can text
   Mantel, Manage, and Sign Out (Cloudflare Access's own address; Mantel has no session of its own).
@@ -1298,6 +1300,35 @@ nearest with a thin progress bar once a day of the wait has passed. On the day, 
 reveal shows once per countdown ("It's Christmas!" with snow, confetti for the others; silent; a tap or 10 seconds
 closes it; never for Plain). Settings > Calendar > Countdowns Off stops the reads and shows none of it. The demo screen
 has four made-up countdowns (`DEMO_DATE=2026-12-24` shows Christmas Eve, `2026-12-25` the day and its reveal).
+
+### House guide (2026-12-26)
+
+What a babysitter, a house-sitter or a guest needs: feeding the dog, trash day, a package coming, who to call, the guest
+Wi-Fi. Anyone signed in on a phone types it; nothing is looked up, and nothing goes to Skylight.
+
+- **Kept in the family room** (`FamilyRoom`), three keys: the items, who is here, the guest Wi-Fi. No new binding or
+  secret. Rules in `worker/guide.ts`: up to 20 items, a title up to 40 characters, instructions up to 500 characters and
+  12 lines, one of 16 icons, for the babysitter, the house-sitter or both, and when: any time, every day, days of the
+  week, or one day (gone the day after). A time is optional.
+- **Who's here**, set from a phone anywhere, each without undoing the others:
+  - **Babysitter**: a switch. Ends by itself at 6 the next morning.
+  - **House-sitter**: a first and a last day. Starts and ends by itself.
+  - **Guest**: a switch, offered once a guest Wi-Fi is saved. Stays on until someone turns it off.
+- **Phone page** (`worker/guide-page.ts`, a signed-in person only): `GET /app/guide`, `/add`, `/change?id=`, `/stay` and
+  `/wifi`. The writes are same-origin POSTs; a delete asks first.
+- **`GET /app/room?parts=guide`** (a signed-in person or the display's token): the items, who is here, and whether a
+  guest Wi-Fi is set. Never its name or password.
+- **`GET /app/room/wifi`** (the display's token only): the network's name and the text of its code. The password is in
+  that text, so a signed-in phone is refused, and the phone page never shows it again once saved.
+
+**On Mantel:** the Pi reads the guide every minute (`src/guide.ts`) and the page asks `GET /api/guide` every 30 seconds.
+While a sitter is here, one line on Calendar shows their part of today, then what is good to know; what doesn't fit is
+counted, and a tap opens their list with the day's calendar events among it. While a guest is here, a Guest Wi-Fi button
+shows the code to scan. The **House guide** tile on Apps always opens the guide. The Pi turns the Wi-Fi text into a
+picture and drops it. **Anyone who can touch Mantel can scan the code and join, so use the router's guest network.**
+
+`scripts/guide-wiring.mjs` checks the line, the list and the code in Chrome, in both orientations at all three text sizes.
+Not verified: a real phone scanning the code, a real iPhone, and the Pi.
 
 ### Ask Mantel (2026-12-23)
 
