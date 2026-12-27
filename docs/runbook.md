@@ -150,9 +150,11 @@ Get ready before an outage, once:
    The Mantel calendar already has more than that.
 2. Put their Calendar IDs in `GOOGLE_READ_CALENDARS` in `wrangler.local.jsonc`, separated by commas, and deploy.
 3. Manage, Skylight tab: under "If Skylight stops working" it should say Google Calendar answers.
-4. Open Mantel's calendar and meals once after the deploy, with Skylight working, so the names and colours are kept.
+4. Open Mantel's calendar and meals once after the deploy, with Skylight working, so the names and colours are kept. That
+   also starts the hourly copy of meals; a few minutes later the same tab says when the last copy was made.
 
-In an outage: Manage, Skylight tab, turn on **Run without Skylight**. Meals start empty. Repeating events are added or
+In an outage: Manage, Skylight tab, turn on **Run without Skylight**. Meals start from the last
+copy of Skylight's (a week back, eight weeks ahead), so a change made in Skylight in the last hour can be missing. Repeating events are added or
 changed in Google Calendar.
 
 When Skylight works again: turn the switch off. Events added to the Mantel calendar reach Skylight only if that calendar

@@ -41,15 +41,23 @@ const WORDS: Record<Ready, string> = {
   unreadable: "Google Calendar can't be read right now. Every calendar must still be shared with Mantel.",
 };
 
+/** "Sat, Dec 26, 8:10 PM". */
+function copyTime(at: number, timeZone: string): string {
+  return new Intl.DateTimeFormat("en-US", { timeZone, weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).format(new Date(at));
+}
+
 /** The switch, as the Skylight tab shows it. */
 export async function fallbackPanel(env: Env): Promise<string> {
   const session = sessionFor(env);
   if (!session) return "";
-  const [on, ready] = await Promise.all([session.fallback(), readiness(env)]);
+  const [on, ready, copy] = await Promise.all([session.fallback(), readiness(env), session.mealCopy()]);
   const status = ready === "ready" ? (on ? "" : `<p>${WORDS.ready}</p>`) : `<p class="status-line">${statusMeta(ready === "not_set_up" ? "off" : "bad", WORDS[ready])}</p>`;
+  const from = copy
+    ? `Meals start from a copy of the next eight weeks in Skylight, last made ${copyTime(copy.at, env.SKYLIGHT_TIMEZONE ?? "")}.`
+    : "There is no copy of Skylight's meals yet, so meals would start empty.";
   const what = on
     ? `<p class="note">Events come from Google Calendar, and meals are kept here. Repeating events can only be added or changed in Google Calendar. Turn this off when Skylight works again. Meals added while it is on stay here and are not copied to Skylight.</p>`
-    : `<p class="note">Turn this on only if Skylight stops working. Events then come from Google Calendar, and meals are kept here, starting empty. Subscribed calendars don't show, and neither does anything kept only in Skylight.</p>`;
+    : `<p class="note">Turn this on only if Skylight stops working. Events then come from Google Calendar, and meals are kept here. ${from} Subscribed calendars don't show, and neither do events kept only in Skylight.</p>`;
   return `<h2>If Skylight stops working</h2>${status}<div class="card">${on || ready === "ready" ? tapSwitch(FALLBACK_SETUP, "on", "Run without Skylight", on) : ""}${what}</div>`;
 }
 

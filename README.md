@@ -968,7 +968,7 @@ switch for that day. It is off until a signed-in person turns it on, and nothing
 | | Switch off | Switch on |
 |---|---|---|
 | Events | Skylight | Google Calendar: the Mantel calendar, plus any in `GOOGLE_READ_CALENDARS` (read only) |
-| Meals | Skylight | Mantel's own store in the Durable Object, starting empty, with the same repeats and scopes |
+| Meals | Skylight | Mantel's own store in the Durable Object, starting from the last copy of Skylight's, with the same repeats and scopes |
 | People and meal kinds | Skylight | The last good Skylight read, kept in the Durable Object |
 | Lists, chores, subscribed calendars | Skylight | Not shown |
 
@@ -976,7 +976,12 @@ switch for that day. It is off until a signed-in person turns it on, and nothing
   Turning it on reads every calendar first and refuses if one can't be read. Turning it off always works.
 - One unreadable calendar later fails the whole read, so a calendar is never silently missing.
 - Repeating events show but can only be added or changed in Google Calendar.
-- Nothing is copied either way. Meals planned in Skylight don't appear, and meals added while it is on stay in Mantel.
+- **The meal copy.** While Skylight works, the Durable Object reads the last week and the next eight weeks of meals once
+  an hour on its own alarm and keeps them (`worker/meal-copy.ts`). It is in Cloudflare, so it needs neither the Pi nor an
+  open phone. It is not shown until the switch is on. A failed read, or an empty answer when the copy has meals, keeps
+  the last copy. So if every meal really is removed in Skylight, the old copy stays until its days pass.
+- Nothing is written back. Meals added while the switch is on stay in Mantel, and the next time it is turned on they are
+  kept beside the newer copy.
 - The names of people on an event are kept on the Google event as private properties (ids only), because Google has no
   field for them. Events added in Google Calendar itself show with no person.
 - Tested against fakes only. Real Google writes through this path, and a real outage, are untested.
