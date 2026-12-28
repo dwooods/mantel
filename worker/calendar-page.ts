@@ -21,6 +21,7 @@ import { backendOf, localDate, message, NO_REPEAT, peopleOf, readBody, readForm,
 import { placesReady } from "./places";
 import { storedRepeatWords } from "./repeat-words";
 import { addDays, parseDate, toLocalIso } from "./google-events";
+import { FROM_ASK } from "./came-from";
 import { calendarView } from "./calendar-view";
 import { canChange, EVENT_STYLE, ID, VERSION } from "./event-row";
 import { dayWords } from "./home-words";
@@ -36,6 +37,7 @@ const OWN_MESSAGES: Record<string, string> = {
   not_editable: "This event comes from another calendar and can't be changed here.",
   scope_required: "Pick which ones first.",
   scope_not_allowed: "That choice isn't possible for this event.",
+  unsupported: "On a repeating event only the title, people and time of day can be changed here. Change the rest in the Skylight app.",
   nothing: "Nothing was changed.",
   person_required: "Sign in on your own phone to change the calendar.",
 };
@@ -152,7 +154,7 @@ function problem(status: number, code: string): Response {
   return page(status, `<p class="error">${escape(say(code))}</p><a class="btn main" href="${BASE}">View Calendar</a>`, "Calendar");
 }
 
-function editForm(e: EventDto, ref: Ref, v: FormValues, people: string[], error?: string, find = false): string {
+function editForm(e: EventDto, ref: Ref, v: FormValues, people: string[], error?: string, find = false, asked = false): string {
   const val = (x: string) => `value="${escape(x)}"`;
   const picker = people.length
     ? `<fieldset><legend class="field-label">For (optional)</legend><div class="chips">${people.map((n) => `<label class="chip"><input type="checkbox" name="people" value="${escape(n)}"${v.people.includes(n) ? " checked" : ""}>${escape(n)}</label>`).join("")}</div></fieldset>`
@@ -165,7 +167,7 @@ function editForm(e: EventDto, ref: Ref, v: FormValues, people: string[], error?
   return (
     (error ? `<p class="error">${escape(error)}</p>` : "") +
     `<p class="note">You will see the change before it is saved.</p>` +
-    `<form method="post" action="${BASE}/change/preview">${hiddenRef(ref)}` +
+    `<form method="post" action="${BASE}/change/preview${asked ? `?${FROM_ASK}` : ""}">${hiddenRef(ref)}` +
     `<div class="card"><label class="field" for="title"><span class="field-label">Title</span></label><input type="text" id="title" name="title" maxlength="200" required ${val(v.title)}>${picker}</div>` +
     `<div class="card"><label class="field" for="date2"><span class="field-label">Date</span></label><input type="date" id="date2" name="date2" required ${val(v.date)}>` +
     switchRow("allDay", "All day", v.allDay) +
@@ -174,7 +176,7 @@ function editForm(e: EventDto, ref: Ref, v: FormValues, people: string[], error?
     `<div class="card"><label class="field" for="location"><span class="field-label">Where (optional)</span></label><input type="text" id="location" name="location" maxlength="200" ${val(v.location)}${find ? WHERE_ATTRS : ""}></div>` +
     (scope ? `<div class="card">${scope}</div>` : "") +
     `<button type="submit" class="btn main">Preview</button></form>` +
-    cancelWith(`${BASE}/event`, hiddenRef(ref))
+    (asked ? "" : cancelWith(`${BASE}/event`, hiddenRef(ref)))
   );
 }
 
@@ -196,6 +198,49 @@ function valuesOf(e: EventDto, ref: Ref, timezone: string): FormValues {
   };
 }
 
+/** The question before a delete: the event as it is now, and the button. `asked`: under an answer of Ask Mantel. */
+const deleteThis = (e: EventDto, ref: Ref, scope: "one" | "future" | "all" | null, asked = false): string =>
+  facts(e, scopeWords(scope, ref.date)) +
+  `<form method="post" action="${BASE}/delete/commit${asked ? `?${FROM_ASK}` : ""}">${hiddenRef(ref)}${scope ? `<input type="hidden" name="scope" value="${scope}">` : ""}<button type="submit" class="btn main danger">Delete</button></form>`;
+
+/** The step before it for a repeating event: which ones, with nothing chosen. */
+const deleteWhich = (e: EventDto, ref: Ref, error?: string, asked = false): string =>
+  facts(e) +
+  (error ? `<p class="error">${escape(error)}</p>` : "") +
+  `<form method="post" action="${BASE}/delete/preview${asked ? `?${FROM_ASK}` : ""}">${hiddenRef(ref)}<div class="card"><fieldset><legend class="field-label">Which ones?</legend><div class="chips">` +
+  `<label class="chip"><input type="radio" name="scope" value="one" required>Only ${escape(dayWords(ref.date))}</label>` +
+  `<label class="chip"><input type="radio" name="scope" value="future" required>${escape(dayWords(ref.date))} and later repeats</label>` +
+  `<label class="chip"><input type="radio" name="scope" value="all" required>All repeats</label></div></fieldset></div>` +
+  `<button type="submit" class="btn main">Preview</button></form>`;
+
+const wrong = (code: string): string => `<p class="error" role="alert">${escape(say(code))}</p>`;
+const usable = (e: EventDto): boolean => canChange(e) && ID.test(e.id) && VERSION.test(e.version);
+
+/** What someone asked Ask Mantel to change on an event. Only the parts it holds differ from the event as it is. */
+export type EventEdit = Partial<Pick<FormValues, "title" | "date" | "startTime" | "endTime" | "allDay" | "location" | "people">>;
+
+/** An event's change form with that in it (ask-page.ts), under the answer (David, 2026-12-28: "add,update, remove events as
+ * well"). Preview and Save change it, as here. `day` is its first day. */
+export async function askedEventChange(env: Env, e: EventDto, day: string, edit: EventEdit): Promise<string> {
+  if (!usable(e)) return wrong("not_editable");
+  const ref = { id: e.id, date: day, version: e.version };
+  const now = e.start ? when({ start: e.start, end: e.end ?? e.start, allDay: e.allDay }) : dayWords(day);
+  return (
+    `<h2>Change the event</h2><p class="note">On the calendar now: ${escape([e.title, now].filter(Boolean).join(", "))}</p>` +
+    editForm(e, ref, { ...valuesOf(e, ref, env.SKYLIGHT_TIMEZONE ?? ""), ...edit }, await peopleOf(env), undefined, false, true)
+  );
+}
+
+/** An event to remove: the same question as here, checked by the same preview, so one tap on Delete removes it. A repeating
+ * one asks which ones first. */
+export async function askedEventDelete(env: Env, e: EventDto, day: string, user: string): Promise<string> {
+  if (!usable(e)) return wrong("not_editable");
+  const ref = { id: e.id, date: day, version: e.version };
+  if (repeating(e)) return `<h2>Delete which ones?</h2>${deleteWhich(e, ref, undefined, true)}`;
+  const result = await runWrite(env, "preview", "delete", { ref }, user);
+  return result.body.ok ? `<h2>Delete this event?</h2>${deleteThis(e, ref, null, true)}` : wrong(result.body.error.code);
+}
+
 /** Only what differs from the event as read. Times as wall-clock, which the write path passes through. */
 function changesOf(before: FormValues, after: FormValues): Record<string, unknown> | null {
   const changes: Record<string, unknown> = {};
@@ -203,8 +248,10 @@ function changesOf(before: FormValues, after: FormValues): Record<string, unknow
   if (after.location.trim() !== before.location.trim()) changes.location = after.location.trim() ? after.location : null;
   const timeChanged = after.allDay !== before.allDay || after.date !== before.date || (!after.allDay && (after.startTime !== before.startTime || after.endTime !== before.endTime));
   if (timeChanged) {
-    if (after.allDay) Object.assign(changes, { allDay: true, start: after.date, end: after.date });
-    else Object.assign(changes, { allDay: false, start: `${after.date}T${after.startTime}`, end: `${after.date}T${after.endTime}` });
+    // All day only when it changes: the library refuses it on a repeating event, and then no new time could be saved (2026-12-28).
+    if (after.allDay !== before.allDay) changes.allDay = after.allDay;
+    if (after.allDay) Object.assign(changes, { start: after.date, end: after.date });
+    else Object.assign(changes, { start: `${after.date}T${after.startTime}`, end: `${after.date}T${after.endTime}` });
   }
   const same = (a: string[], b: string[]) => a.length === b.length && [...a].sort().every((x, i) => x === [...b].sort()[i]);
   if (!same(after.people, before.people)) changes.people = after.people;
@@ -298,13 +345,7 @@ export async function handleCalendarPage(request: Request, env: Env, pathname: s
     }
     return page(
       route === "/delete" ? 200 : 400,
-      `${facts(e)}${route === "/delete" ? "" : `<p class="error">${escape(say("scope_required"))}</p>`}` +
-        `<form method="post" action="${BASE}/delete/preview">${hiddenRef(ref)}<div class="card"><fieldset><legend class="field-label">Which ones?</legend><div class="chips">` +
-        `<label class="chip"><input type="radio" name="scope" value="one" required>Only ${escape(dayWords(ref.date))}</label>` +
-        `<label class="chip"><input type="radio" name="scope" value="future" required>${escape(dayWords(ref.date))} and later repeats</label>` +
-        `<label class="chip"><input type="radio" name="scope" value="all" required>All repeats</label></div></fieldset></div>` +
-        `<button type="submit" class="btn main">Preview</button></form>` +
-        cancelWith(`${BASE}/event`, hiddenRef(ref)),
+      deleteWhich(e, ref, route === "/delete" ? undefined : say("scope_required")) + cancelWith(`${BASE}/event`, hiddenRef(ref)),
       "Delete which ones?",
     );
   }
@@ -324,8 +365,7 @@ async function deletePreview(env: Env, e: EventDto, ref: Ref, scope: "one" | "fu
   if (!result.body.ok) return problem(result.status, result.body.error.code);
   return page(
     200,
-    `${facts(e, scopeWords(scope, ref.date))}` +
-      `<form method="post" action="${BASE}/delete/commit">${hiddenRef(ref)}${scope ? `<input type="hidden" name="scope" value="${scope}">` : ""}<button type="submit" class="btn main danger">Delete</button></form>` +
+    deleteThis(e, ref, scope) +
       cancelWith(`${BASE}/event`, hiddenRef(ref)),
     "Delete this event?",
   );

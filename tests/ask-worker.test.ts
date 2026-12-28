@@ -841,6 +841,189 @@ describe("a question", () => {
     });
   });
 
+  describe("a meal removed, and an event changed or removed (2026-12-28)", () => {
+    const CHANGE = "/app/calendar/change/preview\\?from=ask";
+    const DROP = "/app/calendar/delete/commit\\?from=ask";
+    const DROP_SOME = "/app/calendar/delete/preview\\?from=ask";
+    const MEAL = "/app/meal-plan/delete/commit\\?from=ask";
+    const MEAL_SOME = "/app/meal-plan/delete/preview\\?from=ask";
+    const meals = look(lookup("find_meals", { ...everything, recipes: false }));
+    const events = look(lookup("find_events", everything));
+    const remove = (ref: string) => look(lookup("fill_remove", { ref }));
+    /** e1 is Practice, noon to 1 PM tomorrow, for Mom, at Gym. Fields not listed in `change` hold what must be ignored. */
+    const change = (list: string[], over: Record<string, unknown> = {}) => look(lookup("fill_event_change", { ref: "e1", change: list, title: "Ignored", date: day(5), start: "06:00", end: "07:00", people: ["Alex"], place: "Ignored", ...over }));
+    const below = say("It is below.");
+    const writes = () => sky.seen.filter((s) => s.method !== "GET" && s.path.startsWith("/api/"));
+    const repeats = { recurring: true, rrule: "FREQ=WEEKLY;INTERVAL=1;WKST=SU" };
+    const told = () => claude.results().at(-1)!.text;
+    const DAY_FORMS = [CHANGE, DROP, DROP_SOME, MEAL, MEAL_SOME];
+    const nothing = async (script: Reply[], why: string) => {
+      claude.script = [...script, say("No.")];
+      const { html } = await askIt();
+      for (const f of DAY_FORMS) expect(sent(html, f), why).toBeNull();
+      expect(told()).toContain(why);
+    };
+
+    it("shows the meal with a Delete button, removes nothing until it is tapped, and then removes that one", async () => {
+      await boot();
+      claude.script = [meals, remove("m1"), below];
+      const { html } = await askIt("Remove tomorrow's dinner");
+      expect(html).toContain("Delete this meal?");
+      expect(html).toMatch(/<dt>Meal<\/dt><dd>Tacos/);
+      expect(told()).toContain("until the person taps Delete");
+      expect(JSON.stringify(claude.seen.map((s) => s.body.messages))).not.toContain('"701"');
+      expect(writes()).toEqual([]);
+      const f = sent(html, MEAL)!;
+      expect(f).toMatchObject({ id: "701", date: day(1) });
+      expect((await go("/app/meal-plan/delete/commit?from=ask", "sub-mom", f)).html).toContain("Deleted Tacos");
+      expect(sky.mealDeletes).toHaveLength(1);
+      expect(logs.join("\n")).not.toContain("Tacos");
+    });
+
+    it("asks which ones of a repeating meal, with nothing picked, and one more look before Delete", async () => {
+      await boot();
+      sky.mealSittings = { data: [{ id: "701", type: "meal_sitting", attributes: { summary: "Tacos", description: null, note: null, instances: [day(1), day(8)], ...repeats }, relationships: { meal_category: { data: { id: DINNER } } } }] };
+      claude.script = [meals, remove("m1"), below];
+      const { html } = await askIt();
+      expect(sent(html, MEAL)).toBeNull();
+      expect(told()).toContain("pick which ones");
+      const f = sent(html, MEAL_SOME)!;
+      expect(f).not.toHaveProperty("scope");
+      expect((await go("/app/meal-plan/delete/preview?from=ask", "sub-mom", f)).html).toContain("Pick which ones first.");
+      const seen = await go("/app/meal-plan/delete/preview?from=ask", "sub-mom", { ...f, scope: "one" });
+      expect(seen.html).toContain("Delete this meal?");
+      expect(sky.mealDeletes).toEqual([]);
+      await go("/app/meal-plan/delete/commit?from=ask", "sub-mom", sent(seen.html, MEAL)!);
+      expect(sky.mealDeletes).toMatchObject([{ applyTo: "one" }]);
+    });
+
+    it("shows the event with a Delete button, removes nothing until it is tapped, and then removes that one", async () => {
+      await boot();
+      claude.script = [events, remove("e1"), below];
+      const { html } = await askIt("Cancel practice");
+      expect(html).toContain("Delete this event?");
+      expect(html).toMatch(/<dt>Title<\/dt><dd>Practice/);
+      expect(writes()).toEqual([]);
+      expect((await go("/app/calendar/delete/commit?from=ask", "sub-mom", sent(html, DROP)!)).html).toContain("Deleted Practice");
+      expect(sky.deletes).toEqual([{ id: "501", applyTo: null }]);
+      expect(logs.join("\n")).not.toContain("Practice");
+    });
+
+    it("asks which ones of a repeating event, with nothing picked", async () => {
+      await boot();
+      sky.events = { data: [event("501-1", "Practice", day(1), repeats)] };
+      claude.script = [events, remove("e1"), below];
+      const { html } = await askIt();
+      expect(sent(html, DROP)).toBeNull();
+      const f = sent(html, DROP_SOME)!;
+      expect(f).not.toHaveProperty("scope");
+      const seen = await go("/app/calendar/delete/preview?from=ask", "sub-mom", { ...f, scope: "one" });
+      expect(sky.deletes).toEqual([]);
+      await go("/app/calendar/delete/commit?from=ask", "sub-mom", sent(seen.html, DROP)!);
+      expect(sky.deletes).toEqual([{ id: "501-1", applyTo: "one" }]);
+    });
+
+    it("moves an event keeping its length and everything else, and writes nothing until Save", async () => {
+      await boot();
+      claude.script = [events, change(["time"], { start: "15:30", end: "" }), below];
+      const { html } = await askIt("Move practice to 3:30");
+      expect(html).toContain("Change the event");
+      expect(html).toContain("On the calendar now: Practice");
+      const f = sent(html, CHANGE)!;
+      expect(f).toMatchObject({ id: "501", date: day(1), title: "Practice", date2: day(1), startTime: "15:30", endTime: "16:30", location: "Gym", people: "Mom" });
+      expect(f).not.toHaveProperty("allDay");
+      expect(told()).toContain("until the person taps Preview and then Save");
+      const seen = await go("/app/calendar/change/preview?from=ask", "sub-mom", f);
+      expect(seen.html).toContain("Save this change?");
+      expect(writes()).toEqual([]);
+      expect((await go("/app/calendar/change/commit?from=ask", "sub-mom", sent(seen.html, "/app/calendar/change/commit\\?from=ask")!)).html).toContain("Changed Practice");
+      expect(sky.updates).toHaveLength(1);
+      expect(sky.updates[0]!.id).toBe("501");
+      expect(sky.updates[0]!.body).not.toHaveProperty("summary");
+    });
+
+    it("changes only the parts named, and an empty list or place takes that off", async () => {
+      await boot();
+      const was = { title: "Practice", date2: day(1), startTime: "12:00", endTime: "13:00", location: "Gym", people: "Mom" };
+      for (const [list, over, now] of [
+        [["title"], { title: "Game" }, { title: "Game" }],
+        [["day"], { date: day(3) }, { date2: day(3) }],
+        [["time"], { start: "", end: "14:00" }, { endTime: "14:00" }],
+        [["time"], { start: "23:30", end: "" }, { startTime: "23:30", endTime: "23:59" }],
+        [["people"], { people: ["mom", "Alex"] }, { people: ["Mom", "Alex"] }],
+        [["place"], { place: "" }, { location: "" }],
+      ] as const) {
+        claude.script = [events, change([...list], over), below];
+        expect(sent((await askIt()).html, CHANGE), list[0]).toMatchObject({ ...was, ...now });
+      }
+      claude.script = [events, change(["people"], { people: [] }), below];
+      expect(sent((await askIt()).html, CHANGE)).not.toHaveProperty("people");
+      claude.script = [events, change(["all_day"]), below];
+      expect(sent((await askIt()).html, CHANGE)).toMatchObject({ allDay: "on", startTime: "", endTime: "" });
+    });
+
+    it("leaves which ones of a repeating event to the person", async () => {
+      await boot();
+      sky.events = { data: [event("501-1", "Practice", day(1), repeats)] };
+      claude.script = [events, change(["title"], { title: "Game" }), below];
+      const f = sent((await askIt()).html, CHANGE)!;
+      expect(f).not.toHaveProperty("scope");
+      expect(told()).toContain("pick which ones");
+      expect((await go("/app/calendar/change/preview?from=ask", "sub-mom", f)).html).toContain("Pick which ones first.");
+    });
+
+    it("moves a repeating event to another time of day, and says what else about one can't be changed here", async () => {
+      await boot();
+      sky.events = { data: [event("501-1", "Practice", day(1), repeats)] };
+      claude.script = [events, change(["time"], { start: "15:30", end: "" }), below];
+      const f = sent((await askIt()).html, CHANGE)!;
+      const seen = await go("/app/calendar/change/preview?from=ask", "sub-mom", { ...f, scope: "one" });
+      expect(seen.html).toContain("Save this change?");
+      await go("/app/calendar/change/commit?from=ask", "sub-mom", sent(seen.html, "/app/calendar/change/commit\\?from=ask")!);
+      expect(sky.updates).toMatchObject([{ id: "501-1", applyTo: "one" }]);
+      expect(sky.updates[0]!.body.starts_at).toContain("T15:30");
+      sky.events = { data: [event("601-1", "Practice", day(1), repeats)] };
+      for (const part of ["day", "all_day", "place"]) await nothing([events, change([part])], "only the title, the time and the people");
+      // The same on the form itself, which can't leave those fields out: it says why, not that Skylight is down.
+      claude.script = [events, change(["title"], { title: "Game" }), below];
+      const typed = sent((await askIt()).html, CHANGE)!;
+      expect((await go("/app/calendar/change/preview?from=ask", "sub-mom", { ...typed, scope: "one", location: "Park" })).html).toContain("only the title, people and time of day");
+    });
+
+    it("refuses what it hasn't looked up, what it can't change, and changes that make no sense", async () => {
+      await boot();
+      await nothing([remove("e1")], "find_events or find_meals first");
+      await nothing([change(["title"])], "Use find_events first");
+      await nothing([meals, change(["title"], { ref: "m1" })], "Use find_events first");
+      await nothing([events, change([])], "how it is already");
+      await nothing([events, change(["title"], { title: "Practice" })], "how it is already");
+      await nothing([events, change(["title"], { title: " " })], "Give a title");
+      await nothing([events, change(["day"], { date: day(-1) })], "from today to two years ahead");
+      await nothing([events, change(["time"], { start: "4pm" })], "HH:MM");
+      await nothing([events, change(["time"], { start: "15:00", end: "14:00" })], "end has to be after");
+      await nothing([events, change(["people"], { people: ["Grandma"] })], "people can only hold");
+      sky.events = { data: [event("501", "Practice", day(1), { editable: false })] };
+      await nothing([events, change(["title"])], "another calendar");
+      await nothing([events, remove("e1")], "another calendar");
+      sky.events = { data: [event("501", "Camp", day(1), { ends_at: `${day(3)}T21:00:00Z` })] };
+      await nothing([events, change(["day"])], "several days");
+    });
+
+    it("escapes a hostile title, and fills in nothing when the calendar can't be changed from here", async () => {
+      await boot();
+      for (const last of [remove("e2"), change(["place"], { ref: "e2" })]) {
+        claude.script = [events, last, below];
+        const { html } = await askIt();
+        expect(html).toContain("&lt;img src=x");
+        expect(html).not.toContain("<img src=x");
+      }
+      await mf!.dispose();
+      await boot({ ANTHROPIC_API_KEY: KEY, WRITE_BACKEND: "google" });
+      await nothing([events, remove("e1")], "can't be changed from the phone");
+      await nothing([events, change(["title"])], "can't be changed from the phone");
+    });
+  });
+
   it("draws Home, Ask Mantel and the form pages with every part of their style (pages that import each other in a loop lose some)", async () => {
     await boot();
     for (const path of ["/app/", "/app/ask", "/app/notes", "/app/polls", "/app/countdowns", "/app/family", "/app/guide"]) {
@@ -851,11 +1034,11 @@ describe("a question", () => {
     expect((await go("/app/")).html).toContain(".ask-field{");
   });
 
-  it("offers Claude no way to change anything", async () => {
+  it("offers Claude lookups and forms, and no way to change anything itself", async () => {
     await boot();
     claude.script = [say("I can only read.")];
     await askIt("Delete practice");
-    expect(claude.seen[0]!.body.tools.map((t: any) => t.name)).toEqual(["find_events", "find_meals", "list_countdowns", "list_birthdays", "fill_event", "fill_meal", "fill_meal_change", "fill_countdown", "fill_countdown_change", "fill_note", "fill_task", "fill_poll", "fill_birthday"]);
+    expect(claude.seen[0]!.body.tools.map((t: any) => t.name)).toEqual(["find_events", "find_meals", "list_countdowns", "list_birthdays", "fill_event", "fill_event_change", "fill_meal", "fill_meal_change", "fill_remove", "fill_countdown", "fill_countdown_change", "fill_note", "fill_task", "fill_poll", "fill_birthday"]);
   });
 
   it("makes at most five calls, and the last one has to answer", async () => {

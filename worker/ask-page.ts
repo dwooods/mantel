@@ -22,6 +22,7 @@ import { ask, type AskCode, type AskedForm, type AskResult } from "./ask";
 import { HOUSE_A_DAY, MONTH_MICRO, PERSON_A_DAY } from "./ask-limits";
 import { MAX_QUESTION, type AskLink } from "./ask-words";
 import { askedForm } from "./birthdays-page";
+import { askedEventChange, askedEventDelete } from "./calendar-page";
 import { FROM_ASK } from "./came-from";
 import { askedChange, askedCountdown, COUNTDOWNS_STYLE } from "./countdowns-page";
 import type { Env } from "./env";
@@ -30,7 +31,7 @@ import { askedEvent, backendOf, readBody, REPEAT_STYLE, sameOrigin, todayIn } fr
 import { guideClock, roomFor, type AskTake } from "./family-room";
 import { askedTask, TASK_STYLE } from "./guide-page";
 import { dayWords } from "./home-words";
-import { askedMeal, askedMealChange } from "./meals-page";
+import { askedMeal, askedMealChange, askedMealDelete } from "./meals-page";
 import { askedNote, notesReady, WRITE_STYLE } from "./notes-page";
 import { backTo, escape, renderPage, tapSwitch } from "./page-shell";
 import { askedPoll, POLL_FORM_STYLE } from "./polls-page";
@@ -65,7 +66,7 @@ const SENT =
   `<p>Saved notes, polls and votes, photos, the house, email addresses and passwords are never sent, unless you type them in your question.</p>` +
   `<p>Anthropic deletes this within 30 days, except where its safety rules or the law need longer, and does not train on it by default. No questions or answers are kept here.</p>` +
   `<h2>Speak in the kitchen</h2><p>Speak on the kitchen’s Add event form sends what was said, as text, and the family’s names, but nothing from the calendar. Cloudflare turns the sound into text first and doesn’t keep it.</p>` +
-  `<p>Ask Mantel can’t add, change or delete anything by itself. Tell it about an event, a meal, a birthday, a countdown, a note, a poll or a house guide task, and it fills in the form for you to check and save.</p>`;
+  `<p>Ask Mantel can’t add, change or delete anything by itself. Tell it about an event, a meal, a birthday, a countdown, a note, a poll or a house guide task, and it fills in the form for you to check and save. Ask it to remove an event or a meal, and it shows you which one, with a Delete button.</p>`;
 
 const byAi = `<p class="ai"><span>An AI writes the answers. They can be wrong.</span><a href="${BASE}/about">What Is Sent</a></p>`;
 
@@ -75,7 +76,7 @@ const field = (value = "", label = "Your question"): string =>
 
 const examples = (): string =>
   `<h2>Try asking</h2><form method="post" action="${BASE}" class="eg">${EXAMPLES.map((q) => `<button type="submit" name="q" value="${escape(q)}" class="btn pick">${escape(q)}</button>`).join("")}<p class="wait" role="status">Looking at the family’s calendar. This can take up to a minute.</p></form>` +
-  `<p class="note">Or tell it something to add or change, such as “Dentist for me Tuesday at 3:30”, “Change tonight’s dinner to tacos”, “Leave a note that dinner is at 6” or “Ask everyone pizza or tacos”. It fills in the form for you to check and save.</p>`;
+  `<p class="note">Or tell it something to add, change or remove, such as “Dentist for me Tuesday at 3:30”, “Change tonight’s dinner to tacos”, “Move the dentist to 4”, “Remove Friday’s dinner”, “Leave a note that dinner is at 6” or “Ask everyone pizza or tacos”. You check it, then save or delete.</p>`;
 
 const REFUSED: Record<Exclude<Extract<AskTake, { ok: false }>["code"], "not_told" | "not_allowed">, string> = {
   person_day: `You have asked ${PERSON_A_DAY} questions today, which is the limit. Ask again tomorrow. Everything else works as usual.`,
@@ -104,7 +105,7 @@ function links(list: AskLink[], colours: Map<string, string>): string {
   return `<h2>Where this came from</h2>${rows.join("")}`;
 }
 
-async function formFor(env: Env, room: NonNullable<ReturnType<typeof roomFor>>, today: string, f: AskedForm): Promise<string> {
+async function formFor(env: Env, room: NonNullable<ReturnType<typeof roomFor>>, today: string, user: string, f: AskedForm): Promise<string> {
   switch (f.kind) {
     case "event":
       return askedEvent(env, f);
@@ -116,6 +117,10 @@ async function formFor(env: Env, room: NonNullable<ReturnType<typeof roomFor>>, 
       return askedMeal(env, f);
     case "mealChange":
       return askedMealChange(env, f.meal, f.day, f);
+    case "eventChange":
+      return askedEventChange(env, f.event, f.day, f.edit);
+    case "remove":
+      return f.what.kind === "event" ? askedEventDelete(env, f.what.event, f.what.day, user) : askedMealDelete(env, f.what.meal, f.what.day, user);
     case "note":
       return askedNote(f.text);
     case "poll":
@@ -160,7 +165,7 @@ async function answer(env: Env, user: string, question: string): Promise<Respons
       birthdays: () => room.birthdays(),
       openPolls: async () => (await room.polls()).filter((p) => p.closedAt === null).length,
       notes: notesReady(env),
-      mealWrites: backendOf(env) === "skylight",
+      changes: backendOf(env) === "skylight",
       tasks: async () => (await room.guide(guideClock(env))).tasks.length,
     });
   } catch {
@@ -181,7 +186,7 @@ async function answer(env: Env, user: string, question: string): Promise<Respons
   let filled = "";
   if (got.form) {
     try {
-      filled = await formFor(env, room, today, got.form);
+      filled = await formFor(env, room, today, user, got.form);
     } catch {
       filled = errorBox("Couldn’t open the form just now. Nothing was saved. Try again in a minute.");
     }
