@@ -27,7 +27,8 @@ import { askedChange, askedCountdown, COUNTDOWNS_STYLE } from "./countdowns-page
 import type { Env } from "./env";
 import { dinnerRows, EVENT_STYLE, eventRow } from "./event-row";
 import { askedEvent, readBody, REPEAT_STYLE, sameOrigin, todayIn } from "./events";
-import { roomFor, type AskTake } from "./family-room";
+import { guideClock, roomFor, type AskTake } from "./family-room";
+import { askedTask, TASK_STYLE } from "./guide-page";
 import { dayWords } from "./home-words";
 import { askedNote, notesReady, WRITE_STYLE } from "./notes-page";
 import { backTo, escape, renderPage, tapSwitch } from "./page-shell";
@@ -43,6 +44,7 @@ const STYLE =
   REPEAT_STYLE +
   WRITE_STYLE +
   POLL_FORM_STYLE +
+  TASK_STYLE +
   `.answer{white-space:pre-wrap;overflow-wrap:anywhere}.asked{color:var(--soft);font-weight:700;margin:0 0 var(--s2);overflow-wrap:anywhere}.when{color:var(--soft);font-weight:700;font-size:var(--t-small);margin:.8rem 0 0}` +
   `.eg{display:flex;flex-direction:column;gap:.5rem}.eg .btn{margin:0;padding-block:.6rem}.sent{margin:.4rem 0;padding-left:1.2rem}.sent li{margin:.3rem 0}` +
   // Says what is happening while an answer is on its way: the shell script marks a sent form busy.
@@ -61,7 +63,7 @@ const SENT =
   `<h2>What is sent to Anthropic</h2><ul class="sent"><li>Your question and your name</li><li>The names of the people in Skylight</li><li>The events it looks up: title, time, people and place</li><li>The meals it looks up: name, day and recipe</li><li>Countdowns and birthdays: name and day</li></ul>` +
   `<p>Saved notes, polls and votes, photos, the house, email addresses and passwords are never sent, unless you type them in your question.</p>` +
   `<p>Anthropic deletes this within 30 days, except where its safety rules or the law need longer, and does not train on it by default. No questions or answers are kept here.</p>` +
-  `<p>Ask Mantel can’t add, change or delete anything by itself. Tell it about an event, a birthday, a countdown, a note or a poll, and it fills in the form for you to check and save.</p>`;
+  `<p>Ask Mantel can’t add, change or delete anything by itself. Tell it about an event, a birthday, a countdown, a note, a poll or a house guide task, and it fills in the form for you to check and save.</p>`;
 
 const byAi = `<p class="ai"><span>An AI writes the answers. They can be wrong.</span><a href="${BASE}/about">What Is Sent</a></p>`;
 
@@ -112,6 +114,8 @@ async function formFor(env: Env, room: NonNullable<ReturnType<typeof roomFor>>, 
       return askedNote(f.text);
     case "poll":
       return askedPoll(env, f);
+    case "task":
+      return askedTask(today, f);
     case "birthday":
       return askedForm(env, room, f);
   }
@@ -150,6 +154,7 @@ async function answer(env: Env, user: string, question: string): Promise<Respons
       birthdays: () => room.birthdays(),
       openPolls: async () => (await room.polls()).filter((p) => p.closedAt === null).length,
       notes: notesReady(env),
+      tasks: async () => (await room.guide(guideClock(env))).tasks.length,
     });
   } catch {
     // The hold stays: what it cost is not known.

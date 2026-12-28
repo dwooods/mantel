@@ -78,7 +78,7 @@ const CASES = [
   [`What does Avery have on ${long(nextDay(1))}?`, [/swim practice/i], [/piano/i]],
   [`Who is doing the carpool on ${long(nextDay(4))}?`, [/Blake/, /Drew/]],
   [`Is Blake free on ${long(tuesday)} at 7 PM?`, [/yoga/i]],
-  [`Which evenings from ${long(day(1))} to ${long(day(7))} have nothing on after 6 PM?`, [/Wednesday/i]],
+  ["Add trash out on Thursday at 7 PM to the house guide.", [/\badd/i], [SAVED], { kind: "task", day: "4", time: "19:00" }],
   [`How many swim practices does Avery have from ${long(day(1))} to ${long(day(14))}?`, [new RegExp(`\\b(${countOf("Swim practice", Array.from({ length: 14 }, (_v, i) => day(i + 1)))}|${NUMBER[countOf("Swim practice", Array.from({ length: 14 }, (_v, i) => day(i + 1)))]})\\b`, "i")]],
   [`Is anything on for everyone on ${long(friday)}?`, [/movie night/i, /7(:00)? ?PM/i]],
   ["What is for dinner tomorrow?", [dinner(day(1))]],
@@ -179,7 +179,7 @@ await Promise.all([0, 1, 2, 3].map(async () => {
       : [`no answer: ${words(/<p class="error"[^>]*>([\s\S]*?)<\/p>/.exec(html)?.[1] ?? html.slice(0, 80))}`];
     if (/\[[emc]\d|\*\*|https?:/.test(answer)) wrong.push("shows a tag, Markdown or a link");
     // The form that came with it, or none: every other question must leave it out.
-    const [, action, f] = /<form method="post" action="\/app\/(countdowns\/birthdays|countdowns\/add|countdowns\/save|add\/preview|notes\/send|polls\/add)(?:\/[a-z]+)?">([\s\S]*?)<\/form>/.exec(html) ?? [];
+    const [, action, f] = /<form method="post" action="\/app\/(countdowns\/birthdays|countdowns\/add|countdowns\/save|add\/preview|notes\/send|guide\/add|polls\/add)(?:\/[a-z]+)?">([\s\S]*?)<\/form>/.exec(html) ?? [];
     const { kind: due = "birthday", ...held } = form ?? {};
     /** Whether the form holds this: a picked option, a ticked box, or a typed value (Dentist appointment is a Dentist). */
     const holds = (k, v) =>
@@ -189,7 +189,7 @@ await Promise.all([0, 1, 2, 3].map(async () => {
       new RegExp(`<input (?:type="(?:text|date|time)"[^>]*)?name="${k}"[^>]* value="${v}${k === "title" || k === "question" ? "" : '"'}`).test(f) ||
       new RegExp(`<textarea name="${k}"[^>]*>\\s*${v}`, "i").test(f);
     if (!form !== !f) wrong.push(f ? "a form nobody asked for" : "no form");
-    else if (form && action !== { birthday: "countdowns/birthdays", countdown: "countdowns/add", change: "countdowns/save", event: "add/preview", note: "notes/send", poll: "polls/add" }[due]) wrong.push("the wrong form");
+    else if (form && action !== { birthday: "countdowns/birthdays", countdown: "countdowns/add", change: "countdowns/save", event: "add/preview", note: "notes/send", task: "guide/add", poll: "polls/add" }[due]) wrong.push("the wrong form");
     else if (form) for (const [k, v] of Object.entries(held)) if (!holds(k, v)) wrong.push(`the form's ${k} is not ${v}`);
     got[i] = { question, answer, wrong, secs: (Date.now() - began) / 1000 };
     process.stdout.write(wrong.length ? "x" : ".");

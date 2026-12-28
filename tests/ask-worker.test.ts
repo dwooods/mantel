@@ -635,9 +635,55 @@ describe("a question", () => {
     });
   });
 
+  describe("a house guide task (2026-12-28)", () => {
+    const ADD = "/app/guide/add";
+    const fill = (over: Record<string, unknown> = {}) => look(lookup("fill_task", { title: "Take out the trash", weekdays: ["TH"], date: "", time: "19:00", ...over }));
+
+    it("fills in the task, adds nothing until Add, and Add adds it", async () => {
+      await boot();
+      claude.script = [fill(), say("The task is below.")];
+      const f = sent((await askIt("Add trash out on Thursday at 7 PM to the house guide")).html, ADD)!;
+      expect(f).toEqual({ title: "Take out the trash", day: "4", date: "", time: "19:00" });
+      expect(claude.results()[0]!.text).toContain("every week");
+      expect((await go("/app/guide")).html).not.toContain("Take out the trash");
+      expect((await go(ADD, "sub-mom", f)).location).toBe("/app/guide?m=added");
+      expect((await go("/app/guide")).html).toContain("Thu, 7:00 PM");
+      expect(logs.join("\n")).not.toContain("trash");
+    });
+
+    it("shows a day left in the words as picked, one date as one date, and no day as every day", async () => {
+      await boot();
+      const form = async (over: Record<string, unknown>) => {
+        claude.script = [fill({ weekdays: [], time: "", ...over }), say("Below.")];
+        return sent((await askIt()).html, ADD);
+      };
+      expect(await form({ title: "Trash out on Monday" })).toEqual({ title: "Trash out", day: "1", date: "", time: "" });
+      expect(await form({ date: day(3) })).toEqual({ title: "Take out the trash", date: day(3), time: "" });
+      expect(await form({})).toEqual({ title: "Take out the trash", date: "", time: "" });
+      expect(claude.results()[0]!.text).toContain("every day");
+    });
+
+    it("refuses what the form would, escapes a hostile task, and never sends the guide", async () => {
+      await boot();
+      await go(ADD, "sub-mom", { title: "Zebra to the vet" });
+      for (const [over, why] of [[{ date: day(2) }, "not both"], [{ weekdays: [], date: day(-1) }, "a year ahead"], [{ time: "7 PM" }, "HH:MM"], [{ title: " " }, "1 to 80"], [{ title: "One\nTwo" }, "One task at a time"]] as const) {
+        claude.script = [fill(over), say("No.")];
+        expect(sent((await askIt()).html, ADD), why).toBeNull();
+        expect(claude.results()[0]!.text).toContain(why);
+      }
+      claude.script = [fill({ title: "</textarea><img src=x>" }), say("Below.")];
+      expect((await askIt()).html).not.toContain("<img src=x");
+      expect(JSON.stringify(claude.seen)).not.toContain("Zebra");
+      await go(ADD, "sub-mom", { title: Array.from({ length: 39 }, (_, n) => `Task ${n}`).join("\n") });
+      claude.script = [fill(), say("Full.")];
+      expect(sent((await askIt()).html, ADD)).toBeNull();
+      expect(claude.results()[0]!.text).toContain("already has 40");
+    });
+  });
+
   it("draws Home, Ask Mantel and the form pages with every part of their style (pages that import each other in a loop lose some)", async () => {
     await boot();
-    for (const path of ["/app/", "/app/ask", "/app/notes", "/app/polls", "/app/countdowns", "/app/family"]) {
+    for (const path of ["/app/", "/app/ask", "/app/notes", "/app/polls", "/app/countdowns", "/app/family", "/app/guide"]) {
       const styles = [...(await go(path)).html.matchAll(/<style[^>]*>(.*?)<\/style>/gs)].map((m) => m[1]).join("");
       expect(styles.length, path).toBeGreaterThan(1000);
       expect(styles, path).not.toContain("undefined");
@@ -649,7 +695,7 @@ describe("a question", () => {
     await boot();
     claude.script = [say("I can only read.")];
     await askIt("Delete practice");
-    expect(claude.seen[0]!.body.tools.map((t: any) => t.name)).toEqual(["find_events", "find_meals", "list_countdowns", "list_birthdays", "fill_event", "fill_countdown", "fill_countdown_change", "fill_note", "fill_poll", "fill_birthday"]);
+    expect(claude.seen[0]!.body.tools.map((t: any) => t.name)).toEqual(["find_events", "find_meals", "list_countdowns", "list_birthdays", "fill_event", "fill_countdown", "fill_countdown_change", "fill_note", "fill_task", "fill_poll", "fill_birthday"]);
   });
 
   it("makes at most five calls, and the last one has to answer", async () => {

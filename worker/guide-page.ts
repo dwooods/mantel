@@ -44,7 +44,10 @@ const DOC = `${BASE}/doc`;
 /** Room for both boxes at their fullest. */
 const MAX_BODY = 100_000;
 
+/** A task form's own look, for Ask Mantel's page too. */
+export const TASK_STYLE = `.g-once summary{display:flex;align-items:center;justify-content:space-between;min-height:var(--tap);color:var(--accent);font-weight:700;cursor:pointer;list-style:none}.g-once summary::-webkit-details-marker{display:none}.g-once summary::after{content:"\\203A";margin:0 .3rem 0 .8rem;font-size:1.3rem;line-height:1;transform:rotate(90deg)}.g-once[open] summary::after{transform:rotate(-90deg)}`;
 const GUIDE_STYLE =
+  TASK_STYLE +
   `.em{flex:none;font-size:1.6rem;line-height:1}.g-head{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;column-gap:1rem}.g-head a{display:inline-flex;align-items:center;min-height:var(--tap);min-width:var(--tap);justify-content:flex-end;color:var(--accent);font-weight:600;text-decoration:none}.g-text{margin:.6rem 0 0;white-space:pre-wrap;overflow-wrap:anywhere}.g-sub{margin:1rem 0 0;font-size:1.25rem;line-height:1.3;overflow-wrap:anywhere}.g-sub+.g-text{margin-top:.2rem}.g-done{font-weight:600}.g-empty{margin:0;color:var(--soft)}.g-tasks{margin:0}.g-steps{margin:0 0 1rem;padding-left:1.4rem}.g-steps li{margin:.5rem 0}` +
   // The two boxes with their Bold and Heading buttons (guide-edit-script.ts). The buttons stay in view over a long page.
   `textarea[hidden]{display:none}.fmt{position:sticky;top:calc(env(safe-area-inset-top) + 3.1rem);z-index:1;display:flex;flex-wrap:wrap;gap:.5rem;padding:.4rem 0 .3rem;background:var(--paper)}.fmt button{min-height:var(--tap);min-width:var(--tap);padding:0 1rem;border:1px solid var(--edge);border-radius:var(--r-s);background:var(--card);color:var(--ink);font:inherit;cursor:pointer}.fmt button.fmt-b{font-weight:800}.fmt button.fmt-h{font-weight:700;font-size:1.15rem}.fmt button[aria-pressed=true]{background:var(--fill);border-color:var(--fill);color:var(--on-fill)}.fmt button:disabled{color:var(--soft)}` +
@@ -52,7 +55,6 @@ const GUIDE_STYLE =
   `@media (min-width:60rem){.fmt{top:0}}` +
   // Only the fields the picked "When" uses show. Without :has() they all do, and the room drops what does not belong.
   `@supports selector(:has(*)){form:has(input[name=open]:checked) .g-pass{display:none}}` +
-  `.g-once summary{display:flex;align-items:center;justify-content:space-between;min-height:var(--tap);color:var(--accent);font-weight:700;cursor:pointer;list-style:none}.g-once summary::-webkit-details-marker{display:none}.g-once summary::after{content:"\\203A";margin:0 .3rem 0 .8rem;font-size:1.3rem;line-height:1;transform:rotate(90deg)}.g-once[open] summary::after{transform:rotate(-90deg)}` +
   `.row-del{display:flex;justify-content:flex-end;margin-top:1.2rem}.row-del .btn{width:auto;min-height:var(--tap);padding:0 1.2rem;font-size:var(--t-small)}.hint{display:block;color:var(--soft);font-size:var(--t-small);margin-top:.2rem}`;
 
 const page = (status: number, body: string, heading = "House guide", more: Partial<PageOptions> = {}): Response => renderPage(status, { title: heading, heading, section: "guide", body, style: GUIDE_STYLE, ...more });
@@ -133,6 +135,9 @@ function fields(d: Draft, today: string, adding: boolean): string {
 
 const addPage = (status: number, today: string, d: Draft, error?: string): Response =>
   page(status, `<form method="post" action="${BASE}/add">${error ? errorBox(error) : ""}<div class="card">${fields(d, today, true)}</div><button type="submit" class="btn main">Add</button></form>${cancelTo(BASE)}`, "Add a task");
+
+/** The add form with what someone asked Ask Mantel for in it (ask-page.ts), under its answer. Add adds it, as here. */
+export const askedTask = (today: string, d: Draft): string => `<h2>New task</h2><form method="post" action="${BASE}/add"><div class="card">${fields(d, today, true)}</div><button type="submit" class="btn main">Add</button></form>`;
 
 const changePage = (status: number, today: string, id: string, d: Draft, error?: string): Response =>
   page(

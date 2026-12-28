@@ -1398,11 +1398,12 @@ A person types a question ("Which evenings is everyone free next week?") and Cla
 events, meals, countdowns and birthdays. It changes nothing itself. Told a birthday ("Grandma's birthday
 is June 9"), something to count down to ("Count down to Hawaii on March 14"), or a new event ("Dentist for Alex Tuesday at 3:30"), it fills in that form under its answer, and
 the person's own tap saves it (David, 2026-12-27). Since 2026-12-28 the same goes for a note ("Leave a note that dinner is at 6"), a poll ("Ask everyone
-pizza or tacos") and a change to a countdown ("Move Hawaii to March 20"); an event goes through the add page's own Preview first. One form a question. Off until the Worker has a key,
+pizza or tacos"), a change to a countdown ("Move Hawaii to March 20")
+and a house guide task ("Add trash out on Thursday to the house guide"); an event goes through the add page's own Preview first. One form a question. Off until the Worker has a key,
 `npx wrangler secret put ANTHROPIC_API_KEY -c wrangler.local.jsonc`; without one no page shows it.
 
 - **How it works** (`worker/ask.ts`): the Worker sends the question to `api.anthropic.com` with four lookups
-  (`find_events`, `find_meals`, `list_countdowns`, `list_birthdays`) and six forms (`fill_birthday`, `fill_countdown`, `fill_countdown_change`, `fill_event`, `fill_note`, `fill_poll`; `worker/ask-words.ts`), does each lookup itself and sends back only the
+  (`find_events`, `find_meals`, `list_countdowns`, `list_birthdays`) and seven forms (`fill_birthday`, `fill_countdown`, `fill_countdown_change`, `fill_event`, `fill_note`, `fill_poll`, `fill_task`; `worker/ask-words.ts`), does each lookup itself and sends back only the
   fields listed there. Mantel builds the links under an answer; anything Claude writes is shown as plain text.
 - **What is sent:** the question, the asking person's name and Skylight's people, today's date and time, and for what it
   looks up: an event's title, time, people and place; a meal's name, day, kind and, when asked for, its recipe; a

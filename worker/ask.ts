@@ -1,7 +1,7 @@
 /**
  * Ask Mantel: one question about the calendar, meals, countdowns or birthdays, answered by Claude (David, 2026-12-23: "sonnet 5.6
  * works", and "Adults first" on the plan's card). It can only read, and put one event, countdown (new or
- * changed), birthday, note or poll into a form that the person checks and saves (David, 2026-12-27, his card: "Ask Mantel
+ * changed), birthday, note, poll or house guide task into a form that the person checks and saves (David, 2026-12-27, his card: "Ask Mantel
  * fills it in", and "your order" to a list of what to add next; notes, polls and changes: his "go", 2026-12-28).
  *
  * How it goes: the question goes to Claude with four things it may look up. Claude asks for a lookup, Mantel reads its
@@ -33,6 +33,7 @@ import { covers, dayOrder } from "./event-row";
 import type { EventDraft } from "./events";
 import { cleanLine, MAX_CHOICE, MAX_CHOICES, MAX_OPEN, MAX_QUESTION as MAX_POLL_QUESTION, MIN_CHOICES } from "./family-room";
 import { addDays, parseDate, toLocalIso } from "./google-events";
+import { checkTasks, MAX_GUIDE_TASKS } from "./guide";
 import { dayWords } from "./home-words";
 import { shownMealText } from "./meal-links";
 import { closeChoices } from "./polls-page";
@@ -64,6 +65,8 @@ export interface AskReads {
   openPolls(): Promise<number>;
   /** Whether this household has notes set up. None is ever read. */
   notes: boolean;
+  /** How many tasks the house guide has, and never a word of it. */
+  tasks(): Promise<number>;
 }
 
 export type AskCode = "answered" | "cut_short" | "refused" | "no_answer" | "too_slow" | "busy" | "bad_key" | "not_taken" | "unreachable";
@@ -72,6 +75,7 @@ export type AskedForm =
   | { kind: "birthday"; name: string; month: string; day: string }
   | { kind: "countdown"; name: string; date: string; look: string; unit: string }
   | { kind: "change"; was: Countdown; name: string; date: string; look: string; unit: string }
+  | { kind: "task"; title: string; days: string[]; date: string; time: string }
   | { kind: "note"; text: string }
   | { kind: "poll"; question: string; choices: string[]; close: string }
   | ({ kind: "event" } & EventDraft);
@@ -173,6 +177,7 @@ class Lookups {
         if (name === "fill_countdown_change") return this.#fillChange(v);
         if (name === "fill_event") return this.#fillEvent(v);
         if (name === "fill_note") return this.#fillNote(v);
+        if (name === "fill_task") return await this.#fillTask(v);
         if (name === "fill_poll") return await this.#fillPoll(v);
       }
       if (name !== "find_events" && name !== "find_meals") return no("There is no such lookup.");
@@ -241,6 +246,20 @@ class Lookups {
     if (!text || Array.from(text).length > MAX_TEXT) return no(`Give a note of 1 to ${MAX_TEXT} letters.`);
     this.form = { kind: "note", text };
     return { text: "The form is filled in under your answer. It is not sent until the person taps Send.", failed: false };
+  }
+
+  /** What the form's own reading makes of it is what is shown, so "Trash out on Thursday" has Thursday picked. */
+  async #fillTask(v: Record<string, unknown>): Promise<{ text: string; failed: boolean }> {
+    const no = (text: string) => ({ text, failed: true });
+    const days = (Array.isArray(v.weekdays) ? v.weekdays : []).map((d) => String(WEEKDAY_CODES.findIndex((c) => c === d)));
+    const t = checkTasks({ title: v.title, days, date: v.date, time: v.time }, this.today, true);
+    if (!t.ok) return no({ bad_title: "Give a task of 1 to 80 letters.", bad_both: "Give weekdays or one date, not both.", bad_date: "The day has to be a real one, from today to a year ahead. Tell the person so.", bad_time: "Give the time as HH:MM, 24 hours, or empty.", bad_input: "Take weekdays from the list." }[t.code]);
+    if (t.value.length > 1) return no("One task at a time, on one line.");
+    if ((await this.reads.tasks()) >= MAX_GUIDE_TASKS) return no(`The to-do list already has ${MAX_GUIDE_TASKS} tasks, which is the most. Tell the person to delete one first, under Family, House guide.`);
+    const task = t.value[0]!;
+    this.form = { kind: "task", title: task.title, days: (task.days ?? []).map(String), date: task.date ?? "", time: task.time ?? "" };
+    const when = task.when === "once" ? "It is for that one day only." : task.when === "daily" ? "It is for every day." : "It repeats every week on those days.";
+    return { text: `The form is filled in under your answer. ${when} It is not on the list until the person taps Add.`, failed: false };
   }
 
   async #fillPoll(v: Record<string, unknown>): Promise<{ text: string; failed: boolean }> {
