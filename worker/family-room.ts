@@ -541,7 +541,7 @@ export class FamilyRoom extends DurableObject<Env> {
     let page = before;
     let did: "read" | "wrote" | null = null;
     if (look.parts) {
-      const merged = mergeDoc(before, look.parts, doc.last ?? { doc: NO_PARTS, guide: { contacts: "", notes: "" } }, today, Date.now());
+      const merged = mergeDoc(before, look.parts, doc.last, today, Date.now());
       if (merged === "too_long") return { problem: "doc_too_long", did, seq };
       page = { ...merged.page, tasks: merged.page.tasks.sort(taskOrder) };
       if (JSON.stringify(page) !== JSON.stringify(before)) {

@@ -66,23 +66,30 @@ const taskLine = (t: TypedTask): string => clean(`${t.title} (${when(t)})`);
 
 const WIFI_HEADING = "Guest Wi-Fi QR code";
 /** The start of what Mantel says for itself. Any line that starts so is not the family's. */
-const OWN = ["Mantel keeps this page up to date", "Change this page here or", "One thing on each line, with its days", "Scan the code on Mantel"];
+const OWN = ["Mantel keeps this page up to date", "Change this page here or", "Scan the code on Mantel"];
+/** What to type under each heading. Never the family's words, but what they type on the same line is. */
+const HINT = {
+  contacts: "Who to call, one on each line with the phone number: you, a neighbor, the vet, the doctor.",
+  notes: "What a sitter should know: the dog, meals, bedtime, packages, how things work.",
+  todo: "One thing on each line, with its days: Feed the dog (every day at 7:30 AM), Trash out (Thursday).",
+  wifi: "Paste a picture of the Wi-Fi code here.",
+};
 
 /** The Doc's paragraphs, in order. The headings are always there, so there is a place to type under each. `kept`: the last part is the family's own and stays as it is. */
 export function docLines(g: Pick<GuidePage, "contacts" | "notes" | "tasks">, wifi: boolean, kept = false): DocLine[] {
   const text = (words: string): DocLine => ({ kind: "text", text: words });
-  const under = (lines: DocLine[]): DocLine[] => (lines.length ? lines : [text("")]);
+  const under = (lines: DocLine[], hint = ""): DocLine[] => (lines.length ? lines : [text(hint)]);
   return [
     { kind: "title", text: DOC_TITLE },
     text("Change this page here or in the phone app, and Mantel updates the other in a few minutes. Keep the title and the headings."),
     { kind: "heading", text: "Contacts" },
-    ...under(typed(g.contacts)),
+    ...under(typed(g.contacts), HINT.contacts),
     { kind: "heading", text: "Instructions" },
-    ...under(typed(g.notes)),
+    ...under(typed(g.notes), HINT.notes),
     { kind: "heading", text: "To do" },
-    text("One thing on each line, with its days: Feed the dog (every day at 7:30 AM), Trash out (Thursday)."),
+    text(HINT.todo),
     ...under(g.tasks.map((t) => ({ kind: "task", text: taskLine(t) }))),
-    ...(kept ? [] : [{ kind: "heading", text: WIFI_HEADING } as const, text(wifi ? "Scan the code on Mantel in the kitchen." : "")]),
+    ...(kept ? [] : [{ kind: "heading", text: WIFI_HEADING } as const, ...(wifi ? [text("Scan the code on Mantel in the kitchen.")] : []), text(HINT.wifi)]),
   ];
 }
 
@@ -206,6 +213,9 @@ export function readDoc(doc: RawDoc): DocLook | "not_ours" | null {
       continue;
     }
     if (text !== null && OWN.some((w) => text.startsWith(w))) continue;
+    const hint = Object.values(HINT).find((h) => text?.startsWith(h));
+    const rest = hint && text!.slice(hint.length).trim();
+    if (rest === "") continue;
     if (part === "wifi") {
       if (text !== "") theirs = true;
       continue;
@@ -214,7 +224,7 @@ export function readDoc(doc: RawDoc): DocLook | "not_ours" | null {
       // A row is a line.
       for (const r of b.table.tableRows ?? []) lines[part].push((r.tableCells ?? []).map((c) => (c.content ?? []).map((x) => (x.paragraph ? words(x.paragraph) : "")).join(" ").trim()).filter(Boolean).join("  "));
     } else if (p) {
-      const line = words(p);
+      const line = rest ?? words(p);
       if (part === "todo") lines.todo.push(...line.split("\n"));
       else if (line.trim() && typeof style === "string" && /^(TITLE|HEADING_\d)$/.test(style)) lines[part].push(`# ${line.trim()}`);
       else lines[part].push(p.bullet && line.trim() ? `\u2022 ${line}` : line);
@@ -257,16 +267,25 @@ export interface Agreed {
   guide: Pick<GuidePage, "contacts" | "notes">;
 }
 
+/** The Doc's lines, after any of the guide's that it doesn't have. */
+function allLines(guide: string, doc: string): string {
+  const has = new Set(doc.split("\n").map((l) => l.trim()));
+  const missing = guide.split("\n").filter((l) => l.trim() && !has.has(l.trim()));
+  return [...missing, doc].join("\n");
+}
+
 /**
  * The guide with what changed in the Doc since `last`, and what the two agree on now. A box both changed keeps the guide's
- * words, and stays in `last` as it was. "too_long" when the Doc holds more than the guide can: nothing is taken.
+ * words, and stays in `last` as it was. With no `last`, the two have never met: a box with words on both sides keeps every
+ * line of both, since neither is a change to the other. "too_long" when the Doc holds more than the guide can: nothing is taken.
  */
-export function mergeDoc(guide: GuidePage, doc: DocParts, last: Agreed, today: string, now: number): { page: GuidePage; last: Agreed } | "too_long" {
+export function mergeDoc(guide: GuidePage, doc: DocParts, met: Agreed | undefined, today: string, now: number): { page: GuidePage; last: Agreed } | "too_long" {
   const page = { ...guide };
+  const last = met ?? { doc: NO_PARTS, guide: { contacts: "", notes: "" } };
   const agreed: Agreed = { doc: { ...last.doc, todo: doc.todo }, guide: { ...last.guide } };
   for (const part of ["contacts", "notes"] as const) {
-    if (doc[part] === last.doc[part] || guide[part] !== last.guide[part]) continue;
-    const text = cleanLines(doc[part]);
+    if (doc[part] === last.doc[part] || (met && guide[part] !== last.guide[part])) continue;
+    const text = cleanLines(met ? doc[part] : allLines(guide[part], doc[part]));
     if (text === null) return "too_long";
     page[part] = agreed.guide[part] = text;
     agreed.doc[part] = doc[part];

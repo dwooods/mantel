@@ -495,6 +495,7 @@ describe("the Google Doc", () => {
       "* NORMAL_TEXT Trash out (Monday and Thursday at 7:00 PM)",
       "HEADING_1 Guest Wi-Fi QR code",
       "NORMAL_TEXT Scan the code on Mantel in the kitchen.",
+      "NORMAL_TEXT Paste a picture of the Wi-Fi code here.",
     ]);
     const { html } = await get("/app/guide/doc");
     expect(html).toMatch(/Checked \w+ \d+ at \d+:\d\d [AP]M/);
@@ -658,6 +659,42 @@ describe("the Google Doc", () => {
     expect([g.contacts, g.notes, g.tasks[0].title, g.tasks[0].days]).toEqual(["Avery 555-0100", "One scoop.", "Trash out".toLowerCase(), [4]]);
   });
 
+  it("a template filled in before it is connected comes to the guide; its prompts don't, but words typed after one do", async () => {
+    await boot(GOOGLE);
+    await save();
+    await post("/app/guide/doc/stop/commit", {});
+    const fill = (prompt: string, words: string): void => {
+      expect(google.doc.text).toContain(prompt);
+      google.doc.text = google.doc.text.replace(prompt, prompt + words);
+    };
+    fill("the vet, the doctor.", " Avery 555-0100");
+    google.doc.type("What a sitter should know: the dog, meals, bedtime, packages, how things work.", "One scoop.");
+    fill("Trash out (Thursday).", " Water the plants on Monday");
+    await save();
+    const g = await guide();
+    expect([g.contacts, g.notes]).toEqual(["Avery 555-0100", "One scoop."]);
+    expect(g.tasks.map((t: any) => [t.title, t.days])).toEqual([["Water the plants", [1]]]);
+    // Its own write, on connecting, keeps every word.
+    expect(google.doc.read()).toEqual(expect.arrayContaining(["NORMAL_TEXT Avery 555-0100", "NORMAL_TEXT One scoop.", "* NORMAL_TEXT Water the plants (Monday)"]));
+  });
+
+  it("when the two first meet with words on both sides, no line is lost and none is there twice", async () => {
+    await boot(GOOGLE);
+    await post("/app/guide/edit", { contacts: "Avery 555-0100\nRowan 555-0101", notes: "One scoop." });
+    await add({ title: "Trash out", day: "4", time: "" });
+    google.doc.set([DOC_TITLE, "Contacts", "Avery 555-0100", "Vet 555-0123", "Instructions", "To do", "Trash out (Thursday)", "Water the plants (Monday)"].join("\n"));
+    for (const [i, t] of google.doc.text.split("\n").entries()) if (["Contacts", "Instructions", "To do"].includes(t)) google.doc.lines[i]!.style = "HEADING_1";
+    await save();
+    const g = await guide();
+    expect([g.contacts, g.notes]).toEqual(["Rowan 555-0101\nAvery 555-0100\nVet 555-0123", "One scoop."]);
+    expect(g.tasks.map((t: any) => t.title)).toEqual(["Water the plants", "Trash out"]);
+    expect(google.doc.read()).toEqual(expect.arrayContaining(["NORMAL_TEXT Rowan 555-0101", "NORMAL_TEXT Vet 555-0123"]));
+    // Taken out in the Doc from now on, a line goes.
+    google.doc.cut("Vet 555-0123");
+    await look();
+    expect((await guide()).contacts).toBe("Rowan 555-0101\nAvery 555-0100");
+  });
+
   it("takes a line out when the Doc does, and keeps a task's tick when only its time changed there", async () => {
     await boot(GOOGLE);
     await add();
@@ -732,12 +769,12 @@ describe("the Google Doc", () => {
     await post("/app/guide/edit", { contacts: "Avery", notes: "" });
     await post("/app/guide/wifi/save", { ssid: "Example Guest", key: SECRET });
     await save();
-    google.doc.type("Scan the code on Mantel in the kitchen.", "[code]");
+    google.doc.type("Paste a picture of the Wi-Fi code here.", "[code]");
     google.doc.picture = "[code]";
     await add();
     await look();
     expect(google.doc.batches).toBe(2);
-    expect(google.doc.read().slice(-4)).toEqual(["* NORMAL_TEXT Feed the dog (every day at 7:30 AM)", "HEADING_1 Guest Wi-Fi QR code", "NORMAL_TEXT Scan the code on Mantel in the kitchen.", "NORMAL_TEXT [code]"]);
+    expect(google.doc.read().slice(-5)).toEqual(["* NORMAL_TEXT Feed the dog (every day at 7:30 AM)", "HEADING_1 Guest Wi-Fi QR code", "NORMAL_TEXT Scan the code on Mantel in the kitchen.", "NORMAL_TEXT Paste a picture of the Wi-Fi code here.", "NORMAL_TEXT [code]"]);
     expect((await guide()).notes).toBe("");
   });
 
