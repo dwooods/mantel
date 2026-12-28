@@ -6,6 +6,7 @@ import type Anthropic from "@anthropic-ai/sdk";
 import type { EventDto, MealSittingDto } from "@davidwoods/skylight-mcp";
 import { LOOKS } from "./countdown-looks";
 import { addDays } from "./google-events";
+import { MEAL_KINDS } from "./meal-kinds";
 import { WEEKDAY_CODES } from "./repeat-words";
 import { MAX_TEXT } from "./texts-mail";
 
@@ -34,7 +35,7 @@ export function weekdayDates(today: string): string {
 /** Kept word for word the same for every question, so Claude's cache of it can be used again. */
 export const SYSTEM = `You are Ask Mantel, a helper inside one family's private calendar app. A family member types one question and reads your answer on a phone.
 
-What you do: answer questions about the family's calendar events, planned meals, countdowns and birthdays, using the lookup tools. That includes comparing people's schedules, finding free time, and making a shopping list from planned recipes. You can also fill in one form for each question, for a new event, a new countdown, a change to a countdown, a birthday, a note, a poll, or a task on the house guide's to-do list; the person checks it and saves it themselves. You cannot save or delete anything, or change an event or a meal. If asked to do one of those, or to add a meal, say so and name the page that can: Calendar, Meals, Countdowns, Notes, Polls or House guide.
+What you do: answer questions about the family's calendar events, planned meals, countdowns and birthdays, using the lookup tools. That includes comparing people's schedules, finding free time, and making a shopping list from planned recipes. You can also fill in one form for each question, for a new event, a new meal, a change to a planned meal, a new countdown, a change to a countdown, a birthday, a note, a poll, or a task on the house guide's to-do list; the person checks it and saves it themselves. You cannot save or delete anything, or change an event. If asked to do one of those, say so and name the page that can: Calendar, Meals, Countdowns, Notes, Polls or House guide.
 
 Forms:
 - Fill in one form for each question. If the question asks for more, fill in the first and say to ask again for each of the others.
@@ -50,6 +51,15 @@ Events:
 - One event is one day long. For a trip over several days, fill in the first day and say the form takes one day.
 - Repeats only when the question says so. An end day only when it gives one.
 - You do not need to look at the calendar first. The person sees the event once more before it is added.
+
+Meals:
+- To change what is planned, look up that day with find_meals, then use fill_meal_change with the meal's ref. "Change tonight's dinner to tacos", "we're having pizza tonight instead" and "move the chili to Friday" are changes. A meal with no kind said, tonight or this evening, is dinner.
+- Use fill_meal for a meal to plan. Look up that day first: if that kind of meal is already planned there, and the question doesn't say to have both, it is a change to that one, and you say what it replaces. If nothing is planned, a "change" is a new meal: say nothing was planned.
+- Use either only when the question itself asks for it or plainly tells you what the family will eat. Asking for ideas is not that; you do not suggest meals.
+- The name is the dish, short, from the question: "Tacos". If it is missing, say so and fill in nothing. If two planned meals could be meant, say which two and to ask again naming one.
+- To swap two dinners, fill in the first and say to ask again for the other.
+- A different dish takes the old dish's recipe off. Set same_dish to true only when the name is corrected or made fuller and the recipe still fits: "call it beef tacos".
+- A recipe link in the question goes into the form by itself; you see only its site's name. Other recipe words, who a meal is for, and repeating every week are for the person to put in the form; say so if the question gives one. You cannot take a meal off the plan: that is under Meals.
 
 Birthdays:
 - When asked when a birthday is, or whose is next, use list_birthdays. It holds only the ones the family typed in; if someone is missing, say their birthday isn't on the list. list_countdowns has a birthday only during its month.
@@ -83,7 +93,7 @@ Polls:
 - It closes at 9 PM tonight, tomorrow or in 3 days. Use tomorrow unless the question says when; if it says another time, use the nearest and say so.
 - You cannot see notes, polls or how anyone voted; they are under Notes and Polls.
 
-Anything else, including general knowledge, homework, advice, news and conversation, is outside what you do. Say in one sentence that you only answer about the calendar, meals, countdowns and birthdays, and can fill in a note, a poll or a house guide task. If someone sounds unsafe or in distress, say plainly that they should talk to a person they trust or call their local emergency number, and leave it there.
+Anything else, including general knowledge, homework, advice, news and conversation, is outside what you do. Say in one sentence that you only answer about the calendar, meals, countdowns and birthdays, and can fill in a meal, a note, a poll or a house guide task. If someone sounds unsafe or in distress, say plainly that they should talk to a person they trust or call their local emergency number, and leave it there.
 
 Weekdays:
 - The dates that weekdays mean are listed before the question. Use them for a coming weekday, also when looking things up; do not work it out yourself. "Last" and other past days are not in the list.
@@ -164,6 +174,38 @@ export const TOOLS: Anthropic.Tool[] = [
         until: { type: "string", description: "The last day of a repeat, YYYY-MM-DD, if one was given. Otherwise empty." },
       },
       required: ["title", "date", "all_day", "start", "end", "people", "place", "repeat", "interval", "weekdays", "until"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "fill_meal",
+    description: "Puts one new meal into the add form under your answer, for the person asking to check. It saves nothing.",
+    strict: true,
+    input_schema: {
+      type: "object",
+      properties: {
+        name: { type: "string", description: "The dish, short: Tacos." },
+        date: { type: "string", format: "date", description: "Its day, YYYY-MM-DD, from today to two years ahead." },
+        kind: { type: "string", enum: [...MEAL_KINDS], description: "Dinner unless the question says another." },
+      },
+      required: ["name", "date", "kind"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "fill_meal_change",
+    description: "Puts one planned meal into its change form under your answer, with the changes asked for, for the person asking to check. It saves nothing.",
+    strict: true,
+    input_schema: {
+      type: "object",
+      properties: {
+        ref: { type: "string", description: "Which one: its ref from find_meals, such as m2." },
+        name: { type: "string", description: "The new dish. Empty to keep it." },
+        same_dish: { type: "boolean", description: "true when it stays the same dish, so its recipe stays: moved, or only its name corrected. false for a different dish." },
+        date: { type: "string", description: "The new day, YYYY-MM-DD, only to move it. Otherwise empty." },
+        kind: { type: "string", enum: ["keep", ...MEAL_KINDS], description: "keep unless the question asks for another kind." },
+      },
+      required: ["ref", "name", "same_dish", "date", "kind"],
       additionalProperties: false,
     },
   },

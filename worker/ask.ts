@@ -1,8 +1,9 @@
 /**
  * Ask Mantel: one question about the calendar, meals, countdowns or birthdays, answered by Claude (David, 2026-12-23: "sonnet 5.6
- * works", and "Adults first" on the plan's card). It can only read, and put one event, countdown (new or
- * changed), birthday, note, poll or house guide task into a form that the person checks and saves (David, 2026-12-27, his card: "Ask Mantel
- * fills it in", and "your order" to a list of what to add next; notes, polls and changes: his "go", 2026-12-28).
+ * works", and "Adults first" on the plan's card). It can only read, and put one event, meal or countdown
+ * (new or changed; an event only new), birthday, note, poll or house guide task into a form that the person checks and saves (David, 2026-12-27, his card: "Ask Mantel
+ * fills it in", and "your order" to a list of what to add next; notes, polls and changes: his "go", 2026-12-28;
+ * meals: "change a dinner for today ... We need to build that feature", 2026-12-28).
  *
  * How it goes: the question goes to Claude with four things it may look up. Claude asks for a lookup, Mantel reads its
  * own calendar and sends back only the fields below, and Claude writes the answer. Mantel runs that loop itself, so it
@@ -35,8 +36,10 @@ import { cleanLine, MAX_CHOICE, MAX_CHOICES, MAX_OPEN, MAX_QUESTION as MAX_POLL_
 import { addDays, parseDate, toLocalIso } from "./google-events";
 import { checkTasks, MAX_GUIDE_TASKS } from "./guide";
 import { dayWords } from "./home-words";
-import { shownMealText } from "./meal-links";
+import { mealKey } from "./meal-key";
+import { linksIn, shownMealText } from "./meal-links";
 import { closeChoices } from "./polls-page";
+import { MEAL_KINDS } from "./meal-kinds";
 import { aYearAfter, REPEAT_UNITS, WEEKDAY_CODES } from "./repeat-words";
 import { MAX_TEXT, tidyWords } from "./texts-mail";
 
@@ -65,6 +68,8 @@ export interface AskReads {
   openPolls(): Promise<number>;
   /** Whether this household has notes set up. None is ever read. */
   notes: boolean;
+  /** Whether meals can be changed from the phone in this household. */
+  mealWrites: boolean;
   /** How many tasks the house guide has, and never a word of it. */
   tasks(): Promise<number>;
 }
@@ -77,6 +82,8 @@ export type AskedForm =
   | { kind: "change"; was: Countdown; name: string; date: string; look: string; unit: string }
   | { kind: "task"; title: string; days: string[]; date: string; time: string }
   | { kind: "note"; text: string }
+  | { kind: "meal"; title: string; date: string; category: string; text: string }
+  | { kind: "mealChange"; meal: MealSittingDto; day: string; title: string; date: string; category: string; text: string; off: boolean }
   | { kind: "poll"; question: string; choices: string[]; close: string }
   | ({ kind: "event" } & EventDraft);
 export interface AskResult {
@@ -96,6 +103,9 @@ const wordy = (day: string): string => `${dayWords(day)}, ${day.slice(0, 4)}`;
 const clockOf = (iso: string, tz: string): string => toLocalIso(Date.parse(iso), tz).slice(11, 16);
 
 const NO_NAME = "The person has not picked their name on this phone yet. Tell them to do that first: the profile icon at the top right, then Who are you?";
+
+const NO_MEALS = "Meals can't be changed from the phone in this household. Tell the person so.";
+const FAR_DAY = "The day has to be a real one, from today to two years ahead. Tell the person so.";
 
 const CLOCK = /^([01]\d|2[0-3]):[0-5]\d$/;
 /** An hour later, or the last minute of the day: the form's event is one day long. */
@@ -152,6 +162,8 @@ class Lookups {
     private readonly people: string[],
     private readonly me: string | null,
     private readonly now: number,
+    /** The web links in the question, whole, for a meal's recipe. Claude is told only their sites' names. */
+    private readonly recipe: string,
   ) {}
 
   async run(name: string, input: unknown): Promise<{ text: string; failed: boolean }> {
@@ -176,6 +188,8 @@ class Lookups {
         if (name === "fill_countdown") return await this.#fillCountdown(v);
         if (name === "fill_countdown_change") return this.#fillChange(v);
         if (name === "fill_event") return this.#fillEvent(v);
+        if (name === "fill_meal") return await this.#fillMeal(v);
+        if (name === "fill_meal_change") return this.#fillMealChange(v);
         if (name === "fill_note") return this.#fillNote(v);
         if (name === "fill_task") return await this.#fillTask(v);
         if (name === "fill_poll") return await this.#fillPoll(v);
@@ -236,6 +250,57 @@ class Lookups {
     this.form = { kind: "change", was, name, date, look, unit };
     const late = was.milestones?.some((m) => m.date >= date) ? " One of its milestones is no longer before the day: say they need to move or clear it in the form first." : "";
     return { text: `The form is filled in under your answer. The countdown is not changed until the person taps Save.${late}`, failed: false };
+  }
+
+  /** One planned meal, as this question looked it up. An empty field, or "keep", leaves that as it is; so does everything else on it,
+   * but a different dish takes the old one's recipe off (David, 2026-12-28: "Remove old and replace with new"). */
+  #fillMealChange(v: Record<string, unknown>): { text: string; failed: boolean } {
+    const no = (text: string) => ({ text, failed: true });
+    if (!this.reads.mealWrites) return no(NO_MEALS);
+    const was = this.found.get(String(v.ref));
+    if (was?.kind !== "meal") return no("Use find_meals first, and give the ref of the meal to change.");
+    const m = was.meal;
+    const title = v.name === "" ? (m.title ?? "") : cleanLine(v.name, 200);
+    if (title === null) return no("Give the meal a name of 1 to 200 letters, or empty to keep it.");
+    const category = v.kind === "keep" ? (m.category ?? "") : MEAL_KINDS.find((k) => k === v.kind);
+    if (category === undefined) return no("Take the kind from the list, or keep.");
+    const date = v.date === "" ? was.day : v.date;
+    if (typeof date !== "string" || (date !== was.day && !this.#ahead(date))) return no(FAR_DAY);
+    if (date !== was.day && (m.recurring || m.detached)) return no("That meal repeats, or is one day of a repeat, so it can't move to another day here. Tell the person so: they can move it in the Skylight app.");
+    const had = (m.description ?? "").replace(/\r\n?/g, "\n").trim();
+    const off = had !== "" && v.same_dish !== true && mealKey(title) !== mealKey(m.title);
+    const text = [off ? "" : had, had.includes(this.recipe) ? "" : this.recipe].filter(Boolean).join("\n");
+    if (text === had && title === (m.title ?? "") && date === was.day && category.toLowerCase() === (m.category ?? "").toLowerCase()) return no("That is how it is already. Tell the person so. Its recipe and who it is for are changed under Meals.");
+    this.form = { kind: "mealChange", meal: m, day: was.day, title, date, category, text, off };
+    const also = [
+      m.recurring && !m.detached ? "It repeats: say they need to pick which ones in the form." : "",
+      off ? "The old recipe comes off with the old dish: say so." : "",
+      this.recipe ? "The recipe link from the question is in the form." : "",
+    ].filter(Boolean);
+    return { text: ["The form is filled in under your answer. The meal is not changed until the person taps Preview and then Save.", ...also].join(" "), failed: false };
+  }
+
+  async #fillMeal(v: Record<string, unknown>): Promise<{ text: string; failed: boolean }> {
+    const no = (text: string) => ({ text, failed: true });
+    if (!this.reads.mealWrites) return no(NO_MEALS);
+    const title = cleanLine(v.name, 200);
+    if (!title) return no("Give the meal a name of 1 to 200 letters.");
+    const { date } = v;
+    if (typeof date !== "string" || !this.#ahead(date)) return no(FAR_DAY);
+    const category = MEAL_KINDS.find((k) => k === v.kind);
+    if (!category) return no("Take the kind from the list.");
+    const that = await this.reads.mealSittings({ from: date, to: date });
+    if (!that.ok) return no("The meals could not be read just now. Tell the person so.");
+    const there = that.data.filter((m) => m.dates.includes(date) && (m.category ?? "").toLowerCase() === category.toLowerCase());
+    if (there.some((m) => mealKey(m.title) === mealKey(title))) return no("That meal is already planned for that day. Tell the person so.");
+    this.form = { kind: "meal", title, date, category, text: this.recipe };
+    const also = there.length ? ` Already planned for ${category.toLowerCase()} that day: ${there.slice(0, 5).map((m) => JSON.stringify(sendable(m.title, 200))).join(", ")}. This one would be added beside it: say so.` : "";
+    return { text: `The form is filled in under your answer. The meal is not planned until the person taps Preview and then Add.${also}`, failed: false };
+  }
+
+  /** A real day, from today to two years ahead. */
+  #ahead(date: string): boolean {
+    return parseDate(date) !== null && date >= this.today && date <= addDays(this.today, FAR);
   }
 
   #fillNote(v: Record<string, unknown>): { text: string; failed: boolean } {
@@ -419,7 +484,7 @@ export async function ask(input: AskInput, reads: AskReads): Promise<AskResult> 
   const began = Date.now();
   const local = toLocalIso(input.now, input.tz);
   const today = local.slice(0, 10);
-  const lookups = new Lookups(reads, input.tz, today, input.people, input.me, input.now);
+  const lookups = new Lookups(reads, input.tz, today, input.people, input.me, input.now, linksIn(input.question).map((u) => u.href).join("\n"));
   const people = input.people.map((p) => sendable(p, 60)).filter(Boolean);
   const messages: Anthropic.MessageParam[] = [
     {

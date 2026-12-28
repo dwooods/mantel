@@ -27,7 +27,7 @@
  *   exception, as on Calendar).
  */
 import type { MealRepeat, MealSittingDto, OtherRepeat } from "@davidwoods/skylight-mcp";
-import { fromMeals } from "./came-from";
+import { FROM_ASK, fromMeals } from "./came-from";
 import { dayWords, repeatWords } from "./home-words";
 
 export { dayWords };
@@ -40,6 +40,7 @@ import { EVENT_STYLE } from "./event-row";
 import { linkButtons, shownMealText } from "./meal-links";
 import { roomFor } from "./family-room";
 import { mealKey } from "./meal-key";
+import { MEAL_KINDS } from "./meal-kinds";
 import { addMealPhoto, isMealPhoto, MAX_MEAL_PHOTO, MEAL_PHOTO_STATUS, MEAL_PHOTO_STYLE, mealPhotosOf, photoCard, photosFor, wholePhoto } from "./meal-photos";
 import { isVote, ratingCard, ratingCounts, ratingFor, RATING_STYLE, ratingsOf } from "./meal-ratings";
 import { backTo, backWith, cancelTo, cancelWith, escape, icon, renderPage, switchRow } from "./page-shell";
@@ -57,8 +58,7 @@ const MAX_FORM = 64 * 1024;
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
 const VERSION = /^[A-Za-z0-9_+/=:.-]{1,128}$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
-/** The wall's four kinds, in the order a day runs (panel-render.mjs MEAL_KINDS). */
-const KINDS = ["Breakfast", "Lunch", "Dinner", "Snack"];
+const KINDS: readonly string[] = MEAL_KINDS;
 type Scope = "one" | "future" | "all";
 
 const OWN_MESSAGES: Record<string, string> = {
@@ -326,11 +326,12 @@ function peopleChips(people: string[], chosen: string[]): string {
     : "";
 }
 
-function addForm(v: AddValues, people: string[], error?: string): string {
+/** `asked`: under an answer of Ask Mantel, where there is no page to cancel back to, and the way back is that page. */
+function addForm(v: AddValues, people: string[], error?: string, asked = false): string {
   return (
     (error ? `<p class="error">${escape(error)}</p>` : "") +
     `<p class="note">You will see the meal before it is added.</p>` +
-    `<form method="post" action="${BASE}/add/preview">` +
+    `<form method="post" action="${BASE}/add/preview${asked ? `?${FROM_ASK}` : ""}">` +
     `<div class="card"><label class="field" for="title"><span class="field-label">Meal</span></label><input type="text" id="title" name="title" maxlength="200" required value="${escape(v.title)}">` +
     `<label class="field" for="mealDate"><span class="field-label">Day</span></label><input type="date" id="mealDate" name="mealDate" required value="${escape(v.date)}"></div>` +
     `<div class="card">${kindChips(v.category)}${peopleChips(people, v.people)}</div>` +
@@ -339,7 +340,7 @@ function addForm(v: AddValues, people: string[], error?: string): string {
     // Hidden by CSS while Every week is Off (ux-standards section 6: a field that does not apply is left out).
     `<div class="if-repeat"><label class="field" for="until"><span class="field-label">Repeats until</span></label><input type="date" id="until" name="until" value="${escape(v.until)}"></div></div>` +
     `<button type="submit" class="btn main">Preview</button></form>` +
-    cancelTo(BASE)
+    (asked ? "" : cancelTo(BASE))
   );
 }
 
@@ -407,7 +408,7 @@ async function handleAdd(request: Request, env: Env, route: string, user: string
 /** Only a one-off moves to another day: the library refuses an occurrence of a series, detached or not. */
 const movable = (m: MealSittingDto): boolean => !m.recurring && !m.detached;
 
-function editForm(m: MealSittingDto, ref: Ref, v: { title: string; date: string; category: string; text: string; people: string[] }, people: string[], error?: string, direct = false): string {
+function editForm(m: MealSittingDto, ref: Ref, v: { title: string; date: string; category: string; text: string; people: string[] }, people: string[], error?: string, from: "list" | "meal" | "ask" = "meal"): string {
   const scope = repeating(m)
     ? `<fieldset><legend class="field-label">Which ones?</legend><div class="chips">` +
       `<label class="chip"><input type="radio" name="scope" value="one" required>Only ${escape(dayWords(ref.date))}</label>` +
@@ -417,7 +418,7 @@ function editForm(m: MealSittingDto, ref: Ref, v: { title: string; date: string;
   return (
     (error ? `<p class="error">${escape(error)}</p>` : "") +
     `<p class="note">You will see the change before it is saved.</p>` +
-    `<form method="post" action="${BASE}/change/preview">${hiddenRef(ref)}` +
+    `<form method="post" action="${BASE}/change/preview${from === "ask" ? `?${FROM_ASK}` : ""}">${hiddenRef(ref)}` +
     `<div class="card"><label class="field" for="title"><span class="field-label">Meal</span></label><input type="text" id="title" name="title" maxlength="200" required value="${escape(v.title)}">` +
     (movable(m) ? `<label class="field" for="mealDate"><span class="field-label">Day</span></label><input type="date" id="mealDate" name="mealDate" required value="${escape(v.date)}">` : "") +
     `</div><div class="card">${kindChips(v.category)}${peopleChips(people, v.people)}</div>` +
@@ -425,7 +426,26 @@ function editForm(m: MealSittingDto, ref: Ref, v: { title: string; date: string;
     (scope ? `<div class="card">${scope}</div>` : "") +
     `<button type="submit" class="btn main">Preview</button></form>` +
     // Opened from its row, Back is the list (came-from.ts fills in which weeks); from the meal's page, that page.
-    (direct ? cancelTo(BASE) : cancelWith(`${BASE}/meal`, hiddenRef(ref)))
+    (from === "ask" ? "" : from === "list" ? cancelTo(BASE) : cancelWith(`${BASE}/meal`, hiddenRef(ref)))
+  );
+}
+
+/** The add form with what someone asked Ask Mantel for in it (ask-page.ts), under its answer. Preview and Add save it, as here. */
+export const askedMeal = async (env: Env, d: { title: string; date: string; category: string; text: string }): Promise<string> =>
+  `<h2>New meal</h2>${addForm({ ...d, people: [], weekly: false, until: "" }, await peopleOf(env), undefined, true)}`;
+
+/**
+ * A planned meal's change form with what someone asked Ask Mantel to change in it. Its note and who it is for stay as they
+ * were. `off`: it is a different dish, so the old one's recipe is out of the form, and the page says so.
+ */
+export async function askedMealChange(env: Env, m: MealSittingDto, day: string, d: { title: string; date: string; category: string; text: string; off: boolean }): Promise<string> {
+  const ref = { id: m.id, date: day, version: m.version };
+  if (!ID.test(ref.id) || !VERSION.test(ref.version)) return `<p class="error" role="alert">${escape(say("read_failed"))}</p>`;
+  const was = m.title || "Untitled";
+  const old = d.off ? `<p class="note">The recipe for ${escape(was)} comes off when you save.</p>` : "";
+  return (
+    `<h2>Change the meal</h2><p class="note">Planned now: ${escape([was, m.category, dayWords(day)].filter(Boolean).join(", "))}</p>${old}` +
+    editForm(m, ref, { ...d, people: [...m.profiles] }, await peopleOf(env), undefined, "ask")
   );
 }
 
@@ -532,11 +552,11 @@ export async function handleMealsPage(request: Request, env: Env, pathname: stri
     };
     // Which meal this is stays in sight above the fields: the day matters as much as the name.
     const on = `${m.category || "Meal"}, ${dayWords(ref.date)}`;
-    const direct = new URL(request.url).searchParams.get("from") === "meals";
+    const from = new URL(request.url).searchParams.get("from") === "meals" ? "list" : "meal";
     // Back from the preview brings what was typed with it.
-    if (route === "/change") return page(200, editForm(m, ref, form.has("title") ? after : before, await peopleOf(env), undefined, direct), "Change the meal", false, on);
+    if (route === "/change") return page(200, editForm(m, ref, form.has("title") ? after : before, await peopleOf(env), undefined, from), "Change the meal", false, on);
     const scope = form.get("scope");
-    const again = async (code: string, status: number) => page(status, editForm(m, ref, after, await peopleOf(env), say(code), direct), "Change the meal", false, on);
+    const again = async (code: string, status: number) => page(status, editForm(m, ref, after, await peopleOf(env), say(code), from), "Change the meal", false, on);
     if (repeating(m) && scope !== "one" && scope !== "future" && scope !== "all") return again("scope_required", 400);
     if (after.date !== before.date && (!DATE.test(after.date) || parseDate(after.date) === null)) return again("invalid_date", 400);
     if (after.text !== before.text && after.text.length > TEXT_MAX) return again("text_too_long", 400);
