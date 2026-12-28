@@ -113,6 +113,7 @@ export async function startDemoPhone(opts: { port: number; wallPort?: number | n
     const today = /\((\d{4}-\d{2}-\d{2})\)/.exec(q)?.[1] ?? ymd(new Date());
     const meals = /buy|dinner|meal|eat/i.test(q.slice(q.indexOf("Question:")));
     const got = body.messages.at(-1).content;
+    if (/count down to/i.test(q)) return typeof got === "string" ? look(lookup("fill_countdown", { name: "Beach trip", date: addDays(today, 40), look: "vacation", unit: "sleeps" })) : say("A countdown to the beach trip is filled in below. It is not saved until you tap Add.");
     if (/birthday/i.test(q)) return typeof got === "string" ? look(lookup("fill_birthday", { name: "Grandma", month: 6, day: 9 })) : say("Grandma's birthday, June 9, is filled in below. It is not saved until you tap Save.");
     if (typeof got === "string") return look(lookup(meals ? "find_meals" : "find_events", { from: today, to: addDays(today, 13), words: [], ...(meals ? { recipes: true } : {}) }));
     const items = (JSON.parse(got[0].content) as { items: { ref: string; title?: string; name?: string; day: string; time?: string }[] }).items.slice(0, 3);

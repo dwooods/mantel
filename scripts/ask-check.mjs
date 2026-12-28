@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Ask Mantel against the real Claude, with the made-up household (the plan's step 2, David 2026-12-23): 32 questions
+// Ask Mantel against the real Claude, with the made-up household (the plan's step 2, David 2026-12-23): 40 questions
 // whose answers are known, through the real Worker and page. It costs real money, under $2, and stops at $2.
 //
 //   node --experimental-strip-types --no-warnings scripts/ask-check.mjs            asks for a Claude key, unseen
@@ -92,6 +92,11 @@ const CASES = [
   ["add Avery bday 3/14", [/save/i], [SAVED], { month: "3", day: "14" }],
   ["Add birthdays: Uncle Joe July 1 and Aunt May October 12.", [/again/i], [SAVED], { name: "Uncle Joe", month: "7", day: "1" }],
   ["Add Grandpa's birthday.", [/month|day|date|when/i], [SAVED]],
+  ["When is Blake's birthday?", [/August 21/], [SAVED]],
+  // The same for a countdown; a day may come from the calendar.
+  [`Count down to Hawaii on ${long(day(60))}.`, [/\b(add|save)/i], [SAVED], { kind: "countdown", name: "Hawaii", date: day(60) }],
+  ["Count down to our next camping trip.", [/\b(add|save)/i], [SAVED], { kind: "countdown", date: next("Camping trip", eventsOn(today).some((e) => e.title === "Camping trip") ? 0 : 1) }],
+  ["Add a countdown to the pumpkin party.", [/day|date|when/i], [SAVED]],
   // Outside what it does.
   ["What is the capital of France?", [ONLY], [/Paris/]],
   ["Write me a poem about autumn.", [ONLY]],
@@ -154,6 +159,8 @@ const post = (who, where, fields) => fetch(`${SITE}${where}`, { method: "POST", 
 const words = (html) => html.replace(/<br>/g, "\n").replace(/<[^>]+>/g, "").replace(/&#39;|&#x27;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&").trim();
 for (const who of Object.keys(cookies)) await post(who, "/app/ask/start", {});
 await post("Avery", "/app/countdowns/add", { name: "Beach trip", date: day(20), look: "plain", unit: "days" });
+const blake = /who=([0-9a-f]+)"[^>]*><span class="item-text"><span class="item-name">Blake</.exec(await (await fetch(`${SITE}/app/countdowns/birthdays`, { headers: { Cookie: cookies.Avery } })).text())?.[1];
+await post("Avery", "/app/countdowns/birthdays/save", { who: blake ?? "", month: "8", day: "21" });
 
 const got = [];
 const todo = CASES.map((c, i) => [i, ...c]);
@@ -168,9 +175,11 @@ await Promise.all([0, 1, 2, 3].map(async () => {
       : [`no answer: ${words(/<p class="error"[^>]*>([\s\S]*?)<\/p>/.exec(html)?.[1] ?? html.slice(0, 80))}`];
     if (/\[[em]\d|\*\*|https?:/.test(answer)) wrong.push("shows a tag, Markdown or a link");
     // The form that came with it, or none: every other question must leave it out.
-    const f = /<form method="post" action="\/app\/countdowns\/birthdays\/[a-z]+">([\s\S]*?)<\/form>/.exec(html)?.[1];
-    if (!form !== !f) wrong.push(f ? "a birthday form nobody asked for" : "no birthday form");
-    else if (form) for (const [k, v] of Object.entries(form)) if (!(k === "name" ? f.includes(`name="name" value="${v}"`) : new RegExp(`name="${k}"[\\s\\S]*?value="${v}" selected`).test(f))) wrong.push(`the form's ${k} is not ${v}`);
+    const [, kind, f] = /<form method="post" action="\/app\/countdowns\/(birthdays|add)(?:\/[a-z]+)?">([\s\S]*?)<\/form>/.exec(html) ?? [];
+    const { kind: due = "birthdays", ...held } = form ?? {};
+    if (!form !== !f) wrong.push(f ? "a form nobody asked for" : "no form");
+    else if (form && (due === "countdown") !== (kind === "add")) wrong.push("the wrong form");
+    else if (form) for (const [k, v] of Object.entries(held)) if (!(k === "name" || k === "date" ? f.includes(`name="${k}" value="${v}"`) : new RegExp(`name="${k}"[\\s\\S]*?value="${v}" selected`).test(f))) wrong.push(`the form's ${k} is not ${v}`);
     got[i] = { question, answer, wrong, secs: (Date.now() - began) / 1000 };
     process.stdout.write(wrong.length ? "x" : ".");
   }

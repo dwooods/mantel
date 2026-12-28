@@ -263,6 +263,30 @@ try {
     await context.close();
   }
 
+  // Something to count down to: the same, and Add adds it.
+  for (const [scheme, width, large] of [["light", 390, false], ["dark", 390, false], ["light", 320, true]]) {
+    const { context, page, errors } = await phone(width, scheme);
+    await page.goto(`${SITE}/app/ask`);
+    await page.locator("[name=q]").first().fill("Count down to the beach trip");
+    await page.getByRole("button", { name: "Ask", exact: true }).click();
+    await page.locator("[name=look]").waitFor();
+    if (large) await page.addStyleTag({ content: "html{font-size:200%!important}" });
+    const found = [...(await page.evaluate(faults, width)), ...errors];
+    check(found.length === 0, `countdown answer ${scheme} ${width}: ${found.slice(0, 4).join("; ")}`);
+    if (shots) await page.screenshot({ path: path.join(shots, `answer-countdown-${scheme}-${width}${large ? "-large" : ""}.png`), fullPage: true });
+    if (!large) {
+      await context.close();
+      continue;
+    }
+    await page.getByRole("button", { name: "Add", exact: true }).click();
+    await page.locator(".cd-row", { hasText: "Beach trip" }).waitFor();
+    check(new URL(page.url()).pathname === "/app/countdowns", "countdown answer: Add opens the Countdowns list");
+    await page.locator(".cd-row", { hasText: "Beach trip" }).click();
+    await page.getByRole("button", { name: "Delete" }).click();
+    await page.getByRole("button", { name: "Delete" }).click();
+    await context.close();
+  }
+
   // An open meal, rated: a tap saves by itself, a second tap on the same thumb takes it back, and the list shows it.
   const dinner = async (page) => {
     await page.goto(`${SITE}/app/meal-plan`);

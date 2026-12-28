@@ -186,6 +186,9 @@ function addBody(today: string, draft?: Draft, error?: string): string {
     `<button type="submit" class="btn main">Add</button></form>${cancelTo(BASE)}`
   );
 }
+/** The add form with what someone asked Ask Mantel for in it (ask-page.ts), under its answer. Add saves it, as here. */
+export const askedCountdown = (today: string, draft: Draft): string =>
+  `<h2>New countdown</h2><form method="post" action="${BASE}/add"><div class="card cd">${fields(draft, today)}</div><button type="submit" class="btn main">Add</button></form>`;
 const addPage = (status: number, today: string, draft?: Draft, error?: string): Response => page(status, addBody(today, draft, error), "Add a countdown", "Add countdown");
 
 type Room = NonNullable<ReturnType<typeof roomFor>>;
