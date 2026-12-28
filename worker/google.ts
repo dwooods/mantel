@@ -23,7 +23,7 @@
  *   household() also reads the calendars in GOOGLE_READ_CALENDARS, for the Skylight fallback; they are never written.
  * - One scope to a token: calendar.events, or documents for the house guide's Doc (David, 2026-12-27). They are asked for
  *   and kept apart, so trouble with one never stops the other, and the calendar's token can't touch a Doc.
- * - One Doc is written, by writeGuideDoc: only one that is blank or already the guide (guide-doc.ts).
+ * - One Doc is read and written, by readGuideDoc and writeGuideDoc: only one that is blank or already the guide (guide-doc.ts).
  * - Every write is two methods with the same arguments: a preview that changes nothing,
  *   and a commit that runs every check again, writes, and reads back.
  * - Commits run one at a time, so two taps on the same button cannot both pass the
@@ -39,7 +39,7 @@
  */
 import { DurableObject } from "cloudflare:workers";
 import type { Env } from "./env";
-import { DOC_FIELDS, DOC_ID, docEnd, docRequests, mayReplace, type DocLine, type RawDoc } from "./guide-doc";
+import { DOC_FIELDS, DOC_ID, docRequests, readDoc, type DocLine, type DocLook, type RawDoc } from "./guide-doc";
 import { addDays, localDate, parseDate, sameEventKey, startOfDay, toLocalIso, validateCreate, type CreateEventInput, type NormalizedEvent } from "./google-events";
 import type { Result, SessionError, SessionStatus } from "./session";
 
@@ -554,21 +554,28 @@ export class GoogleSession extends DurableObject<Env> {
 
   // ----- the house guide's Doc -----
 
-  /**
-   * Replace all of one Doc with `lines`, or change nothing. Refused for a Doc that holds anything but the guide, and when
-   * someone typed in it between the look and the write (Google checks the revision). There is no preview: it is a copy of
-   * a page already saved on the phone.
-   */
-  writeGuideDoc(id: string, lines: DocLine[]): Promise<Result<null>> {
+  /** What one Doc says. Refused for a Doc that holds anything but the guide. */
+  readGuideDoc(id: string): Promise<Result<DocLook & { revision: string }>> {
     return this.#run(async () => {
       if (typeof id !== "string" || !DOC_ID.test(id)) throw new GoogleError("GoogleDocError", "doc_not_found");
       const doc = (await this.#docs(`${id}?fields=${encodeURIComponent(DOC_FIELDS)}`)) as RawDoc;
-      const end = docEnd(doc);
-      if (end === null) throw unavailable();
-      if (!mayReplace(doc)) throw new GoogleError("GoogleDocError", "doc_not_ours");
+      const look = readDoc(doc);
+      if (look === null) throw unavailable();
+      if (look === "not_ours") throw new GoogleError("GoogleDocError", "doc_not_ours");
       // Google gives a revision only to an account that may edit.
       if (typeof doc.revisionId !== "string" || !doc.revisionId) throw new GoogleError("GoogleDocError", "doc_not_shared");
-      await this.#docs(`${id}:batchUpdate`, { requests: docRequests(lines, end), writeControl: { requiredRevisionId: doc.revisionId } });
+      return { ...look, revision: doc.revisionId };
+    });
+  }
+
+  /**
+   * Put `lines` in the Doc in place of the guide that was there at `look`, or change nothing: Google refuses when someone
+   * typed in it since. There is no preview: it is a copy of a page already saved.
+   */
+  writeGuideDoc(id: string, lines: DocLine[], look: Pick<DocLook, "end" | "keepFrom"> & { revision: string }): Promise<Result<null>> {
+    return this.#run(async () => {
+      if (typeof id !== "string" || !DOC_ID.test(id)) throw new GoogleError("GoogleDocError", "doc_not_found");
+      await this.#docs(`${id}:batchUpdate`, { requests: docRequests(lines, look.end, look.keepFrom), writeControl: { requiredRevisionId: look.revision } });
       return null;
     });
   }

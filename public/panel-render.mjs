@@ -1987,15 +1987,86 @@ export function guideBand(guide, today, minutes) {
   return `<div class="guide-bar">${list}${wifi}</div>`;
 }
 
-/**
- * `sh` is {guest?, pages?, page?, failed?, wifi?: {status, name, qr}}; `rows` from guideToday. `guest`: opened by a guest,
- * who gets the Wi-Fi code and no way into the guide. In the guide the code is part of the page, with nothing to tap first
- * (David, 2026-12-27). The page is one sheet in two halves, turned when either is longer than that, never scrolled:
- * drawGuide in panel.mjs measures it.
+/*
+ * Bold, headings and links in Contacts and Instructions (David, 2026-12-27): `**bold**`, and a line that starts with "# " is a
+ * heading. worker/guide-text.ts has the same rules, and the phone's editor writes them. Still family text: every piece is
+ * escaped, and a link's address never goes into the markup.
  */
-export function renderGuide(guide, sh, rows, today) {
-  const head = (title) =>
-    `<header class="sheet-head"><h2>${title}</h2><div class="sheet-actions"><button type="button" class="btn" data-guide="close">Close</button></div></header>`;
+const GUIDE_BOLD = /\*\*(\S(?:.*?\S)?)\*\*/g;
+const GUIDE_LINK = /(?:https?:\/\/|www\.)[^\s<>"'`]+/gi;
+
+function guideAddress(raw) {
+  let u;
+  try { u = new URL(/^www\./i.test(raw) ? `https://${raw}` : raw); } catch { return null; }
+  return u.protocol === "https:" && !u.username && !u.password && !u.port && u.hostname.includes(".") ? u.href : null;
+}
+function guidePieces(text, bold) {
+  const out = [];
+  const add = (t, url) => { if (t) out.push({ text: t, ...(bold ? { bold: true } : {}), ...(url ? { url } : {}) }); };
+  let at = 0;
+  for (const m of text.matchAll(GUIDE_LINK)) {
+    // What ends the sentence, or closes a bracket around the address, is not part of it.
+    let raw = m[0].replace(/[.,;:!?*]+$/, "");
+    while (/[)\]]$/.test(raw) && !raw.includes(raw.endsWith(")") ? "(" : "[")) raw = raw.slice(0, -1).replace(/[.,;:!?*]+$/, "");
+    const url = guideAddress(raw);
+    if (!url) continue;
+    add(text.slice(at, m.index));
+    add(raw, url);
+    at = m.index + raw.length;
+  }
+  add(text.slice(at));
+  return out;
+}
+/** The text line by line: [{heading, pieces: [{text, bold?, url?}]}]. An empty line has no pieces. */
+export function guideLines(text) {
+  return (text ? text.split("\n") : []).map((line) => {
+    if (/^# +\S/.test(line)) return { heading: true, pieces: guidePieces(line.replace(/^# +/, "").replace(GUIDE_BOLD, "$1"), false) };
+    const pieces = [];
+    let at = 0;
+    for (const m of line.matchAll(GUIDE_BOLD)) {
+      pieces.push(...guidePieces(line.slice(at, m.index), false), ...guidePieces(m[1], true));
+      at = m.index + m[0].length;
+    }
+    return { heading: false, pieces: [...pieces, ...guidePieces(line.slice(at), false)] };
+  });
+}
+/** The nth link that opens here, as {url, host, kind}, or null. */
+export function guideLink(text, sites, n) {
+  const links = guideLines(text).flatMap((l) => l.pieces).map((p) => p.url && linkSite(p.url, sites)).filter(Boolean);
+  return Number.isInteger(n) && n >= 0 && n < links.length ? links[n] : null;
+}
+/** A link is a button that names its site, as in a meal; one whose site isn't on the Pi's list yet has Add site beside it. */
+function guideText(text, field, sites, canAdd) {
+  let n = 0;
+  const piece = (p) => {
+    const site = p.url && linkSite(p.url, sites);
+    const add = canAdd && p.url && !site ? addableHost(p.url) : null;
+    if (site) return `<button type="button" class="link-chip" data-guide-link="${n++}" data-guide-field="${field}">Open ${site.kind === "doc" ? "the document" : esc(site.host)} &rsaquo;</button>`;
+    if (add) return `<span class="link-add"><span class="link-add-text">Can't open ${esc(add)} yet</span><button type="button" class="btn" data-guide="site" data-guide-site="${esc(add)}">Add site</button></span>`;
+    return p.bold ? `<b>${esc(p.text)}</b>` : esc(p.text);
+  };
+  let html = "", open = [];
+  const close = () => { while (open.at(-1) === "") open.pop(); if (open.length) html += `<p class="guide-text">${open.join("\n")}</p>`; open = []; };
+  for (const l of guideLines(text)) {
+    const words = l.pieces.map(piece).join("");
+    if (l.heading) { close(); html += `<h4>${words}</h4>`; }
+    else if (words) open.push(words);
+    else close();
+  }
+  close();
+  return html;
+}
+
+/**
+ * `sh` is {guest?, failed?, site?, siteBusy?, siteFailed?, wifi?: {status, name, qr}}; `rows` from guideToday. `guest`: opened by a guest,
+ * who gets the Wi-Fi code and no way into the guide. In the guide the code is part of the page, with nothing to tap first
+ * (David, 2026-12-27). The page is one sheet in two halves; one longer than the sheet scrolls by itself under its own bar
+ * (David, 2026-12-27: "provide a bar to scroll"), so the tasks stay beside long instructions. `sites` are the sites a link
+ * may open and `canAdd` whether one can be added here (/api/links); if not, a link shows as its address. `sh.site`: Add site was tapped, and this asks first.
+ */
+export function renderGuide(guide, sh, rows, today, sites = [], canAdd = false) {
+  const head = (title, back = false) =>
+    `<header class="sheet-head"><h2>${title}</h2><div class="sheet-actions">${back ? `<button type="button" class="btn" data-guide="back">Back</button>` : ""}<button type="button" class="btn" data-guide="close">Close</button></div></header>`;
   const note = (t) => `<p class="sheet-note">${t}</p>`;
   const w = sh.wifi || { status: "loading" };
   const qr = w.status === "ready" ? safeQr(w.qr) : null;
@@ -2005,6 +2076,12 @@ export function renderGuide(guide, sh, rows, today) {
     : "The code can't be read just now. It tries again every half minute.";
   if (sh.guest) {
     return `<div class="sheet sheet-small phone-sheet">${head("Guest Wi-Fi")}` + (qr ? `<div class="phone-qr">${qr}</div><p class="phone-steps">${join}</p>` : note(join)) + `</div>`;
+  }
+  if (sh.site) {
+    return `<div class="sheet sheet-small">${head(`Add ${esc(sh.site)}?`, true)}` +
+      (sh.siteFailed ? `<div class="banner banner-bad">Couldn't add ${esc(sh.site)}. Try again.</div>` : "") +
+      `<p class="sheet-note">Links to ${esc(sh.site)} will open here.</p>` +
+      `<div class="sheet-actions"><button type="button" class="btn btn-primary" data-guide="site-add"${sh.siteBusy ? " disabled" : ""}>${sh.siteBusy ? "Adding..." : "Add it"}</button></div></div>`;
   }
   const { contacts = "", notes = "", tasks = [] } = guide || {};
   const words = (title, when) => `<span class="row-text"><span class="ev-title">${esc(title)}</span>${when ? `<span class="ev-when">${esc(when)}</span>` : ""}</span>`;
@@ -2016,25 +2093,17 @@ export function renderGuide(guide, sh, rows, today) {
   // A task for a day gone by is left out here too, for when the internet is down and the copy is old.
   const other = tasks.filter((t) => !guideOn(t, today) && !(t.when === "once" && t.date < today)).map((t) => `<li class="guide-row">${words(t.title, guideWhen(t))}</li>`);
   const list = (title, lis) => (lis.length ? `<h3>${title}</h3><ul class="guide-list">${lis.join("")}</ul>` : "");
-  // A blank line starts a new paragraph, so a column never ends on a paragraph's heading alone.
-  const text = (title, t) => (t ? `<h3>${title}</h3>${t.split(/\n{2,}/).map((p) => `<p class="guide-text">${esc(p)}</p>`).join("")}` : "");
+  const text = (title, t, field) => (t ? `<h3>${title}</h3>${guideText(t, field, sites, canAdd)}` : "");
   // The code's place is kept while it is read, so nothing moves when it comes.
   const wifi = guide && guide.wifi && w.status !== "not_set"
     ? `<div class="guide-wifi"><h3>Guest Wi-Fi</h3><div class="guide-join"><div class="guide-qr">${qr || ""}</div><p>${join}</p></div></div>` : "";
   // Two halves (David, 2026-12-27: "contacts and instructions on the left. wifi and tasks on the right"). An empty one gives its room away.
-  const sides = [text("Contacts", contacts) + text("Instructions", notes), wifi + list("Today", now) + list("Other days", other)].filter(Boolean);
+  const sides = [text("Contacts", contacts, "contacts") + text("Instructions", notes, "notes"), wifi + list("Today", now) + list("Other days", other)].filter(Boolean);
   const none = !contacts && !notes && !tasks.length;
-  const page = Math.min(sh.page | 0, (sh.pages || 1) - 1);
-  const bar = sh.pages > 1
-    ? `<div class="usb-pages day-pages"><button type="button" class="btn usb-arrow" data-guide-page="-1" aria-label="Previous page"${page === 0 ? " disabled" : ""}>\u2039</button>` +
-      `<span class="usb-page" aria-live="polite">Page ${page + 1} of ${sh.pages}</span>` +
-      `<button type="button" class="btn usb-arrow" data-guide-page="1" aria-label="Next page"${page === sh.pages - 1 ? " disabled" : ""}>\u203A</button></div>`
-    : "";
   return `<div class="sheet guide-sheet">${head(GUIDE_NAME)}` +
     (none ? note(guide && guide.state === "ok" ? "Nothing added yet. On a phone, open Family, then House guide." : "The guide can't be read just now. It tries again every minute.") : "") +
     (sh.failed ? `<p class="sheet-note guide-failed" role="alert">That didn't save. Try again in a minute.</p>` : "") +
-    (sides.length ? `<div class="guide-sides">${sides.map((s) => `<div class="guide-clip"><div class="guide-cols">${s}</div></div>`).join("")}</div>` : "") +
-    (bar ? `<div class="sheet-actions usb-foot">${bar}</div>` : "") + `</div>`;
+    (sides.length ? `<div class="guide-sides">${sides.map((s) => `<div class="guide-half">${s}</div>`).join("")}</div>` : "") + `</div>`;
 }
 
 export function renderAppsHome(apps, playing = null, timerLeft = null, polls = false, guide = false) {

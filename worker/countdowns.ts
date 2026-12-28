@@ -13,7 +13,7 @@
  *   own day and is gone the day after.
  * - The name is family text: cleaned like a poll's question, escaped by every screen.
  */
-import { cleanLine } from "./family-room";
+import { cleanLine } from "./clean-line";
 
 export { LOOK_TABLE, LOOKS, LOOK_EMOJI, LOOK_NAME, LOOK_GROUPS, type Look } from "./countdown-looks";
 import { LOOKS, type Look } from "./countdown-looks";

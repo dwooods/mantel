@@ -1317,9 +1317,13 @@ when; and the guest Wi-Fi. Anyone signed in on a phone types it; nothing is look
 
 - **Kept in the family room** (`FamilyRoom`), four keys: the page, today's ticks, who is here, the guest Wi-Fi. No new
   binding or secret. Rules in `worker/guide.ts`:
-  - **Contacts** and **Instructions**: a box of plain text each, typed or pasted, up to 12,000 characters.
+  - **Contacts** and **Instructions**: a box of text each, typed or pasted, up to 12,000 characters, with bold, headings
+    and links (below).
   - **To do**: up to 40 tasks of one line, up to 80 characters: every day, days of the week, or one day (gone the day
-    after). A time is optional. Several lines typed at once are several tasks.
+    after). A time is optional. Several lines typed at once are several tasks. The form shows the days to tap and a time;
+    a single date is behind **Only on one date**. With no day picked, a line says its own: "Trash out on Thursday", "Feed
+    the dog every day at 7:30 AM", "Thursday: trash out", or "Thursday" on a line above its tasks (`worker/guide-when.ts`,
+    the same for the phone and the Google Doc). One that says nothing is for every day.
   - **Ticks** are for one day; tomorrow the list starts clear.
 - **The first guide's entries** (2026-12-26, a form for each) are read as this page until it is first changed: one with a
   day is a task, and its instructions go under its name in Instructions; the rest go there whole, or into Contacts if
@@ -1331,6 +1335,12 @@ when; and the guest Wi-Fi. Anyone signed in on a phone types it; nothing is look
   - **Guest**: a switch, offered once a guest Wi-Fi is saved. Stays on until someone turns it off.
 - **Phone page** (`worker/guide-page.ts`, a signed-in person only): `GET /app/guide`, `/edit`, `/add`, `/change?id=`,
   `/stay`, `/wifi` and `/doc`. A task ticked off today says so, with the time. The writes are same-origin POSTs; a delete asks first.
+- **Bold, headings and links** (David, 2026-12-27; `worker/guide-text.ts`): kept and sent as plain text with two marks,
+  `**bold**` and a line that starts with `# `. The phone's boxes show them as they will look, with a **Bold** and a
+  **Heading** button (`worker/guide-edit-script.ts`, `/app/guide-edit.js`), so nobody has to type a mark; with scripts off
+  the marks show. A page pasted from Google Docs or a website keeps its bold, headings, lists and links and nothing else:
+  pasted HTML is read, never put on the page. An https address, or one that starts with `www.`, is a link by itself. Text
+  over the limit is said while typing and is not sent.
 - **`GET /app/room?parts=guide`** (a signed-in person or the display's token): the page, today's ticks, who is here, and
   whether a guest Wi-Fi is set. Never its name or password.
 - **`POST /app/room/guide`** (the display's token only): tick a task off, or take the tick back. Refused for any day but
@@ -1342,28 +1352,42 @@ when; and the guest Wi-Fi. Anyone signed in on a phone types it; nothing is look
 While a sitter is here, one line on Calendar, **House instructions and contacts**, shows today's tasks; what doesn't fit
 is counted, done and past ones first. A tap opens the page in two halves: contacts and instructions on the left; the guest
 Wi-Fi's code to scan (read each time the page is opened), today's tasks, each with a box to tick, among the day's calendar
-events, and tasks for other days on the right. When either half is too long the page turns; the half that ends first
-stays, so the tasks are in view beside long instructions. A tick needs the
-internet; one that doesn't save says so and goes back. While a guest is here, a Guest Wi-Fi button shows the code alone.
+events, and tasks for other days on the right. A half too long for the sheet scrolls by itself, by a swipe or its bar, so
+the tasks are in view beside long instructions. A link is a button that opens the page, or a Google Doc to read, in the
+viewer, by the same list of sites as a meal's links; a site that isn't on it yet has **Add site** beside it, which asks
+first. An opened page needs the internet; the guide itself doesn't. A tick needs the internet too; one that doesn't save
+says so and goes back. While a guest is here, a Guest Wi-Fi button shows the code alone.
 The **House guide** tile on Apps always opens the page. The Pi turns the Wi-Fi text into a picture and drops it. **Anyone
 who can touch Mantel can read the page, scan the code and join, so use the router's guest network, and leave alarm codes out.**
 
-**A Google Doc of it** (David, 2026-12-27; optional; `worker/guide-doc.ts`): a copy a sitter can open from a link, and one
-that is still there if Mantel isn't. The family makes a blank Doc, shares it with Mantel's Google service account as an
-Editor, and pastes its link on the phone (setup in [docs/setup.md](docs/setup.md#the-house-guide-as-a-google-doc)).
+**A Google Doc of it** (David, 2026-12-27; optional; `worker/guide-doc.ts`): a copy a sitter can open from a link, one
+that is still there if Mantel isn't, and a second place to edit the guide. The family makes a blank Doc, shares it with
+Mantel's Google service account as an Editor, and pastes its link on the phone (setup in
+[docs/setup.md](docs/setup.md#the-house-guide-as-a-google-doc)).
 
-- About 5 seconds after a change to the guide, the family room's alarm sends the whole page and Google replaces the Doc in
-  one batch, all or nothing. What is typed in the Doc is lost at the next change. A task for one day goes within 6 hours.
-- **Only a blank Doc, or one that starts with the guide's title, is ever written**, so a wrong link can't wipe a document;
-  and only at the revision Mantel just read, so nobody's typing is overwritten halfway.
-- Contacts, tasks and instructions are in it. The guest Wi-Fi's name and password and the day's ticks never are.
+- The Doc always has four headings: **Contacts**, **Instructions**, **To do** and **Guest Wi-Fi QR code**.
+- **Phone to Doc:** about 5 seconds after a change to the guide, the family room's alarm writes the page in one batch, all
+  or nothing. **Doc to phone:** the alarm looks at the Doc every 2 minutes and takes what changed. Mantel never writes to the
+  Doc because somebody typed there, so the page doesn't move under them.
+- **Both at once:** each side is compared with what the two last agreed on. Tasks are merged one by one. A box that both
+  changed keeps the phone's words; the Doc's are in its version history (File, Version history).
+- **Only a blank Doc, or one that starts with the guide's title, is ever read or written**, so a wrong link can't wipe a
+  document or fill the guide; and only at the revision Mantel just read, so nobody's typing is overwritten. An emptied Doc
+  is filled again. One with more in it than the guide holds is left alone, and the phone page says so.
+- **Read back:** headings, bold, links, lists (as bullets), and a table's rows as lines. Pictures, colours and other
+  styles are not, and go from Contacts, Instructions and To do at the phone's next change.
+- **Guest Wi-Fi in the Doc:** Mantel never puts the network's name or password there. A picture of the code that the family
+  pastes under that heading is left alone, with everything after it. Anyone who can open the Doc can then join. Mantel
+  can't add the picture itself: Google fetches one only from an address open to anyone.
+- **Anyone who can edit the Doc can change what Mantel shows**, so a sitter gets it as a Viewer.
 - Its token has the `documents` scope alone and is kept apart from the calendar's, so neither can do the other's work and
   trouble with one never stops the other. The scope reaches every Doc shared with the service account: share only this one.
+- The day's ticks are never in it.
 - An outage is tried again after 1, 5, 15 and then every 60 minutes. Anything a person has to fix is said on the phone page.
 - Checked in workerd against a stand-in for Google Docs (`tests/helpers/google-doc.ts`), not yet against the real one.
 
-`scripts/guide-wiring.mjs` checks the line, the page, the ticks and the code in Chrome, in both orientations at all three
-text sizes. Not verified: a real phone scanning the code, a real iPhone, and the Pi.
+`scripts/guide-wiring.mjs` checks the line, the page, the scrolling, the ticks and the code in Chrome, in both orientations
+at all three text sizes, and `scripts/guide-edit-chrome.mjs` types and pastes into the phone's boxes. Not verified: a real phone scanning the code, a real iPhone, and the Pi.
 
 ### Ask Mantel (2026-12-23)
 
