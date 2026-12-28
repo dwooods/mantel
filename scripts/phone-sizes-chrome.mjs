@@ -327,16 +327,19 @@ try {
     ["event", "Add soccer practice for Casey next week at 4:30", "[name=title]"],
     ["note", "Leave a note that dinner is at 6", "[name=text]"],
     ["poll", "Ask everyone pizza or tacos", "[name=question]"],
+    ["task", "Add trash out on Thursday to the house guide", "textarea[name=title]"],
     ["change", "Move the first countdown", "[name=m1_name]"],
   ])
     for (const [scheme, width, large] of [["light", 390, false], ["dark", 390, false], ["light", 320, true]]) {
       const { context, page, errors } = await phone(width, scheme);
-      if (what === "change") {
+      if (what === "change" || what === "task") {
         // Someone else asks: Avery's 20 questions for the day are used up above.
         await page.goto(`${SITE}/demo/signin?as=Blake`);
         await page.goto(`${SITE}/app/ask`);
         const go = page.getByRole("button", { name: "Continue", exact: true });
         if (await go.count()) await go.click();
+      }
+      if (what === "change") {
         await page.goto(`${SITE}/app/countdowns/add`);
         await page.locator("[name=name]").fill("Lake house");
         await page.locator("[name=date]").fill(new Date(Date.now() + 30 * 864e5).toISOString().slice(0, 10));
