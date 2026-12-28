@@ -21,7 +21,7 @@
  * - The name is family text: cleaned in the room, escaped here.
  */
 import { MAX_BIRTHDAYS } from "./birthdays";
-import { BIRTHDAYS, handleBirthdays, isBirthdays, personHref } from "./birthdays-page";
+import { BIRTHDAY_STYLE, BIRTHDAYS, handleBirthdays, isBirthdays, personHref } from "./birthdays-page";
 import { LOOK_EMOJI, LOOK_GROUPS, LOOK_TABLE, LOOKS, MAX_AHEAD_DAYS, MAX_MILESTONE_NAME, MAX_MILESTONES, MAX_COUNTDOWN_NAME, MAX_COUNTDOWNS, daysBetween, leftText, type Countdown, type Unit } from "./countdowns";
 import type { Env } from "./env";
 import { readBody, sameOrigin } from "./events";
@@ -38,10 +38,16 @@ export const COUNTDOWNS_STYLE =
   `.cd-row .n{flex:none;max-width:40%;text-align:center;font-weight:700;color:var(--accent)}.cd-row .n b{display:block;font-size:var(--t-title);line-height:1.1}.cd-row .n small{color:inherit}` +
   `.cd h2{margin:.6rem 0 .1rem}.cd .meta{color:var(--soft);font-size:var(--t-small);margin:0 0 .4rem;font-weight:700}` +
   `.cd .left{color:var(--accent)}.row2{display:flex;gap:.5rem;margin-top:.6rem}.row2 .btn{flex:1 1 0;min-height:2.9rem}` +
-  `.ms-row{display:flex;flex-wrap:wrap;gap:.5rem;margin-bottom:.8rem}.ms-row input[type=text]{flex:1 1 9rem;width:auto}.ms-row input[type=date]{flex:1 1 9.5rem;width:auto}.ms-hint{margin:0 0 .5rem}.row-del{display:flex;justify-content:flex-end;margin-top:1.2rem}.row-del .btn{width:auto;min-height:var(--tap);padding:0 1.2rem;font-size:var(--t-small)}.bd{display:flex;gap:.75rem}.bd .field{flex:1 1 0;min-width:0}.hint{display:block;color:var(--soft);font-size:var(--t-small);margin-top:.2rem}`;
+  `.ms-row{display:flex;flex-wrap:wrap;gap:.5rem;margin-bottom:.8rem}.ms-row input[type=text]{flex:1 1 9rem;width:auto}.ms-row input[type=date]{flex:1 1 9.5rem;width:auto}.ms-hint{margin:0 0 .5rem}.row-del{display:flex;justify-content:flex-end;margin-top:1.2rem}.row-del .btn{width:auto;min-height:var(--tap);padding:0 1.2rem;font-size:var(--t-small)}.hint{display:block;color:var(--soft);font-size:var(--t-small);margin-top:.2rem}` +
+  BIRTHDAY_STYLE;
 
 function page(status: number, body: string, heading = "Countdowns", title = "Countdowns", add = false): Response {
   return renderPage(status, { title, heading, section: "countdowns", body, style: COUNTDOWNS_STYLE, ...(add ? { add: { href: `${BASE}/add`, label: "Add Countdown" } } : {}) });
+}
+
+/** The birthday pages, in the same frame; `add` puts their own + at the top right. */
+function birthdayPage(status: number, body: string, heading: string, title: string, add?: { href: string; label: string }): Response {
+  return renderPage(status, { title, heading, section: "countdowns", body, style: COUNTDOWNS_STYLE, ...(add ? { add } : {}) });
 }
 
 const MESSAGES: Record<string, string> = {
@@ -57,7 +63,8 @@ const MESSAGES: Record<string, string> = {
   bad_time: "Pick a time, or leave it blank for all day.",
   bad_milestone: "Each milestone needs a name and a day from today to the day before.",
   no_people: "Couldn't read who is on the calendar just now. Try again in a minute.",
-  no_person: "That person isn't on the calendar any more.",
+  no_person: "That person isn't on the list any more.",
+  same_person: "Someone with that name is already on the list.",
   bad_birthday: "Pick a month and a day that month has.",
   too_many_birthdays: `There are already ${MAX_BIRTHDAYS} birthdays. Remove one first.`,
   too_many: `There are already ${MAX_COUNTDOWNS} countdowns. Delete one first.`,
@@ -223,7 +230,7 @@ export async function handleCountdowns(request: Request, env: Env, pathname: str
   const room = user === null ? null : roomFor(env);
   const code = user === null ? "person_required" : room ? null : "not_configured";
   const today = todayIn(env);
-  const frame = { page: (status: number, body: string, heading: string, title: string) => page(status, body, heading, title), errorBox, audit: (action: string, outcome: string) => audit(action, outcome, user) };
+  const frame = { page: birthdayPage, errorBox, audit: (action: string, outcome: string) => audit(action, outcome, user) };
   if (request.method === "GET") {
     if (!isBirthdays(pathname) && pathname !== BASE && pathname !== `${BASE}/change` && pathname !== `${BASE}/add`) return new Response("Not found", { status: 404, headers: { "Cache-Control": "no-store" } });
     if (code) return page(STATUS[code] ?? 503, errorBox(code));

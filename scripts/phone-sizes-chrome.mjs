@@ -104,7 +104,7 @@ const faults = (wide) => {
 };
 
 const LONG = "https://example.com/averyveryverylongaddresswithnobreaksanywhereinit/abcdefghijklmnop";
-const PAGES = ["", "calendar", "calendar?view=week", "calendar?view=month", "add", "meal-plan", "meal-plan/add", "family", "notes", "polls", "polls/new", "countdowns", "countdowns/add", "countdowns/birthdays", "guide", "guide/edit", "guide/add", "guide/stay", "guide/wifi", "trivia", "photos", "house", "more", "more/name", "ask", "ask/about", "ask/people", "notifications", "setup", "setup?tab=skylight", "setup?tab=calendars", "setup?tab=texts", "setup?tab=photos", "not-a-page"];
+const PAGES = ["", "calendar", "calendar?view=week", "calendar?view=month", "add", "meal-plan", "meal-plan/add", "family", "notes", "polls", "polls/new", "countdowns", "countdowns/add", "countdowns/birthdays", "countdowns/birthdays/add", "guide", "guide/edit", "guide/add", "guide/stay", "guide/wifi", "trivia", "photos", "house", "more", "more/name", "ask", "ask/about", "ask/people", "notifications", "setup", "setup?tab=skylight", "setup?tab=calendars", "setup?tab=texts", "setup?tab=photos", "not-a-page"];
 
 try {
   // Something in every list, with long words.
@@ -135,6 +135,14 @@ try {
   await first.page.locator("[name=day]").selectOption(String(lastOfMonth.getDate()));
   await first.page.getByRole("button", { name: "Save" }).click();
   await first.page.getByText("counting down now").waitFor();
+  // Someone not on the calendar, with the longest name allowed; their own page then has a Name field too.
+  await first.page.goto(`${SITE}/app/countdowns/birthdays/add`);
+  await first.page.locator("[name=name]").fill("Great-Grandmother Wilhelmina W");
+  await first.page.locator("[name=month]").selectOption("6");
+  await first.page.locator("[name=day]").selectOption("9");
+  await first.page.getByRole("button", { name: "Save" }).click();
+  await first.page.getByText("June 9").waitFor();
+  await shot(first.page, "birthdays-390");
   await first.page.goto(`${SITE}/app/notes`);
   await first.page.locator("textarea").fill(`Practice runs late.\n${LONG}`);
   await first.page.locator("main button[type=submit]").click();
@@ -235,6 +243,23 @@ try {
       await page.locator(".ev").first().click();
       check((await page.locator(".up").textContent())?.includes("Ask Mantel") === true, "an event opened under an answer goes back to Ask Mantel");
     }
+    await context.close();
+  }
+
+  // A birthday told to Ask Mantel: the form under the answer, and Save saves it.
+  for (const [scheme, width, large] of [["light", 390, false], ["dark", 390, false], ["light", 320, true]]) {
+    const { context, page, errors } = await phone(width, scheme);
+    await page.goto(`${SITE}/app/ask`);
+    await page.locator("[name=q]").first().fill("Grandma's birthday is June 9");
+    await page.getByRole("button", { name: "Ask", exact: true }).click();
+    await page.locator("[name=month]").waitFor();
+    if (large) await page.addStyleTag({ content: "html{font-size:200%!important}" });
+    const found = [...(await page.evaluate(faults, width)), ...errors];
+    check(found.length === 0, `birthday answer ${scheme} ${width}: ${found.slice(0, 4).join("; ")}`);
+    if (shots) await page.screenshot({ path: path.join(shots, `answer-birthday-${scheme}-${width}${large ? "-large" : ""}.png`), fullPage: true });
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await page.getByRole("link", { name: "Grandma June 9" }).waitFor();
+    check(new URL(page.url()).pathname === "/app/countdowns/birthdays", `birthday answer ${scheme} ${width}: Save opens the Birthdays list`);
     await context.close();
   }
 

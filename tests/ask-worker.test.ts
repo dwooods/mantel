@@ -259,11 +259,72 @@ describe("a question", () => {
     expect(sky.seen.filter((s) => s.method !== "GET" && s.path.startsWith("/api/"))).toEqual([]);
   });
 
+  describe("a birthday told to it (2026-12-27)", () => {
+    const fill = (name: string, month: number, d: number) => look(lookup("fill_birthday", { name, month, day: d }));
+    const list = async (): Promise<string> => (await go("/app/countdowns/birthdays")).html;
+    /** The answer page's birthday form, as a phone would send it back. */
+    const formOf = (html: string) => {
+      const f = /<form method="post" action="(\/app\/countdowns\/birthdays\/[a-z]+)">(.*?)<\/form>/s.exec(html);
+      if (!f) return null;
+      const fields: Record<string, string> = {};
+      for (const m of f[2]!.matchAll(/<input[^>]* name="(\w+)" value="([^"]*)"/g)) fields[m[1]!] = m[2]!;
+      for (const m of f[2]!.matchAll(/<select name="(\w+)".*?<option value="(\d+)" selected>/g)) fields[m[1]!] = m[2]!;
+      return { action: f[1]!, fields, html: f[2]! };
+    };
+
+    it("someone new: the form is filled in, nothing is saved until Save, and Save saves it", async () => {
+      await boot();
+      claude.script = [fill("Grandma", 6, 9), say("The form is below. It is not saved until you tap Save.")];
+      const f = formOf((await askIt("Grandma's birthday is June 9")).html)!;
+      expect(f).toMatchObject({ action: "/app/countdowns/birthdays/add", fields: { name: "Grandma", month: "6", day: "9" } });
+      expect(await list()).not.toContain("Grandma");
+      expect((await go(f.action, "sub-mom", f.fields)).location).toBe("/app/countdowns/birthdays?m=saved");
+      expect(await list()).toContain("June 9");
+      expect(logs.join("\n")).not.toContain("Grandma");
+    });
+
+    it("someone already on the list gets their own form, whatever the capitals, and is told what is saved now", async () => {
+      await boot();
+      for (const [d, want] of [[9, false], [10, true]] as const) {
+        claude.script = [fill("alex", 6, d), say("Below.")];
+        const { html } = await askIt("alex's birthday");
+        expect(html.includes("Saved now: June 9.")).toBe(want);
+        const f = formOf(html)!;
+        expect(f.action).toBe("/app/countdowns/birthdays/save");
+        expect(f.fields).toMatchObject({ month: "6", day: String(d) });
+        expect(f.html).not.toContain('name="name"');
+        await go(f.action, "sub-mom", f.fields);
+      }
+      expect((await list()).match(/Alex</g)).toHaveLength(1);
+      expect(await list()).toContain("June 10");
+    });
+
+    it("a day that isn't one, a missing name and a second person are refused, and Claude is told", async () => {
+      await boot();
+      claude.script = [fill("Grandma", 2, 30), fill(" ", 2, 3), say("There is no February 30.")];
+      expect(formOf((await askIt()).html)).toBeNull();
+      claude.script = [fill("Grandma", 6, 9), fill("Grandpa", 7, 1), say("Grandma is below. Ask again for Grandpa.")];
+      expect(formOf((await askIt()).html)!.fields.name).toBe("Grandma");
+      const told = JSON.stringify(claude.seen.at(-1)!.body.messages);
+      expect(told).toContain("One birthday is already in the form");
+    });
+
+    it("a hostile name is escaped, and no form comes with a refusal", async () => {
+      await boot();
+      claude.script = [fill('"><img src=x>', 6, 9), say("Below.")];
+      const { html } = await askIt();
+      expect(html).not.toContain("<img src=x");
+      expect(html).toContain("&lt;img src=x&gt;");
+      claude.script = [fill("Grandma", 6, 9), { ...say("no"), stop: "refusal" }];
+      expect(formOf((await askIt()).html)).toBeNull();
+    });
+  });
+
   it("offers Claude no way to change anything", async () => {
     await boot();
     claude.script = [say("I can only read.")];
     await askIt("Delete practice");
-    expect(claude.seen[0]!.body.tools.map((t: any) => t.name)).toEqual(["find_events", "find_meals", "list_countdowns"]);
+    expect(claude.seen[0]!.body.tools.map((t: any) => t.name)).toEqual(["find_events", "find_meals", "list_countdowns", "fill_birthday"]);
   });
 
   it("makes at most five calls, and the last one has to answer", async () => {

@@ -8,10 +8,13 @@
  *   countdown is worked out at each read and never stored, so it can't be left behind or doubled.
  * - February 29 is February 28 in a year without one.
  * - No year is asked for or kept: nothing here knows anyone's age.
+ * - The list is the people on the calendar, and anyone else the family adds by name (David, 2026-12-27: "lets be able to
+ *   add other people"). Both are kept the same way; only a name the family typed can be changed.
  * - One the family typed itself wins: a Birthday countdown on the same day with the person's name in it stands alone.
  * - Birthday countdowns do not use up the family's MAX_COUNTDOWNS.
  */
 import { createHash } from "node:crypto";
+import { cleanLine } from "./family-room";
 import { byDate, MAX_COUNTDOWN_NAME, type Countdown } from "./countdowns";
 
 export interface Birthday {
@@ -20,10 +23,10 @@ export interface Birthday {
   /** 1 to 31, a day that month can have (February 29 included). */
   day: number;
 }
-/** Person's name, as Skylight has it, to their birthday. */
+/** Person's name, as Skylight has it or as the family typed it, to their birthday. */
 export type Birthdays = Record<string, Birthday>;
 
-export const MAX_BIRTHDAYS = 30;
+export const MAX_BIRTHDAYS = 60;
 export const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"] as const;
 const LONGEST = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 const two = (n: number): string => String(n).padStart(2, "0");
@@ -34,6 +37,12 @@ export function checkBirthday(month: unknown, day: unknown): Birthday | null {
   const b = { month: read(month), day: read(day) };
   const most = LONGEST[b.month - 1];
   return most !== undefined && b.day >= 1 && b.day <= most ? b : null;
+}
+
+/** A typed person's name, cleaned, or null. "Gran's birthday" is Gran: the countdown says "'s birthday" itself. */
+export function checkPerson(name: unknown): string | null {
+  if (typeof name !== "string") return null;
+  return cleanLine(name.replace(/['’]s\s+birthday\s*$/i, ""), MAX_COUNTDOWN_NAME);
 }
 
 /** The birthday's day in `year`, YYYY-MM-DD. */
