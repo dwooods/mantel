@@ -17,7 +17,7 @@
  *   only links are the events and meals Mantel itself looked up (the same rows, opening the same pages, as on Home).
  * - The page says on every view that an AI answers (Apple's guidelines on generative AI).
  */
-import { ASK as BASE, askReady } from "./ask-field";
+import { ASK as BASE, askReady, speakSetUp } from "./ask-field";
 import { ask, type AskCode, type AskedForm, type AskResult } from "./ask";
 import { HOUSE_A_DAY, MONTH_MICRO, PERSON_A_DAY } from "./ask-limits";
 import { MAX_QUESTION, type AskLink } from "./ask-words";
@@ -64,6 +64,7 @@ const SENT =
   `<h2>What is sent to Anthropic</h2><ul class="sent"><li>Your question and your name</li><li>The names of the people on the calendar</li><li>The events it looks up: title, time, people and place</li><li>The meals it looks up: name, day and recipe</li><li>Countdowns and birthdays: name and day</li></ul>` +
   `<p>Saved notes, polls and votes, photos, the house, email addresses and passwords are never sent, unless you type them in your question.</p>` +
   `<p>Anthropic deletes this within 30 days, except where its safety rules or the law need longer, and does not train on it by default. No questions or answers are kept here.</p>` +
+  `<h2>Speak in the kitchen</h2><p>Speak on the kitchen’s Add event form sends what was said, as text, and the family’s names, but nothing from the calendar. Cloudflare turns the sound into text first and doesn’t keep it.</p>` +
   `<p>Ask Mantel can’t add, change or delete anything by itself. Tell it about an event, a meal, a birthday, a countdown, a note, a poll or a house guide task, and it fills in the form for you to check and save.</p>`;
 
 const byAi = `<p class="ai"><span>An AI writes the answers. They can be wrong.</span><a href="${BASE}/about">What Is Sent</a></p>`;
@@ -208,6 +209,10 @@ async function peoplePage(env: Env, user: string, problem = ""): Promise<Respons
       (nobody ? `<p class="note">Nobody has it yet. Once someone does, only the people who have it can change this list.</p>` : "") +
       rows +
       `<p class="note">Someone missing? They show here after they open the app on their phone and pick their name: the profile icon at the top right, then Who are you?</p>` +
+      (nobody || !speakSetUp(env)
+        ? ""
+        : `<h2>In the kitchen</h2>${tapSwitch(PEOPLE, "speak", "Speak", await roomFor(env)!.speakOn())}` +
+          `<p class="note">On a kitchen screen with a mic, Add event has a Speak button. Anyone there can use it, children too: it fills in the form and can’t answer questions. The sound goes to Cloudflare to be turned into text, and the text and the family’s names go to Claude. It has ${PERSON_A_DAY} uses a day, out of the family’s ${HOUSE_A_DAY}.</p>`) +
       `<h2>This month</h2><p>${got.asked} ${got.asked === 1 ? "question" : "questions"}, about $${spent}. It stops at $${MONTH_MICRO / 1e6}.</p>`,
   );
 }
@@ -229,6 +234,7 @@ export async function handleAsk(request: Request, env: Env, pathname: string, us
   try {
     if (pathname === PEOPLE) {
       if (!post) return await peoplePage(env, user);
+      if (form.has("speak")) return (await room.speakSet(user, form.get("speak") === "on")) === "ok" ? seeOther(PEOPLE) : await peoplePage(env, user);
       const seen = form.getAll("seen").slice(0, 100);
       const saved = await room.askSetPeople(user, seen, seen.filter((k) => form.get(`on-${k}`) === "on"));
       if (saved === "ok") return seeOther(PEOPLE);

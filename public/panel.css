@@ -368,6 +368,13 @@ body.mode-sleep { background: #000; cursor: none; }
 #panel .btn-primary { background: var(--accent); color: #fff; }
 #panel .btn[disabled] { opacity: 0.6; }
 .sheet-actions { display: flex; justify-content: flex-end; gap: 0.8em; }
+/* Speak (David, 2026-12-28): the mic on its button, and the bars that follow the voice while it listens. */
+.speak-mic { width: 1.15em; height: 1.15em; margin-right: 0.45em; vertical-align: -0.2em; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; }
+.sheet.sheet-small.speak-sheet { width: min(44em, 94%); }
+.speak-bars { display: flex; align-items: center; justify-content: center; gap: 0.55em; height: 8em; color: var(--accent); }
+.speak-bars i { width: 0.55em; height: 8%; border-radius: 1em; background: currentColor; transition: height 0.1s linear; }
+.speak-say { text-align: center; font-size: 1.1em; }
+.speak-said { overflow-wrap: anywhere; }
 .sheet-note { margin: 0; color: var(--soft); }
 #panel .field { display: flex; flex-direction: column; align-items: stretch; gap: 0.1em; text-align: left; padding: 0.45em 0.8em; border: 0.12em solid var(--line); border-radius: 0.7em; min-height: 3.4em; }
 #panel .field.on { border-color: var(--accent); }

@@ -185,7 +185,13 @@ export async function startDemoWall(opts: DemoWallOptions): Promise<DemoWall> {
       }
       return r;
     },
-    calendars: async (): Promise<CalendarsResult> => ({ ok: true, picker: true, choices: [{ key: "aaaaaaaaaaaaaaaaaaaaaaaa", label: "Family", kind: "skylight" }, { key: "bbbbbbbbbbbbbbbbbbbbbbbb", label: "Kids' activities", kind: "skylight" }], defaultKey: "aaaaaaaaaaaaaaaaaaaaaaaa", defaultState: "set", sameLabels: false }),
+    calendars: async (): Promise<CalendarsResult> => ({ ok: true, picker: true, choices: [{ key: "aaaaaaaaaaaaaaaaaaaaaaaa", label: "Family", kind: "skylight" }, { key: "bbbbbbbbbbbbbbbbbbbbbbbb", label: "Kids' activities", kind: "skylight" }], defaultKey: "aaaaaaaaaaaaaaaaaaaaaaaa", defaultState: "set", sameLabels: false, speak: true }),
+    // Speak hears the same sentence whatever is said: demo mode sends no sound anywhere.
+    speak: async () => {
+      const day = new Date(`${today()}T12:00:00Z`);
+      day.setUTCDate(day.getUTCDate() + ((2 - day.getUTCDay() + 7) % 7 || 7));
+      return { ok: true, said: `Dentist for ${F.PEOPLE[2].label} on Tuesday at 3`, event: { title: "Dentist", date: day.toISOString().slice(0, 10), startTime: "15:00", endTime: "16:00", allDay: false, location: "", people: [F.PEOPLE[2].label], repeat: null } };
+    },
     places: async (q) => ({ ok: true, suggestions: F.places(q) }),
   };
   const unsupported = async () => ({ ok: false as const, reason: "unsupported" as const });

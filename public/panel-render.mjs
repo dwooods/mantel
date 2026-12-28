@@ -2930,7 +2930,18 @@ const ADD_PROBLEMS = {
   wrong_calendar: "That calendar can't be used (it may be gone from Skylight), so nothing was added. Pick one again.",
   invalid_repeat: "That repeat can't be used. Change it and try again.",
   repeat_unsupported: "Repeating events can't be added. Turn Repeats off to add it once.",
+  // Speak (David, 2026-12-28).
+  speak_nothing_heard: "Nothing was heard. Tap Speak and try again.",
+  speak_no_event: "That didn't sound like a new event. Tap Speak and say what and when.",
+  speak_no_day: "No day was heard. Tap Speak and say the day too.",
+  speak_over_limit: "Speak has been used too many times for now. Type it instead.",
+  speak_off: "Speak is turned off. Type it instead.",
+  speak_no_mic: "The mic can't be used. Type it instead.",
+  speak_unavailable: "Speak isn't working right now. Type it instead.",
 };
+
+/** Why Speak filled in nothing, as an add problem. Anything unknown reads as "isn't working". */
+export const speakProblem = (reason) => (Object.prototype.hasOwnProperty.call(ADD_PROBLEMS, `speak_${reason}`) ? `speak_${reason}` : "speak_unavailable");
 
 /** Why an add was refused, in words. Anything unknown reads as "can't reach". */
 export function addProblem(reason) {
@@ -2979,11 +2990,12 @@ function eventRepeatBody(r) {
 /** The server's /api/calendars answer as the form's state: loading, none (no picker), ok or failed. */
 export function calendarsState(result) {
   if (!result || result.ok !== true) return { state: "failed", reason: result && typeof result.reason === "string" ? result.reason : "unavailable" };
-  if (result.picker !== true) return { state: "none" };
+  const speak = result.speak === true ? { speak: true } : {};
+  if (result.picker !== true) return { state: "none", ...speak };
   const choices = Array.isArray(result.choices) ? result.choices.filter((c) => c && typeof c.key === "string" && typeof c.label === "string") : [];
   const defaultKey = typeof result.defaultKey === "string" && choices.some((c) => c.key === result.defaultKey) ? result.defaultKey : null;
   const defaultState = defaultKey !== null ? "set" : result.defaultState === "missing" ? "missing" : "unset";
-  return { state: "ok", choices, defaultKey, defaultState, sameLabels: result.sameLabels === true };
+  return { state: "ok", choices, defaultKey, defaultState, sameLabels: result.sameLabels === true, ...speak };
 }
 
 /** The form's values opened on the default: its key, or empty when there is none. */
@@ -3273,8 +3285,46 @@ function findStep(add) {
     `<p class="sheet-note">Matches for \u201c${esc(f.query)}\u201d:</p>${body}</div>`;
 }
 
+const MIC_ICON = `<svg class="speak-mic" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/></svg>`;
+export const SPEAK_BARS = 15;
+
+/** Speak's step: listening, with bars that follow the voice (panel.mjs moves them), then a moment while it is read. */
+function speakStep(add) {
+  const head = (title) => `<div class="sheet sheet-small speak-sheet"><header class="sheet-head"><h2>${title}</h2><button type="button" class="btn" data-add="speak-back">Back</button></header>`;
+  if (add.speak === "thinking") return `${head("One moment...")}<p class="sheet-note speak-say">Filling in the form.</p></div>`;
+  return `${head(add.speak === "listening" ? "Listening..." : "Turning on the mic...")}<div class="speak-bars" aria-hidden="true">${"<i></i>".repeat(SPEAK_BARS)}</div>` +
+    `<p class="sheet-note speak-say">Say what to add, such as \u201cDentist for Avery on Tuesday at 3\u201d.</p><p class="sheet-note speak-say">It stops by itself when you finish.</p>` +
+    `<div class="sheet-actions"><button type="button" class="btn btn-primary" data-add="speak-done"${add.speak === "listening" ? "" : " disabled"}>Done</button></div></div>`;
+}
+
+/**
+ * The add form filled in from what was said: every field is the spoken event's, and the calendar stays as picked. The
+ * keys stay away until a field is tapped, so what was filled in is what is seen. Null when the day has gone by.
+ */
+export function fillSpoken(add, said, event) {
+  if (event.date < add.today) return null;
+  const minutes = (hhmm) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3));
+  const timed = event.startTime !== "";
+  let values = { ...add.values, title: event.title, location: event.location, date: event.date, allDay: event.allDay, people: [...event.people], repeat: null, ...(timed ? { start: minutes(event.startTime), end: minutes(event.endTime) } : {}) };
+  const r = event.repeat;
+  if (r) {
+    values = setRepeatUnit(values, r.every);
+    values = stepRepeatBy(values, r.interval);
+    for (const d of r.weekdays) if (!values.repeat.weekdays || !values.repeat.weekdays.includes(d)) values = toggleRepeatDay(values, d);
+    if (r.until) values = setRepeatEnd(values, r.until);
+  }
+  return { ...add, step: "form", speak: null, error: null, picker: null, field: "title", shift: false, noKeys: true, said: { text: said, noTime: !timed && !event.allDay }, values };
+}
+const stepRepeatBy = (values, interval) => ({ ...values, repeat: { ...values.repeat, interval } });
+
+function saidNote(add) {
+  if (!add.said || !add.noKeys || add.picker) return "";
+  return `<p class="sheet-note speak-said">You said: \u201c${esc(add.said.text)}\u201d. ${add.said.noTime ? "No time was heard, so set it. Then" : "Check it, then"} tap Preview.</p>`;
+}
+
 export function renderAdd(add, tz, people = []) {
   if (!add) return "";
+  if (add.step === "speak") return speakStep(add);
   if (add.step === "find" && add.find) return findStep(add);
   // The Repeats step (2026-11-28), the same as a meal's; an edit has none (the library cannot change a repeat).
   if (add.repeatOpen && !add.edit && add.step === "form") return repeatSheets(add, "add");
@@ -3304,14 +3354,16 @@ export function renderAdd(add, tz, people = []) {
       `</div>`
     );
   }
+  const typing = (name) => add.field === name && !add.picker && !add.noKeys;
   const field = (name, label, value) =>
-    `<button type="button" class="field${add.field === name && !add.picker ? " on" : ""}" data-add-field="${name}"><span class="field-label">${label}</span>` +
-    `<span class="field-text">${esc(value)}${add.field === name && !add.picker ? `<span class="caret"></span>` : ""}</span></button>`;
+    `<button type="button" class="field${typing(name) ? " on" : ""}" data-add-field="${name}"><span class="field-label">${label}</span>` +
+    `<span class="field-text">${esc(value)}${typing(name) ? `<span class="caret"></span>` : ""}</span></button>`;
   const timeStep = (edge, label, minutes) =>
     `<div class="add-part"><span class="field-label">${label}</span><div class="stepper"><button type="button" data-add-time="${edge}" data-by="-15" aria-label="Earlier">&minus;</button>` +
     `<button type="button" class="step-value step-clock step-pick${add.picker === edge ? " on" : ""}" data-add-pick="${edge}">${minutesLabel(minutes)}</button><button type="button" data-add-time="${edge}" data-by="15" aria-label="Later">+</button></div></div>`;
   return (
-    `<div class="sheet"><header class="sheet-head"><h2>${add.edit ? "Edit event" : "Add event"}</h2><button type="button" class="btn" data-add="cancel">Close</button></header>` +
+    `<div class="sheet"><header class="sheet-head"><h2>${add.edit ? "Edit event" : "Add event"}</h2>${add.canSpeak && !add.edit ? `<button type="button" class="btn" data-add="speak"${add.busy ? " disabled" : ""}>${MIC_ICON}Speak</button>` : ""}<button type="button" class="btn" data-add="cancel">Close</button></header>` +
+    saidNote(add) +
     (add.error ? `<div class="banner banner-bad">${esc(add.edit ? editProblem(add.error) : addProblem(add.error))}</div>` : "") +
     (add.edit && add.edit.scope ? `<p class="sheet-note">${esc(eventScopeNote(add.edit.scope, add.edit.ref && add.edit.ref.date))}</p>` : "") +
     // Title and Where share one row, as the meal form's Meal and Repeats do, so the form fits the wall at
@@ -3326,7 +3378,7 @@ export function renderAdd(add, tz, people = []) {
     // Repeats shares the people's row (David, 2026-11-28): a row of its own did not fit at Large text.
     (add.edit ? peoplePicker(v, people) : `<div class="add-row add-row-who">${peoplePicker(v, people)}${repeatLine(add, "add")}</div>`) +
     (add.edit ? "" : calendarPicker(add)) +
-    (add.picker === "date" ? monthPicker(add) : add.picker === "start" || add.picker === "end" ? timePicker(add) : keyboard(add.shift)) +
+    (add.picker === "date" ? monthPicker(add) : add.picker === "start" || add.picker === "end" ? timePicker(add) : add.noKeys ? "" : keyboard(add.shift)) +
     `<div class="sheet-actions"><button type="button" class="btn btn-primary" data-add="preview"${add.busy || (!add.edit && !calendarReady(add)) ? " disabled" : ""}>${add.busy ? "Checking..." : "Preview"}</button></div></div>`
   );
 }

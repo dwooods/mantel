@@ -16,6 +16,7 @@
  * is looked at, including whether the route exists.
  */
 import { handleAsk } from "./ask-page";
+import { handleSpeak } from "./speak";
 import { requireAccess } from "./access";
 import { keepPlace } from "./came-from";
 import type { Env } from "./env";
@@ -196,6 +197,8 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
   if (pathname === "/app/guide" || pathname.startsWith("/app/guide/")) return handleGuide(request, env, pathname, access.user);
   // Ask Mantel (ask-page.ts): a signed-in person on its list only.
   if (pathname === "/app/ask" || pathname.startsWith("/app/ask/")) return handleAsk(request, env, pathname, access.user);
+  // Speak on the kitchen's Add event form (speak.ts): the display's service token only.
+  if (pathname === "/app/speak") return handleSpeak(request, env, isDisplay(env, access.service));
   if (pathname === "/app/room") return handleRoom(request, env, writer);
   // Today in history (history.ts): the wall's screensaver card, pulled live and kept in the family room.
   if (pathname === "/app/history") return handleHistory(request, env, writer);

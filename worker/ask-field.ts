@@ -13,6 +13,19 @@ export const ASK = "/app/ask";
 /** Whether the household's key is set, without saying anything about it. */
 export const askReady = (env: Env): boolean => typeof env.ANTHROPIC_API_KEY === "string" && env.ANTHROPIC_API_KEY.trim() !== "" && roomFor(env) !== null && sessionFor(env) !== null;
 
+/**
+ * Whether the kitchen may offer Speak (speak.ts): Ask Mantel is set up, Cloudflare's AI is bound, and the family has not
+ * switched it off. Never throws; when unsure, no.
+ */
+export async function speakReady(env: Env): Promise<boolean> {
+  try {
+    return speakSetUp(env) && (await roomFor(env)!.speakOn());
+  } catch {
+    return false;
+  }
+}
+export const speakSetUp = (env: Env): boolean => env.AI !== undefined && askReady(env);
+
 /** Whether this person has Ask Mantel, and whether they can open its settings. Never throws; when unsure, no. */
 export async function askShown(env: Env, user: string): Promise<{ ask: boolean; settings: boolean }> {
   try {

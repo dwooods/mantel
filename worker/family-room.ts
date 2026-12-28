@@ -13,7 +13,8 @@
  *   the games each person has won (`trivia:wins`) and the questions asked lately (`trivia:seen`). The game's rules are
  *   in trivia.ts; the methods below only load, run and save them. Phones join and answer as their `who:<sub>` person.
  * - Ask Mantel (ask.ts) under its own `ask:*` keys: who may ask (`ask:who`), who has read what is sent
- *   (`ask:told:<sub>`), and the counts and cost of today and this month (`ask:use`). Never a question or an answer.
+ *   (`ask:told:<sub>`), and the counts and cost of today and this month (`ask:use`), and whether the
+ *   kitchen may use Speak (`ask:speak`). Never a question or an answer.
  * - meal ratings (meal-ratings.ts) under `meal-rating:<name of the meal>`: each person's thumb up or down. Which photos
  *   are on a meal (meal-photos.ts) under `meal-photos:<name of the meal>`: names only, the pictures are in R2.
  *
@@ -120,6 +121,10 @@ const SMILE_DATE = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
 const A_WHO = "ask:who";
 const A_TOLD = "ask:told:";
 const A_USE = "ask:use";
+/** Speak in the kitchen (speak.ts): on unless someone who has Ask Mantel turned it off. */
+const A_SPEAK = "ask:speak";
+/** The kitchen's place in the day's counts. An Access user id has no colon, so it is nobody's. */
+const KITCHEN = "kitchen:speak";
 const DAY = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
 /** A person on the list of who may ask, named to a page without their Access user id. */
 const askKey = (sub: string): string => createHash("sha256").update(`ask:${sub}`).digest("hex").slice(0, 16);
@@ -750,6 +755,27 @@ export class FamilyRoom extends DurableObject<Env> {
     if (!got.ok) return got;
     this.#kv.put(A_USE, got.use);
     return { ok: true, name: this.#name(sub), left: got.left };
+  }
+
+  async speakOn(): Promise<boolean> {
+    return this.#kv.get<boolean>(A_SPEAK) !== false;
+  }
+
+  /** The switch for Speak in the kitchen: only someone who has Ask Mantel may turn it. */
+  async speakSet(sub: string, on: boolean): Promise<"ok" | "not_allowed"> {
+    if (!this.#mayAsk().includes(sub)) return "not_allowed";
+    this.#kv.put(A_SPEAK, on);
+    return "ok";
+  }
+
+  /** One use of Speak, from the same allowance as a question, or why not. The kitchen counts as one person. */
+  async speakTake(day: string): Promise<{ ok: true } | { ok: false; code: "off" | "bad_input" | TakeCode }> {
+    if (!DAY.test(day)) return { ok: false, code: "bad_input" };
+    if (this.#kv.get<boolean>(A_SPEAK) === false) return { ok: false, code: "off" };
+    const got = take(useOn(this.#kv.get<AskUse>(A_USE), day), KITCHEN);
+    if (!got.ok) return got;
+    this.#kv.put(A_USE, got.use);
+    return { ok: true };
   }
 
   /** The question that began on `day` is over: its real cost takes the place of what was set aside. */

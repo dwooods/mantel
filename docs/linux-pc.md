@@ -139,6 +139,18 @@ echo '{"BrowserSignin":0,"SyncDisabled":true,"PromotionsEnabled":false,"DefaultB
   sudo tee /etc/chromium/policies/managed/mantel.json
 ```
 
+**The mic, for Speak on Add event.** Skip this on a PC without one. It lets Mantel's own page use the mic without asking, and
+no other site. **PC:**
+
+```sh
+echo '{"BrowserSignin":0,"SyncDisabled":true,"PromotionsEnabled":false,"DefaultBrowserSettingEnabled":false,"AudioCaptureAllowedUrls":["http://127.0.0.1:8787"]}' |
+  sudo tee /etc/chromium/policies/managed/mantel.json
+wpctl set-volume @DEFAULT_AUDIO_SOURCE@ 0.3
+```
+
+The second command turns the mic down: at 100% a built-in mic can hiss. Run it as the user Mantel runs as, then restart the
+PC. Speak shows on **Add event** once the Worker has it ([runbook](runbook.md#speak-set-up)).
+
 In the Apps file, try Prime Video without `"chromebook": true` first: the Chromebook disguise was only needed on the
 Pi's ARM processor.
 

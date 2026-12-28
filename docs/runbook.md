@@ -826,6 +826,14 @@ Settings (the person at the top right), Notifications: the first switch turned o
 push service doesn't take it the switch goes back off and the page says so; the Worker's log has
 `{"push":"refused","status":...}`. If a phone that was working gets nothing, turn its switches off and on again.
 
+### Speak: set up
+
+Once, before deploying the change that adds it. `wrangler.local.jsonc` is a full copy of `wrangler.jsonc`: add
+`"ai": { "binding": "AI" }` exactly as `wrangler.example.jsonc` has it, then deploy the Worker as usual. There is nothing to
+create and no key to make; Cloudflare gives every account 10,000 free units a day, and a sentence uses about 10. Without the
+binding, or without Ask Mantel's key, the kitchen has no Speak button and the phone has no switch for it. Then let the
+kitchen's browser use its mic ([linux-pc.md](linux-pc.md), section 3) and deploy the kitchen.
+
 ### Home control: set up (thermostats and lights)
 
 Once, after the change that adds it is deployed. Every key goes into the setup page, never a chat, a file or a

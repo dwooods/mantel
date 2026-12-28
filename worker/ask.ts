@@ -147,6 +147,41 @@ async function readAll<T>(read: (r: { from: string; to: string }) => Read<T[]>, 
 
 const has = (words: string[], ...text: (string | null | undefined)[]): boolean => !words.length || words.some((w) => text.some((t) => (t ?? "").toLowerCase().includes(w)));
 
+/** Skylight's own checks come later, at Preview. Here: enough that the form opens with what was meant, or Claude is told why not. */
+export function checkEvent(v: Record<string, unknown>, today: string, family: string[]): { ok: true; event: EventDraft; also: string[] } | { ok: false; why: string } {
+  const no = (why: string) => ({ ok: false as const, why });
+  const words = (x: unknown): string[] => (Array.isArray(x) ? x.filter((y): y is string => typeof y === "string") : []);
+  const title = cleanLine(v.title, 200);
+  if (!title) return no("Give a title of 1 to 200 letters.");
+  const date = v.date;
+  if (typeof date !== "string" || parseDate(date) === null || date < today || date > addDays(today, FAR)) return no("The day has to be a real one, from today to two years ahead. Tell the person so.");
+  const allDay = v.all_day === true;
+  const [startTime, given] = allDay ? ["", ""] : [v.start, v.end];
+  if (typeof startTime !== "string" || typeof given !== "string" || [startTime, given].some((t) => t !== "" && !CLOCK.test(t))) return no("Give times as HH:MM, 24 hours, or empty.");
+  if (startTime && given && given <= startTime) return no("The end has to be after the start, on the same day. Leave the end empty if it runs past midnight, and tell the person so.");
+  const people: string[] = [];
+  for (const who of words(v.people)) {
+    const known = family.find((p) => p.toLowerCase() === who.trim().toLowerCase());
+    if (!known) return no(`people can only hold: ${family.map((p) => sendable(p, 60)).join(", ") || "nobody, because the names could not be read"}. Put anyone else in the title.`);
+    if (!people.includes(known)) people.push(known);
+  }
+  const location = v.place === "" ? "" : cleanLine(v.place, 200);
+  if (location === null) return no("Give the place in one line of at most 200 letters, or empty.");
+  const every = REPEAT_UNITS.find((u) => u === v.repeat);
+  const interval = every ? v.interval : 1;
+  if (typeof interval !== "number" || !Number.isInteger(interval) || interval < 1 || interval > 99) return no("interval is a whole number from 1 to 99.");
+  const until = every && every !== "year" ? v.until : "";
+  if (typeof until !== "string" || (until !== "" && (parseDate(until) === null || until <= date || until > aYearAfter(date)))) return no("A repeat ends after its first day and at most a year later. Tell the person so.");
+  const weekdays = every === "week" ? WEEKDAY_CODES.filter((d) => words(v.weekdays).includes(d)) : [];
+  if (weekdays.length && !weekdays.includes(WEEKDAY_CODES[new Date(`${date}T12:00:00Z`).getUTCDay()]!)) return no("The first day has to be one of the weekdays. Use the first of them from that day on.");
+  const event: EventDraft = { title, date, startTime, endTime: startTime ? given || hourOn(startTime) : "", allDay, location, people, repeats: every !== undefined, every: every ?? "week", interval, weekdays, until };
+  const also = [
+    !allDay && !startTime ? "No time is filled in: say they need to pick it." : !allDay && !given ? "It is filled in as one hour long, because no end was given: say so." : "",
+    every && every !== "year" && !until ? "The form shows a last day for the repeat that Mantel picked: say they should check it." : "",
+  ].filter(Boolean);
+  return { ok: true, event, also };
+}
+
 /** The lookups of one question: what was sent, and which short tag stands for what. */
 class Lookups {
   readonly found = new Map<string, AskLink>();
@@ -342,39 +377,12 @@ class Lookups {
     return { text: `The form is filled in under your answer. It closes ${close.label}. Nobody sees it until the person taps Add Poll.`, failed: false };
   }
 
-  /** Skylight's own checks come later, at Preview. Here: enough that the form opens with what was meant, or Claude is told why not. */
+  /** Checked below, by the same rules as an event said out loud in the kitchen (speak.ts). */
   #fillEvent(v: Record<string, unknown>): { text: string; failed: boolean } {
-    const no = (text: string) => ({ text, failed: true });
-    const words = (x: unknown): string[] => (Array.isArray(x) ? x.filter((y): y is string => typeof y === "string") : []);
-    const title = cleanLine(v.title, 200);
-    if (!title) return no("Give a title of 1 to 200 letters.");
-    const date = v.date;
-    if (typeof date !== "string" || parseDate(date) === null || date < this.today || date > addDays(this.today, FAR)) return no("The day has to be a real one, from today to two years ahead. Tell the person so.");
-    const allDay = v.all_day === true;
-    const [startTime, given] = allDay ? ["", ""] : [v.start, v.end];
-    if (typeof startTime !== "string" || typeof given !== "string" || [startTime, given].some((t) => t !== "" && !CLOCK.test(t))) return no("Give times as HH:MM, 24 hours, or empty.");
-    if (startTime && given && given <= startTime) return no("The end has to be after the start, on the same day. Leave the end empty if it runs past midnight, and tell the person so.");
-    const people: string[] = [];
-    for (const who of words(v.people)) {
-      const known = this.people.find((p) => p.toLowerCase() === who.trim().toLowerCase());
-      if (!known) return no(`people can only hold: ${this.people.map((p) => sendable(p, 60)).join(", ") || "nobody, because the names could not be read"}. Put anyone else in the title.`);
-      if (!people.includes(known)) people.push(known);
-    }
-    const location = v.place === "" ? "" : cleanLine(v.place, 200);
-    if (location === null) return no("Give the place in one line of at most 200 letters, or empty.");
-    const every = REPEAT_UNITS.find((u) => u === v.repeat);
-    const interval = every ? v.interval : 1;
-    if (typeof interval !== "number" || !Number.isInteger(interval) || interval < 1 || interval > 99) return no("interval is a whole number from 1 to 99.");
-    const until = every && every !== "year" ? v.until : "";
-    if (typeof until !== "string" || (until !== "" && (parseDate(until) === null || until <= date || until > aYearAfter(date)))) return no("A repeat ends after its first day and at most a year later. Tell the person so.");
-    const weekdays = every === "week" ? WEEKDAY_CODES.filter((d) => words(v.weekdays).includes(d)) : [];
-    if (weekdays.length && !weekdays.includes(WEEKDAY_CODES[new Date(`${date}T12:00:00Z`).getUTCDay()]!)) return no("The first day has to be one of the weekdays. Use the first of them from that day on.");
-    this.form = { kind: "event", title, date, startTime, endTime: startTime ? given || hourOn(startTime) : "", allDay, location, people, repeats: every !== undefined, every: every ?? "week", interval, weekdays, until };
-    const also = [
-      !allDay && !startTime ? "No time is filled in: say they need to pick it." : !allDay && !given ? "It is filled in as one hour long, because no end was given: say so." : "",
-      every && every !== "year" && !until ? "The form shows a last day for the repeat that Mantel picked: say they should check it." : "",
-    ].filter(Boolean);
-    return { text: ["The form is filled in under your answer. It is not on the calendar until the person taps Preview and then Add.", ...also].join(" "), failed: false };
+    const got = checkEvent(v, this.today, this.people);
+    if (!got.ok) return { text: got.why, failed: true };
+    this.form = { kind: "event", ...got.event };
+    return { text: ["The form is filled in under your answer. It is not on the calendar until the person taps Preview and then Add.", ...got.also].join(" "), failed: false };
   }
 
   async #events(r: Range) {
@@ -462,7 +470,7 @@ export interface AskInput {
  * or logged. Throws when there was no whole answer. One address, no redirect, and no retry (a retried timeout could be
  * billed twice unseen).
  */
-async function callClaude(key: string, body: Anthropic.MessageCreateParamsNonStreaming, ms: number): Promise<{ status: number; reply: Anthropic.Message | null }> {
+export async function callClaude(key: string, body: Anthropic.MessageCreateParamsNonStreaming, ms: number): Promise<{ status: number; reply: Anthropic.Message | null }> {
   const res = await fetch("https://api.anthropic.com/v1/messages", {
     method: "POST",
     headers: { Authorization: `Bearer ${key}`, "anthropic-version": API_VERSION, "Content-Type": "application/json" },
