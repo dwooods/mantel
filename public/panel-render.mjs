@@ -5088,11 +5088,18 @@ function lightCard(d, pending) {
 /** Lights that can be switched first, in Smart Life's order; offline or unswitchable ones after. */
 const houseLightOrder = (devices) => [...devices.filter((d) => d.online && d.canSwitch), ...devices.filter((d) => !(d.online && d.canSwitch))];
 
+/** The guest network's code. Its place is kept while it is read, so nothing moves when it comes. */
+function houseWifi(w) {
+  const qr = w.status === "ready" ? safeQr(w.qr) : null;
+  const words = qr ? `Point a phone's camera here to join <b>${esc(w.name)}</b>.` : w.status === "loading" ? "Getting the code ready..." : "The code can't be read just now. It tries again every minute.";
+  return `<section class="house-section house-section-wifi"><h2>Guest Wi-Fi</h2><div class="house-card house-wifi"><div class="house-qr">${qr || ""}</div><p>${words}</p></div></section>`;
+}
+
 /**
  * The House screen. `read` is the Pi's answer from /api/control: { ok, data } or { ok: false, reason }.
  * `pending` is the one change waiting for its answer: { key, heat?, cool?, mode?, eco?, fan?, on? }.
- * `opts` is { tz, now, open }: the household's zone and the time, for when a fan timer ends, and the key of the
- * thermostat whose More is open.
+ * `opts` is { tz, now, open, wifi }: the household's zone and the time, for when a fan timer ends, the key of the
+ * thermostat whose More is open, and the guest network, as in renderGuide; none when no network is saved.
  * A section that is not set up is left out; a section that could not be read says only that, with Try again.
  */
 export function renderHouse(read, pending = null, opts = {}) {
@@ -5110,6 +5117,10 @@ export function renderHouse(read, pending = null, opts = {}) {
     parts.push(`<section class="house-section house-section-${kind}"><h2>${title}</h2>${body}</section>`);
   }
   if (!parts.length) return `<div class="empty">Nothing is set up yet.</div>`;
+  if (opts.wifi) {
+    const last = parts.length > 1 ? parts.pop() : "";
+    parts.push(`<div class="house-lower">${last}${houseWifi(opts.wifi)}</div>`);
+  }
   return `<div class="house">${parts.join("")}</div>`;
 }
 

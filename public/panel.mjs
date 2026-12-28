@@ -1720,15 +1720,34 @@ function onHouse(d) {
   }
 }
 
+/**
+ * The guest Wi-Fi code beside the lights, always there (David, 2026-12-28: "a good place, not on calendar, to permanently
+ * have guest wifi"). Asked for while House is open, forgotten when it is left. What is shown stays through a failed read.
+ */
+async function loadHouseWifi() {
+  if (!state.guide || !state.guide.wifi) { house.wifi = null; return; }
+  const visit = house.timer;
+  let r = null;
+  try { r = await getJson("/api/guide/wifi"); } catch { r = null; }
+  if (house.timer !== visit) return;
+  const next = r && r.state === "ok" ? { status: "ready", name: r.name, qr: r.qr } : r && r.state === "not_set" ? null : house.wifi && house.wifi.status === "ready" ? house.wifi : { status: "failed" };
+  if (JSON.stringify(next) === JSON.stringify(house.wifi)) return;
+  house.wifi = next;
+  if (state.view === "house" && state.mode === "panel") draw();
+}
+
 function startHouse() {
   clearInterval(house.timer);
   house.open = null;
-  house.timer = setInterval(() => { if (state.view === "house" && state.mode === "panel") void loadHouse(); else stopHouse(); }, 60000);
+  house.timer = setInterval(() => { if (state.view === "house" && state.mode === "panel") { void loadHouse(); void loadHouseWifi(); } else stopHouse(); }, 60000);
+  house.wifi = state.guide && state.guide.wifi ? { status: "loading" } : null;
   void loadHouse();
+  void loadHouseWifi();
 }
 function stopHouse() {
   clearInterval(house.timer);
   house.timer = 0;
+  house.wifi = null;
 }
 
 // ---- Daily word (David, 2026-12-12/13) ----
@@ -3020,7 +3039,7 @@ function draw() {
   else if (state.view === "apps") { view.innerHTML = R.renderAppsHome(state.apps, state.viewer && state.viewer.hidden ? state.viewer.app : null, R.railTimerShown(state.timers) ? R.railTimerLabel(state.timers, Date.now()) : null, !!(state.settings && state.settings.polls), !!state.guide && state.guide.state !== "not_configured"); clearTheme(); }
   else if (state.view === "house") {
     $("pbanner").innerHTML = R.houseBanner(house.read);
-    view.innerHTML = R.renderHouse(house.read, house.pending, { tz: zone(), now: Date.now(), open: house.open });
+    view.innerHTML = R.renderHouse(house.read, house.pending, { tz: zone(), now: Date.now(), open: house.open, wifi: house.wifi });
     clearTheme();
   }
   else if (state.view === "weather") {

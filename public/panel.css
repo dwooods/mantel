@@ -796,6 +796,14 @@ body.clean-show #clock, body.clean-show #date, body.clean-show #weather, body.cl
    5.5em) when a card is open, so the screen never scrolls at any text size. */
 .house-section-lights { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; }
 .house-section-lights .house-grid-lights { flex: 1 1 0; min-height: 0; grid-auto-rows: minmax(5.5em, 1fr); align-content: start; }
+/* The guest Wi-Fi code beside the lights: as tall as they are, and square. */
+.house-lower { flex: 1 1 0; min-height: 0; display: flex; gap: 1.2em; }
+.house-lower > .house-section { min-width: 0; }
+.house-section-wifi { flex: none; width: 17em; display: flex; flex-direction: column; margin-left: auto; }
+.house-wifi { flex: 1 1 0; min-height: 0; max-height: 16em; box-sizing: border-box; align-items: center; justify-content: center; text-align: center; container-type: size; }
+.house-wifi p { margin: 0; line-height: 1.35; overflow-wrap: anywhere; }
+.house-qr { flex: none; width: min(100cqw, 100cqh - 4.4em); aspect-ratio: 1; }
+.house-qr svg { width: 100%; height: 100%; display: block; }
 .house-section h2 { font-size: 1.15em; margin: 0 0 0.6em; }
 .house-grid { display: grid; gap: 1em; }
 .house-grid-thermostats { grid-template-columns: repeat(auto-fit, minmax(22em, 1fr)); align-items: start; }
