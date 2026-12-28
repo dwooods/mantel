@@ -12,7 +12,7 @@
 import { webcrypto } from "node:crypto";
 import type { Miniflare } from "miniflare";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
-import { DOC_TITLE, docIdFrom, docLines, docRequests } from "../worker/guide-doc";
+import { DOC_TITLE, docIdFrom, docLines, docNextMs, docRequests } from "../worker/guide-doc";
 import { ACCESS_HOST, build, FakeGoogle, FakeSkylight, GOOGLE_CALENDAR, GOOGLE_DOCS_SCOPE, GOOGLE_SCOPE, SERVICE_ACCOUNT_KEY, start, type Built } from "./helpers/workerd";
 
 const AUD = "test-audience-tag";
@@ -98,7 +98,7 @@ const day = (n: number): string => {
   const today = new Intl.DateTimeFormat("en-CA", { timeZone: BASE.SKYLIGHT_TIMEZONE, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
   return new Date(Date.parse(`${today}T12:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 };
-const add = (over: Record<string, string | string[]> = {}, who: Who = "sub-mom") => post("/app/guide/add", { title: "Feed the dog", when: "daily", date: "", time: "07:30", ...over }, who);
+const add = (over: Record<string, string | string[]> = {}, who: Who = "sub-mom") => post("/app/guide/add", { title: "Feed the dog", date: "", time: "07:30", ...over }, who);
 async function tick(body: unknown, who: Who = DISPLAY): Promise<any> {
   const res = await mf!.dispatchFetch(`${ORIGIN}/app/room/guide`, { method: "POST", headers: { "Cf-Access-Jwt-Assertion": await accessToken(who), "Content-Type": "application/json" }, body: JSON.stringify(body) });
   return { ...((await res.json()) as any), http: res.status };
@@ -189,9 +189,9 @@ describe("the first guide", () => {
 describe("tasks", () => {
   it("adds each kind; Mantel reads them in order, with only the fields that belong to when", async () => {
     await boot();
-    await add({ title: "Package", when: "once", date: day(2), time: "" });
-    await add({ title: "Trash out", when: "weekly", day: ["4", "1", "4"], date: day(3) });
-    const r = await add({ day: ["1"] });
+    await add({ title: "Package", date: day(2), time: "" });
+    await add({ title: "Trash out", day: ["4", "1", "4"] });
+    const r = await add();
     expect(r.status, r.html).toBe(303);
     expect(r.location).toBe("/app/guide?m=added");
     const { http, status, guide } = await room();
@@ -215,9 +215,23 @@ describe("tasks", () => {
     expect((await room()).guide.tasks).toHaveLength(3);
   });
 
+  it("a week's list says its own days; days picked go before them; a change keeps the words as typed", async () => {
+    await boot();
+    await add({ title: "Take out the trash cans on Thursday\nFeed the dog every day at 7:30 AM\nWater bowl", time: "" });
+    const { tasks } = (await room()).guide;
+    expect(tasks.map(({ id: _id, ...t }: any) => t)).toEqual([
+      { title: "Water bowl", when: "daily" },
+      { title: "Feed the dog", when: "daily", time: "07:30" },
+      { title: "Take out the trash cans", when: "weekly", days: [4] },
+    ]);
+    await add({ title: "Trash on Thursday", day: ["1"], time: "" });
+    await post("/app/guide/save", { id: tasks[0].id, title: "Bowl on Friday", time: "" });
+    expect((await room()).guide.tasks.map((t: any) => [t.title, t.when, t.days])).toEqual([["Bowl on Friday", "daily", undefined], ["Feed the dog", "daily", undefined], ["Trash on Thursday", "weekly", [1]], ["Take out the trash cans", "weekly", [4]]]);
+  });
+
   it("a task for one day stays through its day and is gone the day after", async () => {
     await boot();
-    await add({ when: "once", date: day(0) });
+    await add({ date: day(0) });
     expect((await room()).guide.tasks).toHaveLength(1);
     expect((await op("room:guide", [`${day(0)}T23:59`])).tasks).toHaveLength(1);
     expect((await op("room:guide", [`${day(1)}T00:00`])).tasks).toHaveLength(0);
@@ -227,12 +241,10 @@ describe("tasks", () => {
     await boot();
     for (const [over, words] of [
       [{ title: " \n " }, "Type what to do"],
-      [{ when: "weekly" }, "at least one day"],
-      [{ when: "weekly", day: ["7"] }, "at least one day"],
-      [{ when: "once", date: day(-1) }, "Pick a date"],
-      [{ when: "once", date: "" }, "Pick a date"],
+      [{ day: ["7"] }, "Open this page again"],
+      [{ day: ["1"], date: day(1) }, "not both"],
+      [{ date: day(-1) }, "Pick a date"],
       [{ time: "25:00" }, "Pick a time"],
-      [{ when: "any" }, "Pick when"],
     ] as [Record<string, string | string[]>, string][]) {
       const r = await add({ title: "Keep me", ...over });
       expect(r.status, words).toBe(400);
@@ -258,13 +270,13 @@ describe("tasks", () => {
     await add();
     const { id } = (await room()).guide.tasks[0];
     expect((await get(`/app/guide/change?id=${id}`)).html).toContain('value="07:30"');
-    expect((await post("/app/guide/save", { id, title: "Feed both dogs", when: "weekly", day: "2", time: "" })).location).toBe("/app/guide?m=saved");
+    expect((await post("/app/guide/save", { id, title: "Feed both dogs", day: "2", time: "" })).location).toBe("/app/guide?m=saved");
     expect((await room()).guide.tasks).toEqual([{ id, title: "Feed both dogs", when: "weekly", days: [2] }]);
     expect((await post("/app/guide/delete", { id })).html).toContain("can't be undone");
     expect((await room()).guide.tasks).toHaveLength(1);
     expect((await post("/app/guide/delete/commit", { id })).location).toBe("/app/guide?m=deleted");
     expect((await room()).guide.tasks).toHaveLength(0);
-    expect((await post("/app/guide/save", { id, title: "x", when: "daily" })).location).toBe("/app/guide?m=not_found");
+    expect((await post("/app/guide/save", { id, title: "x" })).location).toBe("/app/guide?m=not_found");
   });
 });
 
@@ -427,7 +439,7 @@ describe("who, and whose words", () => {
     await boot();
     await add();
     const { id } = (await room()).guide.tasks[0];
-    const tries: [string, Record<string, string>][] = [["/edit", { contacts: "x", notes: "x" }], ["/add", { title: "x", when: "daily" }], ["/save", { id, title: "x", when: "daily" }], ["/delete/commit", { id }], ["/babysitter", { on: "on" }], ["/guest", { on: "on" }], ["/stay/save", { from: day(0), to: day(1) }], ["/stay/off", {}], ["/wifi/save", { ssid: "Example", key: "password1" }], ["/wifi/remove/commit", {}], ["/doc/save", { link: "https://docs.google.com/document/d/your_document_id_00000000000000000000/edit" }], ["/doc/update", {}], ["/doc/stop/commit", {}]];
+    const tries: [string, Record<string, string>][] = [["/edit", { contacts: "x", notes: "x" }], ["/add", { title: "x", when: "daily" }], ["/save", { id, title: "x" }], ["/delete/commit", { id }], ["/babysitter", { on: "on" }], ["/guest", { on: "on" }], ["/stay/save", { from: day(0), to: day(1) }], ["/stay/off", {}], ["/wifi/save", { ssid: "Example", key: "password1" }], ["/wifi/remove/commit", {}], ["/doc/save", { link: "https://docs.google.com/document/d/your_document_id_00000000000000000000/edit" }], ["/doc/update", {}], ["/doc/stop/commit", {}]];
     for (const [p, f] of tries) {
       expect((await post(`/app/guide${p}`, f, DISPLAY)).status, p).toBe(403);
       expect((await post(`/app/guide${p}`, f, "sub-mom", "https://elsewhere.example")).status, p).toBe(403);
@@ -464,27 +476,28 @@ describe("the Google Doc", () => {
     await boot(GOOGLE);
     await post("/app/guide/edit", { contacts: "Avery 555-0100\nVet \u{1F436} 555-0123", notes: "Dog\n\nOne \uE000scoop." });
     await add({ title: "Feed the dog" });
-    await add({ title: "Trash out", when: "weekly", day: ["1", "4"], time: "19:00" });
+    await add({ title: "Trash out", day: ["1", "4"], time: "19:00" });
     await post("/app/guide/wifi/save", { ssid: "Example Guest", key: SECRET });
     expect((await save()).location).toBe("/app/guide/doc");
     expect(google.doc.read()).toEqual([
       `TITLE ${DOC_TITLE}`,
-      "NORMAL_TEXT Mantel keeps this page up to date. Change it in the phone app: anything typed here is replaced.",
+      expect.stringMatching(/^NORMAL_TEXT Change this page here or/),
       "HEADING_1 Contacts",
       "NORMAL_TEXT Avery 555-0100",
       "NORMAL_TEXT Vet \u{1F436} 555-0123",
-      "HEADING_1 To do",
-      "* NORMAL_TEXT Feed the dog (every day at 7:30 AM)",
-      "* NORMAL_TEXT Trash out (Monday and Thursday at 7:00 PM)",
       "HEADING_1 Instructions",
       "NORMAL_TEXT Dog",
       "NORMAL_TEXT ",
       "NORMAL_TEXT One  scoop.",
-      "HEADING_1 Guest Wi-Fi",
+      "HEADING_1 To do",
+      expect.stringMatching(/^NORMAL_TEXT One thing on each line/),
+      "* NORMAL_TEXT Feed the dog (every day at 7:30 AM)",
+      "* NORMAL_TEXT Trash out (Monday and Thursday at 7:00 PM)",
+      "HEADING_1 Guest Wi-Fi QR code",
       "NORMAL_TEXT Scan the code on Mantel in the kitchen.",
     ]);
     const { html } = await get("/app/guide/doc");
-    expect(html).toMatch(/Updated \w+ \d+ at \d+:\d\d [AP]M/);
+    expect(html).toMatch(/Checked \w+ \d+ at \d+:\d\d [AP]M/);
     expect(html).toContain(`href="https://docs.google.com/document/d/${ID}/edit"`);
     // Only a signed-in phone is told where the Doc is.
     expect(JSON.stringify(await room())).not.toContain(ID);
@@ -512,11 +525,14 @@ describe("the Google Doc", () => {
     await post("/app/guide/edit", { contacts: "", notes: "" });
     await rest(6_500);
     expect(google.doc.batches).toBe(2);
+    await post("/app/guide/doc/update", {});
+    expect(google.doc.batches).toBe(2);
     // The list was last. Its bullet must not end up on the title.
+    await add({ title: "Third" });
     await post("/app/guide/doc/update", {});
     expect(google.doc.batches).toBe(3);
     expect(google.doc.read()[0]).toBe(`TITLE ${DOC_TITLE}`);
-    expect(google.doc.read()[1]).toMatch(/^NORMAL_TEXT Mantel/);
+    expect(google.doc.read()[1]).toMatch(/^NORMAL_TEXT Change this/);
   }, 40_000);
 
   it.each([
@@ -530,7 +546,7 @@ describe("the Google Doc", () => {
     await save();
     await post("/app/guide/doc/update", {});
     expect([google.doc.text, google.doc.batches]).toEqual([before, 0]);
-    expect((await get("/app/guide/doc")).html).toContain("already has something else in it");
+    expect((await get("/app/guide/doc")).html).toContain("has something else in it");
     expect((await get("/app/guide")).html).toContain("Not up to date");
   });
 
@@ -582,7 +598,7 @@ describe("the Google Doc", () => {
       await post(i ? "/app/guide/doc/update" : "/app/guide/doc/save", i ? {} : { link: `https://docs.google.com/document/d/${ID}/edit` });
       expect((await op("google:events", [{ from: "2026-11-09", to: "2026-11-15" }])).ok).toBe(true);
     }
-    expect([google.doc.batches, google.tokenCalls]).toEqual([2, 2]);
+    expect([google.doc.batches, google.tokenCalls]).toEqual([1, 2]);
   });
 
   it("stops when told, after asking, and leaves the Doc as it is", async () => {
@@ -604,9 +620,136 @@ describe("the Google Doc", () => {
     expect([`https://docs.google.com/document/d/${ID}/edit?tab=t.0`, ` https://docs.google.com/document/u/1/d/${ID} `, `https://docs.google.com/spreadsheets/d/${ID}/edit`, `http://docs.google.com/document/d/${ID}/edit`, `https://docs.google.com/document/d/${ID}%2F..`, null].map(docIdFrom)).toEqual([ID, ID, null, null, null, null]);
   });
 
+  // ----- edits that come back from it -----
+
+  const look = () => post("/app/guide/doc/update", {});
+  const guide = async (): Promise<any> => (await room()).guide;
+
+  it("takes what was typed in the Doc, and does not write to it for that", async () => {
+    await boot(GOOGLE);
+    await post("/app/guide/edit", { contacts: "Avery 555-0100", notes: "One scoop." });
+    await add();
+    await save();
+    google.doc.type("Avery 555-0100", "Vet 555-0123");
+    google.doc.type("One scoop.", "Food", "HEADING_2");
+    google.doc.type("Feed the dog (every day at 7:30 AM)", "Trash out on Thursday");
+    await look();
+    const g = await guide();
+    expect([g.contacts, g.notes]).toEqual(["Avery 555-0100\nVet 555-0123", "One scoop.\n# Food"]);
+    expect(g.tasks.map((t: any) => [t.title, t.when, t.days])).toEqual([["Feed the dog", "daily", undefined], ["Trash out", "weekly", [4]]]);
+    await look();
+    expect(google.doc.batches).toBe(1);
+    // A change on the phone then goes to the Doc, with all of that in it.
+    await add({ title: "Walk" });
+    await look();
+    expect(google.doc.batches).toBe(2);
+    expect(google.doc.read()).toEqual(expect.arrayContaining(["NORMAL_TEXT Vet 555-0123", "HEADING_2 Food", "* NORMAL_TEXT Trash out (Thursday)", "* NORMAL_TEXT Walk (every day at 7:30 AM)"]));
+    expect(logs.join()).not.toMatch(/Vet|Trash/);
+  });
+
+  it("an empty guide's Doc has a place to type under each heading, and is filled in from there", async () => {
+    await boot(GOOGLE);
+    await save();
+    google.doc.type("Contacts", "Avery 555-0100");
+    google.doc.type("Instructions", "One scoop.");
+    google.doc.type("To do", "Thursday: trash out");
+    await look();
+    const g = await guide();
+    expect([g.contacts, g.notes, g.tasks[0].title, g.tasks[0].days]).toEqual(["Avery 555-0100", "One scoop.", "Trash out".toLowerCase(), [4]]);
+  });
+
+  it("takes a line out when the Doc does, and keeps a task's tick when only its time changed there", async () => {
+    await boot(GOOGLE);
+    await add();
+    await add({ title: "Walk" });
+    await save();
+    const { id } = (await guide()).tasks.find((t: any) => t.title === "Feed the dog");
+    await tick({ id, on: true, date: day(0) });
+    google.doc.cut("Walk (every day at 7:30 AM)");
+    google.doc.type("Feed the dog (every day at 7:30 AM)", "Feed the dog (every day at 8 AM)");
+    google.doc.cut("Feed the dog (every day at 7:30 AM)");
+    await look();
+    expect((await guide()).tasks).toEqual([{ id, title: "Feed the dog", when: "daily", time: "08:00" }]);
+    expect((await guide()).done).toHaveLength(1);
+  });
+
+  it("when both changed, tasks from both stay, and a box both changed keeps the phone's words", async () => {
+    await boot(GOOGLE);
+    await post("/app/guide/edit", { contacts: "Avery", notes: "One scoop." });
+    await add();
+    await add({ title: "Walk" });
+    await save();
+    google.doc.type("Avery", "Typed in the Doc");
+    google.doc.type("One scoop.", "Typed in the Doc too");
+    google.doc.type("Walk (every day at 7:30 AM)", "Trash out (Thursday)");
+    await post("/app/guide/edit", { contacts: "Avery\nTyped on the phone", notes: "One scoop." });
+    const walk = (await guide()).tasks.find((t: any) => t.title === "Walk");
+    await post("/app/guide/delete/commit", { id: walk.id });
+    await add({ title: "Post", time: "" });
+    await look();
+    const g = await guide();
+    expect([g.contacts, g.notes]).toEqual(["Avery\nTyped on the phone", "One scoop.\nTyped in the Doc too"]);
+    expect(g.tasks.map((t: any) => t.title)).toEqual(["Post", "Feed the dog", "Trash out"]);
+    expect(google.doc.read()).toContain("NORMAL_TEXT Typed on the phone");
+    expect(google.doc.read().filter((l) => l.startsWith("* "))).toHaveLength(3);
+  });
+
+  it("what is typed between the look and the write is not lost", async () => {
+    await boot(GOOGLE);
+    await post("/app/guide/edit", { contacts: "Avery", notes: "" });
+    await save();
+    await add();
+    google.doc.beforeWrite = () => {
+      google.doc.beforeWrite = null;
+      google.doc.type("Avery", "Vet");
+    };
+    await look();
+    expect(google.doc.batches).toBe(1);
+    await look();
+    expect((await guide()).contacts).toBe("Avery\nVet");
+    expect(google.doc.read()).toEqual(expect.arrayContaining(["NORMAL_TEXT Vet", "* NORMAL_TEXT Feed the dog (every day at 7:30 AM)"]));
+  });
+
+  it("an emptied Doc is filled again; one without its title, or with too much in it, changes nothing and says so", async () => {
+    await boot(GOOGLE);
+    await post("/app/guide/edit", { contacts: "Avery", notes: "One scoop." });
+    await save();
+    google.doc.set("");
+    await look();
+    expect([(await guide()).contacts, google.doc.read().includes("NORMAL_TEXT Avery")]).toEqual(["Avery", true]);
+    google.doc.cut(DOC_TITLE);
+    await look();
+    expect((await get("/app/guide/doc")).html).toContain("make its first line");
+    google.doc.set(`${DOC_TITLE}\n${"x".repeat(12_001)}`);
+    const { batches } = google.doc;
+    await look();
+    expect((await get("/app/guide/doc")).html).toContain("holds more than Mantel can show");
+    expect([(await guide()).notes, google.doc.batches]).toEqual(["One scoop.", batches]);
+  });
+
+  it("leaves a picture of the Wi-Fi code where it is, and all under it", async () => {
+    await boot(GOOGLE);
+    await post("/app/guide/edit", { contacts: "Avery", notes: "" });
+    await post("/app/guide/wifi/save", { ssid: "Example Guest", key: SECRET });
+    await save();
+    google.doc.type("Scan the code on Mantel in the kitchen.", "[code]");
+    google.doc.picture = "[code]";
+    await add();
+    await look();
+    expect(google.doc.batches).toBe(2);
+    expect(google.doc.read().slice(-4)).toEqual(["* NORMAL_TEXT Feed the dog (every day at 7:30 AM)", "HEADING_1 Guest Wi-Fi QR code", "NORMAL_TEXT Scan the code on Mantel in the kitchen.", "NORMAL_TEXT [code]"]);
+    expect((await guide()).notes).toBe("");
+  });
+
+  it("looks again by itself, sooner after an outage, and not at all for what only a person can fix elsewhere", () => {
+    expect([null, "doc_not_ours", "doc_too_long"].map((p) => docNextMs(p as any, 1))).toEqual([120_000, 120_000, 120_000]);
+    expect([1, 2, 3, 4, 9].map((n) => docNextMs("unavailable", n)! / 60_000)).toEqual([1, 5, 15, 60, 60]);
+    expect(["docs_off", "doc_not_shared", "doc_not_found", "google_signed_out"].map((p) => docNextMs(p as any, 1))).toEqual([null, null, null, null]);
+  });
+
   it("makes a page of an empty guide, with no list", () => {
     const lines = docLines({ contacts: "", notes: "", tasks: [] }, false);
-    expect(lines).toHaveLength(2);
+    expect(lines.filter((l) => l.kind === "heading").map((l) => l.text)).toEqual(["Contacts", "Instructions", "To do", "Guest Wi-Fi QR code"]);
     expect(JSON.stringify(docRequests(lines, 2))).not.toMatch(/deleteContentRange|createParagraphBullets/);
   });
 });

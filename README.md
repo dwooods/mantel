@@ -1320,7 +1320,10 @@ when; and the guest Wi-Fi. Anyone signed in on a phone types it; nothing is look
   - **Contacts** and **Instructions**: a box of text each, typed or pasted, up to 12,000 characters, with bold, headings
     and links (below).
   - **To do**: up to 40 tasks of one line, up to 80 characters: every day, days of the week, or one day (gone the day
-    after). A time is optional. Several lines typed at once are several tasks.
+    after). A time is optional. Several lines typed at once are several tasks. The form shows the days to tap and a time;
+    a single date is behind **Only on one date**. With no day picked, a line says its own: "Trash out on Thursday", "Feed
+    the dog every day at 7:30 AM", "Thursday: trash out", or "Thursday" on a line above its tasks (`worker/guide-when.ts`,
+    the same for the phone and the Google Doc). One that says nothing is for every day.
   - **Ticks** are for one day; tomorrow the list starts clear.
 - **The first guide's entries** (2026-12-26, a form for each) are read as this page until it is first changed: one with a
   day is a task, and its instructions go under its name in Instructions; the rest go there whole, or into Contacts if
@@ -1357,17 +1360,29 @@ says so and goes back. While a guest is here, a Guest Wi-Fi button shows the cod
 The **House guide** tile on Apps always opens the page. The Pi turns the Wi-Fi text into a picture and drops it. **Anyone
 who can touch Mantel can read the page, scan the code and join, so use the router's guest network, and leave alarm codes out.**
 
-**A Google Doc of it** (David, 2026-12-27; optional; `worker/guide-doc.ts`): a copy a sitter can open from a link, and one
-that is still there if Mantel isn't. The family makes a blank Doc, shares it with Mantel's Google service account as an
-Editor, and pastes its link on the phone (setup in [docs/setup.md](docs/setup.md#the-house-guide-as-a-google-doc)).
+**A Google Doc of it** (David, 2026-12-27; optional; `worker/guide-doc.ts`): a copy a sitter can open from a link, one
+that is still there if Mantel isn't, and a second place to edit the guide. The family makes a blank Doc, shares it with
+Mantel's Google service account as an Editor, and pastes its link on the phone (setup in
+[docs/setup.md](docs/setup.md#the-house-guide-as-a-google-doc)).
 
-- About 5 seconds after a change to the guide, the family room's alarm sends the whole page and Google replaces the Doc in
-  one batch, all or nothing. What is typed in the Doc is lost at the next change. A task for one day goes within 6 hours.
-- **Only a blank Doc, or one that starts with the guide's title, is ever written**, so a wrong link can't wipe a document;
-  and only at the revision Mantel just read, so nobody's typing is overwritten halfway.
-- Contacts, tasks and instructions are in it, with their headings, bold and links. The guest Wi-Fi's name and password and the day's ticks never are.
+- The Doc always has four headings: **Contacts**, **Instructions**, **To do** and **Guest Wi-Fi QR code**.
+- **Phone to Doc:** about 5 seconds after a change to the guide, the family room's alarm writes the page in one batch, all
+  or nothing. **Doc to phone:** the alarm looks at the Doc every 2 minutes and takes what changed. Mantel never writes to the
+  Doc because somebody typed there, so the page doesn't move under them.
+- **Both at once:** each side is compared with what the two last agreed on. Tasks are merged one by one. A box that both
+  changed keeps the phone's words; the Doc's are in its version history (File, Version history).
+- **Only a blank Doc, or one that starts with the guide's title, is ever read or written**, so a wrong link can't wipe a
+  document or fill the guide; and only at the revision Mantel just read, so nobody's typing is overwritten. An emptied Doc
+  is filled again. One with more in it than the guide holds is left alone, and the phone page says so.
+- **Read back:** headings, bold, links, lists (as bullets), and a table's rows as lines. Pictures, colours and other
+  styles are not, and go from Contacts, Instructions and To do at the phone's next change.
+- **Guest Wi-Fi in the Doc:** Mantel never puts the network's name or password there. A picture of the code that the family
+  pastes under that heading is left alone, with everything after it. Anyone who can open the Doc can then join. Mantel
+  can't add the picture itself: Google fetches one only from an address open to anyone.
+- **Anyone who can edit the Doc can change what Mantel shows**, so a sitter gets it as a Viewer.
 - Its token has the `documents` scope alone and is kept apart from the calendar's, so neither can do the other's work and
   trouble with one never stops the other. The scope reaches every Doc shared with the service account: share only this one.
+- The day's ticks are never in it.
 - An outage is tried again after 1, 5, 15 and then every 60 minutes. Anything a person has to fix is said on the phone page.
 - Checked in workerd against a stand-in for Google Docs (`tests/helpers/google-doc.ts`), not yet against the real one.
 
