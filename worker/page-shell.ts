@@ -77,7 +77,7 @@ export interface PageOptions {
   /** Extra CSS this page alone needs. */
   style?: string;
   /** Load one more of the site's own scripts: true for Where's type-ahead (/app/where.js), or the Notifications page's. */
-  script?: boolean | "/app/notifications.js" | "/app/photos.js" | "/app/meal-photo.js";
+  script?: boolean | "/app/notifications.js" | "/app/photos.js" | "/app/meal-photo.js" | "/app/guide-edit.js";
   /** The page shows the family's photos (photos-page.ts, meal-photos.ts): its own pictures, and ones just picked, may load. */
   photos?: boolean;
   /** A secret is typed here (the guest Wi-Fi's password): no script runs, as on the settings pages. */

@@ -555,7 +555,13 @@ function onGuide(d) {
   const sh = state.guideSheet;
   if (d.guide === "close") state.guideSheet = null;
   else if (d.guideTick) { void tickGuide(sh, d.guideTick); return; }
-  else if (d.guidePage) sh.page = Math.max(0, (sh.page | 0) + Number(d.guidePage));
+  else if (d.guideLink !== undefined) {
+    const link = state.guide && (d.guideField === "contacts" || d.guideField === "notes") ? R.guideLink(state.guide[d.guideField], state.links, Number(d.guideLink)) : null;
+    if (link) void openViewer({ url: link.url }, link.host);
+    return;
+  } else if (d.guide === "site") { sh.site = d.guideSite; sh.siteFailed = false; }
+  else if (d.guide === "back") sh.site = null;
+  else if (d.guide === "site-add") { void addGuideSite(sh); return; }
   drawAdd();
 }
 function openGuide(guest) {
@@ -573,41 +579,35 @@ async function readGuestWifi(sh) {
   sh.wifi = r && r.state === "ok" ? { status: "ready", name: r.name, qr: r.qr } : { status: r && r.state === "not_set" ? "not_set" : "failed" };
   drawAdd();
 }
-/**
- * The guide's two halves, side by side. When either is taller than the sheet, both are cut into pages of the height there
- * is (the browser breaks them, as columns) and turned together; the half that runs out first stays on its last page, so
- * the tasks are still there beside the third page of instructions.
- */
+/** Add it on "Add <site>?", as for a meal's link: the site joins the Pi's list, and the link is a button at once. */
+async function addGuideSite(sh) {
+  if (sh.siteBusy || !sh.site) return;
+  sh.siteBusy = true;
+  sh.siteFailed = false;
+  drawAdd();
+  const result = await postJson("/api/links/add", { host: sh.site });
+  const ok = Boolean(result && result.ok === true);
+  if (ok) { await loadLinks(); toast("Added."); }
+  sh.siteBusy = false;
+  if (ok) sh.site = null; else sh.siteFailed = true;
+  if (state.guideSheet === sh) drawAdd();
+}
+/** The guide. Nothing is drawn again when nothing changed, so a swipe is never cut short; a change keeps each half where it was. */
 function drawGuide(sheet) {
   const sh = state.guideSheet;
   const d = state.reading.data;
   const { today } = localNow();
   const rows = state.guide ? R.guideToday(state.guide.tasks, d && d.events ? d.events.items : [], today, zone()) : [];
-  const put = (pages) => { sh.pages = pages; sheet.innerHTML = R.renderGuide(state.guide, sh, rows, today); return sheet.querySelector(".guide-sides"); };
-  let sides = put(1);
-  if (!sides) return;
-  const box = sides.parentElement;
-  if (box.scrollHeight <= box.clientHeight) { sh.page = 0; return; }
-  // Drawn with the page buttons, to see what height they leave and how many pages that makes; then with the right number.
-  let height = "";
-  const cut = () => {
-    sides.classList.add("guide-paged");
-    sides.style.height = height;
-    return [...sides.querySelectorAll(".guide-cols")].map((cols) => {
-      // To the fraction: rounded, the pages drift out of line by the fifth.
-      const step = cols.getBoundingClientRect().width + parseFloat(getComputedStyle(cols).columnGap);
-      return { cols, step, pages: Math.ceil((cols.scrollWidth - 1) / step) };
-    });
-  };
-  sides = put(2);
-  const tallest = sides.parentElement.clientHeight;
-  sides.classList.add("guide-paged");
-  sides.style.height = "0px";
-  height = `${Math.floor(tallest - sides.parentElement.scrollHeight)}px`;
-  const pages = Math.max(2, ...cut().map((c) => c.pages));
-  sh.page = Math.min(sh.page | 0, pages - 1);
-  sides = put(pages);
-  for (const c of cut()) c.cols.style.transform = `translateX(${-Math.min(sh.page, c.pages - 1) * c.step}px)`;
+  const html = R.renderGuide(state.guide, sh, rows, today, state.links, state.linksAdd);
+  if (sh.html === html && sh.node && sh.node === sheet.firstElementChild) return;
+  sheet.innerHTML = html;
+  sh.html = html;
+  sh.node = sheet.firstElementChild;
+  sh.at = sh.at || [];
+  [...sheet.querySelectorAll(".guide-half")].forEach((half, i) => {
+    half.scrollTop = sh.at[i] || 0;
+    half.addEventListener("scroll", () => { sh.at[i] = half.scrollTop; }, { passive: true });
+  });
 }
 function countdownsOn() {
   return !state.settings || state.settings.countdowns !== false;

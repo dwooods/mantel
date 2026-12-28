@@ -147,8 +147,8 @@ try {
   await first.page.locator("textarea").fill(`Practice runs late.\n${LONG}`);
   await first.page.locator("main button[type=submit]").click();
   await first.page.goto(`${SITE}/app/guide/edit`);
-  await first.page.locator("[name=contacts]").fill("Avery: (217) 555-0123\nVet, open until 6: (217) 555-0150");
-  await first.page.locator("[name=notes]").fill(`Dog\nOne scoop of dry food each time.\n\n${LONG}`);
+  await first.page.locator("#contacts .rich").fill("Avery: (217) 555-0123\nVet, open until 6: (217) 555-0150");
+  await first.page.locator("#notes .rich").fill(`Dog\nOne scoop of dry food each time.\n\n${LONG}`);
   await first.page.locator("main button[type=submit]").click();
   // The house guide's task form shows only the fields its "When" uses, with no script; the Wi-Fi form, a password only when there is one.
   await first.page.goto(`${SITE}/app/guide/add`);

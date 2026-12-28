@@ -116,6 +116,17 @@ describe("the page", () => {
     expect((await get("/app/guide/edit")).html).toContain(">\nDog\n\nOne scoop.</textarea>");
   });
 
+  it("shows bold, headings and links on the phone, and nothing else as HTML", async () => {
+    await boot();
+    await post("/app/guide/edit", { contacts: "**Vet** https://example.com/a?b=1&c=2", notes: "# Dog\nOne **<i>big</i>** scoop\njavascript:alert(1) http://example.com/plain" });
+    const { html } = await get("/app/guide");
+    expect(html).toContain('<b>Vet</b> <a href="https://example.com/a?b=1&amp;c=2" target="_blank" rel="noopener noreferrer">');
+    expect(html).toContain('<h3 class="g-sub">Dog</h3>');
+    expect(html).toContain("<b>&lt;i&gt;big&lt;/i&gt;</b>");
+    expect(html).not.toMatch(/href="(?:javascript|http:)/);
+    expect((await get("/app/guide/edit")).html).toContain('src="/app/guide-edit.js"');
+  });
+
   it("refuses a box that is too long, keeps what was typed in both, and saves neither", async () => {
     await boot();
     const r = await post("/app/guide/edit", { contacts: "Keep me", notes: "x".repeat(12_001) });
@@ -479,6 +490,15 @@ describe("the Google Doc", () => {
     expect(JSON.stringify(await room())).not.toContain(ID);
     expect(logs.join()).not.toContain(ID);
     expect(logs.join()).not.toContain("Avery");
+  });
+
+  it("has the headings, bold and links, each on its own words", async () => {
+    await boot(GOOGLE);
+    await post("/app/guide/edit", { contacts: "\u{1F436} **Vet** 555-0123, www.example.com/book.", notes: "# Dog **food**\nOne **big https://example.org/a scoop**." });
+    await save();
+    expect(google.doc.read()).toContain("HEADING_2 Dog food");
+    expect(google.doc.read()).toContain("NORMAL_TEXT One big https://example.org/a scoop.");
+    expect(google.doc.styled()).toEqual(["bold:Vet", "link=https://www.example.com/book:www.example.com/book", "bold:big ", "bold,link=https://example.org/a:https://example.org/a", "bold: scoop"]);
   });
 
   it("follows changes by itself, several as one write, and does not send a page that says the same", async () => {

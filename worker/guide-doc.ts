@@ -11,6 +11,7 @@
  *   they are dropped here first. Lengths are UTF-16 units, as Google counts and as JavaScript does.
  */
 import type { GuidePage, GuideTask } from "./guide";
+import { guideLines } from "./guide-text";
 
 export const DOC_TITLE = "House instructions and contacts";
 /** The Doc's address or its bare id, as Google's Share button copies it. */
@@ -23,8 +24,10 @@ export function docIdFrom(link: unknown): string | null {
 export const docUrl = (id: string): string => `https://docs.google.com/document/d/${id}/edit`;
 
 export interface DocLine {
-  kind: "title" | "heading" | "task" | "text";
+  kind: "title" | "heading" | "sub" | "task" | "text";
   text: string;
+  /** Bold and links within the text, by UTF-16 position (guide-text.ts). */
+  marks?: { from: number; to: number; bold?: true; url?: string }[];
 }
 
 const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
@@ -40,19 +43,32 @@ function when(t: GuideTask): string {
 /** What Google would take out by itself, taken out first; and half of a broken emoji, which it would refuse. */
 const clean = (s: string): string => s.replace(/[\u0000-\u001F\uE000-\uF8FF]/g, " ").replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, "");
 
+/** Contacts or instructions, line by line, with their headings, bold and links. */
+const typed = (text: string): DocLine[] =>
+  guideLines(text).map(({ heading, pieces }) => {
+    let words = "";
+    const marks: NonNullable<DocLine["marks"]> = [];
+    for (const p of pieces) {
+      const from = words.length;
+      words += clean(p.text);
+      if ((p.bold || p.url) && words.length > from) marks.push({ from, to: words.length, ...(p.bold ? { bold: true as const } : {}), ...(p.url ? { url: p.url } : {}) });
+    }
+    return { kind: heading ? "sub" : "text", text: words, ...(marks.length ? { marks } : {}) };
+  });
+
 /** The Doc's paragraphs, in order. */
 export function docLines(g: Pick<GuidePage, "contacts" | "notes" | "tasks">, wifi: boolean): DocLine[] {
   const lines: DocLine[] = [
     { kind: "title", text: DOC_TITLE },
     { kind: "text", text: "Mantel keeps this page up to date. Change it in the phone app: anything typed here is replaced." },
   ];
-  const part = (heading: string, kind: "task" | "text", texts: string[]): void => {
-    if (texts.length) lines.push({ kind: "heading", text: heading }, ...texts.map((text) => ({ kind, text: clean(text) })));
+  const part = (heading: string, under: DocLine[]): void => {
+    if (under.length) lines.push({ kind: "heading", text: heading }, ...under);
   };
-  part("Contacts", "text", g.contacts ? g.contacts.split("\n") : []);
-  part("To do", "task", g.tasks.map((t) => `${t.title} (${when(t)})`));
-  part("Instructions", "text", g.notes ? g.notes.split("\n") : []);
-  part("Guest Wi-Fi", "text", wifi ? ["Scan the code on Mantel in the kitchen."] : []);
+  part("Contacts", typed(g.contacts));
+  part("To do", g.tasks.map((t) => ({ kind: "task", text: clean(`${t.title} (${when(t)})`) })));
+  part("Instructions", typed(g.notes));
+  part("Guest Wi-Fi", wifi ? [{ kind: "text", text: "Scan the code on Mantel in the kitchen." }] : []);
   return lines;
 }
 
@@ -83,7 +99,7 @@ export function docEnd(doc: RawDoc): number | null {
   return typeof end === "number" && Number.isInteger(end) && end >= 2 ? end : null;
 }
 
-const STYLE = { title: "TITLE", heading: "HEADING_1", task: "NORMAL_TEXT", text: "NORMAL_TEXT" } as const;
+const STYLE = { title: "TITLE", heading: "HEADING_1", sub: "HEADING_2", task: "NORMAL_TEXT", text: "NORMAL_TEXT" } as const;
 
 /**
  * The one batch that turns a Doc ending at `end` into `lines`. Google applies all of a batch or none of it, so a sitter
@@ -107,6 +123,10 @@ export function docRequests(lines: DocLine[], end: number): object[] {
   for (const l of lines) {
     const next = at + l.text.length + 1;
     if (STYLE[l.kind] !== "NORMAL_TEXT") out.push({ updateParagraphStyle: { range: range(at, next), paragraphStyle: { namedStyleType: STYLE[l.kind] }, fields: "namedStyleType" } });
+    for (const m of l.marks ?? []) {
+      // Google gives a link its own colour and line under it.
+      out.push({ updateTextStyle: { range: range(at + m.from, at + m.to), textStyle: { ...(m.bold ? { bold: true } : {}), ...(m.url ? { link: { url: m.url } } : {}) }, fields: [m.bold && "bold", m.url && "link"].filter(Boolean).join() } });
+    }
     if (l.kind === "task") {
       firstTask ||= at;
       lastTask = next;

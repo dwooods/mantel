@@ -7,7 +7,7 @@
  *
  * Apple's guidelines used: a switch lives in a list row and says what it affects (toggles); short row text, with the detail
  * behind the row (lists and tables); a text view for text that is long and edited (text views); choices before typing, and
- * a password field is never filled in (entering data); a pop-up for one of a few fixed choices (pop-up buttons).
+ * a password field is never filled in (entering data); a toolbar button that shows its style is on (toolbars); a pop-up for one of a few fixed choices (pop-up buttons).
  *
  * Routes, all behind Cloudflare Access (index.ts):
  *   GET  /app/guide                       the page
@@ -32,7 +32,8 @@ import type { Env } from "./env";
 import { readBody, sameOrigin } from "./events";
 import { guideClock, roomFor } from "./family-room";
 import { docUrl, type DocProblem } from "./guide-doc";
-import { MAX_GUIDE_AHEAD, MAX_GUIDE_TASKS, MAX_GUIDE_TEXT, MAX_GUIDE_TITLE, taskOn, WHENS, type GuideHere, type GuidePage, type GuideTask, type When } from "./guide";
+import { MAX_GUIDE_AHEAD, MAX_GUIDE_LINES, MAX_GUIDE_TASKS, MAX_GUIDE_TEXT, MAX_GUIDE_TITLE, taskOn, WHENS, type GuideHere, type GuidePage, type GuideTask, type When } from "./guide";
+import { guideHtml } from "./guide-text";
 import { backTo, cancelTo, escape, renderPage, switchRow, tapSwitch, type PageOptions } from "./page-shell";
 
 const BASE = "/app/guide";
@@ -43,7 +44,11 @@ const DOC = `${BASE}/doc`;
 const MAX_BODY = 100_000;
 
 const GUIDE_STYLE =
-  `.em{flex:none;font-size:1.6rem;line-height:1}.g-head{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;column-gap:1rem}.g-head a{display:inline-flex;align-items:center;min-height:var(--tap);min-width:var(--tap);justify-content:flex-end;color:var(--accent);font-weight:600;text-decoration:none}.g-text{margin:.6rem 0 0;white-space:pre-wrap;overflow-wrap:anywhere}.g-done{font-weight:600}.g-steps{margin:0 0 1rem;padding-left:1.4rem}.g-steps li{margin:.5rem 0}` +
+  `.em{flex:none;font-size:1.6rem;line-height:1}.g-head{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;column-gap:1rem}.g-head a{display:inline-flex;align-items:center;min-height:var(--tap);min-width:var(--tap);justify-content:flex-end;color:var(--accent);font-weight:600;text-decoration:none}.g-text{margin:.6rem 0 0;white-space:pre-wrap;overflow-wrap:anywhere}.g-sub{margin:1rem 0 0;font-size:1.25rem;line-height:1.3;overflow-wrap:anywhere}.g-sub+.g-text{margin-top:.2rem}.g-done{font-weight:600}.g-steps{margin:0 0 1rem;padding-left:1.4rem}.g-steps li{margin:.5rem 0}` +
+  // The two boxes with their Bold and Heading buttons (guide-edit-script.ts). The buttons stay in view over a long page.
+  `textarea[hidden]{display:none}.fmt{position:sticky;top:calc(env(safe-area-inset-top) + 3.1rem);z-index:1;display:flex;flex-wrap:wrap;gap:.5rem;padding:.4rem 0 .3rem;background:var(--paper)}.fmt button{min-height:var(--tap);min-width:var(--tap);padding:0 1rem;border:1px solid var(--edge);border-radius:var(--r-s);background:var(--card);color:var(--ink);font:inherit;cursor:pointer}.fmt button.fmt-b{font-weight:800}.fmt button.fmt-h{font-weight:700;font-size:1.15rem}.fmt button[aria-pressed=true]{background:var(--fill);border-color:var(--fill);color:var(--on-fill)}.fmt button:disabled{color:var(--soft)}` +
+  `.rich{padding:.55rem .8rem;background:var(--card);border:1px solid var(--edge);border-radius:var(--r-s);white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.4}.rich h3{margin:0;font-size:1.25rem;line-height:1.3}.rich.blank{position:relative}.rich.blank::before{content:attr(data-ph);position:absolute;color:var(--soft);white-space:pre-wrap;pointer-events:none}` +
+  `@media (min-width:60rem){.fmt{top:0}}` +
   // Only the fields the picked "When" uses show. Without :has() they all do, and the room drops what does not belong.
   `@supports selector(:has(*)){.g-days,.g-date{display:none}form:has(option[value=weekly]:checked) .g-days,form:has(option[value=once]:checked) .g-date{display:block}form:has(input[name=open]:checked) .g-pass{display:none}}` +
   `.row-del{display:flex;justify-content:flex-end;margin-top:1.2rem}.row-del .btn{width:auto;min-height:var(--tap);padding:0 1.2rem;font-size:var(--t-small)}.hint{display:block;color:var(--soft);font-size:var(--t-small);margin-top:.2rem}`;
@@ -143,14 +148,15 @@ const changePage = (status: number, today: string, id: string, d: Draft, error?:
 function editPage(status: number, d: { contacts: string; notes: string }, error?: string): Response {
   const box = (name: string, words: string, value: string, rows: number, example: string): string =>
     // A line break first: a browser drops the first one inside a textarea.
-    `<label class="field" id="${name}"><span class="field-label">${words}</span><textarea name="${name}" rows="${rows}" maxlength="${MAX_GUIDE_TEXT}" placeholder="${example}">\n${escape(value)}</textarea></label>`;
+    `<div class="field" id="${name}"><label class="field-label" for="${name}-box">${words}</label><textarea id="${name}-box" name="${name}" rows="${rows}" maxlength="${MAX_GUIDE_TEXT}" data-lines="${MAX_GUIDE_LINES}" data-rich placeholder="${example}">\n${escape(value)}</textarea></div>`;
   return page(
     status,
     `<form method="post" action="${BASE}/edit">${error ? errorBox(error) : ""}<div class="card">` +
       box("contacts", "Contacts", d.contacts, 6, "Avery, 555-0100&#10;Vet, 555-0123") +
       box("notes", "Instructions", d.notes, 14, "The dog eats one scoop. The food is in the pantry.&#10;The spare key is in the blue bowl.") +
-      `</div><p class="note">Type it, or paste a page you already have.</p><button type="submit" class="btn main">Save</button></form>${cancelTo(BASE)}`,
+      `</div><p class="note">Type it, or paste a page you already have. A web address becomes a link by itself.</p><button type="submit" class="btn main">Save</button></form>${cancelTo(BASE)}`,
     "Contacts and instructions",
+    { script: "/app/guide-edit.js" },
   );
 }
 
@@ -195,7 +201,7 @@ function listPage(g: GuidePage & { done: Record<string, string>; here: GuideHere
   const full = g.tasks.length >= MAX_GUIDE_TASKS;
   const text = (name: "contacts" | "notes", words: string, empty: string): string =>
     g[name]
-      ? `<div class="g-head"><h2>${words}</h2><a href="${BASE}/edit#${name}" aria-label="Edit ${words.toLowerCase()}">Edit</a></div><div class="card"><p class="g-text">${escape(g[name])}</p></div>`
+      ? `<div class="g-head"><h2>${words}</h2><a href="${BASE}/edit#${name}" aria-label="Edit ${words.toLowerCase()}">Edit</a></div><div class="card">${guideHtml(g[name])}</div>`
       : `<h2>${words}</h2><ul class="list"><li><a class="item" href="${BASE}/edit#${name}"><span class="item-text"><span class="item-name">Add ${words.toLowerCase()}</span><span class="item-meta">${empty}</span></span></a></li></ul>`;
   return page(
     200,

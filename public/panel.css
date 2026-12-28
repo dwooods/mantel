@@ -1412,15 +1412,17 @@ body.clean-show #clock, body.clean-show #date, body.clean-show #weather, body.cl
 .guide-band .gb-tick { font-weight: 700; color: #1d6b3a; }
 /* The page itself: two halves, each cut into pages of a set height when either is too long (drawGuide). */
 .sheet.guide-sheet { width: min(60em, 94%); }
-.guide-sides { flex: none; display: flex; align-items: flex-start; gap: 2.4em; }
-.guide-clip { flex: 1 1 0; min-width: 0; }
-.guide-paged { align-items: stretch; }
-.guide-paged .guide-clip { overflow: clip; }
-.guide-paged .guide-cols { height: 100%; columns: 1; column-gap: 2.4em; column-fill: auto; }
-.guide-cols h3 { margin: 0; padding: 0.7em 0 0.35em; font-size: 1em; color: #7a4a1e; break-after: avoid; }
-.guide-cols > h3:first-child, .guide-wifi:first-child h3 { padding-top: 0; }
+.guide-sides { flex: 0 1 auto; min-height: 0; display: flex; gap: 2em; }
+/* A half longer than the sheet scrolls under a bar that is always there while there is more (David, 2026-12-27). */
+.guide-half { box-sizing: border-box; flex: 1 1 0; min-width: 0; overflow: hidden auto; overscroll-behavior: contain; padding-right: 0.4em; }
+.guide-half::-webkit-scrollbar { width: 1.1em; }
+.guide-half::-webkit-scrollbar-track { background: #eee7dd; border-radius: 1em; }
+.guide-half::-webkit-scrollbar-thumb { min-height: 4em; background: #9a6b3f; border: 0.2em solid #eee7dd; border-radius: 1em; }
+.guide-half h3 { margin: 0; padding: 0.75em 0 0.3em; font-size: 1.4em; line-height: 1.2; color: #7a4a1e; }
+.guide-half h4 { margin: 0.8em 0 0.15em; font-size: 1.2em; line-height: 1.25; overflow-wrap: anywhere; }
+.guide-half h3 + h4 { margin-top: 0; }
+.guide-half > h3:first-child, .guide-wifi:first-child h3 { padding-top: 0; }
 .guide-list { list-style: none; margin: 0; padding: 0; }
-.guide-list li { break-inside: avoid; }
 #panel .guide-row { box-sizing: border-box; display: flex; align-items: center; gap: 0.7em; width: 100%; min-height: max(2.6em, 48px); padding: 0.35em 0; text-align: left; }
 .guide-row .row-text { flex: 1; min-width: 0; display: flex; align-items: baseline; justify-content: space-between; gap: 1em; }
 .guide-row .ev-title { font-weight: 600; white-space: normal; overflow-wrap: anywhere; min-width: 0; }
@@ -1430,7 +1432,6 @@ body.clean-show #clock, body.clean-show #date, body.clean-show #weather, body.cl
 .guide-done .guide-box { background: #1d6b3a; border-color: #1d6b3a; }
 .guide-done .ev-title { font-weight: 400; color: var(--soft); }
 .guide-cal svg { width: 1.3em; height: 1.3em; fill: none; stroke: var(--accent); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-.guide-wifi { break-inside: avoid; }
 .guide-join { display: flex; align-items: center; gap: 1.2em; }
 .guide-join p { flex: 1; min-width: 0; margin: 0; line-height: 1.45; overflow-wrap: anywhere; }
 .guide-qr { flex: none; width: 9em; height: 9em; }

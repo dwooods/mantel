@@ -174,6 +174,35 @@ describe("the guest Wi-Fi", () => {
   });
 });
 
+describe("bold, headings and links", () => {
+  const g = { state: "ok", contacts: "**Vet** https://vet.example.com/book", notes: "# Dog\nOne **big** scoop, see www.example.org/food.", tasks: [], wifi: false };
+  const draw = (sites: unknown, sh: any = {}, canAdd = true) => R.renderGuide(g, sh, [], "2026-12-27", sites, canAdd) as string;
+
+  it("shows them, with a link as a button only for a site on the Pi's list, and never its address", () => {
+    const html = draw([{ host: "vet.example.com", kind: "recipe" }]);
+    expect(html).toContain("<h4>Dog</h4>");
+    expect(html).toContain("One <b>big</b> scoop");
+    expect(html).toContain('data-guide-link="0" data-guide-field="contacts">Open vet.example.com');
+    expect(html).toMatch(/Can't open example.org yet<\/span><button[^>]*data-guide-site="example.org"/);
+    // Where the Pi takes no new sites, the address itself is there to read.
+    expect(draw([], {}, false)).toMatch(/see www\.example\.org\/food\.(?!.*Add site)/s);
+    expect(html).not.toMatch(/https:|\/book|\/food|\*\*|# Dog/);
+  });
+
+  it("a tap finds the address again, only for a site on the list", () => {
+    const sites = [{ host: "example.org", kind: "recipe" }];
+    expect(R.guideLink(g.notes, sites, 0)?.url).toBe("https://www.example.org/food");
+    expect([R.guideLink(g.notes, sites, 1), R.guideLink(g.contacts, sites, 0), R.guideLink(g.notes, [], 0)]).toEqual([null, null, null]);
+  });
+
+  it("asks before a site joins the list", () => {
+    const html = draw([], { site: "example.org", siteFailed: true });
+    expect(html).toContain("Add example.org?");
+    expect(html).toContain("Couldn't add example.org");
+    expect(html).toMatch(/data-guide="back".*data-guide="site-add"/s);
+  });
+});
+
 describe("on the page", () => {
   const SUN = "2026-12-27";
   const tasks = [
@@ -197,12 +226,12 @@ describe("on the page", () => {
     const html = draw(none);
     const order = ["Contacts", "Vet 555-0123", "Instructions", "The key.", "Guest Wi-Fi", "Today", "Sundays", "Lunch", "Other days", "Mondays", "Tomorrow"].map((w) => html.indexOf(`>${w}<`));
     expect(order.every((at, i) => at > (order[i - 1] ?? -1)), order.join()).toBe(true);
-    const [left, right] = html.split('class="guide-clip"').slice(1) as [string, string];
+    const [left, right] = html.split('class="guide-half"').slice(1) as [string, string];
     expect(left).toContain("The key.");
     expect(left).not.toMatch(/Guest Wi-Fi|Today/);
     expect(right).toContain("Guest Wi-Fi");
     // With nothing typed there is one half, not an empty one beside it.
-    expect(draw({ ...none, contacts: "", notes: "" }).match(/guide-clip/g)).toHaveLength(1);
+    expect(draw({ ...none, contacts: "", notes: "" }).match(/guide-half/g)).toHaveLength(1);
     expect(html).not.toMatch(/Yesterday|Next day/);
     expect(html).toContain("Monday</span>");
     expect(html.match(/role="checkbox"/g)).toHaveLength(4);
@@ -262,7 +291,7 @@ describe("on the page", () => {
   });
 
   it("escapes what the family typed, in the line and on the page", () => {
-    const g = { ...none, babysitter: "2026-12-28T06:00", guest: true, contacts: "<b>x</b>", notes: "<img src=x>", tasks: [task(1, { title: "<b>x</b>" }), task(2, { title: "<b>x</b>", when: "weekly", days: [1] })] };
+    const g = { ...none, babysitter: "2026-12-28T06:00", guest: true, contacts: "<b>x</b>", notes: "<img src=x>\n# <b>x</b>\n**<b>x</b>**", tasks: [task(1, { title: "<b>x</b>" }), task(2, { title: "<b>x</b>", when: "weekly", days: [1] })] };
     const all = [R.guideBand(g, SUN, 0), draw(g), draw(g, SUN, { wifi: { status: "ready", name: "<b>x</b>", qr: qrSvg("WIFI:") } })].join("");
     expect(all).not.toMatch(/<b>x|<img/);
     expect(draw(g, SUN, { wifi: { status: "ready", name: "x", qr: "<svg onload=1>" } })).not.toContain("onload");

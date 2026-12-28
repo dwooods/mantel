@@ -10,6 +10,8 @@ export class FakeDoc {
   /** Always ends in a line break. One style for each line, kept in `lines`. */
   text = "\n";
   lines: { style: string; bullet: boolean }[] = [{ style: "NORMAL_TEXT", bullet: false }];
+  /** Bold and links, by position in `text`. */
+  marks: { from: number; to: number; style: string }[] = [];
   revision = 1;
   /** Something that isn't text, such as a table, before the words. */
   table = false;
@@ -28,6 +30,11 @@ export class FakeDoc {
   /** Each line as "STYLE text", a bullet as "* ". */
   read(): string[] {
     return this.text.slice(0, -1).split("\n").map((t, i) => `${this.lines[i]!.bullet ? "* " : ""}${this.lines[i]!.style} ${t}`);
+  }
+
+  /** The words that are bold or a link: "bold:Vet", "link=https://example.com/:example.com". */
+  styled(): string[] {
+    return this.marks.map((m) => `${m.style}:${this.text.slice(m.from, m.to)}`);
   }
 
   handle(method: string, path: string, body: string): MfResponse {
@@ -83,7 +90,14 @@ export class FakeDoc {
     } else if (name === "updateParagraphStyle") each((l) => void (l.style = a.paragraphStyle.namedStyleType));
     else if (name === "createParagraphBullets") each((l) => void (l.bullet = true));
     else if (name === "deleteParagraphBullets") each((l) => void (l.bullet = false));
-    else if (name === "updateTextStyle") span();
+    else if (name === "updateTextStyle") {
+      const [from, to] = span();
+      const style = a.textStyle as { bold?: boolean; link?: { url: string } };
+      const words = [style.bold && "bold", style.link && `link=${style.link.url}`].filter(Boolean).join(",");
+      // Every write clears the whole Doc first.
+      if (!words) this.marks = [];
+      else this.marks.push({ from, to, style: words });
+    }
     else throw new Error(name);
   }
 }
