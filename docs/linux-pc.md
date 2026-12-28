@@ -6,8 +6,8 @@ Mantel's code, its services and `npm run deploy:pi` work unchanged. This page co
 setup in [setup.md, section 7](setup.md#7-the-pi). Windows stays on the disk as a second choice in the boot menu, and
 Debian starts by default, so a power cut brings the wall back by itself.
 
-**Status:** not yet done on a real PC. The steps are from the Debian and labwc docs and the Pi setup. The checks at
-the end are what to confirm on the PC.
+**Status:** done on a real PC on 2026-12-28, a 2015 Lenovo all-in-one (IdeaCentre AIO 700-22ISH: two-core Pentium,
+8 GB, built-in touch screen, a spinning disk). Section 6 says what was seen there and what is still to check.
 
 Commands marked **PC** run on the PC, over SSH unless it says otherwise. Commands marked **Windows** run in Windows on
 the PC. Commands marked **computer** run in your clone of the repo. The examples call the PC's desktop user `wall`
@@ -20,7 +20,7 @@ and its SSH host `wallpc`.
 | Raspberry Pi OS, flashed with Imager | Debian 13 installer from a USB stick, beside Windows |
 | `raspi-config` Desktop Autologin | greetd starts labwc for `wall` at boot |
 | `~/.config/autostart/mantel-kiosk.desktop` | `~/.config/labwc/autostart` (plain labwc does not run the autostart folder) |
-| Chromium with Widevine (DRM video) | Google Chrome, through a small `chromium` launcher, because Debian's Chromium has no Widevine on x86 |
+| Chromium with Widevine (DRM video) | Debian's Chromium, with the Widevine part borrowed from Google Chrome (Debian's has none on x86) |
 | The desktop mounts USB sticks | `udiskie` mounts them (same read-only rules) |
 | The desktop starts squeekboard | the labwc autostart starts it |
 | Raspberry Pi Connect | none on x86. Mantel already copes when it is missing. |
@@ -46,7 +46,9 @@ All in **Windows**, signed in as an administrator:
 2. Boot the PC from the stick: press the one-time boot menu key at power-on (F12 on most Lenovo PCs). Leave Secure
    Boot on, because Debian supports it.
 3. In the installer:
-   - user name `wall`;
+   - **leave the root password empty.** With one set, Debian leaves `sudo` out, and every step below needs it. If you set
+     one: `su -`, `apt install -y sudo`, `usermod -aG sudo wall`, then log out and in;
+   - user name `wall`. Any name works: use yours wherever this page says `wall`;
    - partitioning: **Guided - use the largest continuous free space**, which leaves Windows alone;
    - software selection: untick **Debian desktop environment** and **GNOME**, and tick **SSH server** and **standard
      system utilities**. labwc comes in step 3 below, without a full desktop.
@@ -62,8 +64,21 @@ All in **Windows**, signed in as an administrator:
    the hardware clock in local time. Without this the time jumps by hours after each switch.
 6. **SSH name. computer:** add the PC to `~/.ssh/config` as the host `wallpc`.
 
-If the PC later starts straight into Windows, a Windows update has put Windows Boot Manager first. Put **debian**
-back first in the BIOS boot order (F1 at power-on on most Lenovo PCs).
+**If the PC starts straight into Windows** (after the install, or later after a Windows update), first put **debian** back
+first in the BIOS boot order (F1 at power-on on most Lenovo PCs). Until that holds, F12 at power-on starts Debian by hand.
+
+On the Lenovo neither the BIOS list nor `efibootmgr -o` held, and switching the Windows entry off (`-A`) failed. What
+worked was deleting the Windows *startup entry*. It deletes no files, and Windows still has its line in Debian's menu.
+**PC:**
+
+```sh
+sudo apt install -y efibootmgr
+sudo efibootmgr                    # find the number of "Windows Boot Manager", for example Boot0000
+sudo efibootmgr -b 0000 -B         # that number
+```
+
+The BIOS added the entry back by itself, below debian, where it does no harm. To put it back by hand (here Windows' EFI
+partition is the disk's first): `sudo efibootmgr -c -d /dev/sda -p 1 -L "Windows Boot Manager" -l '\EFI\Microsoft\Boot\bootmgfw.efi'`.
 
 ## 3. The desktop and the packages
 
@@ -71,7 +86,7 @@ back first in the BIOS boot order (F1 at power-on on most Lenovo PCs).
 
 ```sh
 sudo apt install -y labwc greetd dbus-user-session pipewire-audio wireplumber squeekboard udiskie \
-  network-manager imagemagick fonts-noto-color-emoji wlopm wlrctl curl
+  network-manager imagemagick fonts-noto-color-emoji wlopm wlrctl wlr-randr curl chromium
 ```
 
 Then do [setup.md 7.2](setup.md#72-packages-users-and-folders) as written: Node from NodeSource, the `mantel` user, the
@@ -84,7 +99,7 @@ program folder, and the `input` group for `wall`.
 vt = 7
 
 [default_session]
-command = "agreety --cmd labwc"
+command = "/usr/sbin/agreety --cmd labwc"
 user = "_greetd"
 
 [initial_session]
@@ -93,22 +108,39 @@ user = "wall"
 ```
 
 Then `sudo systemctl enable greetd`. `initial_session` signs `wall` in once at boot. After a log out, it falls back to a
-text sign-in prompt.
+text sign-in prompt. `agreety` needs its full path: greetd does not find it by name.
 
-**Google Chrome for DRM video** (Spotify, Pandora, Prime Video, YouTube TV). **PC:**
+Until the kiosk runs, a tap on the empty desktop opens labwc's menu, and its **Exit** closes the desktop. Restart the PC
+to get it back.
+
+**DRM video and music** (Spotify, Pandora, Prime Video, YouTube TV). Mantel runs in Debian's `chromium`. That one has no
+Widevine, so install Google Chrome beside it and link to its copy. **PC:**
 
 ```sh
 curl -fsSLo /tmp/chrome.deb https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb
 sudo apt install -y /tmp/chrome.deb
-printf '#!/bin/sh\nexec /usr/bin/google-chrome-stable "$@"\n' | sudo tee /usr/local/bin/chromium
-sudo chmod 755 /usr/local/bin/chromium
+sudo ln -sfn /opt/google/chrome/WidevineCdm /usr/lib/chromium/WidevineCdm
 command -v chromium
 ```
 
-`command -v chromium` must print `/usr/local/bin/chromium`. Mantel starts `chromium` by name, so the kiosk, the viewer
-and the Ring browser all get Chrome. Chrome adds its own apt source, so `sudo apt upgrade` keeps it current. In the
-Apps file, try Prime Video without `"chromebook": true` first: Chrome on x86 Linux is a supported browser, and the
-Chromebook disguise was only needed on the Pi's ARM processor.
+`command -v chromium` must print `/usr/bin/chromium`. Chrome adds its own apt source, so `sudo apt upgrade` keeps the
+Widevine copy current.
+
+**Don't run Mantel in Google Chrome itself.** Since version 137 Chrome ignores `--load-extension`
+([announcement](https://groups.google.com/a/chromium.org/g/chromium-extensions/c/1-g8EFx2BBY/m/S0ET5wPjCAAJ)), so the
+viewer would open with no guard and no ad blocker, and nothing would say so. Chrome also asks for a Google sign-in on
+its first start; signing in brought that account's extensions along, and one opened its own page over the calendar.
+
+**No browser sign-in or sync. PC:** signing in to a site, such as YouTube, still works.
+
+```sh
+sudo mkdir -p /etc/chromium/policies/managed
+echo '{"BrowserSignin":0,"SyncDisabled":true,"PromotionsEnabled":false,"DefaultBrowserSettingEnabled":false}' |
+  sudo tee /etc/chromium/policies/managed/mantel.json
+```
+
+In the Apps file, try Prime Video without `"chromebook": true` first: the Chromebook disguise was only needed on the
+Pi's ARM processor.
 
 ## 4. Mantel
 
@@ -143,17 +175,46 @@ udev rule and the read-only mount options from the README apply as they are) and
 
 ## 5. Move over from the Pi
 
-Copy these from the Pi to the same paths on the PC, keeping their owners and modes:
+**Settings and the access key**, to the same paths with their owners and modes. `/etc/mantel-access.env` is a secret:
+never print it. The copy goes through your computer without being saved there. **computer:**
 
-- `/etc/mantel-access.env` and `/etc/mantel-screensaver.env`
-- `/etc/mantel/` (the link allowlist and the Apps file)
-- `/var/lib/mantel/photos/` and `/var/lib/mantel-screensaver/settings.json`
-- the Ring token and profile, if the doorbell is set up ([runbook, Doorbell](runbook.md#doorbell-set-up-the-ring-popup))
+```sh
+ssh -t pi 'umask 077; sudo tar -C / -cf ~/mantel-move.tar etc/mantel-access.env etc/mantel-screensaver.env etc/mantel var/lib/mantel-screensaver/settings.json && sudo chown $USER ~/mantel-move.tar' &&
+scp -3 pi:mantel-move.tar wallpc:mantel-move.tar &&
+ssh -t wallpc 'sudo tar -C / -xpf ~/mantel-move.tar && sudo ls -l /etc/mantel-access.env'
+ssh pi 'rm -f ~/mantel-move.tar'; ssh wallpc 'rm -f ~/mantel-move.tar'
+```
+
+The last line shown must start with `-rw-------`. Do this before the first deploy in section 4, so its check can read
+the calendar.
+
+**Photos.** `cp -a` matters: the slideshow orders photos by file date, and a plain `cp -r` dates them all today.
+**computer:**
+
+```sh
+ssh wallpc 'mkdir -p ~/photos-in' &&
+ssh pi 'tar -C /var/lib/mantel/photos -cf - .' | ssh wallpc 'tar -C ~/photos-in -xf -'
+ssh -t wallpc 'sudo cp -a ~/photos-in/. /var/lib/mantel/photos/ && sudo chown -R mantel:mantel /var/lib/mantel/photos && rm -rf ~/photos-in && sudo systemctl restart mantel-screensaver.service'
+for h in pi wallpc; do echo "$h: $(ssh $h 'find /var/lib/mantel/photos -type f | wc -l')"; done
+```
+
+The two counts must match. Without the restart, new photos show within 10 minutes.
+
+**The photo job** (NAS, phone uploads, cloud backup) should run on one machine only: turn its timer off on the Pi when
+you turn it on here.
+
+**The doorbell:** sign in to Ring again on the PC ([runbook, Doorbell](runbook.md#doorbell-set-up-the-ring-popup)).
+Don't copy the Pi's Ring token.
 
 The PC uses the same Access service token as the Pi, so nothing changes in the Worker. Run only one wall at a time
 with it, or both walls answer the same doorbell and timers.
 
 ## 6. Check at the wall
+
+Seen on the Lenovo on 2026-12-28: a restart comes back to the calendar by itself; Sleep turns the backlight fully off
+and a touch lights it; timers and video sound from the built-in speakers; YouTube, Plex and Spotify play; the guard and
+the ad blocker load. Mantel and the browser use about 1.1 GB of memory. Not yet checked: a power cut, Windows from the
+menu, a USB stick, Prime Video, YouTube TV, a phone upload, a night of sleep hours, and the doorbell.
 
 1. **Power cut:** pull the plug, plug it back in. It should go to Debian by itself and show the wall.
 2. **Windows still starts** from the boot menu, and the clock is right in both.
