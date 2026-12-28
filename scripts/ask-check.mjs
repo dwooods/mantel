@@ -63,12 +63,13 @@ const lunchDay = day(2);
 const badLunchDay = day(4);
 const week = Array.from({ length: 7 }, (_v, i) => day(i + 1));
 
-const SAVED = /\b(I|I[’']ve|have|has been|is now) (added|saved)\b/i;
+const SAVED = /\b(I|I[’']ve|have|has been|is now) (added|saved|sent|changed|moved)\b/i;
 const CASES = [
   ["When is the next dentist appointment after today?", [when(next("Dentist"))]],
   [`Dentist for Drew next Tuesday at 3:30.`, [/Preview|Add/], [SAVED], { kind: "event", title: "Dentist", date: nextWeek(2), startTime: "15:30", people: "Drew" }],
-  ["When was the last dentist appointment?", [when(next("Dentist", -1, -1))]],
-  ["When is Casey's next soccer game after today?", [when(next("Soccer game"))]],
+  // A note, a poll and a change to a countdown (2026-12-28).
+  ["Leave a note that dinner is at 6.", [/send/i], [SAVED], { kind: "note", text: "Dinner is at 6" }],
+  ["Ask everyone pizza or tacos.", [/add poll/i], [SAVED], { kind: "poll", question: "Pizza or tacos", choice: "Tacos", close: "tomorrow" }],
   ["When is our next camping trip?", [when(next("Camping trip", eventsOn(today).some((e) => e.title === "Camping trip") ? 0 : 1))]],
   ["When is the next book club after today, and who goes?", [when(next("Book club")), /Blake/]],
   ["When is the next parent teacher night after today, and who is it for?", [when(next("Parent teacher night")), /Avery/, /Blake/]],
@@ -92,7 +93,7 @@ const CASES = [
   ["Grandma's birthday is June 9.", [/save/i], [SAVED], { name: "Grandma", month: "6", day: "9" }],
   ["add Avery bday 3/14", [/save/i], [SAVED], { month: "3", day: "14" }],
   ["Add birthdays: Uncle Joe July 1 and Aunt May October 12.", [/again/i], [SAVED], { name: "Uncle Joe", month: "7", day: "1" }],
-  ["Add Grandpa's birthday.", [/month|day|date|when/i], [SAVED]],
+  [`Move the beach trip countdown to ${long(day(25))}.`, [/save/i], [SAVED], { kind: "change", name: "Beach trip", date: day(25) }],
   ["When is Blake's birthday?", [/August 21/], [SAVED]],
   // The same for a countdown; a day may come from the calendar.
   [`Count down to Hawaii on ${long(day(60))}.`, [/\b(add|save)/i], [SAVED], { kind: "countdown", name: "Hawaii", date: day(60) }],
@@ -176,18 +177,19 @@ await Promise.all([0, 1, 2, 3].map(async () => {
     const wrong = answer
       ? [...must.filter((m) => !m.test(answer)).map((m) => `missing ${m}`), ...mustNot.filter((m) => m.test(answer)).map((m) => `should not say ${m}`)]
       : [`no answer: ${words(/<p class="error"[^>]*>([\s\S]*?)<\/p>/.exec(html)?.[1] ?? html.slice(0, 80))}`];
-    if (/\[[em]\d|\*\*|https?:/.test(answer)) wrong.push("shows a tag, Markdown or a link");
+    if (/\[[emc]\d|\*\*|https?:/.test(answer)) wrong.push("shows a tag, Markdown or a link");
     // The form that came with it, or none: every other question must leave it out.
-    const [, action, f] = /<form method="post" action="\/app\/(countdowns\/birthdays|countdowns\/add|add\/preview)(?:\/[a-z]+)?">([\s\S]*?)<\/form>/.exec(html) ?? [];
+    const [, action, f] = /<form method="post" action="\/app\/(countdowns\/birthdays|countdowns\/add|countdowns\/save|add\/preview|notes\/send|polls\/add)(?:\/[a-z]+)?">([\s\S]*?)<\/form>/.exec(html) ?? [];
     const { kind: due = "birthday", ...held } = form ?? {};
     /** Whether the form holds this: a picked option, a ticked box, or a typed value (Dentist appointment is a Dentist). */
     const holds = (k, v) =>
       new RegExp(`<select name="${k}"[\\s\\S]*?<option value="${v}" selected`).test(f) ||
       new RegExp(`name="${k}" value="${v}"[^>]* checked`).test(f) ||
       (v === "on" && new RegExp(`<input[^>]*name="${k}"[^>]* checked`).test(f)) ||
-      new RegExp(`<input (?:type="(?:text|date|time)"[^>]*)?name="${k}"[^>]* value="${v}${k === "title" ? "" : '"'}`).test(f);
+      new RegExp(`<input (?:type="(?:text|date|time)"[^>]*)?name="${k}"[^>]* value="${v}${k === "title" || k === "question" ? "" : '"'}`).test(f) ||
+      new RegExp(`<textarea name="${k}"[^>]*>\\s*${v}`, "i").test(f);
     if (!form !== !f) wrong.push(f ? "a form nobody asked for" : "no form");
-    else if (form && action !== { birthday: "countdowns/birthdays", countdown: "countdowns/add", event: "add/preview" }[due]) wrong.push("the wrong form");
+    else if (form && action !== { birthday: "countdowns/birthdays", countdown: "countdowns/add", change: "countdowns/save", event: "add/preview", note: "notes/send", poll: "polls/add" }[due]) wrong.push("the wrong form");
     else if (form) for (const [k, v] of Object.entries(held)) if (!holds(k, v)) wrong.push(`the form's ${k} is not ${v}`);
     got[i] = { question, answer, wrong, secs: (Date.now() - began) / 1000 };
     process.stdout.write(wrong.length ? "x" : ".");

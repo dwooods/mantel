@@ -37,10 +37,13 @@ const WAIT_MS = 90_000;
 const REFRESH_S = 5;
 const ID = /^[0-9a-f-]{36}$/;
 
+/** The form's own look, for Ask Mantel's page too. */
+export const WRITE_STYLE = `.write textarea{min-height:7rem;resize:vertical}.write .note{margin:.4rem 0 0}`;
 const STYLE =
   NOTE_STYLE +
   WHO_STYLE +
-  `.write textarea{min-height:7rem;resize:vertical}.write .note{margin:.4rem 0 0}.where{color:var(--soft);font-size:var(--t-small);margin:0 0 .9rem .1rem}`;
+  WRITE_STYLE +
+  `.where{color:var(--soft);font-size:var(--t-small);margin:0 0 .9rem .1rem}`;
 
 const MESSAGES: Record<string, string> = {
   person_required: "Only a signed-in person can send a note.",
@@ -59,15 +62,24 @@ const page = (status: number, body: string, refresh?: number): Response => rende
 const see = (query = ""): Response => new Response(null, { status: 303, headers: { Location: `${BASE}${query}`, "Cache-Control": "no-store" } });
 const USE = "Picked once on this phone, so your notes carry your name.";
 
-function writeForm(me: string, text = "", problem?: string): string {
+const writeForm = (me: string, text = "", problem?: string): string => noteForm(`${problem ? errorBox(problem) : ""}${whoLine(me, BASE)}`, text);
+
+/** `top` is already-escaped HTML. */
+function noteForm(top: string, text: string): string {
   return (
-    `<form method="post" action="${BASE}/send" class="write">${problem ? errorBox(problem) : ""}${whoLine(me, BASE)}` +
+    `<form method="post" action="${BASE}/send" class="write">${top}` +
     // The newline after the tag is the one HTML drops, so a note that starts with one keeps it.
     `<label class="field"><span class="field-label">Your note</span><textarea name="text" rows="4" maxlength="${MAX_TEXT}" enterkeyhint="enter" required>\n${escape(text)}</textarea></label>` +
     `<p class="note">It stays up for the rest of today, until someone dismisses it.</p>` +
     `<button type="submit" class="btn main">Send</button></form>`
   );
 }
+
+/** The form with what someone asked Ask Mantel for in it (ask-page.ts), under its answer. Send sends it, as here. */
+export const askedNote = (text: string): string => `<h2>New note</h2>${noteForm("", text)}`;
+
+/** Whether a note can be sent at all: the same settings as the page itself needs. */
+export const notesReady = (env: Env): boolean => textsBase(env) !== null && textsFor(env) !== null && roomFor(env) !== null;
 
 const waited = (n: Note, now: number): boolean => now - n.at >= WAIT_MS;
 

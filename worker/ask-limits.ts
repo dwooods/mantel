@@ -21,10 +21,10 @@ export const MAX_LOOKED_UP = 60_000;
 const PRICE = { input: 2, output: 10, write: 2.5, read: 0.1 };
 /**
  * The most one question can cost: five calls, each at the output limit and each sending everything looked up again with
- * nothing read from the cache. 60,000 characters is taken as 24,000 tokens, and the rest of a call as 4,000, plus what
- * Claude wrote before.
+ * nothing read from the cache. 60,000 characters is taken as 24,000 tokens, and the rest of a call (what Claude is told,
+ * and its tools) as 9,000, plus what Claude wrote before.
  */
-export const HOLD_MICRO = 600_000;
+export const HOLD_MICRO = 650_000;
 
 export interface Usage {
   input_tokens: number;

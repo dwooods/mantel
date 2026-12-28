@@ -6,7 +6,7 @@
  * Who this phone is (/app/more/name) is the family room's `who:<sub>`, the same name Polls and Trivia use. Signing out is
  * Cloudflare Access's own address: Mantel keeps no session of its own to end.
  */
-import { askShown } from "./ask-page";
+import { askShown } from "./ask-field";
 import type { Env } from "./env";
 import { readBody, sameOrigin } from "./events";
 import { roomFor } from "./family-room";
