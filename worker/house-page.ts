@@ -1,5 +1,5 @@
 /**
- * The phone's House page: /app/house (David, 2026-12-04: "Yes, a House page"). The thermostats and lights the wall's
+ * The phone's House page: /app/house (David, 2026-12-04: "Yes, a House page"), called Lights and heat since 2026-12-28. The thermostats and lights the wall's
  * House screen shows, with the same words and the same rules (ux-standards section 7, "House screen layout" and
  * "Home devices"):
  * - One tap changes a device, with no preview: these are the family's own devices and the next tap undoes them.
@@ -170,7 +170,7 @@ const HOUSE_STYLE =
   `.step:active,.more .seg-btn:active{filter:brightness(.92)}.step:focus-visible,.more summary:focus-visible,.more .seg-btn:focus-visible{outline:.15rem solid var(--accent);outline-offset:.1rem}`;
 
 function page(status: number, body: string, refresh?: number): Response {
-  return renderPage(status, { title: "House", heading: "House", section: "house", body, style: HOUSE_STYLE, ...(refresh ? { refresh } : {}) });
+  return renderPage(status, { title: "Lights and heat", heading: "Lights and heat", section: "house", body, style: HOUSE_STYLE, ...(refresh ? { refresh } : {}) });
 }
 
 /** Back to the page, at the device the tap was for (its opaque key, already checked) or the wall's volume. */

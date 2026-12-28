@@ -126,7 +126,7 @@ shows amber "Having trouble" or red, judged by the Worker as it judges the Pi's 
 - Links in meals do not open, and the apps do not open windows (Plex, Prime Video, YouTube, Spotify, Pandora).
 - Trivia's phones are the demo's own: the phone demo's Trivia page is not joined to the wall demo's game.
 - The doorbell is not there (Settings has no Doorbell line), nor Wi-Fi settings or USB import.
-- The phone's House page has no thermostats or lights (home control is not set up in the phone demo).
+- The phone's Lights and heat page has no thermostats or lights (home control is not set up in the phone demo).
 
 ## Checking it
 

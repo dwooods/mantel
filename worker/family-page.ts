@@ -55,7 +55,7 @@ export async function handleFamilyPage(request: Request, env: Env, user: string 
     200,
     // A running game is the one thing that can't wait: it goes first, as on Home.
     (trivia.status === "rejected" ? failed("Trivia") : game ? `<ul class="list">${link("/app/trivia", "trivia", "Trivia is on", "Answer from this phone")}</ul>` : "") +
-      `<h2>House</h2><ul class="list">${link("/app/house", "house", "Thermostats and lights", "And the volume")}${link("/app/guide", "guide", "House guide", guideWords)}</ul>` +
+      `<h2>House</h2><ul class="list">${link("/app/house", "house", "Lights and heat", "Thermostats, lights and the volume")}${link("/app/guide", "guide", "House guide", guideWords)}</ul>` +
       (texts && textsBase(env) ? `<h2>Notes</h2>${noteBody}${writeNote}` : "") +
       `<h2>Polls</h2>${pollBody}` +
       `<h2>Countdowns</h2>${countBody}`,
