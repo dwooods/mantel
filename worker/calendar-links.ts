@@ -33,6 +33,7 @@
 import type { Env } from "./env";
 import { isSignedOut } from "./errors";
 import { backendOf, readBody, sameOrigin } from "./events";
+import { noSkylight } from "./household";
 import { backTo, backWith, cancelTo, escape, renderPage } from "./page-shell";
 import { sessionFor, type AddFeedOutcome, type AddFeedShown, type FeedShown, type ListedCalendar, type OnceKind, type Result, type SessionError } from "./session";
 
@@ -81,6 +82,7 @@ const MESSAGES: Record<string, string> = {
   not_found: "That calendar is no longer in Skylight.",
   unsupported: "That calendar is where new events are saved, so you cannot unsubscribe from it here.",
   bad_input: "Pick at least one person.",
+  no_skylight: "Subscribed calendars need Skylight, so they can't be added here.",
   skylight_off: "Subscribed calendars come from Skylight, and Mantel is running without it. They show again when that is turned off in Manage, Skylight tab.",
   rate_limited: "Too many changes in the last ten minutes. Wait a few minutes and try again.",
   person_required: "Only a signed-in person can change calendars.",
@@ -217,11 +219,11 @@ function groupList(title: string, note: string, items: ListedCalendar[]): string
 export async function subscribedPanel(env: Env, user: string | null): Promise<string> {
   const r = ready(env, user);
   if ("code" in r) return errorBox(r.code);
-  return listBody(r.session, "", []);
+  return listBody(env, r.session, "", []);
 }
 
-async function listBody(session: Session, link: string, picked: string[]): Promise<string> {
-  if (await session.fallback()) return `<p class="note">${escape(message("skylight_off"))}</p>`;
+async function listBody(env: Env, session: Session, link: string, picked: string[]): Promise<string> {
+  if (await session.fallback()) return `<p class="note">${escape(message(noSkylight(env) ? "no_skylight" : "skylight_off"))}</p>`;
   const all = await run(() => session.calendarList(), false);
   const people = (await peopleOf(session)) ?? [];
   const list = all.ok
@@ -236,7 +238,7 @@ async function listBody(session: Session, link: string, picked: string[]): Promi
 async function listPage(env: Env, user: string | null, link = "", picked: string[] = []): Promise<Response> {
   const r = ready(env, user);
   if ("code" in r) return page(statusOf(r.code), errorBox(r.code));
-  return page(200, await listBody(r.session, link, picked));
+  return page(200, await listBody(env, r.session, link, picked));
 }
 
 interface Posted {

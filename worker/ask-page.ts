@@ -61,7 +61,7 @@ const EXAMPLES = ["When is the next dentist appointment?", "Which evenings is ev
 
 const SENT =
   `<p>Claude, an AI made by Anthropic, reads your question and writes the answer. It can be wrong, so check anything important on the calendar.</p>` +
-  `<h2>What is sent to Anthropic</h2><ul class="sent"><li>Your question and your name</li><li>The names of the people in Skylight</li><li>The events it looks up: title, time, people and place</li><li>The meals it looks up: name, day and recipe</li><li>Countdowns and birthdays: name and day</li></ul>` +
+  `<h2>What is sent to Anthropic</h2><ul class="sent"><li>Your question and your name</li><li>The names of the people on the calendar</li><li>The events it looks up: title, time, people and place</li><li>The meals it looks up: name, day and recipe</li><li>Countdowns and birthdays: name and day</li></ul>` +
   `<p>Saved notes, polls and votes, photos, the house, email addresses and passwords are never sent, unless you type them in your question.</p>` +
   `<p>Anthropic deletes this within 30 days, except where its safety rules or the law need longer, and does not train on it by default. No questions or answers are kept here.</p>` +
   `<p>Ask Mantel can’t add, change or delete anything by itself. Tell it about an event, a meal, a birthday, a countdown, a note, a poll or a house guide task, and it fills in the form for you to check and save.</p>`;

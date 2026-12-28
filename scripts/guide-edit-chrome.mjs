@@ -100,7 +100,7 @@ try {
   await p.keyboard.type("<i>x</i> & y");
   same(await saved(p), "# Cat\nFeed **twice** a day\n\n<i>x</i> & y", "typed text, with a heading, bold and a blank line");
   const shown = await (await p.goto(`${SITE}/app/guide`), p.locator("main").innerHTML());
-  check(shown.includes('<h3 class="g-sub">Cat</h3>') && shown.includes("<b>twice</b>") && !shown.includes("<i>x"), "the guide shows it so");
+  check(shown.includes('<h4 class="g-sub">Cat</h4>') && shown.includes("<b>twice</b>") && !shown.includes("<i>x"), "the guide shows it so");
 
   // Undoing them, on picked words.
   await p.goto(EDIT);

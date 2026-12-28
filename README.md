@@ -14,6 +14,23 @@ Part of a larger plan (calendar, meals and recipes, events) tracked in the build
 
 Parts, accounts, the Worker, the Pi and every optional feature, in order, with a link for each step: [docs/setup.md](docs/setup.md).
 
+### With or without Skylight
+
+`npm run setup` asks "Do you have Skylight?" first, writes `wrangler.local.jsonc` for your answer and lists what to do
+next. It asks for no password or key, and never changes a `wrangler.local.jsonc` that is already there.
+
+| | With Skylight | Without Skylight |
+|---|---|---|
+| Events | Skylight | Google Calendar |
+| Repeating events | Added on Mantel or the phone | Shown, but added and changed in Google Calendar |
+| Meals | Skylight | Kept in Mantel only |
+| People | Skylight's | The names you type in setup |
+| Chores and subscribed calendars | Skylight | Not available |
+| What you need | A Skylight account and its frame ID | A Google Cloud service account, and each calendar shared with it |
+
+Steps for each: [docs/setup.md, step 5](docs/setup.md#5-skylight-or-google-calendar). The path without Skylight is tested
+against a fake Google only; no real household has run it yet.
+
 ## Run it
 
 Needs Node 22.12 or newer (the Worker build tool, wrangler, requires it).
@@ -785,7 +802,7 @@ profile ids and versions are not sent.
 | 503 | `signed_out` | No working Skylight sign-in, and Google could not be read either |
 | 503 | `access_not_configured` / `not_configured` | Worker settings are missing; nothing is served |
 
-- `sources` is `{"skylight": ..., "google": ...}`, each `ok`, `signed_out`, `unavailable` or (Google only) `not_configured`.
+- `sources` is `{"skylight": ..., "google": ...}`, each `ok`, `signed_out`, `unavailable` or `not_configured`.
 - Events come from two places. The shared Google calendar is read from Google; those events have `"editable": true`.
   Everything else comes through Skylight with `"editable": false`. Skylight also syncs the shared calendar, so its copy of an
   event is left out when Google returned one with the same title and time. If Google cannot be read, Skylight's list is
@@ -991,6 +1008,16 @@ switch for that day. It is off until a signed-in person turns it on, and nothing
   field for them. Events added in Google Calendar itself show with no person.
 - Tested against fakes only. Real Google writes through this path, and a real outage, are untested.
 
+### A household with no Skylight
+
+`SKYLIGHT_FRAME_ID` set to `none` (what `npm run setup` writes) runs Mantel on the same parts as the switch above, always:
+events in Google Calendar, meals in the Durable Object, people from `HOUSEHOLD_PEOPLE` (`worker/household.ts`). There is
+no switch and no Skylight sign-in on any page. Any other value that isn't digits still counts as not set up, so a typing
+mistake is never taken for a choice. `/app/week` answers `sources.skylight: "not_configured"`.
+
+Moving to Skylight later: put the frame ID in place of `none`, set `WRITE_BACKEND` to `skylight` and sign in. Meals kept in
+Mantel are not copied over.
+
 ### Changing the calendar
 
 Under the default backend only the Mantel Google calendar can be changed (see the Skylight section above for the other). A person signed in through Access can add, edit and delete. A service
@@ -1056,13 +1083,14 @@ config because Wrangler does not merge files, and a test keeps it in step with `
 
 | Variable | Meaning |
 |---|---|
-| `SKYLIGHT_FRAME_ID` | Household id, digits only |
+| `SKYLIGHT_FRAME_ID` | Household id, digits only; or `none` for a household with no Skylight |
+| `HOUSEHOLD_PEOPLE` | Only with `none`: the family's names, `Name;Name`, at most 10. Renaming someone drops them from events already added for them |
 | `SKYLIGHT_TIMEZONE` | IANA zone, for example `America/Los_Angeles` |
 | `ACCESS_TEAM_DOMAIN` | Your Access team host, for example `your-team.cloudflareaccess.com` |
 | `ACCESS_AUD` | The Access application's audience tag |
 | `GOOGLE_CALENDAR_ID` | The Mantel calendar's id, placeholder `your_calendar_id` |
 | `GOOGLE_READ_CALENDARS` | Optional. More calendar ids to read while running without Skylight, separated by commas. Each must be shared with the service account |
-| `WRITE_BACKEND` | `google` (default) or `skylight`; anything else refuses every write |
+| `WRITE_BACKEND` | `google` (default) or `skylight`; anything else refuses every write. With no Skylight it must be `google` |
 | `SKYLIGHT_WRITE_CALENDAR` | Retired. Read once, only to carry an old install's choice over as the default calendar (see above); remove it afterwards. New installs leave it unset and pick the default on the setup page. Placeholder `your_skylight_calendar_id` |
 
 ### Home (Settings, Display)
@@ -1334,8 +1362,8 @@ when; and the guest Wi-Fi. Anyone signed in on a phone types it; nothing is look
 - **Who's here**, set from a phone anywhere. In one block, **Sitter**: a switch, **Here now**, ends by itself at 6 the next morning. For a
   longer stay, **Staying longer** takes a first and a last day, and starts and ends by itself (David, 2026-12-28; before,
   Babysitter and House-sitter were two). Turning the switch off ends a stay under way; days still to come are kept.
-- **Phone page** (`worker/guide-page.ts`, a signed-in person only): Contacts, Instructions and To do are three blocks that
-  look the same, each with its own Edit or Add (David, 2026-12-28). `GET /app/guide`, `/edit?box=contacts` or `notes`, `/add`, `/change?id=`,
+- **Phone page** (`worker/guide-page.ts`, a signed-in person only): Contacts, Instructions and To do are in one block, **Guide**,
+  split by lines, each with its own Edit or Add (David, 2026-12-28). `GET /app/guide`, `/edit?box=contacts` or `notes`, `/add`, `/change?id=`,
   `/stay`, `/wifi` and `/doc`. A task ticked off today says so, with the time. The writes are same-origin POSTs; a delete asks first.
 - **Bold, headings and links** (David, 2026-12-27; `worker/guide-text.ts`): kept and sent as plain text with two marks,
   `**bold**` and a line that starts with `# `. The phone's boxes show them as they will look, with a **Bold** and a

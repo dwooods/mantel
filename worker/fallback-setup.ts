@@ -1,6 +1,7 @@
 import { backendOf, sameOrigin, todayIn } from "./events";
 import type { Env } from "./env";
 import { googleFor } from "./google";
+import { noSkylight } from "./household";
 import { renderPage, statusMeta, tapSwitch } from "./page-shell";
 import { sessionFor, type Result } from "./session";
 
@@ -49,7 +50,8 @@ function copyTime(at: number, timeZone: string): string {
 /** The switch, as the Skylight tab shows it. */
 export async function fallbackPanel(env: Env): Promise<string> {
   const session = sessionFor(env);
-  if (!session) return "";
+  // Nothing to switch in a household with no Skylight.
+  if (!session || noSkylight(env)) return "";
   const [on, ready, copy] = await Promise.all([session.fallback(), readiness(env), session.mealCopy()]);
   const status = ready === "ready" ? (on ? "" : `<p>${WORDS.ready}</p>`) : `<p class="status-line">${statusMeta(ready === "not_set_up" ? "off" : "bad", WORDS[ready])}</p>`;
   const from = copy
@@ -75,6 +77,7 @@ export async function handleFallbackSetup(request: Request, env: Env, user: stri
     renderPage(503, { title: "Manage", heading: "Not changed", section: "setup", body: `<p class="error">${words}</p><a class="btn main" href="${TAB}">Back</a>` });
   const session = sessionFor(env);
   if (!session) return problem("Mantel isn't set up yet.");
+  if (noSkylight(env)) return problem("Mantel is set up without Skylight, so there is nothing to turn on or off.");
   if (value === "on") {
     const ready = await readiness(env);
     if (ready !== "ready") return problem(WORDS[ready]);

@@ -21,6 +21,7 @@ import type { Env } from "./env";
 import { isSignedOut } from "./errors";
 import { googleFor, isGoogleSignedOut, type GoogleEventDto } from "./google";
 import { sameEventKey } from "./google-events";
+import { noSkylight } from "./household";
 import { sessionFor, type Result } from "./session";
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -174,7 +175,8 @@ export async function handleWeek(request: Request, env: Env): Promise<Response> 
   const timezone = env.SKYLIGHT_TIMEZONE;
   const today = typeof timezone === "string" ? todayIn(timezone) : null;
   // Skylight and Google are independent: either one alone is enough to show a week.
-  if (!today || (!stub && !google)) return json({ error: "not_configured" }, 503);
+  // With no Skylight the session object reads Google too, so without Google there is nothing.
+  if (!today || (!google && (!stub || noSkylight(env)))) return json({ error: "not_configured" }, 503);
 
   const params = new URL(request.url).searchParams;
   const from = params.get("from") ?? today;
@@ -200,7 +202,7 @@ export async function handleWeek(request: Request, env: Env): Promise<Response> 
     googleEvents === null ? "not_configured" : googleEvents.ok ? "ok" : isGoogleSignedOut(googleEvents.error) ? "signed_out" : "unavailable";
   const results = [profiles, events, meals, chores];
   const skylightSignedOut = results.some((r) => !r.ok && isSignedOut(r.error));
-  const skylightStatus: SourceStatus = !stub
+  const skylightStatus: SourceStatus = !stub || noSkylight(env)
     ? "not_configured"
     : skylightSignedOut
       ? "signed_out"
