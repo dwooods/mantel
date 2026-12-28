@@ -1952,7 +1952,8 @@ export function guideSitters(guide, today, minutes) {
   return [guide.babysitter && guide.babysitter > clock ? "babysitter" : "", stay && stay.from <= today && stay.to >= today ? "housesitter" : ""].filter(Boolean);
 }
 
-const guideName = (sitters) => (sitters.length === 1 ? (sitters[0] === "babysitter" ? "Babysitter" : "House-sitter") : "House guide");
+/** What the guide is called in the kitchen, whoever is here (David, 2026-12-27: "house instructions and contacts"). */
+const GUIDE_NAME = "House instructions and contacts";
 
 /** Today's tasks and the calendar's events together, by time. */
 export function guideToday(tasks, events, today, tz) {
@@ -1980,29 +1981,30 @@ export function guideBand(guide, today, minutes) {
     return `<span class="gb-item${past ? " gb-past" : ""}">${done ? `<span class="gb-tick" role="img" aria-label="Done">\u2713</span>` : ""}${t.time ? `<b>${guideClock(t.time)}</b>` : ""}<span class="gb-name">${esc(t.title)}</span></span>`;
   });
   const list = sitters.length
-    ? `<button type="button" class="guide-band" data-guide="open"><span class="gb-title">${guideName(sitters)}</span><span class="gb-items">${due.join("") || `<span class="gb-none">Nothing to do today</span>`}</span><span class="gb-more" hidden></span><span class="row-go" aria-hidden="true">&rsaquo;</span></button>`
+    ? `<button type="button" class="guide-band" data-guide="open"><span class="gb-title">${GUIDE_NAME}</span><span class="gb-items">${due.join("")}</span><span class="gb-more" hidden></span><span class="row-go" aria-hidden="true">&rsaquo;</span></button>`
     : "";
   const wifi = guest ? `<button type="button" class="guide-band guide-guest" data-guide="guest"><span class="gb-title">Guest Wi-Fi</span>${sitters.length ? "" : `<span class="gb-items"><span class="gb-none">Tap for the code</span></span>`}<span class="row-go" aria-hidden="true">&rsaquo;</span></button>` : "";
   return `<div class="guide-bar">${list}${wifi}</div>`;
 }
 
 /**
- * `sh` is {step: "page" | "wifi", guest?, pages?, page?, failed?, wifi?: {status, name, qr}}; `rows` from guideToday;
- * `sitters` from guideSitters. `guest`: opened by a guest, who gets the code and no way into the guide. The page is one
- * sheet of columns, turned when it is longer than that, never scrolled: drawGuide in panel.mjs measures it.
+ * `sh` is {guest?, pages?, page?, failed?, wifi?: {status, name, qr}}; `rows` from guideToday. `guest`: opened by a guest,
+ * who gets the Wi-Fi code and no way into the guide. In the guide the code is part of the page, with nothing to tap first
+ * (David, 2026-12-27). The page is one sheet of columns, turned when it is longer than that, never scrolled: drawGuide in
+ * panel.mjs measures it.
  */
-export function renderGuide(guide, sh, rows, today, sitters = []) {
-  const head = (title, back) =>
-    `<header class="sheet-head"><h2>${title}</h2><div class="sheet-actions">${back ? `<button type="button" class="btn" data-guide="back">Back</button>` : ""}<button type="button" class="btn" data-guide="close">Close</button></div></header>`;
+export function renderGuide(guide, sh, rows, today) {
+  const head = (title) =>
+    `<header class="sheet-head"><h2>${title}</h2><div class="sheet-actions"><button type="button" class="btn" data-guide="close">Close</button></div></header>`;
   const note = (t) => `<p class="sheet-note">${t}</p>`;
-  if (sh.step === "wifi") {
-    const w = sh.wifi || { status: "loading" };
-    const qr = w.status === "ready" ? safeQr(w.qr) : null;
-    return `<div class="sheet sheet-small phone-sheet">${head("Guest Wi-Fi", !sh.guest)}` +
-      (w.status === "loading" ? note("Getting the code ready...")
-        : qr ? `<div class="phone-qr">${qr}</div><p class="phone-steps">Point a phone's camera at the code to join <b>${esc(w.name)}</b>.</p>`
-        : w.status === "not_set" ? note("No guest Wi-Fi is set. Add it on a phone: Family, House guide, Guest Wi-Fi.")
-        : note(`The code isn't ready. ${sh.guest ? "Close this" : "Go back"} and try again in a minute.`)) + `</div>`;
+  const w = sh.wifi || { status: "loading" };
+  const qr = w.status === "ready" ? safeQr(w.qr) : null;
+  const join = w.status === "loading" ? "Getting the code ready..."
+    : qr ? `Point a phone's camera at the code to join <b>${esc(w.name)}</b>.`
+    : w.status === "not_set" ? "No guest Wi-Fi is set. Add it on a phone: Family, House guide, Guest Wi-Fi."
+    : "The code can't be read just now. It tries again every half minute.";
+  if (sh.guest) {
+    return `<div class="sheet sheet-small phone-sheet">${head("Guest Wi-Fi")}` + (qr ? `<div class="phone-qr">${qr}</div><p class="phone-steps">${join}</p>` : note(join)) + `</div>`;
   }
   const { contacts = "", notes = "", tasks = [] } = guide || {};
   const words = (title, when) => `<span class="row-text"><span class="ev-title">${esc(title)}</span>${when ? `<span class="ev-when">${esc(when)}</span>` : ""}</span>`;
@@ -2016,7 +2018,10 @@ export function renderGuide(guide, sh, rows, today, sitters = []) {
   const list = (title, lis) => (lis.length ? `<h3>${title}</h3><ul class="guide-list">${lis.join("")}</ul>` : "");
   // A blank line starts a new paragraph, so a column never ends on a paragraph's heading alone.
   const text = (title, t) => (t ? `<h3>${title}</h3>${t.split(/\n{2,}/).map((p) => `<p class="guide-text">${esc(p)}</p>`).join("")}` : "");
-  const rest = text("Contacts", contacts) + text("Instructions", notes) + list("Other days", other);
+  // The code's place is kept while it is read, so nothing moves when it comes.
+  const wifi = guide && guide.wifi && w.status !== "not_set"
+    ? `<div class="guide-wifi"><h3>Guest Wi-Fi</h3><div class="guide-join"><div class="guide-qr">${qr || ""}</div><p>${join}</p></div></div>` : "";
+  const rest = text("Contacts", contacts) + wifi + text("Instructions", notes) + list("Other days", other);
   const body = `${rows.length ? `<section>${list("Today", now)}</section>` : ""}${rest ? `<section class="guide-rest">${rest}</section>` : ""}`;
   const none = !contacts && !notes && !tasks.length;
   const page = Math.min(sh.page | 0, (sh.pages || 1) - 1);
@@ -2024,13 +2029,12 @@ export function renderGuide(guide, sh, rows, today, sitters = []) {
     ? `<div class="usb-pages day-pages"><button type="button" class="btn usb-arrow" data-guide-page="-1" aria-label="Previous page"${page === 0 ? " disabled" : ""}>\u2039</button>` +
       `<span class="usb-page" aria-live="polite">Page ${page + 1} of ${sh.pages}</span>` +
       `<button type="button" class="btn usb-arrow" data-guide-page="1" aria-label="Next page"${page === sh.pages - 1 ? " disabled" : ""}>\u203A</button></div>`
-    : "<span></span>";
-  const wifi = guide && guide.wifi ? `<button type="button" class="btn" data-guide="wifi">Guest Wi-Fi</button>` : "";
-  return `<div class="sheet guide-sheet">${head(guideName(sitters), false)}` +
+    : "";
+  return `<div class="sheet guide-sheet">${head(GUIDE_NAME)}` +
     (none ? note(guide && guide.state === "ok" ? "Nothing added yet. On a phone, open Family, then House guide." : "The guide can't be read just now. It tries again every minute.") : "") +
     (sh.failed ? `<p class="sheet-note guide-failed" role="alert">That didn't save. Try again in a minute.</p>` : "") +
     (body ? `<div class="guide-clip"><div class="guide-cols">${body}</div></div>` : "") +
-    (sh.pages > 1 || wifi ? `<div class="sheet-actions usb-foot">${bar}${wifi}</div>` : "") + `</div>`;
+    (bar ? `<div class="sheet-actions usb-foot">${bar}</div>` : "") + `</div>`;
 }
 
 export function renderAppsHome(apps, playing = null, timerLeft = null, polls = false, guide = false) {

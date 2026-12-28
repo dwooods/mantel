@@ -1419,7 +1419,8 @@ body.clean-show #clock, body.clean-show #date, body.clean-show #weather, body.cl
 /* Today on the left and the rest on the right, when that is one page. */
 .guide-split .guide-rest { break-before: column; }
 .guide-cols h3 { margin: 0; padding: 0.7em 0 0.35em; font-size: 1em; color: #7a4a1e; break-after: avoid; }
-.guide-cols section:first-child h3:first-child, .guide-split h3:first-child { padding-top: 0; }
+.guide-cols section:first-child > h3:first-child, .guide-split section > h3:first-child,
+.guide-cols section:first-child > .guide-wifi:first-child h3, .guide-split .guide-wifi:first-child h3 { padding-top: 0; }
 .guide-list { list-style: none; margin: 0; padding: 0; }
 .guide-list li { break-inside: avoid; }
 #panel .guide-row { box-sizing: border-box; display: flex; align-items: center; gap: 0.7em; width: 100%; min-height: max(2.6em, 48px); padding: 0.35em 0; text-align: left; }
@@ -1431,5 +1432,10 @@ body.clean-show #clock, body.clean-show #date, body.clean-show #weather, body.cl
 .guide-done .guide-box { background: #1d6b3a; border-color: #1d6b3a; }
 .guide-done .ev-title { font-weight: 400; color: var(--soft); }
 .guide-cal svg { width: 1.3em; height: 1.3em; fill: none; stroke: var(--accent); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.guide-wifi { break-inside: avoid; }
+.guide-join { display: flex; align-items: center; gap: 1.2em; }
+.guide-join p { flex: 1; min-width: 0; margin: 0; line-height: 1.45; overflow-wrap: anywhere; }
+.guide-qr { flex: none; width: 9em; height: 9em; }
+.guide-qr svg { width: 100%; height: 100%; display: block; }
 .guide-text { margin: 0; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
 .guide-text + .guide-text { margin-top: 0.7em; }

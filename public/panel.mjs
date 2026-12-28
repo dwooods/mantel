@@ -502,6 +502,7 @@ state.guide = null;
 state.guideSheet = null;
 async function loadGuide() {
   let r = null;
+  if (state.guideSheet && state.guideSheet.wifi && state.guideSheet.wifi.status === "failed") void readGuestWifi(state.guideSheet);
   const before = state.guideTicks;
   try { r = await getJson("/api/guide"); } catch { return; /* keep what is shown */ }
   // A read that began before a tick would bring the old ticks back for a moment.
@@ -512,7 +513,10 @@ async function loadGuide() {
 state.guideTicks = 0;
 function guideChanged() {
   if (state.mode === "panel" && (state.view === "calendar" || (state.view === "apps" && !state.appsOpen))) draw();
-  if (state.guideSheet && state.guideSheet.step === "page") drawAdd();
+  if (state.guideSheet && !state.guideSheet.guest) {
+    if (state.guide.wifi && !state.guideSheet.wifi) void readGuestWifi(state.guideSheet);
+    drawAdd();
+  }
 }
 /** A task ticked off, or its tick taken back: shown at once, and put back if the Worker didn't take it. */
 async function tickGuide(sh, id) {
@@ -534,10 +538,6 @@ async function tickGuide(sh, id) {
   sh.failed = !ok;
   guideChanged();
 }
-function guideSittersNow() {
-  const { today, minutes } = localNow();
-  return R.guideSitters(state.guide, today, minutes);
-}
 function drawGuideBand() {
   $("pguide").innerHTML = state.view === "calendar" ? R.guideBand(state.guide, localNow().today, localNow().minutes) : "";
   const box = $("pguide").querySelector("[data-guide=open] .gb-items");
@@ -554,18 +554,19 @@ function drawGuideBand() {
 function onGuide(d) {
   const sh = state.guideSheet;
   if (d.guide === "close") state.guideSheet = null;
-  else if (d.guide === "back" && !sh.guest) { sh.step = "page"; sh.wifi = null; }
-  else if (d.guide === "wifi") { void openGuestWifi(sh); return; }
   else if (d.guideTick) { void tickGuide(sh, d.guideTick); return; }
   else if (d.guidePage) sh.page = Math.max(0, (sh.page | 0) + Number(d.guidePage));
   drawAdd();
 }
-/** The code is asked for each time it is opened and forgotten when it is left. */
-async function openGuestWifi(sh) {
-  const w = { status: "loading" };
-  sh.step = "wifi";
-  sh.wifi = w;
+function openGuide(guest) {
+  state.guideSheet = { guest };
+  if (guest || (state.guide && state.guide.wifi)) void readGuestWifi(state.guideSheet);
   drawAdd();
+}
+/** The code is asked for each time the guide is opened, and forgotten when it is closed. */
+async function readGuestWifi(sh) {
+  const w = { status: "loading" };
+  sh.wifi = w;
   let r = null;
   try { r = await getJson("/api/guide/wifi"); } catch { r = null; }
   if (state.guideSheet !== sh || sh.wifi !== w) return;
@@ -581,9 +582,9 @@ function drawGuide(sheet) {
   const d = state.reading.data;
   const { today } = localNow();
   const rows = state.guide ? R.guideToday(state.guide.tasks, d && d.events ? d.events.items : [], today, zone()) : [];
-  const put = (pages) => { sh.pages = pages; sheet.innerHTML = R.renderGuide(state.guide, sh, rows, today, guideSittersNow()); return sheet.querySelector(".guide-clip"); };
+  const put = (pages) => { sh.pages = pages; sheet.innerHTML = R.renderGuide(state.guide, sh, rows, today); return sheet.querySelector(".guide-clip"); };
   let clip = put(1);
-  if (!clip || sh.step !== "page") return;
+  if (!clip) return;
   const box = clip.parentElement;
   if (box.scrollHeight <= box.clientHeight) { sh.page = 0; return; }
   // Longer than one column. The room for it is what is left of the tallest sheet, with the page buttons there or without.
@@ -3354,8 +3355,8 @@ panel.addEventListener("click", (event) => {
   if (d.week) { goWeek(d.week === "today" ? "today" : Number(d.week)); return; }
   if (d.appsPage !== undefined) { goAppsPage(Number(d.appsPage) === -1 ? -1 : 1); return; }
   if (d.youtube !== undefined) { openPick(Number(d.youtube), d.youtube); return; }
-  if (d.guide === "open") { state.guideSheet = { step: "page" }; drawAdd(); return; }
-  if (d.guide === "guest") { state.guideSheet = { step: "wifi", guest: true }; void openGuestWifi(state.guideSheet); return; }
+  if (d.guide === "open") { openGuide(false); return; }
+  if (d.guide === "guest") { openGuide(true); return; }
   if (d.pollsQr === "open") { void openPollsQr(); return; }
   if (d.appsOpen !== undefined) { if (d.appsOpen === "youtube") { state.appsOpen = "youtube"; state.appsPage = 0; draw(); } else if (d.appsOpen === "word") openWord(); else if (d.appsOpen === "trivia") openTrivia(); else if (d.appsOpen === "sky") openSky(); else if (d.appsOpen === "hop") openHop(); else if (d.appsOpen === "chess") openChess(); return; }
   if (d.appsBack !== undefined) { leaveWord(); leaveTrivia(); leaveSky(); leaveHop(); state.appsOpen = null; draw(); return; }
@@ -4157,7 +4158,7 @@ document.addEventListener("keydown", (e) => {
     return;
   }
   if (state.guideSheet && state.mode === "panel") {
-    if (e.key === "Escape") { e.preventDefault(); onGuide({ guide: state.guideSheet.step === "page" || state.guideSheet.guest ? "close" : "back" }); }
+    if (e.key === "Escape") { e.preventDefault(); onGuide({ guide: "close" }); }
     return;
   }
   // The Countdowns sheet closes only by its Close button (David, 2026-12-17).

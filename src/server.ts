@@ -23,7 +23,7 @@ import { dismissedFileFor, WallTexts } from "./texts.js";
 import { WallVolumeLink } from "./wall-volume.js";
 import { roomDismissedFileFor, WallRoom } from "./room.js";
 import { WallCountdowns } from "./countdowns.js";
-import { NO_GUIDE, WallGuide } from "./guide.js";
+import { guideFileFor, NO_GUIDE, WallGuide } from "./guide.js";
 import { WallHistory } from "./history-live.js";
 import { forSettings, WallSmiles } from "./smiles-live.js";
 import { WallTrivia } from "./trivia.js";
@@ -1198,7 +1198,7 @@ async function main() {
   room?.start(30_000);
   const countdowns = worker ? new WallCountdowns({ ...worker, enabled: () => settings.current().countdowns }) : undefined;
   countdowns?.start();
-  const guide = worker ? new WallGuide(worker) : undefined;
+  const guide = worker ? new WallGuide({ ...worker, ...(config.settingsFile ? { file: guideFileFor(config.settingsFile) } : {}) }) : undefined;
   guide?.start();
   const words = new WordGame(wordFileFor(config.settingsFile));
   await words.load();

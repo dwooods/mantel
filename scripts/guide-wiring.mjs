@@ -8,7 +8,7 @@
 //     word whole and once across its pages; every button is at least 48 px;
 //   - a tap ticks a task off, on the page and in the line, and a second tap takes it back; one that didn't save says so and
 //     goes back;
-//   - Guest Wi-Fi shows its code, Back and Escape return, and nothing the page is sent holds the password.
+//   - the guest Wi-Fi code is on the page, whole and at least 140 px, Escape closes, and nothing the page is sent holds the password.
 // Each is done with the demo's guide and with a very long one. Exit 0 only if every check holds.
 //
 // Not part of `npm test` (it needs Chrome and a build):
@@ -110,6 +110,7 @@ const sheet = (p) => p.evaluate(() => {
     small: [...s.querySelectorAll("button")].filter((b) => { const q = b.getBoundingClientRect(); return q.height < 48 || q.width < 48; }).map((b) => b.textContent),
     rows: rows.filter((e) => e.tagName === "LI").map((e) => e.querySelector(".ev-title").textContent), heads: rows.filter((e) => e.tagName === "H3").map((e) => e.textContent), lines, all,
     title: s.querySelector("h2").textContent, text: s.textContent, qr: !!s.querySelector(".phone-qr svg"),
+    code: [...s.querySelectorAll(".guide-qr svg")].some((e) => { const q = e.getBoundingClientRect(); return where(q) === "in" && q.width >= 140; }),
     next: !!s.querySelector('[data-guide-page="1"]:not([disabled])'),
   };
 });
@@ -129,16 +130,16 @@ try {
       if (SHOTS) await p.screenshot({ path: path.join(SHOTS, `${name}-${view}.png`) });
     }
     await tap(p, "[data-cal-view=week]");
-    await tap(p, "#pguide .guide-band");
+    await tap(p, "#pguide .guide-band", 600);
     let s = await sheet(p);
-    const title = guide ? "House guide" : "House-sitter";
+    const title = "House instructions and contacts";
     check(s && s.title === title, `${at}: the line opens the guide`);
     const rows = [], heads = [];
-    let lines = 0, all = 0, pages = 1;
+    let lines = 0, all = 0, pages = 1, codes = 0;
     for (; ; pages++) {
       s = await sheet(p);
       check(s.fits && !s.small.length && !s.cut.length, `${at}: page ${pages} fits, nothing cut, buttons 48 px ${[...s.small, ...s.cut].slice(0, 3).join(", ")}`);
-      rows.push(...s.rows); heads.push(...s.heads); lines += s.lines; all = s.all;
+      rows.push(...s.rows); heads.push(...s.heads); lines += s.lines; all = s.all; codes += s.code ? 1 : 0;
       if (SHOTS && pages < 3) await p.screenshot({ path: path.join(SHOTS, `${name}-guide${pages}.png`) });
       if (!s.next || pages > 40) break;
       await tap(p, '[data-guide-page="1"]', 120);
@@ -147,7 +148,7 @@ try {
     check(want.every((t) => rows.filter((r) => r === t).length === 1), `${at}: every task once across the ${pages} pages`);
     check(all > 0 && lines === all, `${at}: every line of the text once (${lines} of ${all})`);
     check(rows.length > want.length, `${at}: today's events are among them`);
-    check(heads.join() === "Today,Contacts,Instructions,Other days", `${at}: the parts in order (${heads.join()})`);
+    check(heads.join() === "Today,Contacts,Guest Wi-Fi,Instructions,Other days", `${at}: the parts in order (${heads.join()})`);
     if (!guide) {
       check(pages === 1, `${at}: a real guide is one page`);
       const box = '[data-guide-tick^="0d000002"]';
@@ -167,13 +168,11 @@ try {
       s = await sheet(p);
       check((await p.$eval("[data-guide-tick]", (b) => b.getAttribute("aria-checked"))) === "false" && s.text.includes("That didn't save") && s.fits && !s.cut.length, `${at}: a tick that didn't save says so and goes back`);
     }
-    await tap(p, "[data-guide=wifi]", 500);
-    s = await sheet(p);
-    check(s.qr && s.fits && !s.small.length && s.text.includes("Example Guest"), `${at}: Guest Wi-Fi shows its code`);
-    if (SHOTS) await p.screenshot({ path: path.join(SHOTS, `${name}-wifi.png`) });
+    check(codes === 1 && s.text.includes("Example Guest") && !(await p.$("[data-guide=wifi]")), `${at}: the Wi-Fi code is on the page once, whole, with nothing to tap (${codes})`);
     check(p.sent.length > 0 && !p.sent.join().includes("not-a-real-one"), `${at}: the password never reaches the page as text`);
     await p.keyboard.press("Escape"); await wait(100);
-    check((await sheet(p)).title === title, `${at}: Escape goes back`);
+    check((await sheet(p)) === null, `${at}: Escape closes`);
+    await tap(p, "#pguide .guide-band");
     await tap(p, "[data-guide=close]");
     check((await sheet(p)) === null, `${at}: Close closes`);
     await tap(p, '#rail button[data-view="apps"]', 500);
@@ -196,7 +195,7 @@ try {
   await tap(off, '[data-cal-view="month"]', 500);
   const plain = await off.$eval("#pview", (v) => v.scrollHeight - v.clientHeight);
   check(plain <= MONTH_EDGE, `Month alone is ${plain} px over (its border), as with the line`);
-  check((await bare.$eval("#pguide", (e) => e.textContent)).includes("Nothing to do today"), "a sitter with nothing for today is told so");
+  check((await bare.$eval("#pguide", (e) => e.textContent)).startsWith("House instructions and contacts"), "a sitter with nothing for today still sees where to look");
   await tap(bare, "#pguide .guide-band");
   const s = await sheet(bare);
   check(s.text.includes("Nothing added yet") && !s.text.includes("Guest Wi-Fi"), "an empty guide says where to add, and offers no Wi-Fi that isn't set");

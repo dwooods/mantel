@@ -7,12 +7,19 @@
  * Rules, as for the countdowns (countdowns.ts):
  * - Fixed https host and headers; redirects are never followed; the token is never returned, logged or put in a URL.
  * - What comes back is rebuilt field by field: hidden characters dropped, lengths capped. The page escapes it.
- * - A failed read keeps the last good guide: a house-sitter still needs it when the internet is down.
+ * - A failed read keeps the last good guide: a house-sitter still needs it when the internet is down. A copy is on disk,
+ *   so it is there after a power cut too (David, 2026-12-27).
  * - A task ticked off goes to the Worker (POST /app/room/guide), which keeps it; nothing is kept here that it didn't take.
- * - The guest Wi-Fi (GET /app/room/wifi) is asked for only when someone opens its code. The answer holds the password, so
+ * - The guest Wi-Fi (GET /app/room/wifi) is asked for only when someone opens the guide or the code. The answer holds the password, so
  *   it is turned into a picture here and dropped: never kept, logged, or sent to the page as text.
  */
+import { randomBytes } from "node:crypto";
+import { chmod, readFile, rename, unlink, writeFile } from "node:fs/promises";
+import path from "node:path";
 import { qrSvg } from "./qr.js";
+
+/** Where the copy is kept: beside the screen settings. */
+export const guideFileFor = (settingsFile: string): string => path.join(path.dirname(settingsFile), "house-guide.json");
 
 export interface GuideTask {
   id: string;
@@ -48,6 +55,8 @@ export interface GuideOptions {
   clientSecret: string;
   fetchFn?: typeof fetch;
   timeoutMs?: number;
+  /** Where the last good guide is kept, so a restart without internet still has it. Left out: in memory only. */
+  file?: string;
 }
 
 const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -95,6 +104,18 @@ function stay(v: unknown): { from: string; to: string } | null {
   return typeof from === "string" && typeof to === "string" && DATE.test(from) && DATE.test(to) ? { from, to } : null;
 }
 
+/** The Worker's guide, or the copy kept here, rebuilt field by field. Null without a list of tasks. */
+function cleanGuide(v: unknown): Omit<GuideView, "state"> | null {
+  const g = v as Record<string, unknown> | null | undefined;
+  if (!g || typeof g !== "object" || !Array.isArray(g.tasks)) return null;
+  return {
+    babysitter: clock(g.babysitter), housesitter: stay(g.housesitter), guest: g.guest === true, wifi: g.wifi === true,
+    contacts: lines(g.contacts), notes: lines(g.notes),
+    tasks: g.tasks.slice(0, MAX_TASKS).map(readTask).filter((t): t is GuideTask => t !== null),
+    day: typeof g.day === "string" && DATE.test(g.day) ? g.day : "", done: ids(g.done),
+  };
+}
+
 export class WallGuide {
   private view: GuideView = { state: "unavailable", ...NO_GUIDE };
   private readonly fetchFn: typeof fetch;
@@ -102,6 +123,7 @@ export class WallGuide {
   private polling: Promise<void> | null = null;
   /** Goes up with each tick, so a read that began before it doesn't bring the old ticks back. */
   private ticks = 0;
+  private saved = "";
 
   constructor(private readonly opts: GuideOptions) {
     this.fetchFn = opts.fetchFn ?? fetch;
@@ -109,7 +131,7 @@ export class WallGuide {
   }
 
   start(everyMs = 60_000): void {
-    void this.poll();
+    void this.load().then(() => this.poll());
     setInterval(() => void this.poll(), everyMs).unref();
   }
 
@@ -125,22 +147,53 @@ export class WallGuide {
     return this.polling;
   }
 
+  /** The copy from before a restart, read back as carefully as the Worker's answer. Never over a guide already read. */
+  async load(): Promise<void> {
+    if (!this.opts.file) return;
+    try {
+      const kept = cleanGuide(JSON.parse(await readFile(this.opts.file, "utf8")));
+      if (kept && this.view.state !== "ok") {
+        this.view = { state: "unavailable", ...kept };
+        this.saved = JSON.stringify(kept);
+      }
+    } catch {
+      /* no copy yet, or not one that can be read */
+    }
+  }
+
+  /** Keep a copy when it changed. It holds the family's contacts, so only this service's user can read it. Never the Wi-Fi's name or password: they aren't in the guide. */
+  private async save(): Promise<void> {
+    const { state: _, ...kept } = this.view;
+    const text = JSON.stringify(kept);
+    if (!this.opts.file || text === this.saved) return;
+    const temp = path.join(path.dirname(this.opts.file), `.house-guide-${randomBytes(6).toString("hex")}.tmp`);
+    try {
+      await writeFile(temp, text, { mode: 0o600 });
+      await chmod(temp, 0o600);
+      await rename(temp, this.opts.file);
+      this.saved = text;
+    } catch {
+      await unlink(temp).catch(() => undefined); // tried again at the next read
+    }
+  }
+
   private async read(): Promise<void> {
     const before = this.ticks;
     const { status, body } = await this.ask("/app/room?parts=guide");
     if (status === 200 && body.status === "not_configured") {
       this.view = { state: "not_configured", ...NO_GUIDE };
+      await this.save();
       return;
     }
-    const g = body.guide as Record<string, unknown> | undefined;
+    const g = cleanGuide(body.guide);
     // An older Worker answers "ok" with no guide, or without tasks: nothing to show yet.
-    if (status !== 200 || body.status !== "ok" || !g || !Array.isArray(g.tasks)) {
+    if (status !== 200 || body.status !== "ok" || !g) {
       this.view = { ...this.view, state: (status >= 300 && status < 400) || status === 401 || status === 403 ? "not_allowed" : "unavailable" };
       return;
     }
-    const tasks = g.tasks.slice(0, MAX_TASKS).map(readTask).filter((t): t is GuideTask => t !== null);
-    const ticked = before === this.ticks ? { day: typeof g.day === "string" && DATE.test(g.day) ? g.day : "", done: ids(g.done) } : { day: this.view.day, done: this.view.done };
-    this.view = { state: "ok", babysitter: clock(g.babysitter), housesitter: stay(g.housesitter), guest: g.guest === true, wifi: g.wifi === true, contacts: lines(g.contacts), notes: lines(g.notes), tasks, ...ticked };
+    const ticked = before === this.ticks ? {} : { day: this.view.day, done: this.view.done };
+    this.view = { state: "ok", ...g, ...ticked };
+    await this.save();
   }
 
   /** Tick a task off for `date`, the day the page shows, or take the tick back. Refused here for a task Mantel doesn't have. */
@@ -150,6 +203,7 @@ export class WallGuide {
     if (status !== 200 || body.status !== "ok") return { ok: false };
     this.ticks++;
     this.view = { ...this.view, day: date, done: ids(body.done) };
+    await this.save();
     return { ok: true, day: date, done: this.view.done };
   }
 
