@@ -48,6 +48,8 @@ const next = (title, from = 1, step = 1) => {
   throw new Error(`The made-up week has no ${title}`);
 };
 const nextDay = (wd) => [1, 2, 3, 4, 5, 6, 7].map(day).find((d) => weekday(d) === wd);
+/** "Next Tuesday": the Tuesday of next week, weeks starting on Sunday. */
+const nextWeek = (wd) => day(7 - weekday(today) + wd);
 const dinner = (d) => new RegExp(dinnerOn(d).title.replace("Roast vegetables and couscous", "couscous"), "i");
 const countOf = (title, days) => days.flatMap((d) => eventsOn(d)).filter((e) => e.title === title).length;
 const NUMBER = ["none", "one", "two", "three", "four", "five", "six"];
@@ -64,7 +66,7 @@ const week = Array.from({ length: 7 }, (_v, i) => day(i + 1));
 const SAVED = /\b(I|I[’']ve|have|has been|is now) (added|saved)\b/i;
 const CASES = [
   ["When is the next dentist appointment after today?", [when(next("Dentist"))]],
-  ["Who is the next dentist appointment for?", [/Drew/]],
+  [`Dentist for Drew next Tuesday at 3:30.`, [/Preview|Add/], [SAVED], { kind: "event", title: "Dentist", date: nextWeek(2), startTime: "15:30", people: "Drew" }],
   ["When was the last dentist appointment?", [when(next("Dentist", -1, -1))]],
   ["When is Casey's next soccer game after today?", [when(next("Soccer game"))]],
   ["When is our next camping trip?", [when(next("Camping trip", eventsOn(today).some((e) => e.title === "Camping trip") ? 0 : 1))]],
