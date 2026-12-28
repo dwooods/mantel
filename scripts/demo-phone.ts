@@ -123,6 +123,14 @@ export async function startDemoPhone(opts: { port: number; wallPort?: number | n
       const m = body.messages.length > 3 ? undefined : (JSON.parse(got[0].content) as { items: { ref: string; kind?: string }[] }).items.find((i) => i.kind === "Dinner");
       return m ? look(lookup("fill_meal_change", { ref: m.ref, name: "Tacos with black beans", same_dish: false, date: "", kind: "keep" })) : say("Tacos with black beans is filled in below for tonight. Dinner is not changed until you tap Preview and then Save.");
     }
+    // Removed, or an event moved: the first one it finds that has a time and one day.
+    const drop = /^Question: remove .*dinner/im.test(q) ? "find_meals" : /^Question: cancel /im.test(q) ? "find_events" : null;
+    if (drop || /^Question: reschedule /im.test(q)) {
+      if (typeof got === "string") return look(lookup(drop ?? "find_events", { from: today, to: addDays(today, drop === "find_meals" ? 0 : 7), words: [], ...(drop === "find_meals" ? { recipes: false } : {}) }));
+      if (body.messages.length > 3) return say(drop ? "It is shown below. It is not removed until you tap Delete." : "It is filled in below for 4:00 PM. The event is not changed until you tap Preview and then Save.");
+      const one = (JSON.parse(got[0].content) as { items: { ref: string; kind?: string; time?: string; last_day?: string }[] }).items.find((i) => (drop === "find_meals" ? i.kind === "Dinner" : i.time !== "all day" && !i.last_day))!;
+      return look(drop ? lookup("fill_remove", { ref: one.ref }) : lookup("fill_event_change", { ref: one.ref, change: ["time"], title: "", date: "", start: "16:00", end: "", people: [], place: "" }));
+    }
     if (/^Question: plan /im.test(q)) return typeof got === "string" ? look(lookup("fill_meal", { name: "Pancakes", date: addDays(today, 3), kind: "Breakfast" })) : say("Pancakes are filled in below for breakfast. They are not planned until you tap Preview and then Add.");
     if (/leave a note/i.test(q)) return typeof got === "string" ? look(lookup("fill_note", { text: "Dinner is at 6" })) : say("Your note is filled in below. It is not sent until you tap Send.");
     if (/ask everyone/i.test(q)) return typeof got === "string" ? look(lookup("fill_poll", { question: "Pizza or tacos?", choices: ["Pizza", "Tacos", "Leftovers"], closes: "tomorrow" })) : say("The poll is filled in below and closes tomorrow at 9 PM. Nobody sees it until you tap Add Poll.");

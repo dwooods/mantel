@@ -1,9 +1,10 @@
 /**
  * Ask Mantel: one question about the calendar, meals, countdowns or birthdays, answered by Claude (David, 2026-12-23: "sonnet 5.6
  * works", and "Adults first" on the plan's card). It can only read, and put one event, meal or countdown
- * (new or changed; an event only new), birthday, note, poll or house guide task into a form that the person checks and saves (David, 2026-12-27, his card: "Ask Mantel
+ * (new, changed or removed; a countdown new or changed), birthday, note, poll or house guide task into a form that the person checks and saves (David, 2026-12-27, his card: "Ask Mantel
  * fills it in", and "your order" to a list of what to add next; notes, polls and changes: his "go", 2026-12-28;
- * meals: "change a dinner for today ... We need to build that feature", 2026-12-28).
+ * meals: "change a dinner for today ... We need to build that feature"; events: "add,update, remove events as well";
+ * and "remove a meal as well", 2026-12-28).
  *
  * How it goes: the question goes to Claude with four things it may look up. Claude asks for a lookup, Mantel reads its
  * own calendar and sends back only the fields below, and Claude writes the answer. Mantel runs that loop itself, so it
@@ -30,7 +31,8 @@ import { costMicro, MAX_CALLS, MAX_LOOKED_UP, MAX_TOKENS } from "./ask-limits";
 import { MAX_DAYS, MAX_DAYS_WORDS, MAX_QUESTION, sendable, SYSTEM, TOOLS, untag, weekdayDates, type AskLink } from "./ask-words";
 import { birthdayIn, checkBirthday, checkPerson, MONTHS, type Birthdays } from "./birthdays";
 import { checkCountdown, MAX_COUNTDOWNS, type Countdown } from "./countdowns";
-import { covers, dayOrder } from "./event-row";
+import type { EventEdit } from "./calendar-page";
+import { canChange, covers, dayOrder } from "./event-row";
 import type { EventDraft } from "./events";
 import { cleanLine, MAX_CHOICE, MAX_CHOICES, MAX_OPEN, MAX_QUESTION as MAX_POLL_QUESTION, MIN_CHOICES } from "./family-room";
 import { addDays, parseDate, toLocalIso } from "./google-events";
@@ -68,8 +70,8 @@ export interface AskReads {
   openPolls(): Promise<number>;
   /** Whether this household has notes set up. None is ever read. */
   notes: boolean;
-  /** Whether meals can be changed from the phone in this household. */
-  mealWrites: boolean;
+  /** Whether meals, and events already there, can be changed from the phone in this household. */
+  changes: boolean;
   /** How many tasks the house guide has, and never a word of it. */
   tasks(): Promise<number>;
 }
@@ -84,6 +86,8 @@ export type AskedForm =
   | { kind: "note"; text: string }
   | { kind: "meal"; title: string; date: string; category: string; text: string }
   | { kind: "mealChange"; meal: MealSittingDto; day: string; title: string; date: string; category: string; text: string; off: boolean }
+  | { kind: "eventChange"; event: EventDto; day: string; edit: EventEdit }
+  | { kind: "remove"; what: AskLink }
   | { kind: "poll"; question: string; choices: string[]; close: string }
   | ({ kind: "event" } & EventDraft);
 export interface AskResult {
@@ -105,11 +109,30 @@ const clockOf = (iso: string, tz: string): string => toLocalIso(Date.parse(iso),
 const NO_NAME = "The person has not picked their name on this phone yet. Tell them to do that first: the profile icon at the top right, then Who are you?";
 
 const NO_MEALS = "Meals can't be changed from the phone in this household. Tell the person so.";
+const NO_EVENTS = "Events already on the calendar can't be changed from the phone in this household. Tell the person so.";
+const NOT_OURS = "That event comes from another calendar, so it can't be changed or removed here. Tell the person so: it is changed where it was made.";
 const FAR_DAY = "The day has to be a real one, from today to two years ahead. Tell the person so.";
 
 const CLOCK = /^([01]\d|2[0-3]):[0-5]\d$/;
 /** An hour later, or the last minute of the day: the form's event is one day long. */
 const hourOn = (t: string): string => (t < "23:00" ? `${String(Number(t.slice(0, 2)) + 1).padStart(2, "0")}${t.slice(2)}` : "23:59");
+
+/** A time so many milliseconds on, or the last minute of the day. */
+const laterBy = (t: string, ms: number): string => {
+  const at = Number(t.slice(0, 2)) * 60 + Number(t.slice(3)) + Math.round(ms / 60_000);
+  return at < 24 * 60 ? `${String(Math.floor(at / 60)).padStart(2, "0")}:${String(at % 60).padStart(2, "0")}` : "23:59";
+};
+const words = (x: unknown): string[] => (Array.isArray(x) ? x.filter((y): y is string => typeof y === "string") : []);
+/** The people named, spelled as Skylight has them, or what to tell Claude when one is not in the family. */
+function familyIn(x: unknown, family: string[]): string[] | string {
+  const people: string[] = [];
+  for (const who of words(x)) {
+    const known = family.find((p) => p.toLowerCase() === who.trim().toLowerCase());
+    if (!known) return `people can only hold: ${family.map((p) => sendable(p, 60)).join(", ") || "nobody, because the names could not be read"}. Put anyone else in the title.`;
+    if (!people.includes(known)) people.push(known);
+  }
+  return people;
+}
 
 type Range = { from: string; to: string; words: string[] };
 /** The dates and words of a lookup, checked here whatever the schema promised, or what to tell Claude instead. */
@@ -150,7 +173,6 @@ const has = (words: string[], ...text: (string | null | undefined)[]): boolean =
 /** Skylight's own checks come later, at Preview. Here: enough that the form opens with what was meant, or Claude is told why not. */
 export function checkEvent(v: Record<string, unknown>, today: string, family: string[]): { ok: true; event: EventDraft; also: string[] } | { ok: false; why: string } {
   const no = (why: string) => ({ ok: false as const, why });
-  const words = (x: unknown): string[] => (Array.isArray(x) ? x.filter((y): y is string => typeof y === "string") : []);
   const title = cleanLine(v.title, 200);
   if (!title) return no("Give a title of 1 to 200 letters.");
   const date = v.date;
@@ -159,12 +181,8 @@ export function checkEvent(v: Record<string, unknown>, today: string, family: st
   const [startTime, given] = allDay ? ["", ""] : [v.start, v.end];
   if (typeof startTime !== "string" || typeof given !== "string" || [startTime, given].some((t) => t !== "" && !CLOCK.test(t))) return no("Give times as HH:MM, 24 hours, or empty.");
   if (startTime && given && given <= startTime) return no("The end has to be after the start, on the same day. Leave the end empty if it runs past midnight, and tell the person so.");
-  const people: string[] = [];
-  for (const who of words(v.people)) {
-    const known = family.find((p) => p.toLowerCase() === who.trim().toLowerCase());
-    if (!known) return no(`people can only hold: ${family.map((p) => sendable(p, 60)).join(", ") || "nobody, because the names could not be read"}. Put anyone else in the title.`);
-    if (!people.includes(known)) people.push(known);
-  }
+  const people = familyIn(v.people, family);
+  if (typeof people === "string") return no(people);
   const location = v.place === "" ? "" : cleanLine(v.place, 200);
   if (location === null) return no("Give the place in one line of at most 200 letters, or empty.");
   const every = REPEAT_UNITS.find((u) => u === v.repeat);
@@ -223,6 +241,8 @@ class Lookups {
         if (name === "fill_countdown") return await this.#fillCountdown(v);
         if (name === "fill_countdown_change") return this.#fillChange(v);
         if (name === "fill_event") return this.#fillEvent(v);
+        if (name === "fill_event_change") return this.#fillEventChange(v);
+        if (name === "fill_remove") return this.#fillRemove(v);
         if (name === "fill_meal") return await this.#fillMeal(v);
         if (name === "fill_meal_change") return this.#fillMealChange(v);
         if (name === "fill_note") return this.#fillNote(v);
@@ -291,7 +311,7 @@ class Lookups {
    * but a different dish takes the old one's recipe off (David, 2026-12-28: "Remove old and replace with new"). */
   #fillMealChange(v: Record<string, unknown>): { text: string; failed: boolean } {
     const no = (text: string) => ({ text, failed: true });
-    if (!this.reads.mealWrites) return no(NO_MEALS);
+    if (!this.reads.changes) return no(NO_MEALS);
     const was = this.found.get(String(v.ref));
     if (was?.kind !== "meal") return no("Use find_meals first, and give the ref of the meal to change.");
     const m = was.meal;
@@ -317,7 +337,7 @@ class Lookups {
 
   async #fillMeal(v: Record<string, unknown>): Promise<{ text: string; failed: boolean }> {
     const no = (text: string) => ({ text, failed: true });
-    if (!this.reads.mealWrites) return no(NO_MEALS);
+    if (!this.reads.changes) return no(NO_MEALS);
     const title = cleanLine(v.name, 200);
     if (!title) return no("Give the meal a name of 1 to 200 letters.");
     const { date } = v;
@@ -383,6 +403,75 @@ class Lookups {
     if (!got.ok) return { text: got.why, failed: true };
     this.form = { kind: "event", ...got.event };
     return { text: ["The form is filled in under your answer. It is not on the calendar until the person taps Preview and then Add.", ...got.also].join(" "), failed: false };
+  }
+
+  /** One event, as this question looked it up. Only the parts named in `change` are taken; the rest stays as it is. */
+  #fillEventChange(v: Record<string, unknown>): { text: string; failed: boolean } {
+    const no = (text: string) => ({ text, failed: true });
+    if (!this.reads.changes) return no(NO_EVENTS);
+    const was = this.found.get(String(v.ref));
+    if (was?.kind !== "event") return no("Use find_events first, and give the ref of the event to change.");
+    const e = was.event;
+    if (!canChange(e)) return no(NOT_OURS);
+    const parts = words(v.change);
+    // What the library can change on a series; the rest it refuses.
+    if (e.recurring && !e.detached && (parts.some((p) => p === "day" || p === "all_day" || p === "place") || (e.allDay && parts.includes("time")))) return no("That event repeats, and on a repeating one only the title, the time and the people can be changed here. Tell the person so: they can change the rest in the Skylight app.");
+    const edit: EventEdit = {};
+    const clock = (iso: string | null): string => (e.allDay || !iso ? "" : clockOf(iso, this.tz));
+    const [from, to] = [clock(e.start), clock(e.end)];
+    if (parts.some((p) => p === "day" || p === "time" || p === "all_day") && covers(e, this.tz)?.to !== was.day) return no("That event runs over several days, so its days and times can't be changed here. Tell the person so: they can do it in the Skylight app.");
+    if (parts.includes("title")) {
+      const title = cleanLine(v.title, 200);
+      if (!title) return no("Give a title of 1 to 200 letters.");
+      if (title !== e.title) edit.title = title;
+    }
+    if (parts.includes("day")) {
+      if (typeof v.date !== "string" || !this.#ahead(v.date)) return no(FAR_DAY);
+      if (v.date !== was.day) edit.date = v.date;
+    }
+    if (parts.includes("all_day")) {
+      if (!e.allDay) Object.assign(edit, { allDay: true, startTime: "", endTime: "" });
+    } else if (parts.includes("time")) {
+      if (typeof v.start !== "string" || typeof v.end !== "string" || [v.start, v.end].some((t) => t !== "" && !CLOCK.test(t))) return no("Give times as HH:MM, 24 hours, or empty.");
+      const start = v.start || from;
+      if (!start) return no("It is all day now, so give the start. If the question has no time, say so.");
+      // Moved without a new end, it stays as long as it was, but not past the end of the day.
+      const end = v.end || (v.start && e.start && e.end && !e.allDay ? laterBy(start, Date.parse(e.end) - Date.parse(e.start)) : hourOn(start));
+      if (end <= start) return no("The end has to be after the start, on the same day. Tell the person so.");
+      if (start !== from || end !== to) Object.assign(edit, { allDay: false, startTime: start, endTime: end });
+    }
+    if (parts.includes("people")) {
+      const people = familyIn(v.people, this.people);
+      if (typeof people === "string") return no(people);
+      if ([...people].sort().join("\n") !== [...e.profiles].sort().join("\n")) edit.people = people;
+    }
+    if (parts.includes("place")) {
+      const location = v.place === "" ? "" : cleanLine(v.place, 200);
+      if (location === null) return no("Give the place in one line of at most 200 letters, or empty to take it off.");
+      if (location !== (e.location ?? "")) edit.location = location;
+    }
+    if (!Object.keys(edit).length) return no("That is how it is already. Tell the person so. If they asked for something else, such as how it repeats, that is changed in the Skylight app.");
+    this.form = { kind: "eventChange", event: e, day: was.day, edit };
+    const also = [
+      edit.startTime && v.end === "" ? `The form has it from ${edit.startTime} to ${edit.endTime}: say so.` : "",
+      e.recurring && !e.detached ? "It repeats: say they need to pick which ones in the form." : "",
+    ].filter(Boolean);
+    return { text: ["The form is filled in under your answer. The event is not changed until the person taps Preview and then Save.", ...also].join(" "), failed: false };
+  }
+
+  /** One event or planned meal to take off, as this question looked it up. The page shows it, with the button that does it. */
+  #fillRemove(v: Record<string, unknown>): { text: string; failed: boolean } {
+    const no = (text: string) => ({ text, failed: true });
+    const what = this.found.get(String(v.ref));
+    if (!what) return no("Use find_events or find_meals first, and give the ref of the one to remove.");
+    if (!this.reads.changes) return no(what.kind === "event" ? NO_EVENTS : NO_MEALS);
+    if (what.kind === "event" && !canChange(what.event)) return no(NOT_OURS);
+    this.form = { kind: "remove", what };
+    const it = what.kind === "event" ? what.event : what.meal;
+    return {
+      text: it.recurring && !it.detached ? "It is shown under your answer. It repeats, so the person has to pick which ones, then tap Preview and Delete: say so. Nothing is removed until then." : "It is shown under your answer with a Delete button. It is not removed until the person taps Delete.",
+      failed: false,
+    };
   }
 
   async #events(r: Range) {

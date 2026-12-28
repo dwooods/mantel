@@ -449,6 +449,34 @@ export async function askedMealChange(env: Env, m: MealSittingDto, day: string, 
   );
 }
 
+/** The question before a delete: the meal as it is now, and the button. `asked` as on the add form. */
+const deleteThis = (m: MealSittingDto, ref: Ref, scope: Scope | null, asked = false): string =>
+  facts(shown(m, ref.date), scopeWords(scope, ref.date)) +
+  `<form method="post" action="${BASE}/delete/commit${asked ? `?${FROM_ASK}` : ""}">${hiddenRef(ref)}${scope ? hidden("scope", scope) : ""}<button type="submit" class="btn main danger">Delete</button></form>`;
+
+/** The step before it for a repeating meal: which ones, with nothing chosen. */
+const deleteWhich = (m: MealSittingDto, ref: Ref, error?: string, asked = false): string =>
+  facts(shown(m, ref.date)) +
+  (error ? `<p class="error">${escape(error)}</p>` : "") +
+  `<form method="post" action="${BASE}/delete/preview${asked ? `?${FROM_ASK}` : ""}">${hiddenRef(ref)}<div class="card"><fieldset><legend class="field-label">Which ones?</legend><div class="chips">` +
+  `<label class="chip"><input type="radio" name="scope" value="one" required>Only ${escape(dayWords(ref.date))}</label>` +
+  `<label class="chip"><input type="radio" name="scope" value="future" required>${escape(dayWords(ref.date))} and later repeats</label>` +
+  `<label class="chip"><input type="radio" name="scope" value="all" required>All repeats</label></div></fieldset></div>` +
+  `<button type="submit" class="btn main">Preview</button></form>`;
+
+/**
+ * A planned meal someone asked Ask Mantel to remove (David, 2026-12-28: "say remove a meal as well and it removes it"): the
+ * same question as here, checked by the same preview, so one tap on Delete removes it. A repeating one asks which ones first.
+ */
+export async function askedMealDelete(env: Env, m: MealSittingDto, day: string, user: string): Promise<string> {
+  const ref = { id: m.id, date: day, version: m.version };
+  const wrong = (code: string): string => `<p class="error" role="alert">${escape(say(code))}</p>`;
+  if (!ID.test(ref.id) || !VERSION.test(ref.version)) return wrong("read_failed");
+  if (repeating(m)) return `<h2>Delete which ones?</h2>${deleteWhich(m, ref, undefined, true)}`;
+  const result = await runMealWrite(env, "preview", "delete", { ref }, user);
+  return result.body.ok ? `<h2>Delete this meal?</h2>${deleteThis(m, ref, null, true)}` : wrong(result.body.error.code);
+}
+
 const sameSet = (a: string[], b: string[]): boolean => a.length === b.length && [...a].sort().every((x, i) => x === [...b].sort()[i]);
 
 export async function handleMealsPage(request: Request, env: Env, pathname: string, user: string | null): Promise<Response> {
@@ -597,14 +625,7 @@ export async function handleMealsPage(request: Request, env: Env, pathname: stri
     if (!repeating(m)) return deletePreview(env, m, ref, null, user);
     return page(
       route === "/delete" ? 200 : 400,
-      facts(shown(m, ref.date)) +
-        (route === "/delete" ? "" : `<p class="error">${escape(say("scope_required"))}</p>`) +
-        `<form method="post" action="${BASE}/delete/preview">${hiddenRef(ref)}<div class="card"><fieldset><legend class="field-label">Which ones?</legend><div class="chips">` +
-        `<label class="chip"><input type="radio" name="scope" value="one" required>Only ${escape(dayWords(ref.date))}</label>` +
-        `<label class="chip"><input type="radio" name="scope" value="future" required>${escape(dayWords(ref.date))} and later repeats</label>` +
-        `<label class="chip"><input type="radio" name="scope" value="all" required>All repeats</label></div></fieldset></div>` +
-        `<button type="submit" class="btn main">Preview</button></form>` +
-        cancelWith(`${BASE}/meal`, hiddenRef(ref)),
+      deleteWhich(m, ref, route === "/delete" ? undefined : say("scope_required")) + cancelWith(`${BASE}/meal`, hiddenRef(ref)),
       "Delete which ones?",
     );
   }
@@ -687,8 +708,7 @@ async function deletePreview(env: Env, m: MealSittingDto, ref: Ref, scope: Scope
   if (!result.body.ok) return problem(result.status, result.body.error.code);
   return page(
     200,
-    facts(shown(m, ref.date), scopeWords(scope, ref.date)) +
-      `<form method="post" action="${BASE}/delete/commit">${hiddenRef(ref)}${scope ? hidden("scope", scope) : ""}<button type="submit" class="btn main danger">Delete</button></form>` +
+    deleteThis(m, ref, scope) +
       cancelWith(`${BASE}/meal`, hiddenRef(ref)),
     "Delete this meal?",
   );

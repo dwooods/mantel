@@ -1430,11 +1430,13 @@ is June 9"), something to count down to ("Count down to Hawaii on March 14"), or
 the person's own tap saves it (David, 2026-12-27). Since 2026-12-28 the same goes for a note ("Leave a note that dinner is at 6"), a poll ("Ask everyone
 pizza or tacos"), a change to a countdown ("Move Hawaii to March 20"),
 a house guide task ("Add trash out on Thursday to the house guide") and a meal, new or already planned ("Change tonight's dinner to tacos"). An event or a meal goes through its page's own Preview first;
-a different dish takes the old one's recipe off, a recipe link in the question goes in, and the person picks which ones of a repeating meal. One form a question. Off until the Worker has a key,
+a different dish takes the old one's recipe off, a recipe link in the question goes in, and the person picks which ones of a repeating meal.
+An event already there can be changed ("Move the dentist to 4": it stays as long as it was), and an event or a planned meal removed ("Remove tonight's dinner"): the
+answer shows which one, with a **Delete** button, and nothing goes until that is tapped. An event from another calendar, or the days of one that runs over several, can't be changed there. One form a question. Off until the Worker has a key,
 `npx wrangler secret put ANTHROPIC_API_KEY -c wrangler.local.jsonc`; without one no page shows it.
 
 - **How it works** (`worker/ask.ts`): the Worker sends the question to `api.anthropic.com` with four lookups
-  (`find_events`, `find_meals`, `list_countdowns`, `list_birthdays`) and nine forms (`fill_birthday`, `fill_countdown`, `fill_countdown_change`, `fill_event`, `fill_meal`, `fill_meal_change`, `fill_note`, `fill_poll`, `fill_task`; `worker/ask-words.ts`), does each lookup itself and sends back only the
+  (`find_events`, `find_meals`, `list_countdowns`, `list_birthdays`) and eleven forms (`fill_birthday`, `fill_countdown`, `fill_countdown_change`, `fill_event`, `fill_event_change`, `fill_meal`, `fill_meal_change`, `fill_note`, `fill_poll`, `fill_remove`, `fill_task`; `worker/ask-words.ts`), does each lookup itself and sends back only the
   fields listed there. Mantel builds the links under an answer; anything Claude writes is shown as plain text.
 - **What is sent:** the question, the asking person's name and Skylight's people, today's date and time, and for what it
   looks up: an event's title, time, people and place; a meal's name, day, kind and, when asked for, its recipe; a

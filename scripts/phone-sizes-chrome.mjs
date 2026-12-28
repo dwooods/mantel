@@ -331,10 +331,14 @@ try {
     ["change", "Move the first countdown", "[name=m1_name]"],
     ["meal", "Plan pancakes for breakfast", "[name=mealDate]"],
     ["dinner", "Change tonight’s dinner to tacos", "[name=mealDate], [name=scope][value=one]"],
+    ["moved", "Reschedule the first event to 4", "[name=date2]"],
+    ["gone", "Remove tonight’s dinner", "form[action*='/meal-plan/delete/']"],
+    ["cancelled", "Cancel the first event", "form[action*='/calendar/delete/']"],
   ])
-    for (const [scheme, width, large] of [["light", 390, false], ["dark", 390, false], ["light", 320, true]]) {
+    // The last three are looked at twice, not three times: one person has 20 questions a day.
+    for (const [scheme, width, large] of ["moved", "gone", "cancelled"].includes(what) ? [["light", 390, false], ["dark", 320, true]] : [["light", 390, false], ["dark", 390, false], ["light", 320, true]]) {
       const { context, page, errors } = await phone(width, scheme);
-      if (["change", "task", "meal", "dinner"].includes(what)) {
+      if (["change", "task", "meal", "dinner", "moved", "gone", "cancelled"].includes(what)) {
         // Someone else asks: Avery's 20 questions for the day are used up above.
         await page.goto(`${SITE}/demo/signin?as=Blake`);
         await page.goto(`${SITE}/app/ask`);
@@ -373,6 +377,17 @@ try {
         await page.getByRole("button", { name: "Edit" }).click();
         await page.getByRole("heading", { name: "Change the meal" }).waitFor();
         check((await page.locator("[name=title]").inputValue()) === "Tacos with black beans", "changed dinner: Edit keeps what was filled in");
+      }
+      if (["moved", "gone", "cancelled"].includes(what) && !large) {
+        // Up to the last tap, and nothing is saved or removed.
+        const some = page.locator("[name=scope][value=one]");
+        const step = (await some.count()) > 0;
+        if (step) await page.locator("label.chip", { has: some }).click();
+        if (step || what === "moved") await page.getByRole("button", { name: "Preview", exact: true }).click();
+        const [heading, button] = { moved: ["Save this change?", "Save"], gone: ["Delete this meal?", "Delete"], cancelled: ["Delete this event?", "Delete"] }[what];
+        await page.getByRole("heading", { name: heading }).waitFor();
+        check((await page.getByRole("button", { name: button, exact: true }).count()) === 1, `${what} answer: ends on one ${button} button`);
+        if (what === "moved") check(/4 – 5 PM/.test((await page.locator("dl").textContent()) ?? ""), "moved answer: Preview shows the new time");
       }
       if (what === "change") {
         await page.getByRole("button", { name: "Save", exact: true }).click();
