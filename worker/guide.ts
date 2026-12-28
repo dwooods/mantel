@@ -19,7 +19,8 @@
  *   Mantel turns into a code (GET /app/room/wifi). It is never logged.
  */
 import { daysBetween } from "./countdowns";
-import { cleanLine } from "./family-room";
+import { cleanLine } from "./clean-line";
+import { readTasks } from "./guide-when";
 
 export const MAX_GUIDE_TITLE = 80;
 /** For contacts and for instructions, each: a long page, and more than the first guide's items could ever add up to. */
@@ -59,12 +60,11 @@ export interface GuideDone {
 export interface TaskInput {
   /** One task a line. */
   title: unknown;
-  when: unknown;
   days: unknown[];
   date: unknown;
   time: unknown;
 }
-export type GuideCode = "bad_title" | "bad_days" | "bad_date" | "bad_time" | "bad_input";
+export type GuideCode = "bad_title" | "bad_both" | "bad_date" | "bad_time" | "bad_input";
 
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 
@@ -82,29 +82,33 @@ export function cleanLines(v: unknown): string | null {
   return Array.from(text).length > MAX_GUIDE_TEXT || text.split("\n").length > MAX_GUIDE_LINES ? null : text;
 }
 
-/** What was typed, one task a line, checked against `today`; or why it can't be saved. Fields that don't belong to its "when" are dropped. */
-export function checkTasks(input: TaskInput, today: string): { ok: true; value: Omit<GuideTask, "id" | "at">[] } | { ok: false; code: GuideCode } {
+/**
+ * What was typed, one task a line, checked against `today`; or why it can't be saved. Days or a date that were picked hold
+ * for every line. With neither, a new line says when itself (guide-when.ts), and one that doesn't is for every day.
+ */
+export function checkTasks(input: TaskInput, today: string, adding: boolean): { ok: true; value: Omit<GuideTask, "id" | "at">[] } | { ok: false; code: GuideCode } {
   const lines = (typeof input.title === "string" ? input.title : "").split(/\r\n?|\n/).filter((l) => l.trim());
-  const titles = lines.map((l) => cleanLine(l, MAX_GUIDE_TITLE));
-  if (!titles.length || titles.includes(null)) return { ok: false, code: "bad_title" };
-  const when = WHENS.find((w) => w === input.when);
-  if (!when) return { ok: false, code: "bad_input" };
-  const value: Omit<GuideTask, "id" | "at" | "title"> = { when };
-  if (when === "weekly") {
-    const days = [...new Set(input.days.map(Number))].filter((d) => Number.isInteger(d) && d >= 0 && d <= 6).sort();
-    if (!days.length) return { ok: false, code: "bad_days" };
-    value.days = days;
-  }
-  if (when === "once") {
+  const time = input.time === undefined || input.time === "" ? undefined : input.time;
+  if (time !== undefined && (typeof time !== "string" || !TIME.test(time))) return { ok: false, code: "bad_time" };
+  const at = time === undefined ? {} : { time: time as string };
+  const days = [...new Set(input.days.map(Number))].sort();
+  if (days.some((d) => !Number.isInteger(d) || d < 0 || d > 6)) return { ok: false, code: "bad_input" };
+  const dated = input.date !== undefined && input.date !== "";
+  if (dated && days.length) return { ok: false, code: "bad_both" };
+  let typed: Omit<GuideTask, "id" | "at">[];
+  if (dated) {
     const ahead = typeof input.date === "string" ? daysBetween(today, input.date) : null;
     if (ahead === null || ahead < 0 || ahead > MAX_GUIDE_AHEAD) return { ok: false, code: "bad_date" };
-    value.date = input.date as string;
+    typed = lines.map((title) => ({ title, when: "once", date: input.date as string, ...at }));
+  } else if (days.length || !adding) typed = lines.map((title) => ({ title, ...(days.length % 7 ? { when: "weekly" as const, days } : { when: "daily" as const }), ...at }));
+  else {
+    const read = readTasks(lines, today);
+    if (read.past) return { ok: false, code: "bad_date" };
+    typed = read.tasks.map((t) => ({ ...t, ...at }));
   }
-  if (input.time !== undefined && input.time !== "") {
-    if (typeof input.time !== "string" || !TIME.test(input.time)) return { ok: false, code: "bad_time" };
-    value.time = input.time;
-  }
-  return { ok: true, value: titles.map((title) => ({ title: title!, ...value })) };
+  const titles = typed.map((t) => cleanLine(t.title, MAX_GUIDE_TITLE));
+  if (!titles.length || titles.includes(null)) return { ok: false, code: "bad_title" };
+  return { ok: true, value: typed.map((t, k) => ({ ...t, title: titles[k]! })) };
 }
 
 /** Whether a task is for `date`. */
@@ -113,9 +117,9 @@ export function taskOn(t: Pick<GuideTask, "when" | "days" | "date">, date: strin
   return t.when === "daily" || t.date === date;
 }
 
-/** Every day, then days of the week, then single days by date; by time inside each, then as added. */
+/** Every day, then days of the week from Sunday, then single days by date; by time inside each, then as added. */
 export function taskOrder(a: GuideTask, b: GuideTask): number {
-  return WHENS.indexOf(a.when) - WHENS.indexOf(b.when) || (a.date ?? "").localeCompare(b.date ?? "") || (a.time ?? "").localeCompare(b.time ?? "") || a.at - b.at;
+  return WHENS.indexOf(a.when) - WHENS.indexOf(b.when) || (a.days?.[0] ?? 0) - (b.days?.[0] ?? 0) || (a.date ?? "").localeCompare(b.date ?? "") || (a.time ?? "").localeCompare(b.time ?? "") || a.at - b.at;
 }
 
 /** An entry of the first guide (PR 154, live for a day): a form for each, with an icon and whom it was for. */

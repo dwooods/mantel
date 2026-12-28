@@ -49,6 +49,7 @@ import { handleNewEvents, handleSetup } from "./setup";
 import { handleTextEmail, handleTexts } from "./texts";
 import { handleTextsPeople } from "./texts-people";
 import { handleRoom, handleRoomGuide, handleRoomTrivia, handleRoomVote, handleRoomWifi } from "./family-room";
+import { GUIDE_EDIT_JS } from "./guide-edit-script";
 import { handleGuide } from "./guide-page";
 import { handleHistory } from "./history";
 import { handleSmiles } from "./smiles";
@@ -244,7 +245,7 @@ function font(base64: string): Response {
   return new Response(bytes, { headers: { "Content-Type": "font/woff2", "Cache-Control": "private, max-age=604800", "X-Content-Type-Options": "nosniff" } });
 }
 
-const SCRIPTS: Record<string, string> = { "/app/shell.js": SHELL_JS, "/app/follow.js": FOLLOW_JS, "/app/where.js": WHERE_JS, "/app/notifications.js": NOTIFY_JS, "/app/photos.js": PHOTOS_JS, "/app/meal-photo.js": MEAL_PHOTO_JS, "/app/push-worker.js": PUSH_WORKER_JS };
+const SCRIPTS: Record<string, string> = { "/app/shell.js": SHELL_JS, "/app/follow.js": FOLLOW_JS, "/app/where.js": WHERE_JS, "/app/notifications.js": NOTIFY_JS, "/app/photos.js": PHOTOS_JS, "/app/meal-photo.js": MEAL_PHOTO_JS, "/app/guide-edit.js": GUIDE_EDIT_JS, "/app/push-worker.js": PUSH_WORKER_JS };
 
 /** Old settings addresses and the Set up tab each one now opens. */
 const SETUP_TABS: Record<string, string> = {

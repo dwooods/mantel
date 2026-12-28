@@ -7,7 +7,7 @@
  *
  * Apple's guidelines used: a switch lives in a list row and says what it affects (toggles); short row text, with the detail
  * behind the row (lists and tables); a text view for text that is long and edited (text views); choices before typing, and
- * a password field is never filled in (entering data); a pop-up for one of a few fixed choices (pop-up buttons).
+ * a password field is never filled in (entering data); a toolbar button that shows its style is on (toolbars); a pop-up for one of a few fixed choices (pop-up buttons).
  *
  * Routes, all behind Cloudflare Access (index.ts):
  *   GET  /app/guide                       the page
@@ -31,8 +31,9 @@ import { dayText } from "./countdowns-page";
 import type { Env } from "./env";
 import { readBody, sameOrigin } from "./events";
 import { guideClock, roomFor } from "./family-room";
-import { docUrl, type DocProblem } from "./guide-doc";
-import { MAX_GUIDE_AHEAD, MAX_GUIDE_TASKS, MAX_GUIDE_TEXT, MAX_GUIDE_TITLE, taskOn, WHENS, type GuideHere, type GuidePage, type GuideTask, type When } from "./guide";
+import { DOC_TITLE, docUrl, type DocProblem } from "./guide-doc";
+import { MAX_GUIDE_AHEAD, MAX_GUIDE_LINES, MAX_GUIDE_TASKS, MAX_GUIDE_TEXT, MAX_GUIDE_TITLE, taskOn, type GuideHere, type GuidePage, type GuideTask } from "./guide";
+import { guideHtml } from "./guide-text";
 import { backTo, cancelTo, escape, renderPage, switchRow, tapSwitch, type PageOptions } from "./page-shell";
 
 const BASE = "/app/guide";
@@ -43,9 +44,14 @@ const DOC = `${BASE}/doc`;
 const MAX_BODY = 100_000;
 
 const GUIDE_STYLE =
-  `.em{flex:none;font-size:1.6rem;line-height:1}.g-head{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;column-gap:1rem}.g-head a{display:inline-flex;align-items:center;min-height:var(--tap);min-width:var(--tap);justify-content:flex-end;color:var(--accent);font-weight:600;text-decoration:none}.g-text{margin:.6rem 0 0;white-space:pre-wrap;overflow-wrap:anywhere}.g-done{font-weight:600}.g-steps{margin:0 0 1rem;padding-left:1.4rem}.g-steps li{margin:.5rem 0}` +
+  `.em{flex:none;font-size:1.6rem;line-height:1}.g-head{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;column-gap:1rem}.g-head a{display:inline-flex;align-items:center;min-height:var(--tap);min-width:var(--tap);justify-content:flex-end;color:var(--accent);font-weight:600;text-decoration:none}.g-text{margin:.6rem 0 0;white-space:pre-wrap;overflow-wrap:anywhere}.g-sub{margin:1rem 0 0;font-size:1.25rem;line-height:1.3;overflow-wrap:anywhere}.g-sub+.g-text{margin-top:.2rem}.g-done{font-weight:600}.g-steps{margin:0 0 1rem;padding-left:1.4rem}.g-steps li{margin:.5rem 0}` +
+  // The two boxes with their Bold and Heading buttons (guide-edit-script.ts). The buttons stay in view over a long page.
+  `textarea[hidden]{display:none}.fmt{position:sticky;top:calc(env(safe-area-inset-top) + 3.1rem);z-index:1;display:flex;flex-wrap:wrap;gap:.5rem;padding:.4rem 0 .3rem;background:var(--paper)}.fmt button{min-height:var(--tap);min-width:var(--tap);padding:0 1rem;border:1px solid var(--edge);border-radius:var(--r-s);background:var(--card);color:var(--ink);font:inherit;cursor:pointer}.fmt button.fmt-b{font-weight:800}.fmt button.fmt-h{font-weight:700;font-size:1.15rem}.fmt button[aria-pressed=true]{background:var(--fill);border-color:var(--fill);color:var(--on-fill)}.fmt button:disabled{color:var(--soft)}` +
+  `.rich{padding:.55rem .8rem;background:var(--card);border:1px solid var(--edge);border-radius:var(--r-s);white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.4}.rich h3{margin:0;font-size:1.25rem;line-height:1.3}.rich.blank{position:relative}.rich.blank::before{content:attr(data-ph);position:absolute;color:var(--soft);white-space:pre-wrap;pointer-events:none}` +
+  `@media (min-width:60rem){.fmt{top:0}}` +
   // Only the fields the picked "When" uses show. Without :has() they all do, and the room drops what does not belong.
-  `@supports selector(:has(*)){.g-days,.g-date{display:none}form:has(option[value=weekly]:checked) .g-days,form:has(option[value=once]:checked) .g-date{display:block}form:has(input[name=open]:checked) .g-pass{display:none}}` +
+  `@supports selector(:has(*)){form:has(input[name=open]:checked) .g-pass{display:none}}` +
+  `.g-once summary{display:flex;align-items:center;justify-content:space-between;min-height:var(--tap);color:var(--accent);font-weight:700;cursor:pointer;list-style:none}.g-once summary::-webkit-details-marker{display:none}.g-once summary::after{content:"\\203A";margin:0 .3rem 0 .8rem;font-size:1.3rem;line-height:1;transform:rotate(90deg)}.g-once[open] summary::after{transform:rotate(-90deg)}` +
   `.row-del{display:flex;justify-content:flex-end;margin-top:1.2rem}.row-del .btn{width:auto;min-height:var(--tap);padding:0 1.2rem;font-size:var(--t-small)}.hint{display:block;color:var(--soft);font-size:var(--t-small);margin-top:.2rem}`;
 
 const page = (status: number, body: string, heading = "House guide", more: Partial<PageOptions> = {}): Response => renderPage(status, { title: heading, heading, section: "guide", body, style: GUIDE_STYLE, ...more });
@@ -61,10 +67,10 @@ const PROBLEMS: Record<string, [status: number, words: string]> = {
   too_long: [400, `That is too long. Keep each box under ${MAX_GUIDE_TEXT.toLocaleString("en-US")} letters.`],
   bad_stay: [400, "Pick a first and a last day, from today to a year ahead."],
   no_wifi: [409, "Add the guest Wi-Fi first."],
-  bad_days: [400, "Pick at least one day of the week."],
+  bad_both: [400, "Pick days of the week or one date, not both."],
   bad_date: [400, "Pick a date from today to a year ahead."],
   bad_time: [400, "Pick a time, or leave it blank."],
-  bad_input: [400, "Pick when."],
+  bad_input: [400, "That didn't work. Open this page again and retry."],
   too_many: [409, `The list holds ${MAX_GUIDE_TASKS} tasks. Delete some first.`],
   bad_link: [400, "Paste the Doc's link. It starts with https://docs.google.com/document/"],
   bad_wifi_name: [400, "Type the network's name as it shows on a phone, with no space at either end."],
@@ -75,7 +81,6 @@ const errorBox = (code: string): string => `<p class="error">${escape(problem(co
 const DONE: Record<string, string> = { stay: "House-sitter saved.", added: "Added.", saved: "Saved.", deleted: "Deleted.", wifi: "Guest Wi-Fi saved.", nowifi: "Guest Wi-Fi removed.", nodoc: "Mantel stopped updating the Google Doc." };
 
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-const WHEN_WORDS: Record<When, string> = { daily: "Every day", weekly: "Some days of the week", once: "One day" };
 
 /** "7:30 AM" for "07:30". */
 function clock(time: string): string {
@@ -88,7 +93,7 @@ export function whenWords(i: Pick<GuideTask, "when" | "days" | "date" | "time">,
   const day =
     i.when === "weekly" ? (i.days ?? []).map((d) => DAYS[d]).join(", ").replace(/, (\w+)$/, " and $1")
     : i.when === "once" ? (i.date === today ? "Today" : dayText(i.date ?? ""))
-    : WHEN_WORDS[i.when];
+    : "Every day";
   return i.time ? `${day}, ${clock(i.time)}` : day;
 }
 
@@ -102,29 +107,26 @@ export function hereWords(h: GuideHere, today: string): string | null {
 
 interface Draft {
   title: string;
-  when: string;
   days: string[];
   date: string;
   time: string;
 }
-const BLANK: Draft = { title: "", when: "daily", days: [], date: "", time: "" };
-const draftOf = (t: GuideTask): Draft => ({ title: t.title, when: t.when, days: (t.days ?? []).map(String), date: t.date ?? "", time: t.time ?? "" });
-const typed = (f: URLSearchParams): Draft => ({ title: f.get("title") ?? "", when: f.get("when") ?? "", days: f.getAll("day"), date: f.get("date") ?? "", time: f.get("time") ?? "" });
+const BLANK: Draft = { title: "", days: [], date: "", time: "" };
+const draftOf = (t: GuideTask): Draft => ({ title: t.title, days: (t.days ?? []).map(String), date: t.date ?? "", time: t.time ?? "" });
+const typed = (f: URLSearchParams): Draft => ({ title: f.get("title") ?? "", days: f.getAll("day"), date: f.get("date") ?? "", time: f.get("time") ?? "" });
 
 const hidden = (name: string, value: string): string => `<input type="hidden" name="${name}" value="${escape(value)}">`;
-const pop = (name: string, words: string, options: [value: string, label: string][], now: string): string =>
-  `<label class="field"><span class="field-label">${words}</span><select name="${name}">${options.map(([v, l]) => `<option value="${v}"${v === now ? " selected" : ""}>${escape(l)}</option>`).join("")}</select></label>`;
 
 function fields(d: Draft, today: string, adding: boolean): string {
   const last = new Date(Date.parse(`${today}T12:00:00Z`) + MAX_GUIDE_AHEAD * 86_400_000).toISOString().slice(0, 10);
   return (
     (adding
-      ? `<label class="field"><span class="field-label">What to do</span><textarea name="title" rows="3" placeholder="Feed the dog" autocomplete="off" required>\n${escape(d.title)}</textarea><span class="hint">Put each task on its own line to add several.</span></label>`
+      ? `<label class="field"><span class="field-label">What to do</span><textarea name="title" rows="3" placeholder="Trash out on Thursday&#10;Feed the dog at 7:30 AM" autocomplete="off" required>\n${escape(d.title)}</textarea><span class="hint">Put each task on its own line. You can type its day and time too.</span></label>`
       : `<label class="field"><span class="field-label">What to do</span><input type="text" name="title" value="${escape(d.title)}" maxlength="${MAX_GUIDE_TITLE}" autocomplete="off" required></label>`) +
-    pop("when", "When", WHENS.map((w) => [w, WHEN_WORDS[w]]), d.when) +
-    `<fieldset class="field g-days"><legend class="field-label">Days</legend><div class="chips">${DAYS.map((n, k) => `<label class="chip"><input type="checkbox" name="day" value="${k}"${d.days.includes(String(k)) ? " checked" : ""}>${n}</label>`).join("")}</div></fieldset>` +
-    `<label class="field g-date"><span class="field-label">Date</span><input type="date" name="date" value="${escape(d.date)}" min="${today}" max="${last}"><span class="hint">It goes from the list the day after.</span></label>` +
-    `<label class="field"><span class="field-label">Time (optional)</span><input type="time" name="time" value="${escape(d.time)}"></label>`
+    `<fieldset class="field"><legend class="field-label">Which days</legend><div class="chips">${DAYS.map((n, k) => `<label class="chip"><input type="checkbox" name="day" value="${k}"${d.days.includes(String(k)) ? " checked" : ""}>${n}</label>`).join("")}</div><span class="hint">It repeats every week. Pick none for every day.</span></fieldset>` +
+    `<label class="field"><span class="field-label">Time (optional)</span><input type="time" name="time" value="${escape(d.time)}"></label>` +
+    // Rare in a weekly list, so out of the way: https://developer.apple.com/design/human-interface-guidelines/disclosure-controls
+    `<details class="g-once"${d.date ? " open" : ""}><summary>Only on one date</summary><label class="field"><span class="field-label">Date</span><input type="date" name="date" value="${escape(d.date)}" min="${today}" max="${last}"><span class="hint">It goes from the list the day after.</span></label></details>`
   );
 }
 
@@ -143,14 +145,15 @@ const changePage = (status: number, today: string, id: string, d: Draft, error?:
 function editPage(status: number, d: { contacts: string; notes: string }, error?: string): Response {
   const box = (name: string, words: string, value: string, rows: number, example: string): string =>
     // A line break first: a browser drops the first one inside a textarea.
-    `<label class="field" id="${name}"><span class="field-label">${words}</span><textarea name="${name}" rows="${rows}" maxlength="${MAX_GUIDE_TEXT}" placeholder="${example}">\n${escape(value)}</textarea></label>`;
+    `<div class="field" id="${name}"><label class="field-label" for="${name}-box">${words}</label><textarea id="${name}-box" name="${name}" rows="${rows}" maxlength="${MAX_GUIDE_TEXT}" data-lines="${MAX_GUIDE_LINES}" data-rich placeholder="${example}">\n${escape(value)}</textarea></div>`;
   return page(
     status,
     `<form method="post" action="${BASE}/edit">${error ? errorBox(error) : ""}<div class="card">` +
       box("contacts", "Contacts", d.contacts, 6, "Avery, 555-0100&#10;Vet, 555-0123") +
       box("notes", "Instructions", d.notes, 14, "The dog eats one scoop. The food is in the pantry.&#10;The spare key is in the blue bowl.") +
-      `</div><p class="note">Type it, or paste a page you already have.</p><button type="submit" class="btn main">Save</button></form>${cancelTo(BASE)}`,
+      `</div><p class="note">Type it, or paste a page you already have. A web address becomes a link by itself.</p><button type="submit" class="btn main">Save</button></form>${cancelTo(BASE)}`,
     "Contacts and instructions",
+    { script: "/app/guide-edit.js" },
   );
 }
 
@@ -166,13 +169,14 @@ const stamp = (at: number, tz: string): string => {
   return `${p({ month: "short", day: "numeric" })} at ${p({ hour: "numeric", minute: "2-digit" })}`;
 };
 const docWords = (d: Doc, tz: string): string =>
-  d === null ? "Keep a copy that a sitter opens from a link" : d.problem !== null ? "Not up to date" : d.at === null ? "Not written yet" : `Updated ${stamp(d.at, tz)}`;
+  d === null ? "Share the guide by a link, and edit it there" : d.problem !== null ? "Not up to date" : d.at === null ? "Not written yet" : `Checked ${stamp(d.at, tz)}`;
 
 const DOC_WHY: Record<DocProblem, string> = {
   docs_off: "Google Docs isn't turned on for Mantel's Google project yet. Turn it on, wait a few minutes, then tap Update Now.",
   doc_not_shared: "Mantel can't change this Doc. In Google Docs, share it with Mantel's Google account as an Editor, then tap Update Now.",
   doc_not_found: "Google can't find this Doc. It may have been deleted. Tap Stop Updating, then add a new one.",
-  doc_not_ours: "This Doc already has something else in it, so Mantel left it alone. Tap Stop Updating, then add a blank one.",
+  doc_not_ours: `This Doc has something else in it, so Mantel left it alone. If it is the guide, make its first line \u201C${DOC_TITLE}\u201D again. If not, tap Stop Updating, then add a blank one.`,
+  doc_too_long: `The Doc holds more than Mantel can show, so nothing was taken from it. Contacts and Instructions hold ${MAX_GUIDE_TEXT.toLocaleString("en-US")} letters each, a line of To do ${MAX_GUIDE_TITLE}, and the list ${MAX_GUIDE_TASKS}.`,
   google_signed_out: "Mantel's Google access isn't working, so the Doc can't be updated.",
   unavailable: "Couldn't reach Google. Mantel tries again by itself.",
 };
@@ -181,12 +185,13 @@ function docPage(status: number, d: Doc, tz: string, link = "", error?: string):
   const setUp =
     `<form method="post" action="${DOC}/save">${error ? errorBox(error) : ""}<ol class="g-steps"><li>In Google Docs, make a blank document.</li><li>Tap Share. Add Mantel's Google account as an Editor. It is the address the family calendar is shared with, ending in gserviceaccount.com.</li><li>Copy the document's link and paste it here.</li></ol>` +
     `<div class="card"><label class="field"><span class="field-label">Link to the document</span><input type="text" inputmode="url" name="link" value="${escape(link)}" maxlength="400" placeholder="https://docs.google.com/document/" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" required></label></div>` +
-    `<p class="note">Mantel copies the contacts, to-do list and instructions into it after every change. The Wi-Fi password is never in it.</p><button type="submit" class="btn main">Save</button></form>`;
+    `<p class="note">Mantel fills it with the contacts, instructions and to-do list. After that, change them here or in the document. Mantel never puts the Wi-Fi password in it.</p><button type="submit" class="btn main">Save</button></form>`;
   const kept = (doc: NonNullable<Doc>): string =>
     (doc.problem === null ? `<p class="done" role="status">${escape(docWords(doc, tz))}.</p>` : `<p class="error" role="alert">${DOC_WHY[doc.problem]}</p>`) +
     `<a class="btn main" href="${escape(docUrl(doc.id))}" target="_blank" rel="noopener noreferrer">Open the Google Doc</a>` +
     `<p class="note">To give it to a sitter, open it and tap Share. Add them by name as a Viewer: anyone who can open it can read your contacts.</p>` +
-    `<p class="note">Make changes here, not in the document. Mantel replaces what is typed there.</p>` +
+    `<p class="note">Change the guide here or in the document. What you type there shows on Mantel in about two minutes. Keep the title and the headings.</p>` +
+    `<p class="note">For the Wi-Fi, paste a picture of its QR code at the end of the document. Anyone who can open the document can then join.</p>` +
     `<form method="post" action="${DOC}/update"><button type="submit" class="btn">Update Now</button><div class="row-del"><button type="submit" class="btn danger" formaction="${DOC}/stop">Stop Updating</button></div></form>`;
   return page(status, d === null ? setUp + cancelTo(BASE) : kept(d) + backTo(BASE, "House guide"), "Google Doc");
 }
@@ -195,7 +200,7 @@ function listPage(g: GuidePage & { done: Record<string, string>; here: GuideHere
   const full = g.tasks.length >= MAX_GUIDE_TASKS;
   const text = (name: "contacts" | "notes", words: string, empty: string): string =>
     g[name]
-      ? `<div class="g-head"><h2>${words}</h2><a href="${BASE}/edit#${name}" aria-label="Edit ${words.toLowerCase()}">Edit</a></div><div class="card"><p class="g-text">${escape(g[name])}</p></div>`
+      ? `<div class="g-head"><h2>${words}</h2><a href="${BASE}/edit#${name}" aria-label="Edit ${words.toLowerCase()}">Edit</a></div><div class="card">${guideHtml(g[name])}</div>`
       : `<h2>${words}</h2><ul class="list"><li><a class="item" href="${BASE}/edit#${name}"><span class="item-text"><span class="item-name">Add ${words.toLowerCase()}</span><span class="item-meta">${empty}</span></span></a></li></ul>`;
   return page(
     200,
@@ -369,12 +374,12 @@ export async function handleGuide(request: Request, env: Env, pathname: string, 
         return outcome === "ok" ? toDoc() : docPage(400, null, tz, link, outcome);
       }
       case "/doc/update": {
-        await room.writeGuideDoc(true);
+        await room.syncGuideDoc();
         audit("doc_update", "ok", user);
         return toDoc();
       }
       case "/doc/stop":
-        return question("Google Doc", "Mantel stops updating it. The document stays in Google Drive, and anyone it is shared with can still open it.", `${DOC}/stop/commit`, "", "Stop", DOC);
+        return question("Google Doc", "The document and the guide no longer update each other. The document stays in Google Drive, and anyone it is shared with can still open it.", `${DOC}/stop/commit`, "", "Stop", DOC);
       case "/doc/stop/commit": {
         await room.clearGuideDoc();
         audit("doc_stop", "ok", user);

@@ -18,7 +18,7 @@
  *   are on a meal (meal-photos.ts) under `meal-photos:<name of the meal>`: names only, the pictures are in R2.
  *
  * - the house guide (guide.ts): its page (`guide:page`), today's ticks (`guide:done`), who is here (`guide:here`), the guest Wi-Fi (`guide:wifi`)
- *   and the Google Doc that copies it (`guide:doc`, guide-doc.ts). This object's alarm is only for that Doc.
+ *   and the Google Doc kept in step with it (`guide:doc`, guide-doc.ts). This object's alarm is only for that Doc.
  * - birthdays (birthdays.ts) under `birthdays`: a person's name to a month and a day, never a year.
  *
  * It holds names, family-typed words and times; never a sign-in, an email address or a Skylight id. The one secret here is
@@ -36,12 +36,14 @@ import type { SmileDay } from "./smiles-lines";
 import { birthdayCountdowns, MAX_BIRTHDAYS, type Birthday, type Birthdays } from "./birthdays";
 import { byDate, checkCountdown, MAX_COUNTDOWNS, wallCountdown, type Countdown, type CountdownCode, type CountdownInput } from "./countdowns";
 import { googleFor } from "./google";
-import { DOC_CHECK_MS, DOC_PROBLEMS, DOC_SOON_MS, docIdFrom, docLines, docRetryMs, type DocProblem, type GuideDoc } from "./guide-doc";
+import { DOC_PROBLEMS, DOC_SOON_MS, NO_PARTS, asRaw, docIdFrom, docLines, docNextMs, mergeDoc, readDoc, type DocLine, type DocLook, type DocProblem, type GuideDoc } from "./guide-doc";
 import { babysitterEnds, checkStay, checkTasks, checkWifi, cleanLines, clockIn, fromItems, MAX_GUIDE_TASKS, NOBODY, stillHere, taskOn, taskOrder, wifiText, type GuestWifi, type GuideCode, type GuideDone, type GuideHere, type GuidePage, type OldItem, type TaskInput, type WifiCode } from "./guide";
 import { BANK } from "./trivia-bank";
 import type { Rating, Vote } from "./meal-ratings";
 import { isMealPhoto, MAX_PER_MEAL } from "./meal-photos";
+import { cleanLine } from "./clean-line";
 import { tellPhones } from "./push-box";
+import type { Result } from "./session";
 import { voteWords } from "./push-words";
 import { loadExtra } from "./trivia-extra";
 import { advance, answer as answerTrivia, join as joinTrivia, newGame, SEEN_KEEP, start as startTrivia, triviaView, type Game, type TriviaOutcome, type TriviaView } from "./trivia";
@@ -129,17 +131,8 @@ export interface AskPerson {
   on: boolean;
   me: boolean;
 }
+export { cleanLine };
 export type AskTake = { ok: true; name: string | null; left: number } | { ok: false; code: "not_allowed" | "not_told" | "bad_input" | TakeCode };
-
-const HIDDEN = /[\u0000-\u001F\u007F-\u009F\u200B-\u200F\u2028\u2029\u202A-\u202E\u2066-\u2069]/g;
-
-/** One line of family-typed text, cleaned: hidden and direction characters dropped, spaces collapsed. Null when empty or too long. */
-export function cleanLine(v: unknown, max: number): string | null {
-  if (typeof v !== "string") return null;
-  const s = v.replace(HIDDEN, " ").replace(/\s+/g, " ").trim();
-  if (s.length === 0 || Array.from(s).length > max) return null;
-  return s;
-}
 
 /** Each choice's number of votes. */
 export function totals(poll: Pick<Poll, "choices" | "votes">): number[] {
@@ -163,6 +156,12 @@ export function winners(poll: Pick<Poll, "choices" | "votes">): number[] {
 export function roomFor(env: Env): DurableObjectStub<FamilyRoom> | null {
   if (!env.ROOM) return null;
   return env.ROOM.get(env.ROOM.idFromName("family"));
+}
+
+/** Why Google didn't do it, as the phone page says it. */
+function docProblem(done: Result<unknown> | null): DocProblem {
+  const code = done === null || (!done.ok && done.error.code === "GOOGLE_SIGNED_OUT") ? "google_signed_out" : done.ok ? null : done.error.code;
+  return DOC_PROBLEMS.find((p) => p === code) ?? "unavailable";
 }
 
 export class FamilyRoom extends DurableObject<Env> {
@@ -483,12 +482,12 @@ export class FamilyRoom extends DurableObject<Env> {
     return doc ? { id: doc.id, at: doc.at, problem: doc.problem } : null;
   }
 
-  /** Use the Doc at this address from now on, and fill it. */
+  /** Use the Doc at this address from now on, and bring the two together. */
   async setGuideDoc(link: unknown): Promise<"ok" | "bad_link"> {
     const id = docIdFrom(link);
     if (!id) return "bad_link";
     this.#kv.put(G_DOC, { id, seq: 0, digest: null, at: null, problem: null, tries: 0 } satisfies GuideDoc);
-    await this.writeGuideDoc(true);
+    await this.syncGuideDoc();
     return "ok";
   }
 
@@ -499,42 +498,68 @@ export class FamilyRoom extends DurableObject<Env> {
   }
 
   override async alarm(): Promise<void> {
-    await this.writeGuideDoc(false);
+    await this.syncGuideDoc();
   }
 
-  /** Write the Doc, unless it already says this and nobody asked for it (`asked`), then set when to look again. */
-  async writeGuideDoc(asked: boolean): Promise<void> {
+  /** Take what changed in the Doc into the guide, write the Doc if the guide changed, then set when to look again. */
+  async syncGuideDoc(): Promise<void> {
     const doc = this.#kv.get<GuideDoc>(G_DOC);
     if (!doc) return;
-    const page = this.#guide(guideClock(this.env).slice(0, 10));
-    const lines = docLines(page, this.#kv.get<GuestWifi>(G_WIFI) !== undefined);
-    const digest = createHash("sha256").update(JSON.stringify(lines)).digest("hex");
     let problem: DocProblem | null = null;
-    if (asked || doc.problem !== null || doc.digest !== digest) {
-      try {
-        const google = googleFor(this.env);
-        const done = google ? await google.writeGuideDoc(doc.id, lines) : null;
-        if (!done?.ok) {
-          const code = done === null || done.error.code === "GOOGLE_SIGNED_OUT" ? "google_signed_out" : done.error.code;
-          problem = DOC_PROBLEMS.find((p) => p === code) ?? "unavailable";
-        }
-      } catch {
-        problem = "unavailable";
-      }
-      // Never the Doc's address or a word of it.
-      console.log(JSON.stringify({ mantel: "guide-doc", outcome: problem ?? "ok" }));
+    let did: "read" | "wrote" | null = null;
+    let seq = doc.seq;
+    try {
+      const google = googleFor(this.env);
+      const look = google ? await google.readGuideDoc(doc.id) : null;
+      if (look?.ok) ({ problem, did, seq } = await this.#meetDoc(doc.id, look.data, (lines) => google!.writeGuideDoc(doc.id, lines, look.data)));
+      else problem = docProblem(look);
+    } catch {
+      problem = "unavailable";
     }
+    // Never the Doc's address or a word of it. A look that found nothing new says nothing.
+    if (did || problem) console.log(JSON.stringify({ mantel: "guide-doc", outcome: problem ?? did }));
     // The link may have been changed, or the guide edited, while Google answered.
     const now = this.#kv.get<GuideDoc>(G_DOC);
     if (!now || now.id !== doc.id) return;
     const tries = problem === null ? 0 : now.tries + 1;
-    this.#kv.put(G_DOC, { ...now, problem, tries, ...(problem === null ? { digest, at: Date.now() } : {}) } satisfies GuideDoc);
-    const next =
-      now.seq !== doc.seq ? DOC_SOON_MS
-      : problem === "unavailable" ? docRetryMs(tries)
-      : problem === null && page.tasks.some((t) => t.when === "once") ? DOC_CHECK_MS
-      : null;
+    this.#kv.put(G_DOC, { ...now, problem, tries, ...(problem === null ? { at: Date.now() } : {}) } satisfies GuideDoc);
+    const next = now.seq !== seq ? DOC_SOON_MS : docNextMs(problem, tries);
     if (next !== null) await this.ctx.storage.setAlarm(Date.now() + next);
+  }
+
+  /** The two sides, once Google said what the Doc holds. No wait between reading the guide and saving it. */
+  async #meetDoc(id: string, look: DocLook, write: (lines: DocLine[]) => Promise<Result<null>>): Promise<{ problem: DocProblem | null; did: "read" | "wrote" | null; seq: number }> {
+    const doc = this.#kv.get<GuideDoc>(G_DOC);
+    if (!doc || doc.id !== id) return { problem: null, did: null, seq: 0 };
+    const seq = doc.seq;
+    const today = guideClock(this.env).slice(0, 10);
+    const wifi = this.#kv.get<GuestWifi>(G_WIFI) !== undefined;
+    const digestOf = (p: GuidePage): string => createHash("sha256").update(JSON.stringify(docLines(p, wifi))).digest("hex");
+    const before = this.#guide(today);
+    // A Doc somebody emptied is filled again, not a reason to empty the guide.
+    const stale = look.parts === null || doc.digest !== digestOf(before);
+    let page = before;
+    let did: "read" | "wrote" | null = null;
+    if (look.parts) {
+      const merged = mergeDoc(before, look.parts, doc.last, today, Date.now());
+      if (merged === "too_long") return { problem: "doc_too_long", did, seq };
+      page = { ...merged.page, tasks: merged.page.tasks.sort(taskOrder) };
+      if (JSON.stringify(page) !== JSON.stringify(before)) {
+        did = "read";
+        this.#kv.put(G_PAGE, page);
+        this.#kv.delete(G_ITEMS);
+      }
+      // If the Doc is to be written too and that fails, the digest stays old and the next look writes it.
+      this.#kv.put(G_DOC, { ...doc, last: merged.last, ...(stale ? {} : { digest: digestOf(page) }) } satisfies GuideDoc);
+    }
+    if (!stale) return { problem: null, did, seq };
+    const lines = docLines(page, wifi, look.keepFrom !== null);
+    const done = await write(lines);
+    if (!done.ok) return { problem: docProblem(done), did, seq };
+    const now = this.#kv.get<GuideDoc>(G_DOC);
+    const wrote = readDoc(asRaw(lines));
+    if (now?.id === id && wrote !== null && wrote !== "not_ours") this.#kv.put(G_DOC, { ...now, digest: digestOf(page), last: { doc: wrote.parts ?? NO_PARTS, guide: { contacts: page.contacts, notes: page.notes } } } satisfies GuideDoc);
+    return { problem: null, did: "wrote", seq };
   }
 
   /** Who is here at `clock` (the household's, as text). One whose time is over is forgotten. */
@@ -565,7 +590,7 @@ export class FamilyRoom extends DurableObject<Env> {
 
   /** A task for each line typed: all of them, or none. */
   async addTasks(input: TaskInput, today: string, now = Date.now()): Promise<"ok" | "too_many" | GuideCode> {
-    const checked = checkTasks(input, today);
+    const checked = checkTasks(input, today, true);
     if (!checked.ok) return checked.code;
     const page = this.#guide(today);
     if (page.tasks.length + checked.value.length > MAX_GUIDE_TASKS) return "too_many";
@@ -578,7 +603,7 @@ export class FamilyRoom extends DurableObject<Env> {
     const page = this.#guide(today);
     const at = page.tasks.findIndex((t) => t.id === id);
     if (at < 0) return "not_found";
-    const checked = checkTasks(input, today);
+    const checked = checkTasks(input, today, false);
     if (!checked.ok) return checked.code;
     if (checked.value.length > 1) return "bad_title";
     page.tasks[at] = { id: page.tasks[at]!.id, ...checked.value[0]!, at: page.tasks[at]!.at };

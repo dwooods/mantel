@@ -147,16 +147,26 @@ try {
   await first.page.locator("textarea").fill(`Practice runs late.\n${LONG}`);
   await first.page.locator("main button[type=submit]").click();
   await first.page.goto(`${SITE}/app/guide/edit`);
-  await first.page.locator("[name=contacts]").fill("Avery: (217) 555-0123\nVet, open until 6: (217) 555-0150");
-  await first.page.locator("[name=notes]").fill(`Dog\nOne scoop of dry food each time.\n\n${LONG}`);
+  await first.page.locator("#contacts .rich").fill("Avery: (217) 555-0123\nVet, open until 6: (217) 555-0150");
+  await first.page.locator("#notes .rich").fill(`Dog\nOne scoop of dry food each time.\n\n${LONG}`);
   await first.page.locator("main button[type=submit]").click();
-  // The house guide's task form shows only the fields its "When" uses, with no script; the Wi-Fi form, a password only when there is one.
+  // The house guide's task form: the days are there to tap, a date only for who asks for one, and a day in the words is
+  // enough. The Wi-Fi form shows a password only when there is one.
   await first.page.goto(`${SITE}/app/guide/add`);
-  for (const [when, want] of [["daily", ""], ["weekly", ".g-days"], ["once", ".g-date"]]) {
-    await first.page.locator("[name=when]").selectOption(when);
-    const seen = await first.page.evaluate(() => [".g-days", ".g-date"].filter((c) => document.querySelector(c).getClientRects().length).join(" "));
-    check(seen === want, `guide, ${when}: shows ${seen || "no day to pick"}`);
+  check(!(await first.page.locator("[name=date]").isVisible()), "guide, a task: no date to fill in at first");
+  await shot(first.page, "guide-task-390");
+  await first.page.getByText("Only on one date").click();
+  check(await first.page.locator("[name=date]").isVisible(), "guide, a task: a date for who wants one");
+  for (const width of [320, 390]) {
+    await first.page.setViewportSize({ width, height: 844 });
+    const found = await first.page.evaluate(faults, width);
+    check(found.length === 0, `guide, a task with a date at ${width}: ${found.join("; ")}`);
+    await shot(first.page, `guide-task-date-${width}`);
   }
+  await first.page.locator("[name=title]").fill("Take out the trash cans on Thursday");
+  await first.page.getByRole("button", { name: "Add", exact: true }).click();
+  await first.page.locator(".item", { hasText: "Take out the trash cans" }).filter({ hasText: "Thu" }).waitFor();
+  await shot(first.page, "guide-list-390");
   await first.page.goto(`${SITE}/app/guide/wifi`);
   await first.page.locator("[name=open]").check();
   check(!(await first.page.locator("[name=key]").isVisible()), "guest Wi-Fi: no password field with No password on");

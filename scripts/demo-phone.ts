@@ -161,10 +161,10 @@ export async function startDemoPhone(opts: { port: number; wallPort?: number | n
   for (const p of PEOPLE) await post(p.label, "/app/more/name", `name=${p.label}`);
   // The house guide (2026-12-26). The network is made up.
   await post("Avery", "/app/guide/edit", new URLSearchParams({
-    contacts: "Avery: (217) 555-0123\nBlake: (217) 555-0124\nVet, open until 6: (217) 555-0150",
-    notes: "Dog\nOne scoop of dry food each time. The bag is in the pantry.\n\nTrash\nThe blue bin goes out every other week. Wheels to the curb.",
+    contacts: "Avery: (217) 555-0123\nBlake: (217) 555-0124\n**Vet**, open until 6: (217) 555-0150\nwww.example.com/book-a-visit",
+    notes: "# Dog\nOne scoop of dry food each time. **No table scraps.** The bag is in the pantry.\n\n# Trash\nThe blue bin goes out every other week. Wheels to the curb.",
   }).toString());
-  for (const t of ["when=daily&time=07:30&title=Feed+the+dog", "when=weekly&day=4&time=19:00&title=Trash+out", "when=daily&time=20:30&title=Bedtime"]) await post("Avery", "/app/guide/add", t);
+  for (const t of ["time=07:30&title=Feed+the+dog", "day=4&time=19:00&title=Trash+out", "time=20:30&title=Bedtime"]) await post("Avery", "/app/guide/add", t);
   await post("Avery", "/app/guide/wifi/save", "ssid=Example+Guest&key=not-a-real-one");
   const asking = await (await mf.dispatchFetch(`${ORIGIN}/app/ask/people`, { headers: first })).text();
   const keys = [...asking.matchAll(/name="seen" value="([0-9a-f]+)"/g)].map((m) => m[1]!);

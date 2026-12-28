@@ -4,8 +4,11 @@
 //   - a sitter here: one line on Week and Month, at least 48 px tall, nothing past its edge, and every task of today either
 //     shown or counted; no day's list runs over its tile because of it. Nobody here: no line, no room taken; a guest: a
 //     button for the code, with no way into the guide;
-//   - the tile is on Apps, Timer still last; it opens the guide, which fits, never scrolls, and shows every row and every
-//     word whole across its pages, tasks in view on each; every button is at least 48 px;
+//   - the tile is on Apps, Timer still last; it opens the guide, which fits; a half too long for it scrolls by itself under
+//     a bar that shows, to its last line, by a finger on the words or on the bar, and stays put through a tick; a half that
+//     fits has no bar; nothing is wider than its half; every button is at least 48 px;
+//   - headings are bigger than the words, bold is bold; a link opens its site in the viewer once that site is on the list,
+//     and Add site asks first;
 //   - a tap ticks a task off, on the page and in the line, and a second tap takes it back; one that didn't save says so and
 //     goes back;
 //   - the guest Wi-Fi code is on the page, whole and at least 140 px, Escape closes, and nothing the page is sent holds the password.
@@ -34,7 +37,7 @@ const failures = [];
 const check = (ok, what) => { if (!ok) failures.push(what); console.log(`${ok ? "ok  " : "FAIL"} ${what}`); };
 
 const demo = await startDemoWall({ port: PORT, here: ["housesitter"], offsetMs: clockOffset({ DEMO_TIME: "12:10" }), photoSize: { w: 480, h: 270 } });
-const browser = await puppeteer.launch({ executablePath: process.env.CHROME || "/usr/bin/google-chrome", args: ["--no-sandbox", "--no-proxy-server"] });
+const browser = await puppeteer.launch({ executablePath: process.env.CHROME || "/usr/bin/google-chrome", args: ["--no-sandbox", "--no-proxy-server"], ignoreDefaultArgs: ["--hide-scrollbars"] });
 const errors = [];
 
 // A guide far longer than a real one: forty tasks at their limit, and a long page in each box.
@@ -92,25 +95,17 @@ const sheet = (p) => p.evaluate(() => {
   const s = document.querySelector("#sheet .sheet");
   if (!s || document.getElementById("sheet").hidden) return null;
   const r = s.getBoundingClientRect();
-  // A box counts as shown when all of it is inside the page; one partly inside is cut.
-  const boxOf = (e) => { const k = e.closest(".guide-clip"); return k && k.getBoundingClientRect(); };
-  const where = (q, c) => (!c || q.right < c.left + 1 || q.left > c.right - 1 ? "off" : q.left >= c.left - 1 && q.right <= c.right + 1 && q.top >= c.top - 1 && q.bottom <= c.bottom + 1 ? "in" : "cut");
-  const rows = [], cut = [];
-  for (const li of s.querySelectorAll(".guide-list li, h3")) { const w = where(li.getBoundingClientRect(), boxOf(li)); if (w === "in") rows.push(li); else if (w === "cut") cut.push(li.textContent); }
-  // Every line of the text, as the browser laid it out.
-  const lines = []; let all = 0;
-  for (const t of s.querySelectorAll(".guide-text")) {
-    const range = document.createRange();
-    range.selectNodeContents(t);
-    for (const q of range.getClientRects()) { if (q.width < 10) continue; /* a space hanging past the end of a line */ all++; const w = where(q, boxOf(t)); if (w === "in") lines.push(all); else if (w === "cut") cut.push(`text at ${Math.round(q.left)},${Math.round(q.top)}`); }
-  }
+  const halves = [...s.querySelectorAll(".guide-half")].map((h) => {
+    const q = h.getBoundingClientRect(), end = [...h.querySelectorAll("li, p, h3, h4, .guide-join")].reduce((m, e) => Math.max(m, e.getBoundingClientRect().bottom), 0);
+    return { x: q.right - 8, top: q.top, bottom: q.bottom, mid: (q.left + q.right) / 2, more: h.scrollHeight - h.clientHeight, at: h.scrollTop, bar: h.offsetWidth - h.clientWidth, wide: h.scrollWidth - h.clientWidth, end, inside: q.top >= r.top && q.bottom <= r.bottom + 1 };
+  });
+  const side = (e) => `${e.getBoundingClientRect().left < r.left + r.width / 2 - 5 ? "left" : "right"} ${e.textContent}`;
   return {
-    fits: s.scrollHeight <= s.clientHeight + 1 && s.scrollWidth <= s.clientWidth + 1 && r.top >= 0 && r.bottom <= innerHeight, cut,
+    fits: s.scrollHeight <= s.clientHeight + 1 && s.scrollWidth <= s.clientWidth + 1 && r.top >= 0 && r.bottom <= innerHeight && halves.every((h) => h.inside && h.wide <= 0), halves,
     small: [...s.querySelectorAll("button")].filter((b) => { const q = b.getBoundingClientRect(); return q.height < 48 || q.width < 48; }).map((b) => b.textContent),
-    rows: rows.filter((e) => e.tagName === "LI").map((e) => e.querySelector(".ev-title").textContent), heads: rows.filter((e) => e.tagName === "H3").map((e) => `${e.getBoundingClientRect().left < r.left + r.width / 2 - 5 ? "left" : "right"} ${e.textContent}`), lines, all,
+    rows: [...s.querySelectorAll(".guide-list .ev-title")].map((e) => e.textContent), heads: [...s.querySelectorAll("h3")].map(side),
     title: s.querySelector("h2").textContent, text: s.textContent, qr: !!s.querySelector(".phone-qr svg"),
-    code: [...s.querySelectorAll(".guide-qr svg")].some((e) => { const q = e.getBoundingClientRect(); return where(q, boxOf(e)) === "in" && q.width >= 140; }),
-    next: !!s.querySelector('[data-guide-page="1"]:not([disabled])'),
+    code: [...s.querySelectorAll(".guide-qr svg")].some((e) => { const q = e.getBoundingClientRect(), h = e.closest(".guide-half").getBoundingClientRect(); return q.width >= 140 && q.top >= h.top && q.bottom <= h.bottom; }),
   };
 });
 
@@ -133,24 +128,18 @@ try {
     let s = await sheet(p);
     const title = "House instructions and contacts";
     check(s && s.title === title, `${at}: the line opens the guide`);
-    const rows = [], heads = new Set(), lines = new Set();
-    let all = 0, pages = 1, codes = 0, right = true;
-    for (; ; pages++) {
-      s = await sheet(p);
-      check(s.fits && !s.small.length && !s.cut.length, `${at}: page ${pages} fits, nothing cut, buttons 48 px ${[...s.small, ...s.cut].slice(0, 3).join(", ")}`);
-      rows.push(...s.rows); s.heads.forEach((x) => heads.add(x)); s.lines.forEach((x) => lines.add(x)); right = s.rows.length > 0 && right; all = s.all; codes += s.code ? 1 : 0;
-      if (SHOTS && pages < 3) await p.screenshot({ path: path.join(SHOTS, `${name}-guide${pages}.png`) });
-      if (!s.next || pages > 40) break;
-      await tap(p, '[data-guide-page="1"]', 120);
-    }
+    s = await sheet(p);
+    check(s.fits && !s.small.length, `${at}: fits, nothing wider than its half, buttons 48 px ${s.small.join(", ")} ${JSON.stringify(s.halves)}`);
+    if (SHOTS) await p.screenshot({ path: path.join(SHOTS, `${name}-guide.png`) });
+    check(s.halves.length === 2 && s.halves.every((h) => (h.more > 1 ? h.bar >= 14 : h.bar === 0)), `${at}: a bar shows on a half with more, and only there`);
     const want = guide ? guide.tasks.map((t) => t.title) : ["Feed the dog", "Dinner for the dog", "Black bin to the curb", "Bring in the big package", "Water the plants", "Last walk"];
-    check(want.every((t) => rows.includes(t)), `${at}: every task shows across the ${pages} pages`);
-    check(all > 0 && lines.size === all, `${at}: every line of the text shows (${lines.size} of ${all})`);
-    check(rows.length > want.length, `${at}: today's events are among them`);
-    check([...heads].sort().join() === "left Contacts,left Instructions,right Guest Wi-Fi,right Other days,right Today", `${at}: contacts and instructions left, Wi-Fi and tasks right (${[...heads].join()})`);
-    check(right, `${at}: tasks are in view on every page`);
+    check(want.every((t) => s.rows.includes(t)) && s.rows.length > want.length, `${at}: every task is there, among today's events`);
+    check([...s.heads].sort().join() === "left Contacts,left Instructions,right Guest Wi-Fi,right Other days,right Today", `${at}: contacts and instructions left, Wi-Fi and tasks right (${s.heads.join()})`);
+    check(s.code && s.text.includes("Example Guest") && !(await p.$("[data-guide=wifi]")), `${at}: the Wi-Fi code is on the page, whole, with nothing to tap`);
     if (!guide) {
-      check(pages === 1, `${at}: a real guide is one page`);
+      const fonts = await p.evaluate(() => ["h3", "h4", ".guide-text", ".guide-text b"].map((q) => { const c = getComputedStyle(document.querySelector(`.guide-half ${q}`)); return [parseFloat(c.fontSize), Number(c.fontWeight)]; }));
+      check(fonts[0][0] > fonts[1][0] && fonts[1][0] > fonts[2][0] * 1.1 && fonts[3][1] >= 700 && fonts[2][1] < 600, `${at}: headings are bigger than the words, and bold is bold ${JSON.stringify(fonts)}`);
+      check(s.text.includes("www.example.com/book-a-visit") && !s.text.includes("**") && !s.text.includes("# "), `${at}: where no site can be added a link shows as its address, and no marks show`);
       const box = '[data-guide-tick^="0d000002"]';
       const ticked = () => p.$eval(box, (b) => b.getAttribute("aria-checked"));
       const inLine = () => p.$$eval("#pguide .gb-item", (n) => n.some((x) => x.textContent.includes("\u2713") && x.textContent.includes("Dinner")));
@@ -163,12 +152,36 @@ try {
       check((await ticked()) === "false" && !(await inLine()), `${at}: a second tap takes it back`);
     } else {
       // The long guide is only this page's: the demo has no such task, so the tick is refused as it would be offline.
-      while (await p.$('[data-guide-page="-1"]:not([disabled])')) await tap(p, '[data-guide-page="-1"]', 60);
+      const cdp = await p.createCDPSession();
+      const swipe = async (x, from, to) => {
+        const touch = (type, y) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y }] });
+        await touch("touchStart", from);
+        for (let i = 1; i <= 10; i++) { await touch("touchMove", from + ((to - from) * i) / 10); await wait(16); }
+        await touch("touchEnd");
+        // A swipe glides on; look once it has stopped.
+        for (let last = -1, now = 0; last !== now; last = now, now = await p.$$eval(".guide-half", (n) => n.reduce((t, h) => t + h.scrollTop, 0))) await wait(250);
+        return sheet(p);
+      };
+      const { x, mid, top, bottom, more } = s.halves[0];
+      let t = await swipe(mid, bottom - 60, top + 60);
+      check(t.halves[0].at > 100 && t.halves[1].at === 0, `${at}: a swipe on the words scrolls that half alone (${t.halves.map((h) => Math.round(h.at)).join()})`);
+      const before = t.halves[0].at;
+      // From the middle of the bar's thumb, back up to the top.
+      const h = bottom - top;
+      t = await swipe(x, top + (h * (before + h / 2)) / (more + h), top + 5);
+      check(t.halves[0].at < before - 100, `${at}: so does a finger on the bar (${Math.round(before)} to ${Math.round(t.halves[0].at)})`);
+      if (SHOTS) await p.screenshot({ path: path.join(SHOTS, `${name}-scrolled.png`) });
+      t = await swipe(mid, bottom - 60, top + 60);
+      const stay = t.halves[0].at;
       await tap(p, "[data-guide-tick]", 500);
       s = await sheet(p);
-      check((await p.$eval("[data-guide-tick]", (b) => b.getAttribute("aria-checked"))) === "false" && s.text.includes("That didn't save") && s.fits && !s.cut.length, `${at}: a tick that didn't save says so and goes back`);
+      check(stay > 0 && Math.abs(s.halves[0].at - stay) < 1, `${at}: a tick leaves the words where they were (${stay} ${s.halves[0].at})`);
+      await p.$$eval(".guide-half", (hs) => hs.forEach((h) => { h.scrollTop = 1e6; }));
+      await wait(100);
+      const ends = await sheet(p);
+      check(ends.halves.every((h) => h.end <= h.bottom + 1 && h.end > h.top), `${at}: each half scrolls to its last line ${JSON.stringify(ends.halves)}`);
+      check((await p.$eval("[data-guide-tick]", (b) => b.getAttribute("aria-checked"))) === "false" && s.text.includes("That didn't save") && s.fits, `${at}: a tick that didn't save says so and goes back`);
     }
-    check(codes > 0 && s.text.includes("Example Guest") && !(await p.$("[data-guide=wifi]")), `${at}: the Wi-Fi code is on the page, whole, with nothing to tap (${codes})`);
     check(p.sent.length > 0 && !p.sent.join().includes("not-a-real-one"), `${at}: the password never reaches the page as text`);
     await p.keyboard.press("Escape"); await wait(100);
     check((await sheet(p)) === null, `${at}: Escape closes`);
@@ -208,6 +221,46 @@ try {
   check(code.qr && code.fits && !(await guest.$("[data-guide=back]")), "a guest gets the code, and no way into the guide");
   await guest.keyboard.press("Escape"); await wait(100);
   check((await sheet(guest)) === null, "Escape closes a guest's code");
+  // Links, with the Pi's list and its viewer stood in for: one site listed, one not until Add it is tapped.
+  await setSize("medium");
+  const linkPage = await (await browser.createBrowserContext()).newPage();
+  await linkPage.setViewport({ width: 1920, height: 1080 });
+  linkPage.on("pageerror", (e) => errors.push(e.message));
+  const sites = [{ host: "docs.google.com", kind: "doc" }], opened = [], added = [];
+  const linked = { ...long, tasks: [], contacts: "Vet www.example.com/book", notes: "House rules: https://docs.google.com/document/d/your_document_id/edit" };
+  const json = (r, body) => r.respond({ status: 200, contentType: "application/json", headers: { "Access-Control-Allow-Origin": "*" }, body: JSON.stringify(body) });
+  await linkPage.setRequestInterception(true);
+  linkPage.on("request", (r) => {
+    const { pathname } = new URL(r.url());
+    if (pathname === "/api/guide") return json(r, linked);
+    if (pathname === "/api/links") return json(r, { sites, canAdd: true });
+    if (pathname === "/api/links/add") {
+      added.push(JSON.parse(r.postData()).host);
+      sites.push({ host: added.at(-1), kind: "recipe" });
+      return json(r, { ok: true });
+    }
+    if (pathname === "/viewer/open") {
+      opened.push(JSON.parse(r.postData()).url);
+      return json(r, { ok: true });
+    }
+    return r.continue();
+  });
+  await linkPage.goto(`http://127.0.0.1:${PORT}/`, { waitUntil: "load" });
+  await wait(1200);
+  await linkPage.keyboard.press("Shift");
+  await wait(900);
+  await tap(linkPage, "#pguide .guide-band", 500);
+  check((await sheet(linkPage)).text.includes("Can't open example.com yet"), "a site that isn't listed can't be opened");
+  await tap(linkPage, "[data-guide=site]");
+  check((await sheet(linkPage)).title === "Add example.com?" && !added.length, "Add site asks first");
+  await tap(linkPage, "[data-guide=back]");
+  check((await sheet(linkPage)).title === "House instructions and contacts" && !added.length, "Back leaves it");
+  await tap(linkPage, "[data-guide=site]");
+  await tap(linkPage, "[data-guide=site-add]", 500);
+  check(added.join() === "example.com" && (await linkPage.$$("[data-guide-link]")).length === 2, "Add it lists the site, and its link is a button at once");
+  if (SHOTS) await linkPage.screenshot({ path: path.join(SHOTS, "links.png") });
+  await tap(linkPage, "[data-guide-field=notes]", 500);
+  check(opened.join() === "https://docs.google.com/document/d/your_document_id/edit", `a tap opens the Google Doc in the viewer (${opened.join()})`);
   check(errors.length === 0, `no page errors ${errors.join("; ")}`);
 } finally {
   await browser.close();
