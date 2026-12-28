@@ -27,6 +27,7 @@ import { backWith, cancelTo, escape, renderPage, switchRow } from "./page-shell"
 import { dayWords } from "./home-words";
 import { freshWhen } from "./fresh-when";
 import type { Env } from "./env";
+import { noSkylight } from "./household";
 import { isSignedOut } from "./errors";
 import { googleFor, type GoogleEventDto } from "./google";
 import { addDays, parseDate, toLocalIso, wallTimeToIso } from "./google-events";
@@ -156,9 +157,11 @@ const fail = (status: number, code: string): WriteResult => ({ status, body: { o
 
 type Backend = "google" | "skylight";
 
-/** Where creates go. Unset is Google; a value Mantel does not know is null, and every write is refused. */
+/** Where creates go: "skylight" is the session object, "google" the shared calendar alone. Unset is Google; a value Mantel does not know is null, and every write is refused. */
 export function backendOf(env: Env): Backend | null {
   const value = env.WRITE_BACKEND;
+  // No Skylight: the session object answers in its place, with events in Google and meals of its own.
+  if (noSkylight(env)) return value === undefined || value === "google" ? "skylight" : null;
   if (value === undefined || value === "google") return "google";
   return value === "skylight" ? "skylight" : null;
 }

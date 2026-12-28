@@ -15,6 +15,7 @@ import { daysUntil, homeFor } from "./home";
 import { shortDate } from "./home-words";
 import { escape, LEVEL_WORDS, renderPage, statusMeta, type Level } from "./page-shell";
 import { nasFromReport, wallFromReport, worst, type StoredHealth } from "./wall-health";
+import { NOT_CHOSEN, noSkylight } from "./household";
 import { sessionFor } from "./session";
 import { LIST_STYLE as CAL_STYLE, subscribedPanel } from "./calendar-links";
 import { HOME_STYLE, homePanel } from "./home-setup";
@@ -126,7 +127,7 @@ async function googleRow(session: NonNullable<ReturnType<typeof sessionFor>>, en
 export async function skylightRows(env: Env, now: number, readToday = true): Promise<Row[]> {
   const href = "/app/setup?tab=skylight";
   const session = sessionFor(env);
-  if (!session) return [{ name: "Skylight", href, level: "off", words: "No household is set in the Worker's settings." }];
+  if (!session) return [{ name: "Skylight", href, level: "off", words: NOT_CHOSEN }];
   const rows: Row[] = [];
   let fallback = false;
   try {
@@ -134,7 +135,7 @@ export async function skylightRows(env: Env, now: number, readToday = true): Pro
     const status = await withTimeout(session.status(), READ_TIMEOUT_MS);
     if (fallback) {
       // Whether Skylight is signed in doesn't matter now; whether the calendar in its place answers does.
-      rows.push({ name: "Skylight", href, level: "off", state: "Turned off", words: "Mantel is running without it." });
+      if (!noSkylight(env)) rows.push({ name: "Skylight", href, level: "off", state: "Turned off", words: "Mantel is running without it." });
       if (readToday) rows.push(await googleRow(session, env, now));
     } else if (!status.signedIn) rows.push({ name: "Skylight", href, level: "bad", words: "Signed out. Sign in again in Manage, Skylight tab." });
     else if (!readToday) rows.push({ name: "Skylight", href, level: "ok", words: "Signed in." });
@@ -331,7 +332,7 @@ export async function handleSetupStatus(request: Request, env: Env, user: string
   const build = v?.id ? `Worker build ${escape(v.tag || v.id.slice(0, 8))}${v.timestamp ? `, deployed ${escape(v.timestamp.slice(0, 16).replace("T", " "))} UTC` : ""}. ` : "";
   const panels: Record<(typeof TABS)[number]["id"], string> = {
     home: homeTab,
-    skylight: `<h2>Skylight sign-in</h2>${skylight}${fallback}`,
+    skylight: `<h2>${noSkylight(env) ? "Skylight" : "Skylight sign-in"}</h2>${skylight}${fallback}`,
     photos: photoBackupPanel(backup, now),
   };
   const notOk = rows.filter((r) => r.level !== "ok");

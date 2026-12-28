@@ -54,7 +54,7 @@ const MESSAGES: Record<string, string> = {
   too_large: `That is too long. A note is at most ${MAX_TEXT} characters.`,
   too_long: `A note is at most ${MAX_TEXT} characters. Shorten it and send again.`,
   empty: "Write something first.",
-  not_a_person: "Pick one of the people from Skylight.",
+  not_a_person: "Pick one of the people on the calendar.",
   day_cap: "That's all the notes for one day. Try again tomorrow.",
 };
 const errorBox = (code: string): string => `<p class="error" role="alert">${escape(MESSAGES[code]!)}</p>`;

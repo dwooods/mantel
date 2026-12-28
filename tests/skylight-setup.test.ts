@@ -118,7 +118,7 @@ describe("the setup page and Access", () => {
 
   it("is not configured without a frame id", async () => {
     boot({ ...BINDINGS, SKYLIGHT_FRAME_ID: "your_frame_id" });
-    expect((await call("GET", SETUP)).text).toContain("Skylight is not configured for this Worker (frame id missing).");
+    expect((await call("GET", SETUP)).text).toContain("Run npm run setup on your computer");
     expect((await call("POST", `${SETUP}/begin`)).status).toBe(503);
   });
 

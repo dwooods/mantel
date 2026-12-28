@@ -11,7 +11,7 @@ export const whoLine = (me: string, base: string): string => `<p class="who-line
 
 /** The names as a list; a tap saves. `use`: what the name is for. `problem` and `carry` (hidden fields): already-escaped HTML. */
 export function whoForm(base: string, names: string[], current: string | null, use: string, problem = "", carry = ""): string {
-  if (names.length === 0) return `<p class="error">Couldn't read Skylight's people just now. Try again in a minute.</p>`;
+  if (names.length === 0) return `<p class="error">Couldn't read who is on the calendar just now. Try again in a minute.</p>`;
   return `<div class="card"><h2>Who are you?</h2>${problem}<p class="note">${escape(use)}</p>${pickList(`${base}/name`, "name", names.map((n) => ({ value: n, label: n })), current, carry)}</div>`;
 }
 

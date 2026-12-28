@@ -1,4 +1,5 @@
-// Template for wrangler.local.jsonc (gitignored). Copy this file, then replace every placeholder.
+// Template for wrangler.local.jsonc (gitignored). "npm run setup" asks its questions and makes that file from this one;
+// or copy this file by hand, then replace every placeholder.
 // Wrangler does not merge config files, so this is a full copy of wrangler.jsonc plus "vars".
 // A test fails if the two drift apart. Deploy with: npx wrangler deploy -c wrangler.local.jsonc
 // The Access placeholders are deliberately not valid values: until you replace them, the Worker refuses every /app/* request (503).
@@ -38,13 +39,16 @@
   // list, e.g. { "binding": "TRIVIA_EXTRA", "bucket_name": "your-trivia-bucket" }. Without it trivia uses the
   // built-in bank alone.
   "vars": {
+    // Your Skylight frame id, or "none" if you have no Skylight: events are then Google Calendar's and meals are Mantel's own.
     "SKYLIGHT_FRAME_ID": "your_frame_id",
+    // Only with SKYLIGHT_FRAME_ID "none": the family's names, with ";" between.
+    // "HOUSEHOLD_PEOPLE": "Name;Name",
     "SKYLIGHT_TIMEZONE": "America/Los_Angeles",
     "ACCESS_TEAM_DOMAIN": "your_team.cloudflareaccess.com",
     "ACCESS_AUD": "your_access_audience_tag",
     "DISPLAY_CLIENT_ID": "your_display_client_id",
     "GOOGLE_CALENDAR_ID": "your_calendar_id",
-    // Optional: more calendars to read while Mantel runs without Skylight, ids separated by commas (docs/runbook.md).
+    // Optional: more calendars to show while Mantel runs without Skylight (always, with "none"), ids separated by commas (docs/runbook.md).
     // "GOOGLE_READ_CALENDARS": "your_other_calendar_id",
     "WRITE_BACKEND": "google",
     "SKYLIGHT_WRITE_CALENDAR": "your_skylight_calendar_id",

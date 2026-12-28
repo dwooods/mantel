@@ -10,8 +10,10 @@ export interface Env {
   SESSION: DurableObjectNamespace<SkylightSession>;
   /** Cloudflare's version metadata (optional `version_metadata` binding): which Worker build is live, shown on Set up. */
   CF_VERSION_METADATA?: { id: string; tag?: string; timestamp?: string };
-  /** Household id, digits only. */
+  /** Household id, digits only; or "none" for a household with no Skylight (household.ts). */
   SKYLIGHT_FRAME_ID?: string;
+  /** The family's names, "Name;Name", read only when SKYLIGHT_FRAME_ID is "none". Personal config; never in the repo. */
+  HOUSEHOLD_PEOPLE?: string;
   /** IANA zone name. The household's timezone, used for Skylight and for Google. */
   SKYLIGHT_TIMEZONE?: string;
   /** Cloudflare Access team host, for example your-team.cloudflareaccess.com. */
@@ -26,6 +28,7 @@ export interface Env {
   /**
    * Where event writes go: "skylight" or "google". Unset means "google" (the behaviour before
    * Skylight-first writes). Any other value refuses every write; nothing falls back silently.
+   * With SKYLIGHT_FRAME_ID "none" it must be "google" or unset: "skylight" then contradicts it, so writes are refused.
    */
   WRITE_BACKEND?: string;
   /**
@@ -42,7 +45,7 @@ export interface Env {
   /** The one Google calendar Mantel reads and writes: the family's shared calendar. Personal config; never in the repo. */
   GOOGLE_CALENDAR_ID?: string;
   /**
-   * More Google calendars to show while the Skylight fallback is on: ids with commas between, each shared with the
+   * More Google calendars to show while the Skylight fallback is on, or always with no Skylight: ids with commas between, each shared with the
    * service account. Read only, and read at no other time. Personal config; never in the repo.
    */
   GOOGLE_READ_CALENDARS?: string;
