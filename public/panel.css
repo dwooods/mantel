@@ -1392,7 +1392,7 @@ body.clean-show #clock, body.clean-show #date, body.clean-show #weather, body.cl
 #panel .playing-sheet .btn:not(.btn-primary) { border: 0.12em solid #b9c9dc; }
 #panel .playing-sheet .playing-row > .field-label { font-size: 1em; font-weight: 600; color: var(--ink); }
 
-/* The house guide (David, 2026-12-26). Its line on Calendar while someone is here: one row under the header, a tap opens the
+/* The house guide (David, 2026-12-27). Its line on Calendar while someone is here: one row under the header, a tap opens the
    guide. The line never wraps: the page takes out what does not fit and counts it (drawGuideBand). */
 #pguide { flex: none; min-width: 0; }
 #pguide:empty { display: none; }
@@ -1409,12 +1409,27 @@ body.clean-show #clock, body.clean-show #date, body.clean-show #weather, body.cl
 .guide-band .gb-past { color: var(--soft); }
 .guide-band .gb-more { flex: none; font-weight: 600; color: #7a4a1e; }
 .guide-band .row-go { flex: none; color: #7a4a1e; font-size: 1.6em; line-height: 1; }
-.guide-em { flex: none; font-size: 1.25em; line-height: 1; }
-.sheet.guide-sheet { width: min(46em, 94%); }
-.guide-sheet .day-list h3 { margin: 0.5em 0 0.35em; font-size: 1em; color: #5b6270; }
-.guide-sheet li:first-child h3 { margin-top: 0; }
-#sheet .guide-sheet .day-row .guide-em { font-size: 1.7em; }
-.guide-em svg { display: block; width: 1em; height: 1em; margin: 0 0.12em; fill: none; stroke: var(--accent); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-.guide-sheet div.day-row { box-sizing: border-box; }
-.guide-sheet .guide-peek { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.guide-sheet .guide-text { margin: 0; font-size: 1.35em; line-height: 1.4; white-space: pre-wrap; overflow-wrap: anywhere; }
+.guide-band .gb-tick { font-weight: 700; color: #1d6b3a; }
+/* The page itself: columns of a set height, each part flowing into the next (drawGuide). */
+.sheet.guide-sheet { width: min(60em, 94%); }
+.guide-clip { flex: none; overflow: clip; }
+.guide-cols { height: 100%; column-gap: 2.4em; column-fill: auto; }
+.guide-cols.guide-one { columns: 1; }
+.guide-cols.guide-two { columns: 2; }
+/* Today on the left and the rest on the right, when that is one page. */
+.guide-split .guide-rest { break-before: column; }
+.guide-cols h3 { margin: 0; padding: 0.7em 0 0.35em; font-size: 1em; color: #7a4a1e; break-after: avoid; }
+.guide-cols section:first-child h3:first-child, .guide-split h3:first-child { padding-top: 0; }
+.guide-list { list-style: none; margin: 0; padding: 0; }
+.guide-list li { break-inside: avoid; }
+#panel .guide-row { box-sizing: border-box; display: flex; align-items: center; gap: 0.7em; width: 100%; min-height: max(2.6em, 48px); padding: 0.35em 0; text-align: left; }
+.guide-row .row-text { flex: 1; min-width: 0; display: flex; align-items: baseline; justify-content: space-between; gap: 1em; }
+.guide-row .ev-title { font-weight: 600; white-space: normal; overflow-wrap: anywhere; min-width: 0; }
+.guide-row .ev-when { flex: none; max-width: 50%; color: var(--soft); text-align: right; }
+.guide-box, .guide-cal { flex: none; box-sizing: border-box; width: 1.6em; height: 1.6em; display: grid; place-items: center; }
+.guide-box { border: 2px solid #7a4a1e; border-radius: 0.4em; font-weight: 700; line-height: 1; color: #fff; }
+.guide-done .guide-box { background: #1d6b3a; border-color: #1d6b3a; }
+.guide-done .ev-title { font-weight: 400; color: var(--soft); }
+.guide-cal svg { width: 1.3em; height: 1.3em; fill: none; stroke: var(--accent); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.guide-text { margin: 0; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
+.guide-text + .guide-text { margin-top: 0.7em; }

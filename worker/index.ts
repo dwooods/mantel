@@ -48,7 +48,7 @@ import { handleMeals } from "./meals";
 import { handleNewEvents, handleSetup } from "./setup";
 import { handleTextEmail, handleTexts } from "./texts";
 import { handleTextsPeople } from "./texts-people";
-import { handleRoom, handleRoomTrivia, handleRoomVote, handleRoomWifi } from "./family-room";
+import { handleRoom, handleRoomGuide, handleRoomTrivia, handleRoomVote, handleRoomWifi } from "./family-room";
 import { handleGuide } from "./guide-page";
 import { handleHistory } from "./history";
 import { handleSmiles } from "./smiles";
@@ -201,6 +201,7 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
   // Jokes and quotes (smiles.ts): they take turns with the history line on the same card.
   if (pathname === "/app/smiles") return handleSmiles(request, env, writer);
   if (pathname === "/app/room/wifi") return handleRoomWifi(request, env, isDisplay(env, access.service));
+  if (pathname === "/app/room/guide") return handleRoomGuide(request, env, isDisplay(env, access.service));
   if (pathname === "/app/room/vote") return handleRoomVote(request, env, isDisplay(env, access.service), ctx);
   // Family trivia (trivia-page.ts): phones join and answer as a signed-in person; the wall's buttons use its own token.
   if (pathname === "/app/trivia" || pathname.startsWith("/app/trivia/")) return handleTrivia(request, env, pathname, access.user);

@@ -1,19 +1,23 @@
 /**
- * The house guide on the phone (David, 2026-12-26; anyone in the family edits it). Who is here on top, then the items,
- * then the guest Wi-Fi. A row opens its own page to change or delete it, and the round + adds (ux-standards section 12). A list
- * Mantel keeps itself saves in one tap, no preview; a delete asks first. Nothing here touches Skylight.
+ * The house guide on the phone (David, 2026-12-27: "There is usually 1 page we create, the contacts, things that need to get
+ * done and when they need to get done"; anyone in the family edits it). Who is here on top, then the page as a sitter reads
+ * it: contacts, the to-do list, instructions; then the guest Wi-Fi. Contacts and instructions are two boxes on one form. A
+ * task's row opens its own page to change or delete it, and the round + adds (ux-standards section 12). A list Mantel keeps
+ * itself saves in one tap, no preview; a delete asks first. Nothing here touches Skylight.
  *
  * Apple's guidelines used: a switch lives in a list row and says what it affects (toggles); short row text, with the detail
- * behind the row (lists and tables); choices before typing, and a password field is never filled in (entering data); a
- * pop-up for one of a few fixed choices (pop-up buttons).
+ * behind the row (lists and tables); a text view for text that is long and edited (text views); choices before typing, and
+ * a password field is never filled in (entering data); a pop-up for one of a few fixed choices (pop-up buttons).
  *
  * Routes, all behind Cloudflare Access (index.ts):
- *   GET  /app/guide                       the list
- *   GET  /app/guide/add, /change?id=      the forms
+ *   GET  /app/guide                       the page
+ *   GET  /app/guide/edit                  contacts and instructions
+ *   GET  /app/guide/add, /change?id=      a task's forms
  *   GET  /app/guide/wifi                  the guest network's form: no script runs on it
  *   GET  /app/guide/stay                  the house-sitter's days
  *   POST /app/guide/babysitter, /guest    the switches: the tap is the save
  *   POST /app/guide/stay/save, /stay/off
+ *   POST /app/guide/edit
  *   POST /app/guide/add, /save, /delete (asks), /delete/commit
  *   POST /app/guide/wifi/save, /wifi/remove (asks), /wifi/remove/commit
  *
@@ -25,18 +29,19 @@ import { dayText } from "./countdowns-page";
 import type { Env } from "./env";
 import { readBody, sameOrigin } from "./events";
 import { guideClock, roomFor } from "./family-room";
-import { GUIDE_ICONS, MAX_GUIDE_AHEAD, MAX_GUIDE_ITEMS, MAX_GUIDE_LINES, MAX_GUIDE_TEXT, MAX_GUIDE_TITLE, SITTERS, type GuideHere, type GuideItem, type Sitter, type When } from "./guide";
+import { MAX_GUIDE_AHEAD, MAX_GUIDE_TASKS, MAX_GUIDE_TEXT, MAX_GUIDE_TITLE, taskOn, WHENS, type GuideHere, type GuidePage, type GuideTask, type When } from "./guide";
 import { cancelTo, escape, renderPage, switchRow, tapSwitch, type PageOptions } from "./page-shell";
 
 const BASE = "/app/guide";
 const WIFI = `${BASE}/wifi`;
 const STAY = `${BASE}/stay`;
-const MAX_BODY = 8192;
+/** Room for both boxes at their fullest. */
+const MAX_BODY = 100_000;
 
 const GUIDE_STYLE =
-  `.em{flex:none;font-size:1.6rem;line-height:1}` +
+  `.em{flex:none;font-size:1.6rem;line-height:1}.g-head{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;column-gap:1rem}.g-head a{display:inline-flex;align-items:center;min-height:var(--tap);min-width:var(--tap);justify-content:flex-end;color:var(--accent);font-weight:600;text-decoration:none}.g-text{margin:.6rem 0 0;white-space:pre-wrap;overflow-wrap:anywhere}.g-done{font-weight:600}` +
   // Only the fields the picked "When" uses show. Without :has() they all do, and the room drops what does not belong.
-  `@supports selector(:has(*)){.g-days,.g-date,.g-time{display:none}form:has(option[value=weekly]:checked) .g-days,form:has(option[value=once]:checked) .g-date,form:has(option:is([value=daily],[value=weekly],[value=once]):checked) .g-time{display:block}form:has(input[name=open]:checked) .g-pass{display:none}}` +
+  `@supports selector(:has(*)){.g-days,.g-date{display:none}form:has(option[value=weekly]:checked) .g-days,form:has(option[value=once]:checked) .g-date{display:block}form:has(input[name=open]:checked) .g-pass{display:none}}` +
   `.row-del{display:flex;justify-content:flex-end;margin-top:1.2rem}.row-del .btn{width:auto;min-height:var(--tap);padding:0 1.2rem;font-size:var(--t-small)}.hint{display:block;color:var(--soft);font-size:var(--t-small);margin-top:.2rem}`;
 
 const page = (status: number, body: string, heading = "House guide", more: Partial<PageOptions> = {}): Response => renderPage(status, { title: heading, heading, section: "guide", body, style: GUIDE_STYLE, ...more });
@@ -48,16 +53,15 @@ const PROBLEMS: Record<string, [status: number, words: string]> = {
   bad_origin: [403, "Request refused. Open this page again and retry."],
   too_large: [413, "That is too much text."],
   not_found: [404, "That one is gone. Someone may have deleted it."],
-  bad_title: [400, `Type a title, up to ${MAX_GUIDE_TITLE} letters.`],
-  bad_text: [400, `Keep the instructions to ${MAX_GUIDE_TEXT} letters and ${MAX_GUIDE_LINES} lines.`],
-  bad_who: [400, "Pick who needs it."],
+  bad_title: [400, `Type what to do, up to ${MAX_GUIDE_TITLE} letters a line.`],
+  too_long: [400, `That is too long. Keep each box under ${MAX_GUIDE_TEXT.toLocaleString("en-US")} letters.`],
   bad_stay: [400, "Pick a first and a last day, from today to a year ahead."],
   no_wifi: [409, "Add the guest Wi-Fi first."],
   bad_days: [400, "Pick at least one day of the week."],
   bad_date: [400, "Pick a date from today to a year ahead."],
   bad_time: [400, "Pick a time, or leave it blank."],
-  bad_input: [400, "Pick an icon and when."],
-  too_many: [409, `The guide is full, at ${MAX_GUIDE_ITEMS}. Delete one first.`],
+  bad_input: [400, "Pick when."],
+  too_many: [409, `The list holds ${MAX_GUIDE_TASKS} tasks. Delete some first.`],
   bad_wifi_name: [400, "Type the network's name as it shows on a phone, with no space at either end."],
   bad_wifi_password: [400, "Type the password: 8 to 63 letters, with no space at either end."],
 };
@@ -66,9 +70,7 @@ const errorBox = (code: string): string => `<p class="error">${escape(problem(co
 const DONE: Record<string, string> = { stay: "House-sitter saved.", added: "Added.", saved: "Saved.", deleted: "Deleted.", wifi: "Guest Wi-Fi saved.", nowifi: "Guest Wi-Fi removed." };
 
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-const WHEN_WORDS: Record<When, string> = { any: "Any time", daily: "Every day", weekly: "Some days of the week", once: "One day" };
-const SITTER_WORDS: Record<Sitter, string> = { babysitter: "Babysitter", housesitter: "House-sitter" };
-const emoji = (key: string): string => (GUIDE_ICONS.find((i) => i.key === key) ?? GUIDE_ICONS[0]).emoji;
+const WHEN_WORDS: Record<When, string> = { daily: "Every day", weekly: "Some days of the week", once: "One day" };
 
 /** "7:30 AM" for "07:30". */
 function clock(time: string): string {
@@ -76,8 +78,8 @@ function clock(time: string): string {
   return `${h % 12 || 12}:${String(m).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`;
 }
 
-/** "Every day, 7:30 AM", "Mon and Thu", "Today", "Any time". */
-export function whenWords(i: Pick<GuideItem, "when" | "days" | "date" | "time">, today: string): string {
+/** "Every day, 7:30 AM", "Mon and Thu", "Today". */
+export function whenWords(i: Pick<GuideTask, "when" | "days" | "date" | "time">, today: string): string {
   const day =
     i.when === "weekly" ? (i.days ?? []).map((d) => DAYS[d]).join(", ").replace(/, (\w+)$/, " and $1")
     : i.when === "once" ? (i.date === today ? "Today" : dayText(i.date ?? ""))
@@ -95,70 +97,86 @@ export function hereWords(h: GuideHere, today: string): string | null {
 
 interface Draft {
   title: string;
-  icon: string;
-  text: string;
-  who: string[];
   when: string;
   days: string[];
   date: string;
   time: string;
 }
-const BLANK: Draft = { title: "", icon: "note", text: "", who: [...SITTERS], when: "daily", days: [], date: "", time: "" };
-const draftOf = (i: GuideItem): Draft => ({ title: i.title, icon: i.icon, text: i.text, who: i.who, when: i.when, days: (i.days ?? []).map(String), date: i.date ?? "", time: i.time ?? "" });
-const typed = (f: URLSearchParams): Draft => ({ title: f.get("title") ?? "", icon: f.get("icon") ?? "", text: f.get("text") ?? "", who: f.getAll("who"), when: f.get("when") ?? "", days: f.getAll("day"), date: f.get("date") ?? "", time: f.get("time") ?? "" });
+const BLANK: Draft = { title: "", when: "daily", days: [], date: "", time: "" };
+const draftOf = (t: GuideTask): Draft => ({ title: t.title, when: t.when, days: (t.days ?? []).map(String), date: t.date ?? "", time: t.time ?? "" });
+const typed = (f: URLSearchParams): Draft => ({ title: f.get("title") ?? "", when: f.get("when") ?? "", days: f.getAll("day"), date: f.get("date") ?? "", time: f.get("time") ?? "" });
 
 const hidden = (name: string, value: string): string => `<input type="hidden" name="${name}" value="${escape(value)}">`;
 const pop = (name: string, words: string, options: [value: string, label: string][], now: string): string =>
   `<label class="field"><span class="field-label">${words}</span><select name="${name}">${options.map(([v, l]) => `<option value="${v}"${v === now ? " selected" : ""}>${escape(l)}</option>`).join("")}</select></label>`;
 
-function fields(d: Draft, today: string): string {
+function fields(d: Draft, today: string, adding: boolean): string {
   const last = new Date(Date.parse(`${today}T12:00:00Z`) + MAX_GUIDE_AHEAD * 86_400_000).toISOString().slice(0, 10);
   return (
-    `<label class="field"><span class="field-label">Title</span><input type="text" name="title" value="${escape(d.title)}" maxlength="${MAX_GUIDE_TITLE}" placeholder="Feed the dog" autocomplete="off" required></label>` +
-    // A line break first: a browser drops the first one inside a textarea.
-    `<label class="field"><span class="field-label">Instructions</span><textarea name="text" rows="5" maxlength="${MAX_GUIDE_TEXT}" placeholder="One scoop, twice a day. The food is in the pantry.">\n${escape(d.text)}</textarea></label>` +
-    pop("icon", "Icon", GUIDE_ICONS.map((i) => [i.key, `${i.emoji} ${i.name}`]), d.icon) +
-    `<fieldset class="field"><legend class="field-label">For</legend><div class="chips">${SITTERS.map((w) => `<label class="chip"><input type="checkbox" name="who" value="${w}"${d.who.includes(w) ? " checked" : ""}>${SITTER_WORDS[w]}</label>`).join("")}</div></fieldset>` +
-    pop("when", "When", (Object.keys(WHEN_WORDS) as When[]).map((w) => [w, WHEN_WORDS[w]]), d.when) +
+    (adding
+      ? `<label class="field"><span class="field-label">What to do</span><textarea name="title" rows="3" placeholder="Feed the dog" autocomplete="off" required>\n${escape(d.title)}</textarea><span class="hint">Put each task on its own line to add several.</span></label>`
+      : `<label class="field"><span class="field-label">What to do</span><input type="text" name="title" value="${escape(d.title)}" maxlength="${MAX_GUIDE_TITLE}" autocomplete="off" required></label>`) +
+    pop("when", "When", WHENS.map((w) => [w, WHEN_WORDS[w]]), d.when) +
     `<fieldset class="field g-days"><legend class="field-label">Days</legend><div class="chips">${DAYS.map((n, k) => `<label class="chip"><input type="checkbox" name="day" value="${k}"${d.days.includes(String(k)) ? " checked" : ""}>${n}</label>`).join("")}</div></fieldset>` +
-    `<label class="field g-date"><span class="field-label">Date</span><input type="date" name="date" value="${escape(d.date)}" min="${today}" max="${last}"><span class="hint">It goes from the guide the day after.</span></label>` +
-    `<label class="field g-time"><span class="field-label">Time (optional)</span><input type="time" name="time" value="${escape(d.time)}"></label>`
+    `<label class="field g-date"><span class="field-label">Date</span><input type="date" name="date" value="${escape(d.date)}" min="${today}" max="${last}"><span class="hint">It goes from the list the day after.</span></label>` +
+    `<label class="field"><span class="field-label">Time (optional)</span><input type="time" name="time" value="${escape(d.time)}"></label>`
   );
 }
 
 const addPage = (status: number, today: string, d: Draft, error?: string): Response =>
-  page(status, `<form method="post" action="${BASE}/add">${error ? errorBox(error) : ""}<div class="card">${fields(d, today)}</div><button type="submit" class="btn main">Add</button></form>${cancelTo(BASE)}`, "Add to the guide");
+  page(status, `<form method="post" action="${BASE}/add">${error ? errorBox(error) : ""}<div class="card">${fields(d, today, true)}</div><button type="submit" class="btn main">Add</button></form>${cancelTo(BASE)}`, "Add a task");
 
 const changePage = (status: number, today: string, id: string, d: Draft, error?: string): Response =>
   page(
     status,
-    `<form method="post" action="${BASE}/save">${error ? errorBox(error) : ""}${hidden("id", id)}<div class="card">${fields(d, today)}</div><button type="submit" class="btn main">Save</button>` +
+    `<form method="post" action="${BASE}/save">${error ? errorBox(error) : ""}${hidden("id", id)}<div class="card">${fields(d, today, false)}</div><button type="submit" class="btn main">Save</button>` +
       `<div class="row-del"><button type="submit" class="btn danger" formaction="${BASE}/delete" formnovalidate>Delete</button></div></form>${cancelTo(BASE)}`,
     "Change this",
   );
 
-function row(i: GuideItem, today: string): string {
-  return `<li><a class="item" href="${BASE}/change?id=${encodeURIComponent(i.id)}"><span class="em" aria-hidden="true">${emoji(i.icon)}</span><span class="item-text"><span class="item-name">${escape(i.title)}</span><span class="item-meta">${escape(whenWords(i, today))}${i.who.length === 1 ? ` · ${SITTER_WORDS[i.who[0]!]} only` : ""}</span></span></a></li>`;
+/** Contacts and instructions: two boxes to type in or paste a page they already have. */
+function editPage(status: number, d: { contacts: string; notes: string }, error?: string): Response {
+  const box = (name: string, words: string, value: string, rows: number, example: string): string =>
+    // A line break first: a browser drops the first one inside a textarea.
+    `<label class="field" id="${name}"><span class="field-label">${words}</span><textarea name="${name}" rows="${rows}" maxlength="${MAX_GUIDE_TEXT}" placeholder="${example}">\n${escape(value)}</textarea></label>`;
+  return page(
+    status,
+    `<form method="post" action="${BASE}/edit">${error ? errorBox(error) : ""}<div class="card">` +
+      box("contacts", "Contacts", d.contacts, 6, "Avery, 555-0100&#10;Vet, 555-0123") +
+      box("notes", "Instructions", d.notes, 14, "The dog eats one scoop. The food is in the pantry.&#10;The spare key is in the blue bowl.") +
+      `</div><p class="note">Type it, or paste a page you already have.</p><button type="submit" class="btn main">Save</button></form>${cancelTo(BASE)}`,
+    "Contacts and instructions",
+  );
 }
 
-function listPage(g: { items: GuideItem[]; here: GuideHere; wifi: string | null }, today: string, m: string): Response {
-  const full = g.items.length >= MAX_GUIDE_ITEMS;
+function row(t: GuideTask, today: string, done: string | undefined): string {
+  return `<li><a class="item" href="${BASE}/change?id=${encodeURIComponent(t.id)}"><span class="item-text"><span class="item-name">${escape(t.title)}</span><span class="item-meta">${escape(whenWords(t, today))}${done && taskOn(t, today) ? ` \u00b7 <span class="g-done">Done today at ${clock(done)}</span>` : ""}</span></span></a></li>`;
+}
+
+function listPage(g: GuidePage & { done: Record<string, string>; here: GuideHere; wifi: string | null }, today: string, m: string): Response {
+  const full = g.tasks.length >= MAX_GUIDE_TASKS;
+  const text = (name: "contacts" | "notes", words: string, empty: string): string =>
+    g[name]
+      ? `<div class="g-head"><h2>${words}</h2><a href="${BASE}/edit#${name}" aria-label="Edit ${words.toLowerCase()}">Edit</a></div><div class="card"><p class="g-text">${escape(g[name])}</p></div>`
+      : `<h2>${words}</h2><ul class="list"><li><a class="item" href="${BASE}/edit#${name}"><span class="item-text"><span class="item-name">Add ${words.toLowerCase()}</span><span class="item-meta">${empty}</span></span></a></li></ul>`;
   return page(
     200,
     (DONE[m] ? `<p class="done" role="status">${DONE[m]}</p>` : m in PROBLEMS ? errorBox(m) : "") +
       `<h2>Who's here</h2>` +
       tapSwitch(`${BASE}/babysitter`, "on", "Babysitter", g.here.babysitter !== null) +
-      `<p class="note">${g.here.babysitter === null ? "Puts tonight's list on the kitchen calendar until 6 AM." : `On until 6 AM ${g.here.babysitter.slice(0, 10) === today ? "today" : "tomorrow"}.`}</p>` +
+      `<p class="note">${g.here.babysitter === null ? "Puts today's to-do list on the kitchen calendar until 6 AM." : `On until 6 AM ${g.here.babysitter.slice(0, 10) === today ? "today" : "tomorrow"}.`}</p>` +
       (g.wifi === null ? "" : tapSwitch(`${BASE}/guest`, "on", "Guest", g.here.guest) + `<p class="note">${g.here.guest ? "A Guest Wi-Fi button is on the kitchen calendar. Turn this off when they leave." : "Puts a Guest Wi-Fi button on the kitchen calendar. It shows a code to scan."}</p>`) +
       `<ul class="list"><li><a class="item" href="${STAY}"><span class="item-text"><span class="item-name">House-sitter</span><span class="item-meta">${escape(g.here.housesitter ? stayWords(g.here.housesitter) : "Pick the days, and it turns itself off")}</span></span></a></li></ul>` +
-      `<h2>What to do</h2>` +
-      (g.items.length
-        ? `<ul class="list">${g.items.map((i) => row(i, today)).join("")}</ul>`
-        : `<p>Nothing here yet.</p><p class="note">Feeding the dog, trash day, a package to bring in, who to call: add what a house-sitter needs to know.</p><a class="btn main" href="${BASE}/add">Add</a>`) +
+      text("contacts", "Contacts", "You, a neighbor, the vet") +
+      `<h2>To do</h2>` +
+      (g.tasks.length
+        ? `<ul class="list">${g.tasks.map((t) => row(t, today, g.done[t.id])).join("")}</ul>`
+        : `<ul class="list"><li><a class="item" href="${BASE}/add"><span class="item-text"><span class="item-name">Add a task</span><span class="item-meta">Feed the dog every day, trash out on Thursday</span></span></a></li></ul>`) +
       (full && m !== "too_many" ? `<p class="note">${escape(PROBLEMS.too_many![1])}</p>` : "") +
+      text("notes", "Instructions", "Anything else they need to know") +
       `<h2>Wi-Fi</h2><ul class="list"><li><a class="item" href="${WIFI}"><span class="em" aria-hidden="true">\u{1F4F6}</span><span class="item-text"><span class="item-name">Guest Wi-Fi</span><span class="item-meta">${g.wifi === null ? "Add it, and a guest scans a code to join" : escape(g.wifi)}</span></span></a></li></ul>`,
     undefined,
-    g.items.length > 0 && !full ? { add: { href: `${BASE}/add`, label: "Add to the guide" } } : {},
+    full ? {} : { add: { href: `${BASE}/add`, label: "Add a task" } },
   );
 }
 
@@ -188,7 +206,7 @@ function stayPage(status: number, today: string, on: boolean, d: { from: string;
   return page(
     status,
     `<form method="post" action="${STAY}/save">${error ? errorBox(error) : ""}<div class="card">${day("from", "First day", d.from)}${day("to", "Last day", d.to)}</div>` +
-      `<p class="note">Their list for each day is on the kitchen calendar from the first day through the last, then turns itself off.</p>` +
+      `<p class="note">The to-do list for each day is on the kitchen calendar from the first day through the last, then turns itself off.</p>` +
       `<button type="submit" class="btn main">Save</button>${on ? `<div class="row-del"><button type="submit" class="btn" formaction="${STAY}/off" formnovalidate>Turn Off</button></div>` : ""}</form>${cancelTo(BASE)}`,
     "House-sitter",
   );
@@ -197,7 +215,7 @@ function stayPage(status: number, today: string, on: boolean, d: { from: string;
 const see = (code: string): Response => new Response(null, { status: 303, headers: { Location: `${BASE}?m=${code}`, "Cache-Control": "no-store" } });
 const missing = (): Response => new Response("Not found", { status: 404, headers: { "Cache-Control": "no-store" } });
 
-/** Never a title, an instruction or anything of the Wi-Fi: only what was done and how it ended. */
+/** Never a word of the page or anything of the Wi-Fi: only what was done and how it ended. */
 function audit(action: string, outcome: string, user: string | null): void {
   console.log(JSON.stringify({ mantel: "guide-write", action, outcome, user }));
 }
@@ -214,15 +232,16 @@ export async function handleGuide(request: Request, env: Env, pathname: string, 
   const today = clock.slice(0, 10);
   const part = pathname.slice(BASE.length);
   if (request.method === "GET") {
-    if (!["", "/add", "/change", "/stay", "/wifi"].includes(part)) return missing();
+    if (!["", "/edit", "/add", "/change", "/stay", "/wifi"].includes(part)) return missing();
     if (!room) return refuse(code);
     try {
       const g = await room.guide(clock);
-      if (part === "/add") return g.items.length < MAX_GUIDE_ITEMS ? addPage(200, today, BLANK) : see("too_many");
+      if (part === "/edit") return editPage(200, g);
+      if (part === "/add") return g.tasks.length < MAX_GUIDE_TASKS ? addPage(200, today, BLANK) : see("too_many");
       if (part === "/wifi") return wifiPage(200, g.wifi, g.wifi ?? "", false);
       if (part === "/stay") return stayPage(200, today, g.here.housesitter !== null, g.here.housesitter ?? { from: today, to: "" });
       if (part === "/change") {
-        const i = g.items.find((x) => x.id === url.searchParams.get("id"));
+        const i = g.tasks.find((x) => x.id === url.searchParams.get("id"));
         return i ? changePage(200, today, i.id, draftOf(i)) : see("not_found");
       }
       return listPage(g, today, url.searchParams.get("m") ?? "");
@@ -258,24 +277,30 @@ export async function handleGuide(request: Request, env: Env, pathname: string, 
         audit("housesitter_off", "ok", user);
         return new Response(null, { status: 303, headers: { Location: BASE, "Cache-Control": "no-store" } });
       }
+      case "/edit": {
+        const d = { contacts: form.get("contacts") ?? "", notes: form.get("notes") ?? "" };
+        const outcome = await room.setGuideText(d, today);
+        audit("text", outcome, user);
+        return outcome === "ok" ? see("saved") : editPage(400, d, outcome);
+      }
       case "/add": {
         const d = typed(form);
-        const { outcome } = await room.addGuide(d, today);
+        const outcome = await room.addTasks(d, today);
         audit("add", outcome, user);
-        return outcome === "ok" ? see("added") : outcome === "too_many" ? see(outcome) : addPage(problem(outcome)[0], today, d, outcome);
+        return outcome === "ok" ? see("added") : addPage(problem(outcome)[0], today, d, outcome);
       }
       case "/save": {
         const d = typed(form);
-        const outcome = await room.editGuide(id, d, today);
+        const outcome = await room.editTask(id, d, today);
         audit("save", outcome, user);
         return outcome === "ok" ? see("saved") : outcome === "not_found" ? see(outcome) : changePage(problem(outcome)[0], today, id, d, outcome);
       }
       case "/delete": {
-        const i = (await room.guide(clock)).items.find((x) => x.id === id);
-        return i ? question(`${emoji(i.icon)} ${escape(i.title)}`, "It goes from the guide for everyone. This can't be undone.", `${BASE}/delete/commit`, hidden("id", i.id), "Delete", BASE) : see("not_found");
+        const i = (await room.guide(clock)).tasks.find((x) => x.id === id);
+        return i ? question(escape(i.title), "It goes from the to-do list for everyone. This can't be undone.", `${BASE}/delete/commit`, hidden("id", i.id), "Delete", BASE) : see("not_found");
       }
       case "/delete/commit": {
-        const outcome = await room.deleteGuide(id, today);
+        const outcome = await room.deleteTask(id, today);
         audit("delete", outcome, user);
         return see(outcome === "ok" ? "deleted" : outcome);
       }

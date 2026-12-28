@@ -256,7 +256,7 @@ export function createServer(
   countdowns?: Pick<WallCountdowns, "current" | "poll" | "phoneQr">,
   volumeLink?: Pick<WallVolumeLink, "report">,
   chess?: Pick<ChessStore, "overview" | "game" | "save" | "rename" | "remove" | "setGuests" | "setPrefs" | "setSettings">,
-  guide?: Pick<WallGuide, "current" | "wifi">,
+  guide?: Pick<WallGuide, "current" | "wifi" | "tick">,
 ): http.Server {
   // The phone's Polls page, as a code on the poll's sheet: the Worker's own host (personal config, never in the repo).
   const allowed = new Set([...LOOPBACK, ...config.allowedHosts]);
@@ -549,7 +549,24 @@ export function createServer(
       return send(res, 200, JSON.stringify(countdowns ? countdowns.current() : { state: "not_configured", countdowns: [] }), "application/json");
     }
 
-    // The house guide (src/guide.ts; David, 2026-12-26): the cleaned list, and the guest Wi-Fi's code when it is opened.
+    // The house guide (src/guide.ts; David, 2026-12-27): the cleaned page, a task ticked off, and the guest Wi-Fi's code when
+    // it is opened.
+    if (url.pathname === "/api/guide/tick") {
+      const json = (status: number, body: unknown) => send(res, status, JSON.stringify(body), "application/json");
+      if (req.method !== "POST" || !sameOrigin(req) || !/^application\/json\b/i.test(req.headers["content-type"] ?? "")) {
+        req.resume();
+        return req.method === "POST" ? json(403, { ok: false }) : send(res, 405, "Method not allowed");
+      }
+      const body = await readBody(req, 512);
+      if (body === null) return json(413, { ok: false });
+      let fields: Record<string, unknown>;
+      try {
+        fields = Object(JSON.parse(body)) as Record<string, unknown>;
+      } catch {
+        return json(400, { ok: false });
+      }
+      return json(200, guide ? await guide.tick(fields.id, fields.on, fields.date) : { ok: false });
+    }
     if (url.pathname === "/api/guide" || url.pathname === "/api/guide/wifi") {
       if (req.method !== "GET") return send(res, 405, "Method not allowed");
       const none = { state: "not_configured", ...NO_GUIDE };

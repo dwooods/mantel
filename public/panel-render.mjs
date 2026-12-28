@@ -1904,16 +1904,10 @@ export function renderPollsQr(p) {
   return `<div class="sheet sheet-small phone-sheet polls-qr-sheet">${head}${body}</div>`;
 }
 
-// ---- The house guide (David, 2026-12-26: "Can these be instructions. Key events, what to do feeding dogs, packages
-// coming, trash day") ---- Typed on a phone; behind its tile on Apps always, and today's part on Calendar while a
+// ---- The house guide (David, 2026-12-27: "There is usually 1 page we create, the contacts, things that need to get done and
+// when they need to get done") ---- Typed on a phone; behind its tile on Apps always, and today's tasks on Calendar while a
 // babysitter or a house-sitter is here (David, 2026-12-26: "babysitter watching the kids for the night or house-sitter ...
-// or a guest is over for WiFi").
-// The icons are worker/guide-icons.ts's (a test holds them equal).
-export const GUIDE_EMOJI = {
-  note: "\u{1F4DD}", dog: "\u{1F436}", cat: "\u{1F431}", fish: "\u{1F41F}", food: "\u{1F963}", medicine: "\u{1F48A}", trash: "\u{1F5D1}\uFE0F", recycling: "\u267B\uFE0F",
-  package: "\u{1F4E6}", mail: "\u{1F4EC}", plants: "\u{1FAB4}", keys: "\u{1F511}", phone: "\u{1F4DE}", bed: "\u{1F6CF}\uFE0F", car: "\u{1F697}", house: "\u{1F3E0}",
-};
-const guideIcon = (key) => `<span class="guide-em" aria-hidden="true">${GUIDE_EMOJI[key] || GUIDE_EMOJI.note}</span>`;
+// or a guest is over for WiFi"). A task is ticked off here, for today.
 const GUIDE_ICON = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6.5C10 5 7 4.5 3.5 4.5v13.5c3.5 0 6.5.5 8.5 2 2-1.5 5-2 8.5-2V4.5C17 4.5 14 5 12 6.5zM12 6.5V20"/></svg>`;
 /** A calendar event's mark, drawn: the emoji for one shows a date of its own (July 17). */
 const GUIDE_CAL = `<svg viewBox="0 0 24 24"><path d="M3 10h18M8 3v4M16 3v4"/><rect x="3" y="5" width="18" height="16" rx="2"/></svg>`;
@@ -1926,23 +1920,25 @@ export function guideTile() {
   return `<button type="button" class="app-launch app-guide" data-guide="open" aria-label="House guide"><span class="app-icon app-icon-guide">${GUIDE_ICON}</span><span class="app-name">House guide</span></button>`;
 }
 
-/** Whether an item is for `date` (YYYY-MM-DD). "Any time" is for no day in particular. */
-export function guideOn(item, date) {
-  if (item.when === "daily") return true;
-  if (item.when === "weekly") return (item.days || []).includes(new Date(`${date}T12:00:00Z`).getUTCDay());
-  return item.when === "once" && item.date === date;
+/** Whether a task is for `date` (YYYY-MM-DD). */
+export function guideOn(task, date) {
+  if (task.when === "weekly") return (task.days || []).includes(new Date(`${date}T12:00:00Z`).getUTCDay());
+  return task.when === "daily" || task.date === date;
 }
 
-/** The items for `date`: those with no time first, as an all-day event is, then by time. */
-export function guideFor(items, date) {
-  return (items || []).filter((i) => guideOn(i, date)).sort((a, b) => (a.time || "").localeCompare(b.time || ""));
+/** The tasks for `date`: those with no time first, as an all-day event is, then by time. */
+export function guideFor(tasks, date) {
+  return (tasks || []).filter((t) => guideOn(t, date)).sort((a, b) => (a.time || "").localeCompare(b.time || ""));
 }
 
-/** When an item is for, on any day but today: "Monday and Thursday, 7:30 AM", "Fri, Jan 2". */
-export function guideWhen(item) {
-  const day = item.when === "weekly" ? (item.days || []).map((d) => GUIDE_DAYS[d]).join(", ").replace(/, (\w+)$/, " and $1")
-    : item.when === "once" ? longDate(item.date) : item.when === "daily" ? "Every day" : "";
-  return [day, guideClock(item.time)].filter(Boolean).join(", ");
+/** Whether a task is ticked off for `today`. Yesterday's ticks count for nothing, also while the copy is old. */
+const guideTicked = (guide, task, today) => !!guide && guide.day === today && (guide.done || []).includes(task.id);
+
+/** When a task is for, on any day but today: "Monday and Thursday, 7:30 AM", "Fri, Jan 2". */
+export function guideWhen(task) {
+  const day = task.when === "weekly" ? (task.days || []).map((d) => GUIDE_DAYS[d]).join(", ").replace(/, (\w+)$/, " and $1")
+    : task.when === "once" ? longDate(task.date) : "Every day";
+  return [day, guideClock(task.time)].filter(Boolean).join(", ");
 }
 
 /**
@@ -1956,44 +1952,32 @@ export function guideSitters(guide, today, minutes) {
   return [guide.babysitter && guide.babysitter > clock ? "babysitter" : "", stay && stay.from <= today && stay.to >= today ? "housesitter" : ""].filter(Boolean);
 }
 
-/** The items the sitters here need; all of them when nobody is. */
-export function guideItems(guide, sitters) {
-  return ((guide && guide.items) || []).filter((i) => !sitters.length || (i.who || sitters).some((w) => sitters.includes(w)));
-}
 const guideName = (sitters) => (sitters.length === 1 ? (sitters[0] === "babysitter" ? "Babysitter" : "House-sitter") : "House guide");
 
-/**
- * Every row of the guide, in order: today's items and the calendar's events together by time, then the items for other
- * days, then what is good to know on any day. `head` is on the first row of each part. An item for a day gone by is left
- * out here too, for when the internet is down and the list is old.
- */
-export function guideRows(items, events, today, tz) {
+/** Today's tasks and the calendar's events together, by time. */
+export function guideToday(tasks, events, today, tz) {
   const minute = (e) => new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: tz || undefined }).format(new Date(e.start));
-  const list = items || [];
-  const now = [
-    ...guideFor(list, today).map((item) => ({ item, at: item.time || "", when: guideClock(item.time) })),
+  return [
+    ...guideFor(tasks, today).map((task) => ({ task, at: task.time || "", when: guideClock(task.time) })),
     ...eventsOn(events, today, tz).map((e) => ({ title: e.title, at: e.allDay ? "" : minute(e), when: e.allDay ? "All day" : timeRange(e, tz) })),
   ].sort((a, b) => a.at.localeCompare(b.at));
-  const other = list.filter((i) => i.when !== "any" && !guideOn(i, today) && !(i.when === "once" && i.date < today)).map((item) => ({ item, when: guideWhen(item) }));
-  const any = list.filter((i) => i.when === "any").map((item) => ({ item, when: "" }));
-  return [["Today", now], ["Other days", other], ["Good to know", any]].flatMap(([head, rows]) => rows.map((r, k) => (k ? r : { ...r, head })));
 }
 
 /**
- * Who is here, on Calendar: one line. For a sitter, their part of today and then what is good to know, and a tap opens
- * their guide; for a guest, a button for the Wi-Fi code. An item whose time has passed by more than an hour is marked, so
- * the page can leave those out first when the line is full (drawGuideBand).
+ * Who is here, on Calendar: one line. For a sitter, today's tasks, and a tap opens the guide; for a guest, a button for the
+ * Wi-Fi code. A task ticked off, or whose time has passed by more than an hour, is marked, so the page can leave those out
+ * first when the line is full (drawGuideBand).
  */
 export function guideBand(guide, today, minutes) {
   if (!guide) return "";
   const sitters = guideSitters(guide, today, minutes);
   const guest = guide.guest && guide.wifi;
   if (!sitters.length && !guest) return "";
-  const items = guideItems(guide, sitters);
-  const due = [...guideFor(items, today), ...items.filter((i) => i.when === "any")].map((i) => {
-    const [h, m] = (i.time || "").split(":").map(Number);
-    const past = i.time && h * 60 + m + 60 < minutes;
-    return `<span class="gb-item${past ? " gb-past" : ""}">${guideIcon(i.icon)}${i.time ? `<b>${guideClock(i.time)}</b>` : ""}<span class="gb-name">${esc(i.title)}</span></span>`;
+  const due = guideFor(guide.tasks, today).map((t) => {
+    const [h, m] = (t.time || "").split(":").map(Number);
+    const done = guideTicked(guide, t, today);
+    const past = done || (t.time && h * 60 + m + 60 < minutes);
+    return `<span class="gb-item${past ? " gb-past" : ""}">${done ? `<span class="gb-tick" role="img" aria-label="Done">\u2713</span>` : ""}${t.time ? `<b>${guideClock(t.time)}</b>` : ""}<span class="gb-name">${esc(t.title)}</span></span>`;
   });
   const list = sitters.length
     ? `<button type="button" class="guide-band" data-guide="open"><span class="gb-title">${guideName(sitters)}</span><span class="gb-items">${due.join("") || `<span class="gb-none">Nothing to do today</span>`}</span><span class="gb-more" hidden></span><span class="row-go" aria-hidden="true">&rsaquo;</span></button>`
@@ -2003,18 +1987,14 @@ export function guideBand(guide, today, minutes) {
 }
 
 /**
- * `sh` is {step: "list" | "item" | "wifi", guest?, item?, pages?, page?, wifi?: {status, name, qr}}; `rows` from
- * guideRows; `sitters` from guideSitters. `guest`: opened by a guest, who gets the code and no way into the guide.
+ * `sh` is {step: "page" | "wifi", guest?, pages?, page?, failed?, wifi?: {status, name, qr}}; `rows` from guideToday;
+ * `sitters` from guideSitters. `guest`: opened by a guest, who gets the code and no way into the guide. The page is one
+ * sheet of columns, turned when it is longer than that, never scrolled: drawGuide in panel.mjs measures it.
  */
-export function renderGuide(guide, sh, rows, sitters = []) {
+export function renderGuide(guide, sh, rows, today, sitters = []) {
   const head = (title, back) =>
     `<header class="sheet-head"><h2>${title}</h2><div class="sheet-actions">${back ? `<button type="button" class="btn" data-guide="back">Back</button>` : ""}<button type="button" class="btn" data-guide="close">Close</button></div></header>`;
   const note = (t) => `<p class="sheet-note">${t}</p>`;
-  if (sh.step === "item") {
-    const i = sh.item;
-    const when = guideWhen(i);
-    return `<div class="sheet guide-sheet">${head(`${guideIcon(i.icon)} ${esc(i.title)}`, true)}${when ? note(esc(when)) : ""}<p class="guide-text">${esc(i.text)}</p></div>`;
-  }
   if (sh.step === "wifi") {
     const w = sh.wifi || { status: "loading" };
     const qr = w.status === "ready" ? safeQr(w.qr) : null;
@@ -2024,30 +2004,33 @@ export function renderGuide(guide, sh, rows, sitters = []) {
         : w.status === "not_set" ? note("No guest Wi-Fi is set. Add it on a phone: Family, House guide, Guest Wi-Fi.")
         : note(`The code isn't ready. ${sh.guest ? "Close this" : "Go back"} and try again in a minute.`)) + `</div>`;
   }
-  // Paged by measured heights, never scrolled, as a day's list is (renderDay, pageGuide in panel.mjs).
-  const measured = Array.isArray(sh.pages) && sh.pages.length > 0;
-  const page = measured ? Math.min(Math.max(0, sh.page | 0), sh.pages.length - 1) : 0;
-  const from = measured ? sh.pages[page] : 0;
-  const to = measured && page + 1 < sh.pages.length ? sh.pages[page + 1] : rows.length;
-  const lis = rows.slice(from, to).map((r, k) => {
-    const more = r.item && r.item.text;
-    const inner = (r.item ? guideIcon(r.item.icon) : `<span class="guide-em" aria-hidden="true">${GUIDE_CAL}</span>`) +
-      `<span class="row-text"><span class="ev-title">${esc(r.item ? r.item.title : r.title)}</span>${r.when ? `<span class="ev-when">${esc(r.when)}</span>` : ""}${more ? `<span class="ev-when guide-peek">${esc(r.item.text.split("\n")[0])}</span>` : ""}</span>`;
-    return `<li>${r.head ? `<h3>${r.head}</h3>` : ""}` +
-      (more ? `<button type="button" class="day-row" data-guide-row="${from + k}">${inner}<span class="row-go" aria-hidden="true">&rsaquo;</span></button>` : `<div class="day-row">${inner}</div>`) + `</li>`;
-  }).join("");
-  const paged = measured ? sh.pages.length > 1 : rows.length > 1;
-  const bar = paged
+  const { contacts = "", notes = "", tasks = [] } = guide || {};
+  const words = (title, when) => `<span class="row-text"><span class="ev-title">${esc(title)}</span>${when ? `<span class="ev-when">${esc(when)}</span>` : ""}</span>`;
+  const now = rows.map((r) => {
+    if (!r.task) return `<li class="guide-row"><span class="guide-cal" aria-hidden="true">${GUIDE_CAL}</span>${words(r.title, r.when)}</li>`;
+    const done = guideTicked(guide, r.task, today);
+    return `<li><button type="button" class="guide-row guide-task${done ? " guide-done" : ""}" role="checkbox" aria-checked="${done}" data-guide-tick="${esc(r.task.id)}"><span class="guide-box" aria-hidden="true">${done ? "\u2713" : ""}</span>${words(r.task.title, r.when)}</button></li>`;
+  });
+  // A task for a day gone by is left out here too, for when the internet is down and the copy is old.
+  const other = tasks.filter((t) => !guideOn(t, today) && !(t.when === "once" && t.date < today)).map((t) => `<li class="guide-row">${words(t.title, guideWhen(t))}</li>`);
+  const list = (title, lis) => (lis.length ? `<h3>${title}</h3><ul class="guide-list">${lis.join("")}</ul>` : "");
+  // A blank line starts a new paragraph, so a column never ends on a paragraph's heading alone.
+  const text = (title, t) => (t ? `<h3>${title}</h3>${t.split(/\n{2,}/).map((p) => `<p class="guide-text">${esc(p)}</p>`).join("")}` : "");
+  const rest = text("Contacts", contacts) + text("Instructions", notes) + list("Other days", other);
+  const body = `${rows.length ? `<section>${list("Today", now)}</section>` : ""}${rest ? `<section class="guide-rest">${rest}</section>` : ""}`;
+  const none = !contacts && !notes && !tasks.length;
+  const page = Math.min(sh.page | 0, (sh.pages || 1) - 1);
+  const bar = sh.pages > 1
     ? `<div class="usb-pages day-pages"><button type="button" class="btn usb-arrow" data-guide-page="-1" aria-label="Previous page"${page === 0 ? " disabled" : ""}>\u2039</button>` +
-      `<span class="usb-page" aria-live="polite">Page ${page + 1} of ${measured ? sh.pages.length : 9}</span>` +
-      `<button type="button" class="btn usb-arrow" data-guide-page="1" aria-label="Next page"${measured && page === sh.pages.length - 1 ? " disabled" : ""}>\u203A</button></div>`
+      `<span class="usb-page" aria-live="polite">Page ${page + 1} of ${sh.pages}</span>` +
+      `<button type="button" class="btn usb-arrow" data-guide-page="1" aria-label="Next page"${page === sh.pages - 1 ? " disabled" : ""}>\u203A</button></div>`
     : "<span></span>";
   const wifi = guide && guide.wifi ? `<button type="button" class="btn" data-guide="wifi">Guest Wi-Fi</button>` : "";
-  const none = !guideItems(guide, sitters).length;
   return `<div class="sheet guide-sheet">${head(guideName(sitters), false)}` +
     (none ? note(guide && guide.state === "ok" ? "Nothing added yet. On a phone, open Family, then House guide." : "The guide can't be read just now. It tries again every minute.") : "") +
-    (lis ? `<ul class="day-list"${measured ? "" : " data-measure"}>${lis}</ul>` : "") +
-    (paged || wifi ? `<div class="sheet-actions usb-foot">${bar}${wifi}</div>` : "") + `</div>`;
+    (sh.failed ? `<p class="sheet-note guide-failed" role="alert">That didn't save. Try again in a minute.</p>` : "") +
+    (body ? `<div class="guide-clip"><div class="guide-cols">${body}</div></div>` : "") +
+    (sh.pages > 1 || wifi ? `<div class="sheet-actions usb-foot">${bar}${wifi}</div>` : "") + `</div>`;
 }
 
 export function renderAppsHome(apps, playing = null, timerLeft = null, polls = false, guide = false) {
