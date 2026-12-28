@@ -386,15 +386,16 @@ weather), as the code is today (2026-12-17):
   (`public/history/on-this-day.json`).
 - **Countdowns**: the last list read stays, and the page counts it down on Mantel's own clock and time zone.
 - **House guide**: the last guide read stays, and a babysitter's or house-sitter's part still ends on time by Mantel's
-  own clock. The guest Wi-Fi code needs the internet: it is asked for only when someone opens it.
+  own clock. A copy is kept on the Pi (`house-guide.json` beside the screen settings, readable by the service's user
+  only), so it is there after a restart too. Ticks and the guest Wi-Fi code need the internet.
 - **Polls**: the last copy stays on screen, but a vote is refused (votes go to the Worker).
 - **Trivia**: stops. The game lives in the Worker's family room; after 15 seconds without a read Mantel shows the
   trouble.
 - **Texts, House, the doorbell and the apps** stop, and the viewer says "No internet".
 - **Changes** to events and meals are refused, never queued to send later.
 
-The kept copies of quotes, history, countdowns, the house guide and polls are held in the Pi server's memory, so a restart while
-offline clears them (history then shows the snapshot; quotes, countdowns, the guide and polls show nothing until a read works).
+The kept copies of quotes, history, countdowns and polls are held in the Pi server's memory, so a restart while
+offline clears them (history then shows the snapshot; quotes, countdowns and polls show nothing until a read works).
 
 ## Wi-Fi on Mantel
 
@@ -1338,10 +1339,12 @@ when; and the guest Wi-Fi. Anyone signed in on a phone types it; nothing is look
   that text, so a signed-in phone is refused, and the phone page never shows it again once saved.
 
 **On Mantel:** the Pi reads the guide every minute (`src/guide.ts`) and the page asks `GET /api/guide` every 30 seconds.
-While a sitter is here, one line on Calendar shows today's tasks; what doesn't fit is counted, done and past ones first. A
-tap opens the page: today's tasks, each with a box to tick, among the day's calendar events; then contacts, instructions,
-and tasks for other days. It is laid out in columns and turns like a page when it is longer than one. A tick needs the
-internet; one that doesn't save says so and goes back. While a guest is here, a Guest Wi-Fi button shows the code to scan.
+While a sitter is here, one line on Calendar, **House instructions and contacts**, shows today's tasks; what doesn't fit
+is counted, done and past ones first. A tap opens the page in two halves: contacts and instructions on the left; the guest
+Wi-Fi's code to scan (read each time the page is opened), today's tasks, each with a box to tick, among the day's calendar
+events, and tasks for other days on the right. When either half is too long the page turns; the half that ends first
+stays, so the tasks are in view beside long instructions. A tick needs the
+internet; one that doesn't save says so and goes back. While a guest is here, a Guest Wi-Fi button shows the code alone.
 The **House guide** tile on Apps always opens the page. The Pi turns the Wi-Fi text into a picture and drops it. **Anyone
 who can touch Mantel can read the page, scan the code and join, so use the router's guest network, and leave alarm codes out.**
 

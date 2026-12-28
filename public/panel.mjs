@@ -502,6 +502,7 @@ state.guide = null;
 state.guideSheet = null;
 async function loadGuide() {
   let r = null;
+  if (state.guideSheet && state.guideSheet.wifi && state.guideSheet.wifi.status === "failed") void readGuestWifi(state.guideSheet);
   const before = state.guideTicks;
   try { r = await getJson("/api/guide"); } catch { return; /* keep what is shown */ }
   // A read that began before a tick would bring the old ticks back for a moment.
@@ -512,7 +513,10 @@ async function loadGuide() {
 state.guideTicks = 0;
 function guideChanged() {
   if (state.mode === "panel" && (state.view === "calendar" || (state.view === "apps" && !state.appsOpen))) draw();
-  if (state.guideSheet && state.guideSheet.step === "page") drawAdd();
+  if (state.guideSheet && !state.guideSheet.guest) {
+    if (state.guide.wifi && !state.guideSheet.wifi) void readGuestWifi(state.guideSheet);
+    drawAdd();
+  }
 }
 /** A task ticked off, or its tick taken back: shown at once, and put back if the Worker didn't take it. */
 async function tickGuide(sh, id) {
@@ -534,10 +538,6 @@ async function tickGuide(sh, id) {
   sh.failed = !ok;
   guideChanged();
 }
-function guideSittersNow() {
-  const { today, minutes } = localNow();
-  return R.guideSitters(state.guide, today, minutes);
-}
 function drawGuideBand() {
   $("pguide").innerHTML = state.view === "calendar" ? R.guideBand(state.guide, localNow().today, localNow().minutes) : "";
   const box = $("pguide").querySelector("[data-guide=open] .gb-items");
@@ -554,18 +554,19 @@ function drawGuideBand() {
 function onGuide(d) {
   const sh = state.guideSheet;
   if (d.guide === "close") state.guideSheet = null;
-  else if (d.guide === "back" && !sh.guest) { sh.step = "page"; sh.wifi = null; }
-  else if (d.guide === "wifi") { void openGuestWifi(sh); return; }
   else if (d.guideTick) { void tickGuide(sh, d.guideTick); return; }
   else if (d.guidePage) sh.page = Math.max(0, (sh.page | 0) + Number(d.guidePage));
   drawAdd();
 }
-/** The code is asked for each time it is opened and forgotten when it is left. */
-async function openGuestWifi(sh) {
-  const w = { status: "loading" };
-  sh.step = "wifi";
-  sh.wifi = w;
+function openGuide(guest) {
+  state.guideSheet = { guest };
+  if (guest || (state.guide && state.guide.wifi)) void readGuestWifi(state.guideSheet);
   drawAdd();
+}
+/** The code is asked for each time the guide is opened, and forgotten when it is closed. */
+async function readGuestWifi(sh) {
+  const w = { status: "loading" };
+  sh.wifi = w;
   let r = null;
   try { r = await getJson("/api/guide/wifi"); } catch { r = null; }
   if (state.guideSheet !== sh || sh.wifi !== w) return;
@@ -573,44 +574,40 @@ async function openGuestWifi(sh) {
   drawAdd();
 }
 /**
- * The guide is one page of text in columns, as on paper: one column when all of it fits in one, two when Mantel is on its
- * side, and more pages of those when it is longer still. The browser breaks the columns; this gives them their height.
+ * The guide's two halves, side by side. When either is taller than the sheet, both are cut into pages of the height there
+ * is (the browser breaks them, as columns) and turned together; the half that runs out first stays on its last page, so
+ * the tasks are still there beside the third page of instructions.
  */
 function drawGuide(sheet) {
   const sh = state.guideSheet;
   const d = state.reading.data;
   const { today } = localNow();
   const rows = state.guide ? R.guideToday(state.guide.tasks, d && d.events ? d.events.items : [], today, zone()) : [];
-  const put = (pages) => { sh.pages = pages; sheet.innerHTML = R.renderGuide(state.guide, sh, rows, today, guideSittersNow()); return sheet.querySelector(".guide-clip"); };
-  let clip = put(1);
-  if (!clip || sh.step !== "page") return;
-  const box = clip.parentElement;
+  const put = (pages) => { sh.pages = pages; sheet.innerHTML = R.renderGuide(state.guide, sh, rows, today); return sheet.querySelector(".guide-sides"); };
+  let sides = put(1);
+  if (!sides) return;
+  const box = sides.parentElement;
   if (box.scrollHeight <= box.clientHeight) { sh.page = 0; return; }
-  // Longer than one column. The room for it is what is left of the tallest sheet, with the page buttons there or without.
-  const wide = innerWidth > innerHeight;
-  const lay = (pages, split) => {
-    clip = put(pages);
-    const sheetBox = clip.parentElement;
-    const cols = clip.firstElementChild;
-    const tallest = sheetBox.clientHeight;
-    clip.style.height = "0px";
-    clip.style.height = `${Math.floor(tallest - sheetBox.scrollHeight)}px`;
-    cols.classList.add(wide ? "guide-two" : "guide-one");
-    cols.classList.toggle("guide-split", split);
-    // To the fraction: rounded, the pages drift out of line by the fifth.
-    const step = cols.getBoundingClientRect().width + parseFloat(getComputedStyle(cols).columnGap);
-    return { cols, step, pages: Math.ceil((cols.scrollWidth - 1) / step) };
+  // Drawn with the page buttons, to see what height they leave and how many pages that makes; then with the right number.
+  let height = "";
+  const cut = () => {
+    sides.classList.add("guide-paged");
+    sides.style.height = height;
+    return [...sides.querySelectorAll(".guide-cols")].map((cols) => {
+      // To the fraction: rounded, the pages drift out of line by the fifth.
+      const step = cols.getBoundingClientRect().width + parseFloat(getComputedStyle(cols).columnGap);
+      return { cols, step, pages: Math.ceil((cols.scrollWidth - 1) / step) };
+    });
   };
-  if ((wide && lay(1, true).pages === 1) || lay(1, false).pages === 1) { sh.page = 0; return; }
-  const { cols, step, pages } = lay(9, false);
+  sides = put(2);
+  const tallest = sides.parentElement.clientHeight;
+  sides.classList.add("guide-paged");
+  sides.style.height = "0px";
+  height = `${Math.floor(tallest - sides.parentElement.scrollHeight)}px`;
+  const pages = Math.max(2, ...cut().map((c) => c.pages));
   sh.page = Math.min(sh.page | 0, pages - 1);
-  const height = clip.style.height;
-  if (pages !== 9) {
-    const again = put(pages);
-    again.style.height = height;
-    again.firstElementChild.className = cols.className;
-    again.firstElementChild.style.transform = `translateX(${-sh.page * step}px)`;
-  } else cols.style.transform = `translateX(${-sh.page * step}px)`;
+  sides = put(pages);
+  for (const c of cut()) c.cols.style.transform = `translateX(${-Math.min(sh.page, c.pages - 1) * c.step}px)`;
 }
 function countdownsOn() {
   return !state.settings || state.settings.countdowns !== false;
@@ -3354,8 +3351,8 @@ panel.addEventListener("click", (event) => {
   if (d.week) { goWeek(d.week === "today" ? "today" : Number(d.week)); return; }
   if (d.appsPage !== undefined) { goAppsPage(Number(d.appsPage) === -1 ? -1 : 1); return; }
   if (d.youtube !== undefined) { openPick(Number(d.youtube), d.youtube); return; }
-  if (d.guide === "open") { state.guideSheet = { step: "page" }; drawAdd(); return; }
-  if (d.guide === "guest") { state.guideSheet = { step: "wifi", guest: true }; void openGuestWifi(state.guideSheet); return; }
+  if (d.guide === "open") { openGuide(false); return; }
+  if (d.guide === "guest") { openGuide(true); return; }
   if (d.pollsQr === "open") { void openPollsQr(); return; }
   if (d.appsOpen !== undefined) { if (d.appsOpen === "youtube") { state.appsOpen = "youtube"; state.appsPage = 0; draw(); } else if (d.appsOpen === "word") openWord(); else if (d.appsOpen === "trivia") openTrivia(); else if (d.appsOpen === "sky") openSky(); else if (d.appsOpen === "hop") openHop(); else if (d.appsOpen === "chess") openChess(); return; }
   if (d.appsBack !== undefined) { leaveWord(); leaveTrivia(); leaveSky(); leaveHop(); state.appsOpen = null; draw(); return; }
@@ -4157,7 +4154,7 @@ document.addEventListener("keydown", (e) => {
     return;
   }
   if (state.guideSheet && state.mode === "panel") {
-    if (e.key === "Escape") { e.preventDefault(); onGuide({ guide: state.guideSheet.step === "page" || state.guideSheet.guest ? "close" : "back" }); }
+    if (e.key === "Escape") { e.preventDefault(); onGuide({ guide: "close" }); }
     return;
   }
   // The Countdowns sheet closes only by its Close button (David, 2026-12-17).

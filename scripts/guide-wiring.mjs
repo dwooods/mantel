@@ -5,10 +5,10 @@
 //     shown or counted; no day's list runs over its tile because of it. Nobody here: no line, no room taken; a guest: a
 //     button for the code, with no way into the guide;
 //   - the tile is on Apps, Timer still last; it opens the guide, which fits, never scrolls, and shows every row and every
-//     word whole and once across its pages; every button is at least 48 px;
+//     word whole across its pages, tasks in view on each; every button is at least 48 px;
 //   - a tap ticks a task off, on the page and in the line, and a second tap takes it back; one that didn't save says so and
 //     goes back;
-//   - Guest Wi-Fi shows its code, Back and Escape return, and nothing the page is sent holds the password.
+//   - the guest Wi-Fi code is on the page, whole and at least 140 px, Escape closes, and nothing the page is sent holds the password.
 // Each is done with the demo's guide and with a very long one. Exit 0 only if every check holds.
 //
 // Not part of `npm test` (it needs Chrome and a build):
@@ -92,24 +92,24 @@ const sheet = (p) => p.evaluate(() => {
   const s = document.querySelector("#sheet .sheet");
   if (!s || document.getElementById("sheet").hidden) return null;
   const r = s.getBoundingClientRect();
-  const clip = s.querySelector(".guide-clip");
-  const c = clip && clip.getBoundingClientRect();
   // A box counts as shown when all of it is inside the page; one partly inside is cut.
-  const where = (q) => (!c || q.right < c.left + 1 || q.left > c.right - 1 ? "off" : q.left >= c.left - 1 && q.right <= c.right + 1 && q.top >= c.top - 1 && q.bottom <= c.bottom + 1 ? "in" : "cut");
+  const boxOf = (e) => { const k = e.closest(".guide-clip"); return k && k.getBoundingClientRect(); };
+  const where = (q, c) => (!c || q.right < c.left + 1 || q.left > c.right - 1 ? "off" : q.left >= c.left - 1 && q.right <= c.right + 1 && q.top >= c.top - 1 && q.bottom <= c.bottom + 1 ? "in" : "cut");
   const rows = [], cut = [];
-  for (const li of s.querySelectorAll(".guide-list li, h3")) { const w = where(li.getBoundingClientRect()); if (w === "in") rows.push(li); else if (w === "cut") cut.push(li.textContent); }
+  for (const li of s.querySelectorAll(".guide-list li, h3")) { const w = where(li.getBoundingClientRect(), boxOf(li)); if (w === "in") rows.push(li); else if (w === "cut") cut.push(li.textContent); }
   // Every line of the text, as the browser laid it out.
-  let lines = 0, all = 0;
+  const lines = []; let all = 0;
   for (const t of s.querySelectorAll(".guide-text")) {
     const range = document.createRange();
     range.selectNodeContents(t);
-    for (const q of range.getClientRects()) { if (q.width < 10) continue; /* a space hanging past the end of a line */ all++; const w = where(q); if (w === "in") lines++; else if (w === "cut") cut.push(`text at ${Math.round(q.left)},${Math.round(q.top)}`); }
+    for (const q of range.getClientRects()) { if (q.width < 10) continue; /* a space hanging past the end of a line */ all++; const w = where(q, boxOf(t)); if (w === "in") lines.push(all); else if (w === "cut") cut.push(`text at ${Math.round(q.left)},${Math.round(q.top)}`); }
   }
   return {
     fits: s.scrollHeight <= s.clientHeight + 1 && s.scrollWidth <= s.clientWidth + 1 && r.top >= 0 && r.bottom <= innerHeight, cut,
     small: [...s.querySelectorAll("button")].filter((b) => { const q = b.getBoundingClientRect(); return q.height < 48 || q.width < 48; }).map((b) => b.textContent),
-    rows: rows.filter((e) => e.tagName === "LI").map((e) => e.querySelector(".ev-title").textContent), heads: rows.filter((e) => e.tagName === "H3").map((e) => e.textContent), lines, all,
+    rows: rows.filter((e) => e.tagName === "LI").map((e) => e.querySelector(".ev-title").textContent), heads: rows.filter((e) => e.tagName === "H3").map((e) => `${e.getBoundingClientRect().left < r.left + r.width / 2 - 5 ? "left" : "right"} ${e.textContent}`), lines, all,
     title: s.querySelector("h2").textContent, text: s.textContent, qr: !!s.querySelector(".phone-qr svg"),
+    code: [...s.querySelectorAll(".guide-qr svg")].some((e) => { const q = e.getBoundingClientRect(); return where(q, boxOf(e)) === "in" && q.width >= 140; }),
     next: !!s.querySelector('[data-guide-page="1"]:not([disabled])'),
   };
 });
@@ -129,25 +129,26 @@ try {
       if (SHOTS) await p.screenshot({ path: path.join(SHOTS, `${name}-${view}.png`) });
     }
     await tap(p, "[data-cal-view=week]");
-    await tap(p, "#pguide .guide-band");
+    await tap(p, "#pguide .guide-band", 600);
     let s = await sheet(p);
-    const title = guide ? "House guide" : "House-sitter";
+    const title = "House instructions and contacts";
     check(s && s.title === title, `${at}: the line opens the guide`);
-    const rows = [], heads = [];
-    let lines = 0, all = 0, pages = 1;
+    const rows = [], heads = new Set(), lines = new Set();
+    let all = 0, pages = 1, codes = 0, right = true;
     for (; ; pages++) {
       s = await sheet(p);
       check(s.fits && !s.small.length && !s.cut.length, `${at}: page ${pages} fits, nothing cut, buttons 48 px ${[...s.small, ...s.cut].slice(0, 3).join(", ")}`);
-      rows.push(...s.rows); heads.push(...s.heads); lines += s.lines; all = s.all;
+      rows.push(...s.rows); s.heads.forEach((x) => heads.add(x)); s.lines.forEach((x) => lines.add(x)); right = s.rows.length > 0 && right; all = s.all; codes += s.code ? 1 : 0;
       if (SHOTS && pages < 3) await p.screenshot({ path: path.join(SHOTS, `${name}-guide${pages}.png`) });
       if (!s.next || pages > 40) break;
       await tap(p, '[data-guide-page="1"]', 120);
     }
     const want = guide ? guide.tasks.map((t) => t.title) : ["Feed the dog", "Dinner for the dog", "Black bin to the curb", "Bring in the big package", "Water the plants", "Last walk"];
-    check(want.every((t) => rows.filter((r) => r === t).length === 1), `${at}: every task once across the ${pages} pages`);
-    check(all > 0 && lines === all, `${at}: every line of the text once (${lines} of ${all})`);
+    check(want.every((t) => rows.includes(t)), `${at}: every task shows across the ${pages} pages`);
+    check(all > 0 && lines.size === all, `${at}: every line of the text shows (${lines.size} of ${all})`);
     check(rows.length > want.length, `${at}: today's events are among them`);
-    check(heads.join() === "Today,Contacts,Instructions,Other days", `${at}: the parts in order (${heads.join()})`);
+    check([...heads].sort().join() === "left Contacts,left Instructions,right Guest Wi-Fi,right Other days,right Today", `${at}: contacts and instructions left, Wi-Fi and tasks right (${[...heads].join()})`);
+    check(right, `${at}: tasks are in view on every page`);
     if (!guide) {
       check(pages === 1, `${at}: a real guide is one page`);
       const box = '[data-guide-tick^="0d000002"]';
@@ -167,13 +168,11 @@ try {
       s = await sheet(p);
       check((await p.$eval("[data-guide-tick]", (b) => b.getAttribute("aria-checked"))) === "false" && s.text.includes("That didn't save") && s.fits && !s.cut.length, `${at}: a tick that didn't save says so and goes back`);
     }
-    await tap(p, "[data-guide=wifi]", 500);
-    s = await sheet(p);
-    check(s.qr && s.fits && !s.small.length && s.text.includes("Example Guest"), `${at}: Guest Wi-Fi shows its code`);
-    if (SHOTS) await p.screenshot({ path: path.join(SHOTS, `${name}-wifi.png`) });
+    check(codes > 0 && s.text.includes("Example Guest") && !(await p.$("[data-guide=wifi]")), `${at}: the Wi-Fi code is on the page, whole, with nothing to tap (${codes})`);
     check(p.sent.length > 0 && !p.sent.join().includes("not-a-real-one"), `${at}: the password never reaches the page as text`);
     await p.keyboard.press("Escape"); await wait(100);
-    check((await sheet(p)).title === title, `${at}: Escape goes back`);
+    check((await sheet(p)) === null, `${at}: Escape closes`);
+    await tap(p, "#pguide .guide-band");
     await tap(p, "[data-guide=close]");
     check((await sheet(p)) === null, `${at}: Close closes`);
     await tap(p, '#rail button[data-view="apps"]', 500);
@@ -196,7 +195,7 @@ try {
   await tap(off, '[data-cal-view="month"]', 500);
   const plain = await off.$eval("#pview", (v) => v.scrollHeight - v.clientHeight);
   check(plain <= MONTH_EDGE, `Month alone is ${plain} px over (its border), as with the line`);
-  check((await bare.$eval("#pguide", (e) => e.textContent)).includes("Nothing to do today"), "a sitter with nothing for today is told so");
+  check((await bare.$eval("#pguide", (e) => e.textContent)).startsWith("House instructions and contacts"), "a sitter with nothing for today still sees where to look");
   await tap(bare, "#pguide .guide-band");
   const s = await sheet(bare);
   check(s.text.includes("Nothing added yet") && !s.text.includes("Guest Wi-Fi"), "an empty guide says where to add, and offers no Wi-Fi that isn't set");

@@ -1,13 +1,16 @@
 /**
  * The house guide on the Pi and on Mantel's page (2026-12-27), against a fake Worker. What matters: a failed read keeps
  * the last good guide; what comes back is rebuilt field by field; the guest Wi-Fi's password leaves this server only as a
- * picture and is asked for only when the code is opened; today's list is right for each kind of
+ * picture and is asked for only when the guide is opened; today's list is right for each kind of
  * task, and yesterday's ticks count for nothing, even from an old copy; a tick isn't undone by a read that began before it;
- * whoever is here leaves on time; words are escaped.
+ * a restart without internet still has the guide; whoever is here leaves on time; words are escaped.
  */
 import type http from "node:http";
+import { mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import type { AddressInfo } from "node:net";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // @ts-expect-error plain JS module without types
 import * as R from "../public/panel-render.mjs";
 import { readTask, WallGuide } from "../src/guide.js";
@@ -90,6 +93,44 @@ describe("ticking a task off", () => {
   });
 });
 
+describe("the copy on disk", () => {
+  const good = (over = {}) => answer({ status: "ok", guide: { babysitter: "2026-12-28T06:00", guest: true, wifi: true, contacts: "Vet 555-0123", notes: "The key.", tasks: [task(1)], day: "2026-12-27", done: [], ...over } });
+  const opts = { baseUrl: "https://mantel.example.com", clientId: "id", clientSecret: "client-secret" };
+  let dir: string;
+  beforeEach(async () => { dir = await mkdtemp(path.join(tmpdir(), "guide-")); });
+  afterEach(() => rm(dir, { recursive: true, force: true }));
+
+  it("a restart without internet still has the guide and its ticks, in a file only the service can read", async () => {
+    const file = path.join(dir, "house-guide.json");
+    const answers = [good(), answer({ status: "ok", done: [id(1)] })];
+    const first = new WallGuide({ ...opts, file, fetchFn: (async () => answers.shift()) as unknown as typeof fetch });
+    await first.poll();
+    await first.tick(id(1), true, "2026-12-27");
+    expect((await stat(file)).mode & 0o777).toBe(0o600);
+    expect(await readFile(file, "utf8")).not.toMatch(/client-secret|WIFI:/);
+    const down = (async () => { throw new Error("offline"); }) as unknown as typeof fetch;
+    const again = new WallGuide({ ...opts, file, fetchFn: down });
+    await again.load();
+    await again.poll();
+    expect(again.current()).toEqual({ ...first.current(), state: "unavailable" });
+    expect(again.current()).toMatchObject({ contacts: "Vet 555-0123", notes: "The key.", done: [id(1)] });
+    expect(await readdir(dir)).toEqual(["house-guide.json"]);
+  });
+
+  it("the Worker's guide replaces the copy; a copy that can't be read, or read late, does no harm", async () => {
+    const file = path.join(dir, "house-guide.json");
+    await writeFile(file, "{ half");
+    const guide = new WallGuide({ ...opts, file, fetchFn: (async () => good({ contacts: "New" })) as unknown as typeof fetch });
+    await guide.load();
+    expect(guide.current().tasks).toEqual([]);
+    await guide.poll();
+    expect(JSON.parse(await readFile(file, "utf8")).contacts).toBe("New");
+    await writeFile(file, JSON.stringify({ contacts: "Old", tasks: [] }));
+    await guide.load();
+    expect(guide.current()).toMatchObject({ state: "ok", contacts: "New" });
+  });
+});
+
 describe("the guest Wi-Fi", () => {
   it("is asked for only when opened, and leaves as a picture and a name, never the password", async () => {
     const text = `WIFI:T:WPA;S:Example Guest;P:${PASSWORD};;`;
@@ -145,17 +186,23 @@ describe("on the page", () => {
     { title: "Next day", start: "2026-12-28T12:00:00-08:00", end: "2026-12-28T13:00:00-08:00", allDay: false },
   ];
   const none = { state: "ok", babysitter: null, housesitter: null, guest: false, wifi: true, contacts: "Vet 555-0123", notes: "The key.", tasks, day: SUN, done: [] as string[] };
-  const draw = (g: any, today = SUN, sh: any = { step: "page" }) => R.renderGuide(g, sh, R.guideToday(g.tasks, events, today, "America/Los_Angeles"), today) as string;
+  const draw = (g: any, today = SUN, sh: any = {}) => R.renderGuide(g, sh, R.guideToday(g.tasks, events, today, "America/Los_Angeles"), today) as string;
 
   it("puts today's tasks and events in one order of time", () => {
     const rows = R.guideToday(tasks, events, SUN, "America/Los_Angeles");
     expect(rows.map((r: any) => [r.task ? r.task.title : r.title, r.when])).toEqual([["Sundays", ""], ["Today only", ""], ["Early", "7:30 AM"], ["Lunch", "12 \u2013 1 PM"], ["Late", "6 PM"]]);
   });
 
-  it("is one page: today, contacts, instructions, then other days; yesterday's task is gone; only a task has a box", () => {
+  it("is one page: contacts and instructions on the left, Wi-Fi and tasks on the right; yesterday's task is gone; only a task has a box", () => {
     const html = draw(none);
-    const order = ["Today", "Sundays", "Lunch", "Contacts", "Vet 555-0123", "Instructions", "The key.", "Other days", "Mondays", "Tomorrow"].map((w) => html.indexOf(`>${w}<`));
+    const order = ["Contacts", "Vet 555-0123", "Instructions", "The key.", "Guest Wi-Fi", "Today", "Sundays", "Lunch", "Other days", "Mondays", "Tomorrow"].map((w) => html.indexOf(`>${w}<`));
     expect(order.every((at, i) => at > (order[i - 1] ?? -1)), order.join()).toBe(true);
+    const [left, right] = html.split('class="guide-clip"').slice(1) as [string, string];
+    expect(left).toContain("The key.");
+    expect(left).not.toMatch(/Guest Wi-Fi|Today/);
+    expect(right).toContain("Guest Wi-Fi");
+    // With nothing typed there is one half, not an empty one beside it.
+    expect(draw({ ...none, contacts: "", notes: "" }).match(/guide-clip/g)).toHaveLength(1);
     expect(html).not.toMatch(/Yesterday|Next day/);
     expect(html).toContain("Monday</span>");
     expect(html.match(/role="checkbox"/g)).toHaveLength(4);
@@ -194,14 +241,30 @@ describe("on the page", () => {
     expect(band).not.toMatch(/data-guide="open"|Late/);
     expect(R.guideBand({ ...none, guest: true, wifi: false }, SUN, 720)).toBe("");
     const code = { status: "ready", name: "x", qr: qrSvg("WIFI:") };
-    expect(draw(none, SUN, { step: "wifi", guest: true, wifi: code })).not.toContain('data-guide="back"');
-    expect(draw(none, SUN, { step: "wifi", wifi: code })).toContain('data-guide="back"');
+    const own = draw(none, SUN, { guest: true, wifi: code });
+    expect(own).toContain("<svg xmlns");
+    expect(own).not.toMatch(/Vet|The key|Sundays/);
+  });
+
+  it("a sitter's page holds the Wi-Fi code itself, with nothing to tap, and only when a network is set", () => {
+    const html = draw(none, SUN, { wifi: { status: "ready", name: "Example Guest", qr: qrSvg("WIFI:") } });
+    expect(html).toMatch(/The key\..*<svg xmlns.*Example Guest.*Sundays/s);
+    expect(html).not.toContain('data-guide="wifi"');
+    expect(draw(none, SUN, { wifi: { status: "failed" } })).toContain("can't be read just now");
+    expect(draw({ ...none, wifi: false })).not.toContain("Guest Wi-Fi");
+  });
+
+  it("is called what it is, whoever is here", () => {
+    const here = { ...none, tasks: [], babysitter: "2026-12-28T06:00" };
+    expect(R.guideBand(here, SUN, 720)).toContain(">House instructions and contacts<");
+    expect(R.guideBand(here, SUN, 720)).not.toContain("Babysitter");
+    expect(draw(here)).toContain("<h2>House instructions and contacts</h2>");
   });
 
   it("escapes what the family typed, in the line and on the page", () => {
     const g = { ...none, babysitter: "2026-12-28T06:00", guest: true, contacts: "<b>x</b>", notes: "<img src=x>", tasks: [task(1, { title: "<b>x</b>" }), task(2, { title: "<b>x</b>", when: "weekly", days: [1] })] };
-    const all = [R.guideBand(g, SUN, 0), draw(g), draw(g, SUN, { step: "wifi", wifi: { status: "ready", name: "<b>x</b>", qr: qrSvg("WIFI:") } })].join("");
+    const all = [R.guideBand(g, SUN, 0), draw(g), draw(g, SUN, { wifi: { status: "ready", name: "<b>x</b>", qr: qrSvg("WIFI:") } })].join("");
     expect(all).not.toMatch(/<b>x|<img/);
-    expect(draw(g, SUN, { step: "wifi", wifi: { status: "ready", name: "x", qr: "<svg onload=1>" } })).not.toContain("onload");
+    expect(draw(g, SUN, { wifi: { status: "ready", name: "x", qr: "<svg onload=1>" } })).not.toContain("onload");
   });
 });
