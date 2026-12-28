@@ -22,7 +22,7 @@
  */
 import { MAX_BIRTHDAYS } from "./birthdays";
 import { BIRTHDAY_STYLE, BIRTHDAYS, handleBirthdays, isBirthdays, personHref } from "./birthdays-page";
-import { LOOK_EMOJI, LOOK_GROUPS, LOOK_TABLE, LOOKS, MAX_AHEAD_DAYS, MAX_MILESTONE_NAME, MAX_MILESTONES, MAX_COUNTDOWN_NAME, MAX_COUNTDOWNS, daysBetween, leftText, type Countdown, type Unit } from "./countdowns";
+import { LOOK_EMOJI, LOOK_GROUPS, LOOK_TABLE, LOOKS, MAX_AHEAD_DAYS, MAX_MILESTONE_NAME, MAX_MILESTONES, MAX_COUNTDOWN_NAME, MAX_COUNTDOWNS, checkCountdown, daysBetween, leftText, type Countdown, type CountdownInput, type Unit } from "./countdowns";
 import type { Env } from "./env";
 import { readBody, sameOrigin } from "./events";
 import { roomFor, todayIn } from "./family-room";
@@ -189,6 +189,19 @@ function addBody(today: string, draft?: Draft, error?: string): string {
 /** The add form with what someone asked Ask Mantel for in it (ask-page.ts), under its answer. Add saves it, as here. */
 export const askedCountdown = (today: string, draft: Draft): string =>
   `<h2>New countdown</h2><form method="post" action="${BASE}/add"><div class="card cd">${fields(draft, today)}</div><button type="submit" class="btn main">Add</button></form>`;
+/**
+ * A saved countdown's change form with what someone asked Ask Mantel to change in it. Every field is there, since Save sends
+ * them all: its time and milestones stay as they were. Delete is only on its own page.
+ */
+export function askedChange(c: Countdown, today: string, change: { name: string; date: string; look: string; unit: string }): string {
+  const d: Draft = { ...change, time: c.time ?? "", milestones: c.milestones ?? [] };
+  const checked = checkCountdown(d as CountdownInput, today);
+  return (
+    `<h2>Change countdown</h2><form method="post" action="${BASE}/save"><div class="card cd"><p class="meta">Saved now: ${LOOK_EMOJI[c.look]} ${escape(c.name)}, ${metaLine(c, today)}</p>` +
+    (checked.ok ? "" : errorBox(checked.code)) +
+    `${hidden("id", c.id)}${fields(d, today)}${extraFields(d, today, d.date)}</div><button type="submit" class="btn main">Save</button></form>`
+  );
+}
 const addPage = (status: number, today: string, draft?: Draft, error?: string): Response => page(status, addBody(today, draft, error), "Add a countdown", "Add countdown");
 
 type Room = NonNullable<ReturnType<typeof roomFor>>;

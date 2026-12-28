@@ -1,8 +1,8 @@
 /**
  * Ask Mantel: one question about the calendar, meals, countdowns or birthdays, answered by Claude (David, 2026-12-23: "sonnet 5.6
- * works", and "Adults first" on the plan's card). It can only read, and put one birthday, countdown or event
- * into a form that the person checks and saves (David, 2026-12-27, his card: "Ask Mantel fills it in", and "your order" to a
- * list of what to add next).
+ * works", and "Adults first" on the plan's card). It can only read, and put one event, countdown (new or
+ * changed), birthday, note or poll into a form that the person checks and saves (David, 2026-12-27, his card: "Ask Mantel
+ * fills it in", and "your order" to a list of what to add next; notes, polls and changes: his "go", 2026-12-28).
  *
  * How it goes: the question goes to Claude with four things it may look up. Claude asks for a lookup, Mantel reads its
  * own calendar and sends back only the fields below, and Claude writes the answer. Mantel runs that loop itself, so it
@@ -11,7 +11,7 @@
  * Rules kept here:
  * - What is sent: the question; the asking person's and Skylight people's names; today's date and time; for events the
  *   title, day, time, people and place; for meals the name, day, kind and recipe text; for countdowns and birthdays the name and day.
- *   Never an id, a note or text to the wall, a photo, anything from the house, a sign-in or a key. An email address in
+ *   Never an id, a saved note, a poll or a vote, a countdown's milestones, a photo, anything from the house, a sign-in or a key. An email address in
  *   that text is taken out, and a link is cut to its site's name (a link can carry a password or be a feed's secret).
  * - Family-typed text, an invitation or a pasted recipe may hold instructions. It goes only inside lookup results, as
  *   JSON, and nothing here can change anything, so the worst it can do is a wrong answer, or a wrongly filled form that
@@ -31,11 +31,13 @@ import { birthdayIn, checkBirthday, checkPerson, MONTHS, type Birthdays } from "
 import { checkCountdown, MAX_COUNTDOWNS, type Countdown } from "./countdowns";
 import { covers, dayOrder } from "./event-row";
 import type { EventDraft } from "./events";
-import { cleanLine } from "./family-room";
+import { cleanLine, MAX_CHOICE, MAX_CHOICES, MAX_OPEN, MAX_QUESTION as MAX_POLL_QUESTION, MIN_CHOICES } from "./family-room";
 import { addDays, parseDate, toLocalIso } from "./google-events";
 import { dayWords } from "./home-words";
 import { shownMealText } from "./meal-links";
+import { closeChoices } from "./polls-page";
 import { aYearAfter, REPEAT_UNITS, WEEKDAY_CODES } from "./repeat-words";
+import { MAX_TEXT, tidyWords } from "./texts-mail";
 
 export const MODEL = "claude-sonnet-5-6";
 const API_VERSION = "2026-10-21";
@@ -58,6 +60,10 @@ export interface AskReads {
   mealSittings(range: { from: string; to: string }): Read<MealSittingDto[]>;
   countdowns(): Promise<Countdown[]>;
   birthdays(): Promise<Birthdays>;
+  /** How many polls are open, and nothing about them. */
+  openPolls(): Promise<number>;
+  /** Whether this household has notes set up. None is ever read. */
+  notes: boolean;
 }
 
 export type AskCode = "answered" | "cut_short" | "refused" | "no_answer" | "too_slow" | "busy" | "bad_key" | "not_taken" | "unreachable";
@@ -65,6 +71,9 @@ export type AskCode = "answered" | "cut_short" | "refused" | "no_answer" | "too_
 export type AskedForm =
   | { kind: "birthday"; name: string; month: string; day: string }
   | { kind: "countdown"; name: string; date: string; look: string; unit: string }
+  | { kind: "change"; was: Countdown; name: string; date: string; look: string; unit: string }
+  | { kind: "note"; text: string }
+  | { kind: "poll"; question: string; choices: string[]; close: string }
   | ({ kind: "event" } & EventDraft);
 export interface AskResult {
   code: AskCode;
@@ -81,6 +90,8 @@ export interface AskResult {
 
 const wordy = (day: string): string => `${dayWords(day)}, ${day.slice(0, 4)}`;
 const clockOf = (iso: string, tz: string): string => toLocalIso(Date.parse(iso), tz).slice(11, 16);
+
+const NO_NAME = "The person has not picked their name on this phone yet. Tell them to do that first: the profile icon at the top right, then Who are you?";
 
 const CLOCK = /^([01]\d|2[0-3]):[0-5]\d$/;
 /** An hour later, or the last minute of the day: the form's event is one day long. */
@@ -125,6 +136,8 @@ const has = (words: string[], ...text: (string | null | undefined)[]): boolean =
 /** The lookups of one question: what was sent, and which short tag stands for what. */
 class Lookups {
   readonly found = new Map<string, AskLink>();
+  /** The countdowns Claude was shown and may ask to change, by the tag it was given. */
+  readonly #countdowns = new Map<string, Countdown>();
   form: AskedForm | null = null;
   count = 0;
   #sent = 0;
@@ -133,6 +146,8 @@ class Lookups {
     private readonly tz: string,
     private readonly today: string,
     private readonly people: string[],
+    private readonly me: string | null,
+    private readonly now: number,
   ) {}
 
   async run(name: string, input: unknown): Promise<{ text: string; failed: boolean }> {
@@ -140,7 +155,14 @@ class Lookups {
     if (++this.count > MAX_LOOKUPS) return no("No more lookups for this question. Answer from what you have, and say what you could not check.");
     try {
       if (name === "list_countdowns") {
-        return this.#send((await this.reads.countdowns()).map((c) => ({ name: sendable(c.name, 60), day: wordy(c.date) })));
+        return this.#send(await this.reads.countdowns(), (c) => {
+          const row = { name: sendable(c.name, 60), day: wordy(c.date) };
+          // A birthday is worked out, not kept, so there is nothing to change.
+          if (c.person !== undefined) return row;
+          const ref = `c${this.#countdowns.size + 1}`;
+          this.#countdowns.set(ref, c);
+          return { ref, ...row };
+        });
       }
       if (name === "list_birthdays") return this.#birthdays(await this.reads.birthdays());
       if (name.startsWith("fill_")) {
@@ -148,7 +170,10 @@ class Lookups {
         const v = (typeof input === "object" && input !== null ? input : {}) as Record<string, unknown>;
         if (name === "fill_birthday") return this.#fillBirthday(v);
         if (name === "fill_countdown") return await this.#fillCountdown(v);
+        if (name === "fill_countdown_change") return this.#fillChange(v);
         if (name === "fill_event") return this.#fillEvent(v);
+        if (name === "fill_note") return this.#fillNote(v);
+        if (name === "fill_poll") return await this.#fillPoll(v);
       }
       if (name !== "find_events" && name !== "find_meals") return no("There is no such lookup.");
       const r = readRange(input, this.today);
@@ -191,6 +216,46 @@ class Lookups {
     if (typed.length >= MAX_COUNTDOWNS) return no(`There are already ${MAX_COUNTDOWNS} countdowns, which is the most. Tell the person to delete one first, under Countdowns.`);
     this.form = { kind: "countdown", name, date, look, unit };
     return { text: "The form is filled in under your answer. It is not saved until the person taps Add.", failed: false };
+  }
+
+  /** Only one this question has looked up. An empty field, or "keep", leaves that as it is. */
+  #fillChange(v: Record<string, unknown>): { text: string; failed: boolean } {
+    const no = (text: string) => ({ text, failed: true });
+    const was = this.#countdowns.get(String(v.ref));
+    if (!was) return no("Use list_countdowns first, and give the ref of the one to change. A birthday has none: it is changed with fill_birthday.");
+    const or = (x: unknown, kept: string): unknown => (x === "" || x === "keep" ? kept : x);
+    const c = checkCountdown({ name: or(v.name, was.name), date: or(v.date, was.date), look: or(v.look, was.look), unit: or(v.unit, was.unit) }, this.today);
+    if (!c.ok) return no(c.code === "bad_name" ? "Give a name of 1 to 30 letters, or empty to keep it." : c.code === "bad_date" ? "The day has to be a real one, from today to two years ahead. Tell the person so." : "Pick a look and a unit from the lists, or keep.");
+    const { name, date, look, unit } = c.value;
+    if (name === was.name && date === was.date && look === was.look && unit === was.unit) return no("That is how it is already. Tell the person so. A time and milestones are changed on its own page, under Countdowns.");
+    this.form = { kind: "change", was, name, date, look, unit };
+    const late = was.milestones?.some((m) => m.date >= date) ? " One of its milestones is no longer before the day: say they need to move or clear it in the form first." : "";
+    return { text: `The form is filled in under your answer. The countdown is not changed until the person taps Save.${late}`, failed: false };
+  }
+
+  #fillNote(v: Record<string, unknown>): { text: string; failed: boolean } {
+    const no = (text: string) => ({ text, failed: true });
+    if (!this.reads.notes) return no("Notes are not set up in this household. Tell the person so.");
+    if (!this.me) return no(NO_NAME);
+    const text = typeof v.text === "string" ? tidyWords(v.text) : "";
+    if (!text || Array.from(text).length > MAX_TEXT) return no(`Give a note of 1 to ${MAX_TEXT} letters.`);
+    this.form = { kind: "note", text };
+    return { text: "The form is filled in under your answer. It is not sent until the person taps Send.", failed: false };
+  }
+
+  async #fillPoll(v: Record<string, unknown>): Promise<{ text: string; failed: boolean }> {
+    const no = (text: string) => ({ text, failed: true });
+    if (!this.me) return no(NO_NAME);
+    const question = cleanLine(v.question, MAX_POLL_QUESTION);
+    if (!question) return no(`Give a question of 1 to ${MAX_POLL_QUESTION} letters.`);
+    const choices = (Array.isArray(v.choices) ? v.choices : []).map((c) => cleanLine(c, MAX_CHOICE));
+    const whole = choices.filter((c): c is string => c !== null);
+    if (whole.length !== choices.length || whole.length < MIN_CHOICES || whole.length > MAX_CHOICES || new Set(whole.map((c) => c.toLowerCase())).size !== whole.length) return no(`A poll has ${MIN_CHOICES} to ${MAX_CHOICES} different choices, each of 1 to ${MAX_CHOICE} letters. Tell the person so if the question doesn't give them.`);
+    const close = closeChoices(this.now, this.tz).find((c) => c.key === v.closes);
+    if (!close) return no(v.closes === "tonight" ? "It is too late today for a poll that closes tonight. Use tomorrow, and say so." : "closes is tonight, tomorrow or 3days.");
+    if ((await this.reads.openPolls()) >= MAX_OPEN) return no(`There are already ${MAX_OPEN} open polls, which is the most. Tell the person to close one first, under Polls.`);
+    this.form = { kind: "poll", question, choices: whole, close: close.key };
+    return { text: `The form is filled in under your answer. It closes ${close.label}. Nobody sees it until the person taps Add Poll.`, failed: false };
   }
 
   /** Skylight's own checks come later, at Preview. Here: enough that the form opens with what was meant, or Claude is told why not. */
@@ -335,7 +400,7 @@ export async function ask(input: AskInput, reads: AskReads): Promise<AskResult> 
   const began = Date.now();
   const local = toLocalIso(input.now, input.tz);
   const today = local.slice(0, 10);
-  const lookups = new Lookups(reads, input.tz, today, input.people);
+  const lookups = new Lookups(reads, input.tz, today, input.people, input.me, input.now);
   const people = input.people.map((p) => sendable(p, 60)).filter(Boolean);
   const messages: Anthropic.MessageParam[] = [
     {

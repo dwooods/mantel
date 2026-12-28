@@ -17,21 +17,23 @@
  *   only links are the events and meals Mantel itself looked up (the same rows, opening the same pages, as on Home).
  * - The page says on every view that an AI answers (Apple's guidelines on generative AI).
  */
-import { ask, type AskCode, type AskResult } from "./ask";
+import { ASK as BASE, askReady } from "./ask-field";
+import { ask, type AskCode, type AskedForm, type AskResult } from "./ask";
 import { HOUSE_A_DAY, MONTH_MICRO, PERSON_A_DAY } from "./ask-limits";
 import { MAX_QUESTION, type AskLink } from "./ask-words";
 import { askedForm } from "./birthdays-page";
 import { FROM_ASK } from "./came-from";
-import { askedCountdown, COUNTDOWNS_STYLE } from "./countdowns-page";
+import { askedChange, askedCountdown, COUNTDOWNS_STYLE } from "./countdowns-page";
 import type { Env } from "./env";
 import { dinnerRows, EVENT_STYLE, eventRow } from "./event-row";
 import { askedEvent, readBody, REPEAT_STYLE, sameOrigin, todayIn } from "./events";
 import { roomFor, type AskTake } from "./family-room";
 import { dayWords } from "./home-words";
-import { backTo, escape, icon, renderPage, tapSwitch } from "./page-shell";
+import { askedNote, notesReady, WRITE_STYLE } from "./notes-page";
+import { backTo, escape, renderPage, tapSwitch } from "./page-shell";
+import { askedPoll, POLL_FORM_STYLE } from "./polls-page";
 import { sessionFor } from "./session";
 
-const BASE = "/app/ask";
 const PEOPLE = `${BASE}/people`;
 const MAX_BODY = 4096;
 
@@ -39,6 +41,8 @@ const STYLE =
   EVENT_STYLE +
   COUNTDOWNS_STYLE +
   REPEAT_STYLE +
+  WRITE_STYLE +
+  POLL_FORM_STYLE +
   `.answer{white-space:pre-wrap;overflow-wrap:anywhere}.asked{color:var(--soft);font-weight:700;margin:0 0 var(--s2);overflow-wrap:anywhere}.when{color:var(--soft);font-weight:700;font-size:var(--t-small);margin:.8rem 0 0}` +
   `.eg{display:flex;flex-direction:column;gap:.5rem}.eg .btn{margin:0;padding-block:.6rem}.sent{margin:.4rem 0;padding-left:1.2rem}.sent li{margin:.3rem 0}` +
   // Says what is happening while an answer is on its way: the shell script marks a sent form busy.
@@ -50,32 +54,14 @@ const errorBox = (words: string): string => `<p class="error" role="alert">${esc
 const seeOther = (to: string): Response => new Response(null, { status: 303, headers: { Location: to, "Cache-Control": "no-store" } });
 const notAllowed = (allow: string): Response => new Response("Method not allowed", { status: 405, headers: { "Cache-Control": "no-store", Allow: allow } });
 
-/** Whether the household's key is set, without saying anything about it. */
-export const askReady = (env: Env): boolean => typeof env.ANTHROPIC_API_KEY === "string" && env.ANTHROPIC_API_KEY.trim() !== "" && roomFor(env) !== null && sessionFor(env) !== null;
-
-/** Whether this person has Ask Mantel, and whether they can open its settings. Never throws; when unsure, no. */
-export async function askShown(env: Env, user: string): Promise<{ ask: boolean; settings: boolean }> {
-  try {
-    if (!askReady(env)) return { ask: false, settings: false };
-    const s = await roomFor(env)!.askState(user);
-    return { ask: s.allowed, settings: s.allowed || !s.chosen };
-  } catch {
-    return { ask: false, settings: false };
-  }
-}
-
-export const ASK_FIELD_STYLE = `.ask-field{display:flex;align-items:center;gap:.6rem;min-height:3rem;margin:0 0 var(--s3);padding:.4rem .9rem;background:var(--card);border:1px solid var(--edge);border-radius:var(--r-s);color:var(--soft);text-decoration:none}.ask-field:active{filter:brightness(.92)}.ask-field .ic{color:var(--accent)}`;
-/** Home's way in. It looks like a field and opens the page that has the real one, as a search field does on an iPhone. */
-export const askField = (): string => `<a class="ask-field" href="${BASE}">${icon("ask")}<span>Ask about the calendar or meals</span></a>`;
-
 const EXAMPLES = ["When is the next dentist appointment?", "Which evenings is everyone free next week?", "What do I need to buy for this week’s meals?"];
 
 const SENT =
   `<p>Claude, an AI made by Anthropic, reads your question and writes the answer. It can be wrong, so check anything important on the calendar.</p>` +
   `<h2>What is sent to Anthropic</h2><ul class="sent"><li>Your question and your name</li><li>The names of the people in Skylight</li><li>The events it looks up: title, time, people and place</li><li>The meals it looks up: name, day and recipe</li><li>Countdowns and birthdays: name and day</li></ul>` +
-  `<p>Notes, photos, the house, email addresses and passwords are never sent, unless you type them in your question.</p>` +
+  `<p>Saved notes, polls and votes, photos, the house, email addresses and passwords are never sent, unless you type them in your question.</p>` +
   `<p>Anthropic deletes this within 30 days, except where its safety rules or the law need longer, and does not train on it by default. No questions or answers are kept here.</p>` +
-  `<p>Ask Mantel can’t add, change or delete anything by itself. Tell it about an event, a birthday or a countdown, and it fills in the form for you to check and save.</p>`;
+  `<p>Ask Mantel can’t add, change or delete anything by itself. Tell it about an event, a birthday, a countdown, a note or a poll, and it fills in the form for you to check and save.</p>`;
 
 const byAi = `<p class="ai"><span>An AI writes the answers. They can be wrong.</span><a href="${BASE}/about">What Is Sent</a></p>`;
 
@@ -85,7 +71,7 @@ const field = (value = "", label = "Your question"): string =>
 
 const examples = (): string =>
   `<h2>Try asking</h2><form method="post" action="${BASE}" class="eg">${EXAMPLES.map((q) => `<button type="submit" name="q" value="${escape(q)}" class="btn pick">${escape(q)}</button>`).join("")}<p class="wait" role="status">Looking at the family’s calendar. This can take up to a minute.</p></form>` +
-  `<p class="note">Or tell it something to add, such as “Dentist for me Tuesday at 3:30” or “Count down to the beach on July 1”. It fills in the form for you to check and save.</p>`;
+  `<p class="note">Or tell it something to add, such as “Dentist for me Tuesday at 3:30”, “Leave a note that dinner is at 6” or “Ask everyone pizza or tacos”. It fills in the form for you to check and save.</p>`;
 
 const REFUSED: Record<Exclude<Extract<AskTake, { ok: false }>["code"], "not_told" | "not_allowed">, string> = {
   person_day: `You have asked ${PERSON_A_DAY} questions today, which is the limit. Ask again tomorrow. Everything else works as usual.`,
@@ -112,6 +98,23 @@ function links(list: AskLink[], colours: Map<string, string>): string {
       (l.kind === "event" ? eventRow(l.event, l.day, colours, FROM_ASK) : dinnerRows([l.meal], l.day, FROM_ASK, (m) => m.category ?? "")),
   );
   return `<h2>Where this came from</h2>${rows.join("")}`;
+}
+
+async function formFor(env: Env, room: NonNullable<ReturnType<typeof roomFor>>, today: string, f: AskedForm): Promise<string> {
+  switch (f.kind) {
+    case "event":
+      return askedEvent(env, f);
+    case "countdown":
+      return askedCountdown(today, f);
+    case "change":
+      return askedChange(f.was, today, f);
+    case "note":
+      return askedNote(f.text);
+    case "poll":
+      return askedPoll(env, f);
+    case "birthday":
+      return askedForm(env, room, f);
+  }
 }
 
 async function answer(env: Env, user: string, question: string): Promise<Response> {
@@ -145,6 +148,8 @@ async function answer(env: Env, user: string, question: string): Promise<Respons
       mealSittings: (r) => session.mealSittings(r) as ReturnType<Parameters<typeof ask>[1]["mealSittings"]>,
       countdowns: () => room.countdowns(today),
       birthdays: () => room.birthdays(),
+      openPolls: async () => (await room.polls()).filter((p) => p.closedAt === null).length,
+      notes: notesReady(env),
     });
   } catch {
     // The hold stays: what it cost is not known.
@@ -164,8 +169,7 @@ async function answer(env: Env, user: string, question: string): Promise<Respons
   let filled = "";
   if (got.form) {
     try {
-      const f = got.form;
-      filled = f.kind === "event" ? await askedEvent(env, f) : f.kind === "countdown" ? askedCountdown(today, f) : await askedForm(env, room, f);
+      filled = await formFor(env, room, today, got.form);
     } catch {
       filled = errorBox("Couldn’t open the form just now. Nothing was saved. Try again in a minute.");
     }

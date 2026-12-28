@@ -117,6 +117,13 @@ export async function startDemoPhone(opts: { port: number; wallPort?: number | n
       if (typeof got === "string") return look(lookup("fill_event", { title: "Soccer practice", date: addDays(today, 7), all_day: false, start: "16:30", end: "", people: ["Casey"], place: "Community field", repeat: "week", interval: 1, weekdays: [], until: "" }));
       return say("Soccer practice for Casey is filled in below, one hour long. It is not on the calendar until you tap Preview and then Add. Check the last day of the repeat.");
     }
+    if (/leave a note/i.test(q)) return typeof got === "string" ? look(lookup("fill_note", { text: "Dinner is at 6" })) : say("Your note is filled in below. It is not sent until you tap Send.");
+    if (/ask everyone/i.test(q)) return typeof got === "string" ? look(lookup("fill_poll", { question: "Pizza or tacos?", choices: ["Pizza", "Tacos", "Leftovers"], closes: "tomorrow" })) : say("The poll is filled in below and closes tomorrow at 9 PM. Nobody sees it until you tap Add Poll.");
+    if (/^Question: move /im.test(q)) {
+      if (typeof got === "string") return look(lookup("list_countdowns", {}));
+      const c = body.messages.length > 3 ? undefined : (JSON.parse(got[0].content) as { items: { ref?: string }[] }).items.find((i) => i.ref);
+      return c ? look(lookup("fill_countdown_change", { ref: c.ref!, name: "", date: addDays(today, 60), look: "keep", unit: "keep" })) : say("The new day is filled in below. The countdown is not changed until you tap Save.");
+    }
     if (/count down to/i.test(q)) return typeof got === "string" ? look(lookup("fill_countdown", { name: "Beach trip", date: addDays(today, 40), look: "vacation", unit: "sleeps" })) : say("A countdown to the beach trip is filled in below. It is not saved until you tap Add.");
     if (/birthday/i.test(q)) return typeof got === "string" ? look(lookup("fill_birthday", { name: "Grandma", month: 6, day: 9 })) : say("Grandma's birthday, June 9, is filled in below. It is not saved until you tap Save.");
     if (typeof got === "string") return look(lookup(meals ? "find_meals" : "find_events", { from: today, to: addDays(today, 13), words: [], ...(meals ? { recipes: true } : {}) }));

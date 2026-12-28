@@ -192,7 +192,7 @@ describe("a question", () => {
     expect(Object.keys(events.items[2]).sort()).toEqual(["day", "for", "ref", "time", "title"]);
     expect(meals.items).toEqual([{ ref: "m4", name: "Tacos", day: expect.any(String), kind: "Dinner", recipe: "(link to example.org)\nBeef, 1 lb" }]);
     expect(downs.found).toBeLessThanOrEqual(1);
-    for (const d of downs.items) expect(Object.keys(d).sort()).toEqual(["day", "name"]);
+    for (const d of downs.items) expect(Object.keys(d).sort()).toEqual(["day", "name", "ref"]);
     const sent = JSON.stringify(claude.seen.map((s) => s.body));
     for (const never of ["private-note-text", "meal-note-private", "organizer@example.com", "person.one@", "evil.example.com/", "tacos?u=1", "docs.google", "sub-mom", "1234567", "\"501", "\"701", KEY, "test-access", TZ]) expect(sent, never).not.toContain(never);
     expect(claude.seen[0]!.body.messages[0].content).toMatch(/A weekday by itself.*\d{4}-\d\d-\d\d.*\nA weekday with "next"/);
@@ -481,11 +481,175 @@ describe("a question", () => {
     });
   });
 
+  /** The fields of the answer page's form that posts to `action`, as a phone would send them back. */
+  const sent = (html: string, action: string): Record<string, string | string[]> | null => {
+    const f = new RegExp(`<form method="post" action="${action}"[^>]*>(.*?)</form>`, "s").exec(html)?.[1];
+    if (!f) return null;
+    const out: Record<string, string | string[]> = {};
+    const put = (name: string, value: string) => (out[name] = name in out ? [out[name]!, value].flat() : value);
+    for (const [tag] of f.matchAll(/<input[^>]*>/g)) {
+      const at = (n: string) => new RegExp(` ${n}="([^"]*)"`).exec(tag)?.[1];
+      if (at("name") && !(/type="(radio|checkbox)"/.test(tag) && !/ checked/.test(tag))) put(at("name")!, at("value") ?? "on");
+    }
+    for (const [, name, inner] of f.matchAll(/<select name="(\w+)"[^>]*>(.*?)<\/select>/gs)) put(name!, /<option value="(\w+)" selected>/.exec(inner!)?.[1] ?? "");
+    for (const [, name, inner] of f.matchAll(/<textarea name="(\w+)"[^>]*>\n?(.*?)<\/textarea>/gs)) put(name!, inner!);
+    return out;
+  };
+
+  describe("a countdown moved or renamed (2026-12-28)", () => {
+    const SAVE = "/app/countdowns/save";
+    const list = look(lookup("list_countdowns", {}));
+    const change = (over: Record<string, unknown> = {}) => look(lookup("fill_countdown_change", { ref: "c1", name: "", date: day(50), look: "keep", unit: "keep", ...over }));
+    const add = (name: string, n: number) => go("/app/countdowns/add", "sub-mom", { name, date: day(n), look: "vacation", unit: "sleeps" });
+    const idOf = async (name: string): Promise<string> => new RegExp(`change\\?id=([0-9a-f-]+)"(?:(?!</a>).)*<b>${name}<`, "s").exec((await go("/app/countdowns")).html)![1]!;
+
+    it("fills in its own form with only what was asked changed, keeps its time and milestones, and saves nothing until Save", async () => {
+      await boot();
+      await add("Hawaii", 40);
+      await add("School play", 10);
+      const id = await idOf("Hawaii");
+      await go(SAVE, "sub-mom", { id, name: "Hawaii", date: day(40), look: "vacation", unit: "sleeps", time: "09:15", m1_name: "Pack bags", m1_date: day(38) });
+      // The nearest is listed first, so Hawaii is the second.
+      claude.script = [list, change({ ref: "c2" }), say("Hawaii is below.")];
+      const { html } = await askIt("Move Hawaii");
+      const f = sent(html, SAVE)!;
+      expect(f).toMatchObject({ id, name: "Hawaii", date: day(50), look: "vacation", unit: "sleeps", time: "09:15", m1_name: "Pack bags", m1_date: day(38) });
+      expect(html).toContain("Saved now:");
+      expect(html).not.toContain("/app/countdowns/delete");
+      // What Claude got: a tag, the name and the day. Never the id or a milestone.
+      const told = JSON.stringify(claude.seen.map((s) => s.body.messages));
+      expect(told).not.toContain(id);
+      expect(told).not.toContain("Pack bags");
+      expect((await go(`/app/countdowns/change?id=${id}`)).html).toContain(`name="date" value="${day(40)}"`);
+      expect((await go(SAVE, "sub-mom", f)).location).toBe("/app/countdowns?m=saved");
+      const now = (await go(`/app/countdowns/change?id=${id}`)).html;
+      for (const kept of [`name="date" value="${day(50)}"`, 'value="09:15"', "Pack bags"]) expect(now).toContain(kept);
+      expect(logs.join("\n")).not.toContain("Hawaii");
+    });
+
+    it("says so, to Claude and on the page, when a milestone would come after the new day", async () => {
+      await boot();
+      await add("Hawaii", 40);
+      await go(SAVE, "sub-mom", { id: await idOf("Hawaii"), name: "Hawaii", date: day(40), look: "vacation", unit: "sleeps", m1_name: "Pack bags", m1_date: day(38) });
+      claude.script = [list, change({ date: day(20) }), say("Below.")];
+      const { html } = await askIt();
+      expect(html).toContain("Each milestone needs a name and a day");
+      expect(claude.results().at(-1)!.text).toContain("One of its milestones");
+    });
+
+    it("refuses one it hasn't looked up, a birthday, no change, and a day gone by", async () => {
+      await boot();
+      await add("Hawaii", 40);
+      const [, m, d] = day(0).split("-").map(Number) as [number, number, number];
+      await go("/app/countdowns/birthdays/add", "sub-mom", { name: "Uncle Joe", month: String(m), day: String(d) });
+      const no = async (script: Reply[], why: string) => {
+        claude.script = [...script, say("No.")];
+        expect(sent((await askIt()).html, SAVE), why).toBeNull();
+        expect(claude.results().at(-1)!.text).toContain(why);
+      };
+      await no([change()], "Use list_countdowns first");
+      await no([list, change({ ref: "c2" })], "Use list_countdowns first");
+      await no([list, change({ date: day(40) })], "how it is already");
+      await no([list, change({ date: day(-1) })], "from today to two years ahead");
+      claude.script = [list, say("ok [c1]")];
+      const r = await askIt();
+      const items = JSON.parse(claude.results()[0]!.text).items;
+      expect(items.find((i: any) => i.name.startsWith("Uncle Joe"))).not.toHaveProperty("ref");
+      expect(items.find((i: any) => i.name === "Hawaii").ref).toBe("c1");
+      expect(r.html).not.toContain("[c1]");
+    });
+  });
+
+  describe("a note (2026-12-28)", () => {
+    const SEND = "/app/notes/send";
+    const NOTES = { ANTHROPIC_API_KEY: KEY, TEXTS_MAILBOX: "wall@example.com", TEXTS_FORWARDER: "your.name@example.com", TEXTS_SENDERS: "" };
+    const fill = (text: string) => look(lookup("fill_note", { text }));
+
+    it("fills in the note, sends nothing until Send, and Send sends it", async () => {
+      await boot(NOTES);
+      claude.script = [fill("Dinner is at 6"), say("Your note is below. It is not sent until you tap Send.")];
+      const f = sent((await askIt("Leave a note that dinner is at 6")).html, SEND)!;
+      expect(f).toEqual({ text: "Dinner is at 6" });
+      expect((await go("/app/notes")).html).not.toContain("Dinner is at 6");
+      expect((await go(SEND, "sub-mom", f)).location).toMatch(/^\/app\/notes\?sent=/);
+      expect((await go("/app/notes")).html).toContain("Dinner is at 6");
+      expect(logs.join("\n")).not.toContain("Dinner is at 6");
+    });
+
+    it("refuses an empty or too long note, escapes a hostile one, and never sends Claude the saved ones", async () => {
+      await boot(NOTES);
+      await go(SEND, "sub-mom", { text: "Private zebra note" });
+      claude.script = [fill("  "), fill("x".repeat(301)), say("No.")];
+      expect(sent((await askIt()).html, SEND)).toBeNull();
+      claude.script = [fill("</textarea><img src=x>"), say("Below.")];
+      const { html } = await askIt();
+      expect(html).not.toContain("<img src=x");
+      expect(html).toContain("&lt;img src=x&gt;");
+      expect(JSON.stringify(claude.seen)).not.toContain("zebra");
+    });
+
+    it("tells Claude when notes aren't set up", async () => {
+      await boot();
+      claude.script = [fill("Dinner is at 6"), say("Notes aren't set up.")];
+      expect(sent((await askIt()).html, SEND)).toBeNull();
+      expect(claude.results()[0]!.text).toContain("not set up");
+    });
+  });
+
+  describe("a poll (2026-12-28)", () => {
+    const ADD = "/app/polls/add";
+    const fill = (over: Record<string, unknown> = {}) => look(lookup("fill_poll", { question: "Pizza or tacos?", choices: ["Pizza", "Tacos"], closes: "tomorrow", ...over }));
+
+    it("fills in the poll, asks nobody until Add Poll, and Add Poll adds it", async () => {
+      await boot();
+      claude.script = [fill({ closes: "3days" }), say("The poll is below.")];
+      const { html } = await askIt("Ask everyone pizza or tacos");
+      const f = sent(html, ADD)!;
+      expect(f).toEqual({ question: "Pizza or tacos?", choice: ["Pizza", "Tacos", "", "", "", ""], close: "3days" });
+      expect((await go("/app/polls")).html).not.toContain("Pizza or tacos?");
+      expect((await go(ADD, "sub-mom", f)).location).toBe("/app/polls?m=added");
+      expect((await go("/app/polls")).html).toContain("Pizza or tacos?");
+      expect(logs.join("\n")).not.toContain("Pizza");
+    });
+
+    it("opens the extra choices when there are more than two, and escapes hostile ones", async () => {
+      await boot();
+      claude.script = [fill({ choices: ["Pizza", "Tacos", '"><img src=x>'] }), say("Below.")];
+      const { html } = await askIt();
+      expect(html).toContain('<details class="more-choices" open>');
+      expect(html).not.toContain("<img src=x");
+    });
+
+    it("refuses too few, too many, repeated or empty choices, and a sixth open poll, without saying what is in the others", async () => {
+      await boot();
+      for (const choices of [["Pizza"], ["a", "b", "c", "d", "e", "f", "g"], ["Pizza", "pizza"], ["Pizza", " "]]) {
+        claude.script = [fill({ choices }), say("No.")];
+        expect(sent((await askIt()).html, ADD)).toBeNull();
+        expect(claude.results()[0]!.text).toContain("2 to 6 different choices");
+      }
+      for (let n = 1; n <= 5; n++) await go(ADD, "sub-mom", { question: `Zebra ${n}?`, choice: ["Yes", "No"], close: "tomorrow" });
+      claude.script = [fill(), say("No.")];
+      expect(sent((await askIt()).html, ADD)).toBeNull();
+      expect(claude.results()[0]!.text).toContain("already 5 open polls");
+      expect(JSON.stringify(claude.seen)).not.toContain("Zebra");
+    });
+  });
+
+  it("draws Home, Ask Mantel and the form pages with every part of their style (pages that import each other in a loop lose some)", async () => {
+    await boot();
+    for (const path of ["/app/", "/app/ask", "/app/notes", "/app/polls", "/app/countdowns", "/app/family"]) {
+      const styles = [...(await go(path)).html.matchAll(/<style[^>]*>(.*?)<\/style>/gs)].map((m) => m[1]).join("");
+      expect(styles.length, path).toBeGreaterThan(1000);
+      expect(styles, path).not.toContain("undefined");
+    }
+    expect((await go("/app/")).html).toContain(".ask-field{");
+  });
+
   it("offers Claude no way to change anything", async () => {
     await boot();
     claude.script = [say("I can only read.")];
     await askIt("Delete practice");
-    expect(claude.seen[0]!.body.tools.map((t: any) => t.name)).toEqual(["find_events", "find_meals", "list_countdowns", "list_birthdays", "fill_event", "fill_countdown", "fill_birthday"]);
+    expect(claude.seen[0]!.body.tools.map((t: any) => t.name)).toEqual(["find_events", "find_meals", "list_countdowns", "list_birthdays", "fill_event", "fill_countdown", "fill_countdown_change", "fill_note", "fill_poll", "fill_birthday"]);
   });
 
   it("makes at most five calls, and the last one has to answer", async () => {
@@ -543,7 +707,7 @@ describe("limits and what is kept", () => {
     const r = await askIt();
     expect(r.status).toBe(503);
     expect(r.html).toContain("Couldn’t reach Claude");
-    expect(await month()).toEqual(["1", "0.60"]);
+    expect(await month()).toEqual(["1", "0.65"]);
   });
 
   it("stops at 20 a person a day even when phones ask at the same moment", async () => {

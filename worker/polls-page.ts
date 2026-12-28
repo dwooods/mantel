@@ -40,9 +40,11 @@ const MAX_BODY = 4096;
 const CLOSE_TIME = "21:00";
 const DAY = 24 * 60 * 60 * 1000;
 
+/** The add form's own look, for Ask Mantel's page too. */
+export const POLL_FORM_STYLE = `.more-choices{margin:.4rem 0 0}.more-choices summary{display:flex;align-items:center;min-height:var(--tap);color:var(--accent);font-weight:700;cursor:pointer;list-style:none}.more-choices summary::-webkit-details-marker{display:none}.more-choices summary::after{content:"\\203A";margin-left:.4rem;font-size:1.3rem;line-height:1}.more-choices[open] summary::after{transform:rotate(90deg)}`;
 export const POLLS_STYLE =
   WHO_STYLE +
-  `.more-choices{margin:.4rem 0 0}.more-choices summary{display:flex;align-items:center;min-height:var(--tap);color:var(--accent);font-weight:700;cursor:pointer;list-style:none}.more-choices summary::-webkit-details-marker{display:none}.more-choices summary::after{content:"\\203A";margin-left:.4rem;font-size:1.3rem;line-height:1}.more-choices[open] summary::after{transform:rotate(90deg)}` +
+  POLL_FORM_STYLE +
   `.poll h2{margin:.6rem 0 .1rem}.poll .done{margin:.2rem 0;font-size:var(--t-body);color:var(--ok)}.meta{color:var(--soft);font-size:.9rem;margin:0 0 .4rem}` +
   `.res{list-style:none;margin:.4rem 0 0;padding:0}.res li{margin:.55rem 0}.res .line{display:flex;justify-content:space-between;gap:.5rem;font-weight:700}` +
   `.res .track{display:block;height:.6rem;border-radius:.3rem;background:var(--line);overflow:hidden;margin:.25rem 0 .15rem}.res .fill{display:block;height:100%;background:var(--fill)}` +
@@ -211,7 +213,11 @@ interface Draft {
   close: string;
 }
 
-function addForm(env: Env, draft: Draft = { question: "", choices: [], close: "tomorrow" }, error?: string): string {
+const addForm = (env: Env, draft: Draft = { question: "", choices: [], close: "tomorrow" }, error?: string): string => `${pollForm(env, draft, error)}${cancelTo(BASE)}`;
+/** The add form with what someone asked Ask Mantel for in it (ask-page.ts), under its answer. Add Poll adds it, as here. */
+export const askedPoll = (env: Env, draft: Draft): string => `<h2>New poll</h2>${pollForm(env, draft)}`;
+
+function pollForm(env: Env, draft: Draft, error?: string): string {
   const choices = closeChoices(Date.now(), zoneOf(env));
   const close = choices.some((c) => c.key === draft.close) ? draft.close : "tomorrow";
   const fields = Array.from({ length: MAX_CHOICES }, (_, i) => {
@@ -226,7 +232,7 @@ function addForm(env: Env, draft: Draft = { question: "", choices: [], close: "t
     `<details class="more-choices"${extra ? " open" : ""}><summary>More choices</summary>${fields.slice(MIN_CHOICES).join("")}</details>` +
     `<fieldset class="field"><legend class="field-label">Closes</legend><div class="chips">` +
     choices.map((c) => `<label class="chip"><input type="radio" name="close" value="${c.key}"${c.key === close ? " checked" : ""} required>${escape(c.label)}</label>`).join("") +
-    `</div></fieldset><button type="submit" class="btn main">Add Poll</button></form>${cancelTo(BASE)}`
+    `</div></fieldset><button type="submit" class="btn main">Add Poll</button></form>`
   );
 }
 

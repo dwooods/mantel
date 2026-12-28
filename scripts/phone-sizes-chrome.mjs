@@ -312,10 +312,27 @@ try {
     await context.close();
   }
 
-  // An event told to it: its form goes on to the preview.
-  for (const [what, question, there] of [["event", "Add soccer practice for Casey next week at 4:30", "[name=title]"]])
+  // An event told to it: its form goes on to the preview. A note, a poll and a changed countdown: their own forms.
+  for (const [what, question, there] of [
+    ["event", "Add soccer practice for Casey next week at 4:30", "[name=title]"],
+    ["note", "Leave a note that dinner is at 6", "[name=text]"],
+    ["poll", "Ask everyone pizza or tacos", "[name=question]"],
+    ["change", "Move the first countdown", "[name=m1_name]"],
+  ])
     for (const [scheme, width, large] of [["light", 390, false], ["dark", 390, false], ["light", 320, true]]) {
       const { context, page, errors } = await phone(width, scheme);
+      if (what === "change") {
+        // Someone else asks: Avery's 20 questions for the day are used up above.
+        await page.goto(`${SITE}/demo/signin?as=Blake`);
+        await page.goto(`${SITE}/app/ask`);
+        const go = page.getByRole("button", { name: "Continue", exact: true });
+        if (await go.count()) await go.click();
+        await page.goto(`${SITE}/app/countdowns/add`);
+        await page.locator("[name=name]").fill("Lake house");
+        await page.locator("[name=date]").fill(new Date(Date.now() + 30 * 864e5).toISOString().slice(0, 10));
+        await page.getByRole("button", { name: "Add", exact: true }).click();
+        await page.locator(".cd-row", { hasText: "Lake house" }).waitFor();
+      }
       await page.goto(`${SITE}/app/ask`);
       await page.locator("[name=q]").first().fill(question);
       await page.getByRole("button", { name: "Ask", exact: true }).click();
@@ -329,6 +346,14 @@ try {
         await page.getByRole("button", { name: "Preview", exact: true }).last().click();
         await page.getByRole("heading", { name: "Add this event?" }).waitFor();
         check((await page.locator("dl").textContent())?.includes("Soccer practice") === true, "event answer: Preview shows the event");
+      }
+      if (what === "change") {
+        await page.getByRole("button", { name: "Save", exact: true }).click();
+        await page.locator(".done").waitFor();
+        check((await page.locator(".cd-row", { hasText: "Lake house" }).count()) === 1, "changed countdown: Save changes it, and adds no second one");
+        await page.locator(".cd-row", { hasText: "Lake house" }).click();
+        await page.getByRole("button", { name: "Delete" }).click();
+        await page.getByRole("button", { name: "Delete" }).click();
       }
       await context.close();
     }
