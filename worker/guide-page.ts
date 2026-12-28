@@ -197,7 +197,6 @@ function docPage(status: number, d: Doc, tz: string, link = "", error?: string):
     `<a class="btn main" href="${escape(docUrl(doc.id))}" target="_blank" rel="noopener noreferrer">Open the Google Doc</a>` +
     `<p class="note">To give it to a sitter, open it and tap Share. Add them by name as a Viewer: anyone who can open it can read your contacts.</p>` +
     `<p class="note">Change the guide here or in the document. What you type there shows on Mantel in about two minutes. Keep the title and the headings.</p>` +
-    `<p class="note">For the Wi-Fi, paste a picture of its QR code at the end of the document. Anyone who can open the document can then join.</p>` +
     `<form method="post" action="${DOC}/update"><button type="submit" class="btn">Update Now</button><div class="row-del"><button type="submit" class="btn danger" formaction="${DOC}/stop">Disconnect</button></div></form>`;
   return page(status, d === null ? setUp + cancelTo(BASE) : kept(d) + backTo(BASE, "House guide"), "Google Doc");
 }

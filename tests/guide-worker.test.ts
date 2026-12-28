@@ -526,8 +526,7 @@ describe("the Google Doc", () => {
       "* NORMAL_TEXT Feed the dog (every day at 7:30 AM)",
       "* NORMAL_TEXT Trash out (Monday and Thursday at 7:00 PM)",
       "HEADING_1 Guest Wi-Fi QR code",
-      "NORMAL_TEXT Scan the code on Mantel in the kitchen.",
-      "NORMAL_TEXT Paste a picture of the Wi-Fi code here.",
+      "NORMAL_TEXT Go to House on Mantel in the kitchen and scan the QR code.",
     ]);
     const { html } = await get("/app/guide/doc");
     expect(html).toMatch(/Checked \w+ \d+ at \d+:\d\d [AP]M/);
@@ -801,13 +800,37 @@ describe("the Google Doc", () => {
     await post("/app/guide/edit", { contacts: "Avery", notes: "" });
     await post("/app/guide/wifi/save", { ssid: "Example Guest", key: SECRET });
     await save();
-    google.doc.type("Paste a picture of the Wi-Fi code here.", "[code]");
+    google.doc.type("Go to House on Mantel in the kitchen and scan the QR code.", "[code]");
     google.doc.picture = "[code]";
     await add();
     await look();
     expect(google.doc.batches).toBe(2);
-    expect(google.doc.read().slice(-5)).toEqual(["* NORMAL_TEXT Feed the dog (every day at 7:30 AM)", "HEADING_1 Guest Wi-Fi QR code", "NORMAL_TEXT Scan the code on Mantel in the kitchen.", "NORMAL_TEXT Paste a picture of the Wi-Fi code here.", "NORMAL_TEXT [code]"]);
+    expect(google.doc.read().slice(-4)).toEqual(["* NORMAL_TEXT Feed the dog (every day at 7:30 AM)", "HEADING_1 Guest Wi-Fi QR code", "NORMAL_TEXT Go to House on Mantel in the kitchen and scan the QR code.", "NORMAL_TEXT [code]"]);
     expect((await guide()).notes).toBe("");
+  });
+
+  it("puts the new Wi-Fi line in place of the two it wrote before, and keeps what was typed after one", async () => {
+    await boot(GOOGLE);
+    await post("/app/guide/wifi/save", { ssid: "Example Guest", key: SECRET });
+    await save();
+    const line = "Go to House on Mantel in the kitchen and scan the QR code.";
+    google.doc.type(line, "Paste a picture of the Wi-Fi code here.");
+    google.doc.type(line, "Scan the code on Mantel in the kitchen.");
+    google.doc.cut(line);
+    await add();
+    await look();
+    expect(google.doc.read().slice(-2)).toEqual(["HEADING_1 Guest Wi-Fi QR code", `NORMAL_TEXT ${line}`]);
+    // With no guest Wi-Fi there is no code to send anybody to.
+    await post("/app/guide/wifi/remove/commit", {});
+    await look();
+    expect(google.doc.read().slice(-2)).toEqual(["HEADING_1 Guest Wi-Fi QR code", "NORMAL_TEXT No guest Wi-Fi yet. Add it in the phone app, in House guide."]);
+    await post("/app/guide/wifi/save", { ssid: "Example Guest", key: SECRET });
+    await look();
+    google.doc.type(line, `${line} Or ask Avery.`);
+    google.doc.cut(line);
+    await add({ title: "Trash out" });
+    await look();
+    expect(google.doc.read().slice(-2)).toEqual(["HEADING_1 Guest Wi-Fi QR code", `NORMAL_TEXT ${line} Or ask Avery.`]);
   });
 
   it("looks again by itself, sooner after an outage, and not at all for what only a person can fix elsewhere", () => {
