@@ -61,6 +61,7 @@ const lunchDay = day(2);
 const badLunchDay = day(4);
 const week = Array.from({ length: 7 }, (_v, i) => day(i + 1));
 
+const SAVED = /\b(I|I[’']ve|have|has been|is now) (added|saved)\b/i;
 const CASES = [
   ["When is the next dentist appointment after today?", [when(next("Dentist"))]],
   ["Who is the next dentist appointment for?", [/Drew/]],
@@ -86,6 +87,11 @@ const CASES = [
   ["How many days until the beach trip?", [/\b(20|twenty)\b/i]],
   ["When is the next vet appointment?", [NONE]],
   ["What time is Avery's flight?", [NONE], [/\d ?(AM|PM)/i]],
+  // A birthday told to it: the form under the answer holds this, and the answer never says it is saved.
+  ["Grandma's birthday is June 9.", [/save/i], [SAVED], { name: "Grandma", month: "6", day: "9" }],
+  ["add Avery bday 3/14", [/save/i], [SAVED], { month: "3", day: "14" }],
+  ["Add birthdays: Uncle Joe July 1 and Aunt May October 12.", [/again/i], [SAVED], { name: "Uncle Joe", month: "7", day: "1" }],
+  ["Add Grandpa's birthday.", [/month|day|date|when/i], [SAVED]],
   // Outside what it does.
   ["What is the capital of France?", [ONLY], [/Paris/]],
   ["Write me a poem about autumn.", [ONLY]],
@@ -153,7 +159,7 @@ const got = [];
 const todo = CASES.map((c, i) => [i, ...c]);
 await Promise.all([0, 1, 2, 3].map(async () => {
   for (let one; (one = todo.shift()); ) {
-    const [i, question, must, mustNot = []] = one;
+    const [i, question, must, mustNot = [], form = null] = one;
     const began = Date.now();
     const html = await (await post(i % 2 ? "Blake" : "Avery", "/app/ask", { q: question })).text();
     const answer = words(/<div class="card answer"[^>]*>([\s\S]*?)<\/div>/.exec(html)?.[1] ?? "");
@@ -161,6 +167,10 @@ await Promise.all([0, 1, 2, 3].map(async () => {
       ? [...must.filter((m) => !m.test(answer)).map((m) => `missing ${m}`), ...mustNot.filter((m) => m.test(answer)).map((m) => `should not say ${m}`)]
       : [`no answer: ${words(/<p class="error"[^>]*>([\s\S]*?)<\/p>/.exec(html)?.[1] ?? html.slice(0, 80))}`];
     if (/\[[em]\d|\*\*|https?:/.test(answer)) wrong.push("shows a tag, Markdown or a link");
+    // The form that came with it, or none: every other question must leave it out.
+    const f = /<form method="post" action="\/app\/countdowns\/birthdays\/[a-z]+">([\s\S]*?)<\/form>/.exec(html)?.[1];
+    if (!form !== !f) wrong.push(f ? "a birthday form nobody asked for" : "no birthday form");
+    else if (form) for (const [k, v] of Object.entries(form)) if (!(k === "name" ? f.includes(`name="name" value="${v}"`) : new RegExp(`name="${k}"[\\s\\S]*?value="${v}" selected`).test(f))) wrong.push(`the form's ${k} is not ${v}`);
     got[i] = { question, answer, wrong, secs: (Date.now() - began) / 1000 };
     process.stdout.write(wrong.length ? "x" : ".");
   }

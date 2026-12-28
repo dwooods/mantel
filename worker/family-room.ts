@@ -406,9 +406,9 @@ export class FamilyRoom extends DurableObject<Env> {
     return this.#kv.get<Birthdays>(BIRTHDAYS) ?? {};
   }
 
-  /** Save a person's birthday, or forget it (null). The caller checks the name is on its list and the day is real. */
-  async setBirthday(name: string, birthday: Birthday | null): Promise<"ok" | "too_many_birthdays"> {
-    const others = Object.entries(this.#kv.get<Birthdays>(BIRTHDAYS) ?? {}).filter(([n]) => n !== name);
+  /** Save a person's birthday, or forget it (null). `was` is the name it had, when that changes. The caller checks both. */
+  async setBirthday(name: string, birthday: Birthday | null, was: string = name): Promise<"ok" | "too_many_birthdays"> {
+    const others = Object.entries(this.#kv.get<Birthdays>(BIRTHDAYS) ?? {}).filter(([n]) => n !== name && n !== was);
     if (birthday && others.length >= MAX_BIRTHDAYS) return "too_many_birthdays";
     this.#kv.put(BIRTHDAYS, Object.fromEntries(birthday ? [...others, [name, { month: birthday.month, day: birthday.day }]] : others));
     return "ok";

@@ -414,14 +414,76 @@ describe("birthdays (2026-12-27)", () => {
     await again();
     let html = await list();
     expect(keyOf(html, "Gran")).not.toBe("");
-    expect(html).toContain("Not on the calendar now");
     sky.failing.add("/categories");
     await again();
     html = await list();
     expect(html).toContain("read who is on the calendar just now");
-    expect(html).not.toContain("Not on the calendar now");
+    // Whose name is Skylight's isn't known now, so no name is offered for changing.
+    expect((await get(`/app/countdowns/birthdays/person?who=${keyOf(html, "Gran")}`)).html).not.toContain('name="name"');
     expect((await room()).countdowns).toHaveLength(1);
     expect((await save("Gran", "2", "29")).location).toBe("/app/countdowns/birthdays?m=saved");
+  });
+
+  const addPerson = (name: string, month: string, dayOfMonth: string, who: Who = "sub-mom") => post("/app/countdowns/birthdays/add", { name, month, day: dayOfMonth }, who);
+  const person = async (name: string): Promise<string> => (await get(`/app/countdowns/birthdays/person?who=${keyOf(await list(), name)}`)).html;
+
+  it("someone not on the calendar is added by name, listed after the calendar's people, and counts down like them", async () => {
+    await boot();
+    expect(await list()).toContain('href="/app/countdowns/birthdays/add"');
+    expect((await get("/app/countdowns/birthdays/add")).html).toContain('name="name"');
+    const r = await addPerson("  Uncle   Bob's birthday ", now().month, now().day);
+    expect(r.location, r.html).toBe("/app/countdowns/birthdays?m=saved");
+    expect((await room()).countdowns.map((c: any) => c.name)).toEqual(["Uncle Bob's birthday"]);
+    const html = await list();
+    expect(html.indexOf(">Uncle Bob<")).toBeGreaterThan(html.indexOf(">Gran<"));
+  });
+
+  it("an added person's name can be changed and leaves nothing behind; a calendar person's cannot", async () => {
+    await boot();
+    await addPerson("Unkle Bob", now().month, now().day);
+    expect(await person("Unkle Bob")).toContain('value="Unkle Bob"');
+    expect((await post("/app/countdowns/birthdays/save", { who: keyOf(await list(), "Unkle Bob"), name: "Uncle Bob", ...now() })).location).toBe("/app/countdowns/birthdays?m=saved");
+    expect((await room()).countdowns.map((c: any) => c.name)).toEqual(["Uncle Bob's birthday"]);
+    expect(await list()).not.toContain("Unkle");
+    expect(await person("Gran")).not.toContain('name="name"');
+    await post("/app/countdowns/birthdays/save", { who: keyOf(await list(), "Gran"), name: "Nobody", ...now() });
+    expect(await list()).not.toContain("Nobody");
+    expect((await room()).countdowns.map((c: any) => c.name).sort()).toEqual(["Gran's birthday", "Uncle Bob's birthday"]);
+  });
+
+  it("no name, a long one, a name already listed or a day that isn't one is refused, keeping what was typed", async () => {
+    await boot();
+    await addPerson("Uncle Bob", "6", "9");
+    for (const [name, m, d, msg] of [
+      [" ", "6", "9", "Type a name"],
+      ["'s birthday", "6", "9", "Type a name"],
+      ["x".repeat(31), "6", "9", "Type a name"],
+      ["gran", "6", "9", "already on the list"],
+      ["uncle bob", "7", "9", "already on the list"],
+      ["Aunt Jo", "6", "31", "Pick a month and a day"],
+    ] as const) {
+      const r = await addPerson(name, m, d);
+      expect(r.status, name).toBe(400);
+      expect(r.html).toContain(msg);
+      expect(r.html).toContain(`<option value="${d}" selected>`);
+    }
+    await addPerson("Aunt Jo", "6", "3");
+    const clash = await post("/app/countdowns/birthdays/save", { who: keyOf(await list(), "Aunt Jo"), name: "Uncle Bob", month: "6", day: "3" });
+    expect(clash.html).toContain("already on the list");
+    expect(await list()).toContain("June 3");
+    expect(await list()).toContain("June 9");
+  });
+
+  it("an added name is escaped, stays out of the logs, and the display and another origin can't add one", async () => {
+    await boot();
+    expect((await addPerson("Sneaky", "6", "9", DISPLAY)).status).toBe(403);
+    expect((await post("/app/countdowns/birthdays/add", { name: "Sneaky", month: "6", day: "9" }, "sub-mom", "https://evil.example")).status).toBe(403);
+    expect(await list()).not.toContain("Sneaky");
+    await addPerson("<img src=x>", "6", "9");
+    expect(await list()).toContain("&lt;img src=x&gt;");
+    expect(await list()).not.toContain("<img src=x");
+    expect(logs.join("\n")).toContain('"birthday_add"');
+    expect(logs.join("\n")).not.toContain("img src");
   });
 
   it("Remove asks first, then the countdown is gone", async () => {

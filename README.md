@@ -1281,7 +1281,8 @@ to Skylight.
   the + at the top right. The routes that write are `POST /app/countdowns/add`, `/save`, `/delete` and `/delete/commit`, same-origin,
   answered by a redirect to the list. The audit line never carries the name or the date.
 - **Birthdays** (2026-12-27; `worker/birthdays.ts`, `worker/birthdays-page.ts`): `/app/countdowns/birthdays` lists the
-  people on the calendar, each with a month and a day, given once and never a year. From the 1st of that month through
+  people on the calendar and anyone else added by name with the + (`/add`; at most 60 in all), or by telling Ask Mantel, which
+  fills in the form and saves nothing (`fill_birthday` in `worker/ask-words.ts`), each with a month and a day, given once and never a year. From the 1st of that month through
   the day, "Alex's birthday" counts down by itself, every year, wherever countdowns show. It is worked out at each read
   and never stored; the months and days are kept in the room under `birthdays`. February 29 is the 28th in a year without
   one. A Birthday countdown the family typed for the same day with that person's name in it stands alone. Birthdays do not
@@ -1350,11 +1351,13 @@ text sizes. Not verified: a real phone scanning the code, a real iPhone, and the
 ### Ask Mantel (2026-12-23)
 
 A person types a question ("Which evenings is everyone free next week?") and Claude Sonnet 5.6 answers from the family's
-events, meals and countdowns. It only reads: there is no lookup that changes anything. Off until the Worker has a key,
+events, meals and countdowns. It changes nothing itself. Told a birthday ("Grandma's birthday
+is June 9"), it puts the name and day into the form under its answer, and the person's own Save saves it (David,
+2026-12-27). Off until the Worker has a key,
 `npx wrangler secret put ANTHROPIC_API_KEY -c wrangler.local.jsonc`; without one no page shows it.
 
 - **How it works** (`worker/ask.ts`): the Worker sends the question to `api.anthropic.com` with three lookups
-  (`find_events`, `find_meals`, `list_countdowns`; `worker/ask-words.ts`), does each lookup itself and sends back only the
+  (`find_events`, `find_meals`, `list_countdowns`) and the birthday form (`fill_birthday`; `worker/ask-words.ts`), does each lookup itself and sends back only the
   fields listed there. Mantel builds the links under an answer; anything Claude writes is shown as plain text.
 - **What is sent:** the question, the asking person's name and Skylight's people, today's date and time, and for what it
   looks up: an event's title, time, people and place; a meal's name, day, kind and, when asked for, its recipe; a
@@ -1371,9 +1374,9 @@ events, meals and countdowns. It only reads: there is no lookup that changes any
   works as usual. Claude's own error text is never shown or logged. A refusal is not passed to another model.
 - **Checked** in workerd against a stand-in for Claude (`tests/ask-worker.test.ts`, `tests/ask-limits.test.ts`) and at iPhone
   sizes in Chrome. The demo phone has it on with the same stand-in. How good the answers are is checked by hand with
-  `node --experimental-strip-types --no-warnings scripts/ask-check.mjs`: 32 questions with known answers, asked of real Claude
+  `node --experimental-strip-types --no-warnings scripts/ask-check.mjs`: 36 questions with known answers, asked of real Claude
   about the made-up household. It asks for a key unseen, costs under $2 and stops there. On 2026-12-23: 32 of 32 right,
-  under a cent a question, 2.3 seconds as a rule.
+  under a cent a question, 2.3 seconds as a rule. The four birthday questions, added 2026-12-27, have not been run yet.
 
 `GOOGLE_SERVICE_ACCOUNT_KEY` is a Wrangler secret (command above), never a line in a file. With the calendar id, the key
 or the timezone missing or malformed, the Worker cannot reach `GoogleSession` at all and the week is Skylight only.

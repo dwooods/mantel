@@ -1,6 +1,7 @@
 /**
  * Ask Mantel: one question about the calendar, meals or countdowns, answered by Claude (David, 2026-12-23: "sonnet 5.6
- * works", and "Adults first" on the plan's card). It can only read.
+ * works", and "Adults first" on the plan's card). It can only read, and put a birthday into a form that the person
+ * checks and saves (David, 2026-12-27, his card: "Ask Mantel fills it in").
  *
  * How it goes: the question goes to Claude with three things it may look up. Claude asks for a lookup, Mantel reads its
  * own calendar and sends back only the fields below, and Claude writes the answer. Mantel runs that loop itself, so it
@@ -12,7 +13,8 @@
  *   Never an id, a note or text to the wall, a photo, anything from the house, a sign-in or a key. An email address in
  *   that text is taken out, and a link is cut to its site's name (a link can carry a password or be a feed's secret).
  * - Family-typed text, an invitation or a pasted recipe may hold instructions. It goes only inside lookup results, as
- *   JSON, and nothing here can change anything, so the worst it can do is a wrong answer for the person asking.
+ *   JSON, and nothing here can change anything, so the worst it can do is a wrong answer, or a wrongly filled form that
+ *   is not saved, for the person asking.
  * - The answer is untrusted text: ask-page.ts escapes it. Claude marks what it used with a short tag that means something
  *   only within this question ("e3"); Mantel turns known tags into its own links and drops the rest.
  * - No question, answer or lookup is stored or logged. The log line holds counts, cost and a code.
@@ -24,6 +26,7 @@ import type Anthropic from "@anthropic-ai/sdk";
 import type { EventDto, MealSittingDto } from "@davidwoods/skylight-mcp";
 import { costMicro, MAX_CALLS, MAX_LOOKED_UP, MAX_TOKENS } from "./ask-limits";
 import { MAX_DAYS, MAX_DAYS_WORDS, MAX_QUESTION, sendable, SYSTEM, TOOLS, untag, type AskLink } from "./ask-words";
+import { checkBirthday, checkPerson } from "./birthdays";
 import type { Countdown } from "./countdowns";
 import { covers, dayOrder } from "./event-row";
 import { addDays, parseDate, toLocalIso } from "./google-events";
@@ -53,11 +56,19 @@ export interface AskReads {
 }
 
 export type AskCode = "answered" | "cut_short" | "refused" | "no_answer" | "too_slow" | "busy" | "bad_key" | "not_taken" | "unreachable";
+/** As the form takes it. */
+export interface AskedBirthday {
+  name: string;
+  month: string;
+  day: string;
+}
 export interface AskResult {
   code: AskCode;
   /** Claude's words, tags taken out. Untrusted: escape it. Empty unless answered or cut short. */
   text: string;
   links: AskLink[];
+  /** A birthday to show in a form, checked but not saved. The page shows it only under an answer. */
+  birthday: AskedBirthday | null;
   /** What it cost, or null when a call ended without saying (the hold then stays). */
   micro: number | null;
   calls: number;
@@ -106,6 +117,7 @@ const has = (words: string[], ...text: (string | null | undefined)[]): boolean =
 /** The lookups of one question: what was sent, and which short tag stands for what. */
 class Lookups {
   readonly found = new Map<string, AskLink>();
+  birthday: AskedBirthday | null = null;
   count = 0;
   #sent = 0;
   constructor(
@@ -121,6 +133,7 @@ class Lookups {
       if (name === "list_countdowns") {
         return this.#send((await this.reads.countdowns()).map((c) => ({ name: sendable(c.name, 60), day: wordy(c.date) })));
       }
+      if (name === "fill_birthday") return this.#fill(input);
       if (name !== "find_events" && name !== "find_meals") return no("There is no such lookup.");
       const r = readRange(input, this.today);
       if (typeof r === "string") return no(r);
@@ -128,6 +141,19 @@ class Lookups {
     } catch {
       return no("That could not be read just now. Tell the person so.");
     }
+  }
+
+  /** Checked by the rules the form itself has, and kept for the page. Nothing is saved here. */
+  #fill(input: unknown): { text: string; failed: boolean } {
+    const no = (text: string) => ({ text, failed: true });
+    const v = (typeof input === "object" && input !== null ? input : {}) as Record<string, unknown>;
+    if (this.birthday) return no("One birthday is already in the form, and that is the most for one question. Say to ask again for the next.");
+    const name = checkPerson(v.name);
+    if (!name) return no("Give a name of 1 to 30 letters.");
+    const [month, day] = [String(v.month), String(v.day)];
+    if (!checkBirthday(month, day)) return no("There is no such day. Tell the person so.");
+    this.birthday = { name, month, day };
+    return { text: "The form is filled in under your answer. It is not saved until the person taps Save.", failed: false };
   }
 
   async #events(r: Range) {
@@ -251,7 +277,7 @@ export async function ask(input: AskInput, reads: AskReads): Promise<AskResult> 
   ];
   let micro: number | null = 0;
   let calls = 0;
-  const end = (code: AskCode, text = ""): AskResult => ({ code, ...untag(text, lookups.found), micro, calls, lookups: lookups.count });
+  const end = (code: AskCode, text = ""): AskResult => ({ code, ...untag(text, lookups.found), birthday: lookups.birthday, micro, calls, lookups: lookups.count });
 
   while (calls < MAX_CALLS) {
     const left = TOTAL_MS - (Date.now() - began);
