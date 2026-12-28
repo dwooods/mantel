@@ -195,6 +195,7 @@ describe("a question", () => {
     for (const d of downs.items) expect(Object.keys(d).sort()).toEqual(["day", "name"]);
     const sent = JSON.stringify(claude.seen.map((s) => s.body));
     for (const never of ["private-note-text", "meal-note-private", "organizer@example.com", "person.one@", "evil.example.com/", "tacos?u=1", "docs.google", "sub-mom", "1234567", "\"501", "\"701", KEY, "test-access", TZ]) expect(sent, never).not.toContain(never);
+    expect(claude.seen[0]!.body.messages[0].content).toMatch(/A weekday by itself.*\d{4}-\d\d-\d\d.*\nA weekday with "next"/);
     expect(claude.seen[0]!.body.messages[0].content).toMatch(/People in the family: Mom, Alex\.\nAsked by: Mom\./);
   });
 

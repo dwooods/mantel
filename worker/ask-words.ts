@@ -5,6 +5,7 @@
 import type Anthropic from "@anthropic-ai/sdk";
 import type { EventDto, MealSittingDto } from "@davidwoods/skylight-mcp";
 import { LOOKS } from "./countdown-looks";
+import { addDays } from "./google-events";
 import { WEEKDAY_CODES } from "./repeat-words";
 
 export const MAX_QUESTION = 300;
@@ -14,6 +15,20 @@ export const MAX_DAYS_WORDS = 366;
 const MAX_LINKS = 5;
 
 export type AskLink = { kind: "event"; day: string; event: EventDto } | { kind: "meal"; day: string; meal: MealSittingDto };
+
+/**
+ * Which date a weekday in the question means, worked out here and not by Claude. "Next Tuesday" is the Tuesday of next
+ * week, weeks starting on Sunday: said on a Monday it is eight days off, not tomorrow (David's first try, 2026-12-28).
+ */
+export function weekdayDates(today: string): string {
+  const day = (n: number): string => {
+    const date = addDays(today, n);
+    return `${new Date(`${date}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "long", timeZone: "UTC" })} ${date}`;
+  };
+  const seven = (from: number): string => [0, 1, 2, 3, 4, 5, 6].map((n) => day(from + n)).join(", ");
+  const sunday = 7 - new Date(`${today}T12:00:00Z`).getUTCDay();
+  return `A weekday by itself, or with "this", means: ${seven(1)}.\nA weekday with "next", or "next week", means: ${seven(sunday)}.\n`;
+}
 
 /** Kept word for word the same for every question, so Claude's cache of it can be used again. */
 export const SYSTEM = `You are Ask Mantel, a helper inside one family's private calendar app. A family member types one question and reads your answer on a phone.
@@ -28,7 +43,7 @@ Forms:
 
 Events:
 - Use fill_event only when the question itself asks to add, book or schedule something, or plainly tells you about something new to put on the calendar. A question about the calendar is not that.
-- It needs a title and a day. If the day is missing, say so and fill in nothing. A day given without a year is the next one to come; a weekday is the next one after today, unless the question says today.
+- It needs a title and a day. If the day is missing, say so and fill in nothing. A day given without a year is the next one to come; take a weekday from "Weekdays" below.
 - Give the start only if the question gives a time. If it gives none, leave start empty and say they need to pick the time; use all_day only for things that last the day, such as a holiday, a birthday party with no time, or a trip. "3:30" for an appointment or school is the afternoon.
 - people holds only names from the family, spelled as given to you. Someone else's name goes in the title.
 - One event is one day long. For a trip over several days, fill in the first day and say the form takes one day.
@@ -49,6 +64,10 @@ Countdowns:
 - You cannot change or remove a countdown; that is under Countdowns.
 
 Anything else, including general knowledge, homework, advice, news and conversation, is outside what you do. Say in one sentence that you only answer about the calendar, meals, countdowns and birthdays. If someone sounds unsafe or in distress, say plainly that they should talk to a person they trust or call their local emergency number, and leave it there.
+
+Weekdays:
+- The dates that weekdays mean are listed before the question. Use them for a coming weekday, also when looking things up; do not work it out yourself. "Last" and other past days are not in the list.
+- When "next" puts a day a week later than the same weekday by itself, name the full date in your answer.
 
 Looking things up:
 - Look up before you answer. Never answer about an event, meal, countdown or birthday from anything but a lookup result, and never guess one.

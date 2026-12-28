@@ -26,7 +26,7 @@
 import type Anthropic from "@anthropic-ai/sdk";
 import type { EventDto, MealSittingDto } from "@davidwoods/skylight-mcp";
 import { costMicro, MAX_CALLS, MAX_LOOKED_UP, MAX_TOKENS } from "./ask-limits";
-import { MAX_DAYS, MAX_DAYS_WORDS, MAX_QUESTION, sendable, SYSTEM, TOOLS, untag, type AskLink } from "./ask-words";
+import { MAX_DAYS, MAX_DAYS_WORDS, MAX_QUESTION, sendable, SYSTEM, TOOLS, untag, weekdayDates, type AskLink } from "./ask-words";
 import { birthdayIn, checkBirthday, checkPerson, MONTHS, type Birthdays } from "./birthdays";
 import { checkCountdown, MAX_COUNTDOWNS, type Countdown } from "./countdowns";
 import { covers, dayOrder } from "./event-row";
@@ -342,6 +342,7 @@ export async function ask(input: AskInput, reads: AskReads): Promise<AskResult> 
       role: "user",
       content:
         `Now: ${wordy(today)} (${today}), ${local.slice(11, 16)}.\n` +
+        weekdayDates(today) +
         (people.length ? `People in the family: ${people.join(", ")}.\n` : "") +
         (input.me ? `Asked by: ${sendable(input.me, 60)}.\n` : "") +
         `\nQuestion: ${sendable(input.question, MAX_QUESTION)}`,

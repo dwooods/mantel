@@ -1,7 +1,7 @@
 /** Ask Mantel's limits and what may be sent, as plain functions (worker/ask-limits.ts, worker/ask-words.ts). */
 import { describe, expect, it } from "vitest";
 import { costMicro, HOLD_MICRO, HOUSE_A_DAY, MAX_CALLS, MAX_LOOKED_UP, MAX_TOKENS, MONTH_MICRO, PERSON_A_DAY, take, useOn, type AskUse } from "../worker/ask-limits";
-import { sendable, SYSTEM, TOOLS, untag, type AskLink } from "../worker/ask-words";
+import { sendable, SYSTEM, TOOLS, untag, weekdayDates, type AskLink } from "../worker/ask-words";
 
 const fresh = useOn(undefined, "2026-12-23");
 const askMany = (use: AskUse, sub: string, n: number): AskUse => {
@@ -68,5 +68,37 @@ describe("tags in an answer", () => {
   });
   it("leaves other brackets alone and drops bold marks", () => {
     expect(untag("**Milk** [2 cups]\n- eggs", found)).toEqual({ text: "Milk [2 cups]\n- eggs", links: [] });
+  });
+});
+
+describe("which date a weekday means (David, 2026-12-28)", () => {
+  const dates = (today: string) => {
+    const [alone, next] = weekdayDates(today).trimEnd().split("\n").map((l) => Object.fromEntries([...l.matchAll(/(\w+day) (\d{4}-\d{2}-\d{2})/g)].map((m) => [m[1], m[2]])));
+    return { alone: alone!, next: next! };
+  };
+
+  it("on a Monday, Tuesday is tomorrow and next Tuesday is eight days off", () => {
+    const d = dates("2026-12-28");
+    expect([d.alone.Tuesday, d.next.Tuesday]).toEqual(["2026-12-29", "2027-01-05"]);
+    expect([d.alone.Monday, d.next.Monday, d.next.Sunday]).toEqual(["2027-01-04", "2027-01-04", "2027-01-03"]);
+  });
+
+  it("on a Saturday and a Sunday, next week starts on the coming Sunday", () => {
+    expect(dates("2027-01-02")).toMatchObject({ alone: { Tuesday: "2027-01-05" }, next: { Sunday: "2027-01-03", Tuesday: "2027-01-05" } });
+    expect(dates("2027-01-03")).toMatchObject({ alone: { Tuesday: "2027-01-05" }, next: { Sunday: "2027-01-10", Tuesday: "2027-01-12" } });
+  });
+
+  it("names each weekday once in each list, with its own date, over daylight saving too", () => {
+    for (let n = 0; n < 400; n++) {
+      const today = new Date(Date.UTC(2026, 11, 28 + n)).toISOString().slice(0, 10);
+      const { alone, next } = dates(today);
+      for (const list of [alone, next]) {
+        expect(Object.keys(list)).toHaveLength(7);
+        for (const [name, date] of Object.entries(list)) {
+          expect(new Date(`${date}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "long", timeZone: "UTC" })).toBe(name);
+          expect(date > today).toBe(true);
+        }
+      }
+    }
   });
 });
