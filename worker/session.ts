@@ -25,6 +25,7 @@ import { beginLogin, completeLogin } from "@davidwoods/skylight-mcp/setup";
 import type { Env } from "./env";
 import { isSignedOut } from "./errors";
 import { googleFor } from "./google";
+import { householdPeople, noSkylight } from "./household";
 import { ownCalendar } from "./own-calendar";
 import { copyInfo, copyRange, keepCopy, takeCopy } from "./meal-copy";
 import { newMealId, ownMeals } from "./own-meals";
@@ -488,10 +489,10 @@ export function traceLine(op: string, args: unknown, outcome: { result: unknown 
   return line.length > TRACE_MAX ? `${line.slice(0, TRACE_MAX)}...(cut)` : line;
 }
 
-/** The household's session object, keyed by frame id. Null when the Worker is not configured. */
+/** The household's session object, keyed by frame id, or by "none" with no Skylight. Null when the Worker is not configured. */
 export function sessionFor(env: Env): DurableObjectStub<SkylightSession> | null {
   const frameId = env.SKYLIGHT_FRAME_ID;
-  if (typeof frameId !== "string" || !FRAME_ID.test(frameId)) return null;
+  if (typeof frameId !== "string" || !(FRAME_ID.test(frameId) || noSkylight(env))) return null;
   return env.SESSION.get(env.SESSION.idFromName(frameId));
 }
 
@@ -545,7 +546,7 @@ export class SkylightSession extends DurableObject<Env> {
       const google = googleFor(this.env);
       if (!google) throw refused("not_configured");
       const kv = this.ctx.storage.kv;
-      const people = () => kv.get<ProfileDto[]>(PEOPLE_KEY) ?? [];
+      const people = noSkylight(this.env) ? () => householdPeople(this.env.HOUSEHOLD_PEOPLE) : () => kv.get<ProfileDto[]>(PEOPLE_KEY) ?? [];
       const categories = () => kv.get<MealCategoryDto[]>(KINDS_KEY) ?? MEAL_KINDS;
       const none = async () => [];
       this.#own = {
@@ -560,9 +561,9 @@ export class SkylightSession extends DurableObject<Env> {
     return this.#own;
   }
 
-  /** Whether Mantel is running without Skylight. */
+  /** Whether Mantel is running without Skylight: the switch is on, or the household has none. */
   fallback(): boolean {
-    return this.ctx.storage.kv.get<boolean>(FALLBACK_KEY) === true;
+    return noSkylight(this.env) || this.ctx.storage.kv.get<boolean>(FALLBACK_KEY) === true;
   }
 
   /** Turns the fallback on or off. Waits for a write that is running, so no write starts in one place and ends in the other. */

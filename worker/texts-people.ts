@@ -42,9 +42,9 @@ function page(status: number, body: string, heading = "Who can send texts"): Res
 
 const MESSAGES: Record<string, string> = {
   bad_number: "That does not look like a phone number. Type all ten digits, with the area code.",
-  not_a_person: "Pick one of the people from Skylight.",
+  not_a_person: "Pick one of the people on the calendar.",
   name_taken: "That person is already on the list. Tap them to change or remove them.",
-  no_people: "Couldn't read Skylight's people just now, so no one can be added. Try again in a minute.",
+  no_people: "Couldn't read who is on the calendar just now, so no one can be added. Try again in a minute.",
   duplicate: "That number is already on the list.",
   full: `The list holds at most ${MAX_SENDERS} people. Remove someone first.`,
   not_found: "That person is no longer on the list.",
@@ -153,7 +153,7 @@ function freeNames(list: Sender[], names: string[], except?: Sender): string[] {
 function addForm(list: Sender[], names: string[], name = "", number = "", error?: string): string {
   if (names.length === 0) return `<div class="card"><h2>Add someone</h2>${errorBox("no_people")}</div>`;
   const free = freeNames(list, names);
-  if (free.length === 0) return `<div class="card"><h2>Add someone</h2>${error ? errorBox(error) : ""}<p class="note">Everyone in Skylight is already on the list.</p></div>`;
+  if (free.length === 0) return `<div class="card"><h2>Add someone</h2>${error ? errorBox(error) : ""}<p class="note">Everyone on the calendar is already on the list.</p></div>`;
   return (
     `<form method="post" action="${BASE}/add/commit" class="card"><h2>Add someone</h2>${error ? errorBox(error) : ""}${stamp(list)}` +
     `<label class="field"><span class="field-label">Mobile number</span><input type="tel" name="number" value="${escape(number)}" autocomplete="off" data-lpignore="true" data-1p-ignore inputmode="tel" required></label>` +
@@ -174,7 +174,7 @@ function personBody(s: Sender, list: Sender[], names: string[]): string {
   return (
     `<p class="note">${escape(shownNumber(s.number))}</p>` +
     (names.length
-      ? `<h2>Whose number is it?</h2>${own ? "" : `<p class="note">${escape(s.name)} is not one of the people in Skylight.</p>`}` +
+      ? `<h2>Whose number is it?</h2>${own ? "" : `<p class="note">${escape(s.name)} is not one of the people on the calendar.</p>`}` +
         pickList(`${BASE}/rename/commit`, "name", freeNames(list, names, s).map((n) => ({ value: n, label: n })), own, hidden("number", s.number) + stamp(list))
       : errorBox("no_people")) +
     `<form method="post" action="${BASE}/remove">${hidden("number", s.number)}<button type="submit" class="btn danger">Remove</button></form>${backTo(LIST, "Who can send texts")}`
@@ -195,7 +195,7 @@ async function listBody(env: Env, got: { list: SenderList; bad: boolean }, error
   const names = await skylightNames(env);
   const people = list.senders.length
     ? `<h2>Can send texts <span class="count">(${list.senders.length})</span></h2><ul class="list">${list.senders.map(row).join("")}</ul>` +
-      `<p class="note">Names come from Skylight's people, so each person's notes take their colour.</p>`
+      `<p class="note">Names come from the calendar's people, so each person's notes take their colour.</p>`
     : `<p class="note">No one yet: every text is ignored until someone is added.</p>`;
   const source = list.saved ? "" : `<p class="note">${bad ? "" : "This list comes from the settings. "}The first change here saves it, and from then on this page is the list.</p>`;
   return (

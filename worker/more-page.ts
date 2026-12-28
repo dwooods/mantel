@@ -22,7 +22,7 @@ const page = (status: number, heading: string, body: string): Response => render
 const error = (words: string): string => `<p class="error">${escape(words)}</p>`;
 
 function nameForm(names: string[], current: string | null, problem = ""): string {
-  if (!names.length) return `${error("Couldn't read Skylight's people just now. Try again in a minute.")}${backTo(BASE, "Settings")}`;
+  if (!names.length) return `${error("Couldn't read who is on the calendar just now. Try again in a minute.")}${backTo(BASE, "Settings")}`;
   return (
     `${problem ? error(problem) : ""}<p class="note">Pick the person this phone belongs to. Notes, polls and trivia use this name.</p>` +
     `${pickList(`${BASE}/name`, "name", names.map((n) => ({ value: n, label: n })), current)}${backTo(BASE, "Settings")}`
@@ -48,7 +48,7 @@ export async function handleMorePage(request: Request, env: Env, pathname: strin
     const names = await skylightNames(env);
     const want = new URLSearchParams(text ?? "").get("name") ?? "";
     const name = names.find((n) => n === want);
-    if (!name) return page(names.length ? 400 : 503, "Who are you?", nameForm(names, me, "Pick one of the people from Skylight."));
+    if (!name) return page(names.length ? 400 : 503, "Who are you?", nameForm(names, me, "Pick one of the people on the calendar."));
     let saved = false;
     try {
       saved = (await room.setName(user, name)) === "ok";

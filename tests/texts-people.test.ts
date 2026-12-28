@@ -181,7 +181,7 @@ describe("what is refused", () => {
     await boot();
     const was = formOf((await get()).html, "/add/commit");
     expect((await post("/add/commit", { ...was, number: "12345", name: "Gran" })).html).toContain("does not look like a phone number");
-    for (const name of ["<b>Gran</b>", "Zed", "Sports", ""]) expect((await post("/add/commit", { ...was, number: NEW, name })).html, name).toContain("Pick one of the people from Skylight");
+    for (const name of ["<b>Gran</b>", "Zed", "Sports", ""]) expect((await post("/add/commit", { ...was, number: NEW, name })).html, name).toContain("Pick one of the people on the calendar");
     expect((await post("/add/commit", { ...was, number: "555 555 0100", name: "Gran" })).html).toContain("already on the list");
     expect(await email(NEW)).toBe("not_listed");
   });
@@ -191,17 +191,17 @@ describe("what is refused", () => {
     const was = formOf(await person(), "/rename/commit");
     const r = await post("/rename/commit", { ...was, name: "Zed" });
     expect(r.status).toBe(400);
-    expect(r.html).toContain("Pick one of the people from Skylight");
+    expect(r.html).toContain("Pick one of the people on the calendar");
     expect(((await op("texts:senders", [SENDERS])) as any).senders[0].name).toBe("Mom");
   });
 
   it("no one is added while Skylight's people cannot be read", async () => {
     await boot(TEXTS, false);
     const page = (await get()).html;
-    expect(page).toContain("Couldn&#39;t read Skylight&#39;s people");
+    expect(page).toContain("Couldn&#39;t read who is on the calendar");
     expect(page).not.toContain(`action="${PAGE}/add/commit"`);
     const r = await post("/add/commit", { was: JSON.stringify((await op("texts:senders", [SENDERS])).senders), number: NEW, name: "Gran" });
-    expect(r.html).toContain("Couldn&#39;t read Skylight&#39;s people");
+    expect(r.html).toContain("Couldn&#39;t read who is on the calendar");
     expect(await email(NEW)).toBe("not_listed");
   });
 
@@ -223,7 +223,7 @@ describe("what is refused", () => {
   it("with everyone in Skylight listed, says so instead of an empty pick", async () => {
     await boot({ ...TEXTS, TEXTS_SENDERS: "+15555550100=Mom;+15555550102=Gran;+15555550103=Grandma;+15555550104=O'Brien" });
     const html = (await get()).html;
-    expect(html).toContain("Everyone in Skylight is already on the list.");
+    expect(html).toContain("Everyone on the calendar is already on the list.");
     expect(html).not.toContain(`action="${PAGE}/add/commit"`);
   });
 
@@ -290,7 +290,7 @@ describe("privacy", () => {
     // Alex was listed before names were picked and is not one of Skylight's people: kept, and marked.
     expect(html).toContain('<span class="item-name">Alex</span>');
     const alex = await person("+15555550101");
-    expect(alex).toContain("Alex is not one of the people in Skylight.");
+    expect(alex).toContain("Alex is not one of the people on the calendar.");
     expect(alex).not.toContain('aria-pressed="true"');
   });
 

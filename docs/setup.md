@@ -9,7 +9,9 @@ Read this first:
 - **Mantel has been built once, for one family.** Every step below has run on our wall, but nobody else has followed
   this guide end to end yet. Expect a rough edge or two, and please
   [open an issue](https://github.com/dwooods/mantel/issues) when you hit one.
-- **Skylight is unofficial here.** Mantel talks to Skylight through
+- **You don't need Skylight.** `npm run setup` (step 4) asks whether you have it and sets Mantel up for Skylight or for
+  Google Calendar. What differs: [With or without Skylight](../README.md#with-or-without-skylight).
+- **Skylight is unofficial here.** With Skylight, Mantel talks to Skylight through
   [`@davidwoods/skylight-mcp`](https://github.com/dwooods/skylight-mcp), a reverse-engineered client for Skylight's
   private API. It can break whenever Skylight changes that API, and using it may break Skylight's terms. The
   [README](../README.md) has the full warning. Read it before you start.
@@ -25,7 +27,7 @@ Read this first:
 2. [Accounts](#2-accounts)
 3. [Your computer](#3-your-computer)
 4. [The Worker (Cloudflare)](#4-the-worker-cloudflare)
-5. [Skylight](#5-skylight)
+5. [Skylight or Google Calendar](#5-skylight-or-google-calendar)
 6. [Who can sign in](#6-who-can-sign-in)
 7. [The Pi](#7-the-pi)
 8. [The phone site](#8-the-phone-site)
@@ -57,14 +59,14 @@ Make the required ones before step 4. The optional ones only matter for the feat
 
 | Account | Needed for | Required? | Where |
 |---|---|---|---|
-| Skylight | The calendar and meals (Mantel's system of record) | Yes | [ourskylight.com](https://ourskylight.com/) |
+| Skylight | The calendar and meals | Only if you use Skylight | [ourskylight.com](https://ourskylight.com/) |
 | Cloudflare (free plan) | The Worker, Access sign-in, the phone site | Yes | [Sign up](https://dash.cloudflare.com/sign-up) |
 | Cloudflare Zero Trust (free plan) | Access: who can open the phone site, and the Pi's service token | Yes | [Get started](https://developers.cloudflare.com/cloudflare-one/setup/) |
 | GitHub | Cloning the repo (any Git host works if you copy it) | Yes | [github.com](https://github.com/signup) |
 | Raspberry Pi ID | Reaching the Pi's screen from your computer with Raspberry Pi Connect | Optional, handy | [Connect docs](https://www.raspberrypi.com/documentation/services/connect.html) |
 | A domain on Cloudflare | Texts to the wall (Email Routing needs a domain) | Only for texts | [Register a domain](https://developers.cloudflare.com/registrar/get-started/register-domain/) |
 | Google Voice + Gmail | Texts to the wall | Only for texts (US only) | [voice.google.com](https://voice.google.com/) |
-| Google Cloud project | Address search (Places API), Nest thermostats, and the optional Google Calendar write path | Only for those | [console.cloud.google.com](https://console.cloud.google.com/) |
+| Google Cloud project | The calendar, if you have no Skylight. Also address search (Places API) and Nest thermostats | Yes without Skylight; otherwise only for those | [console.cloud.google.com](https://console.cloud.google.com/) |
 | Google Device Access | Nest thermostats. One-time registration fee | Only for Nest | [Register](https://developers.google.com/nest/device-access/registration) |
 | Tuya Developer (Tuya IoT Platform) | Smart Life lights and plugs. Free IoT Core trial that you extend by hand every 6 months; Tuya reviews each extension, so apply weeks early ([how](runbook.md#home-control-set-up-thermostats-and-lights), step 5) | Only for Smart Life | [Tuya Developer Platform](https://developer.tuya.com/en/) |
 | Ring | Doorbell popup on the wall | Only for a Ring doorbell | [ring.com](https://ring.com/) |
@@ -94,11 +96,11 @@ Cloudflare Access. The detailed steps, with the checks after each one, are in [d
 
 1. **Sign Wrangler in to Cloudflare:** `npx wrangler login`
    ([Wrangler docs](https://developers.cloudflare.com/workers/wrangler/commands/general/#login)).
-2. **Make your config:** `cp wrangler.example.jsonc wrangler.local.jsonc`, then set `SKYLIGHT_TIMEZONE` to your
-   [IANA time zone](https://en.wikipedia.org/wiki/List_of_tz_database_time_zones) (for example
-   `America/Chicago`). Leave the other placeholders for now. Set `"WRITE_BACKEND": "skylight"` so events you add go
-   straight to Skylight (see [Writing to Skylight](deploy.md#writing-to-skylight-instead-of-google-optional)).
-   `git status` must never list `wrangler.local.jsonc`.
+2. **Make your config:** `npm run setup`. It asks whether you have Skylight, your
+   [time zone](https://en.wikipedia.org/wiki/List_of_tz_database_time_zones), and then your Skylight frame ID, or your
+   family's names and Google Calendar ID. It writes `wrangler.local.jsonc` and lists your next steps. An ID you don't have
+   yet can wait: press Return and add it in step 5. Leave the other placeholders for now. `git status` must never list
+   `wrangler.local.jsonc`.
 3. **First deploy:** `npx wrangler deploy -c wrangler.local.jsonc`. It prints the Worker's address
    (`https://mantel-worker.<your-subdomain>.workers.dev`). With Access not yet set, the Worker refuses everything,
    which is what you want. Check it: [deploy.md step 3](deploy.md#3-first-deploy).
@@ -118,20 +120,11 @@ Cloudflare Access. The detailed steps, with the checks after each one, are in [d
    Pi's reports.
    See [the runbook](runbook.md#let-the-display-add-events-the--button).
 
-Google Calendar is optional. With `WRITE_BACKEND` set to `skylight` you can leave `GOOGLE_CALENDAR_ID` as the
-placeholder and skip the Google key. The code supports this and a test covers it, but no real install has run
-without Google yet. If you would rather Mantel write to a Google calendar that Skylight syncs, follow
-[deploy.md step 4](deploy.md#4-set-the-google-key), which needs a Google Cloud
-[service account](https://cloud.google.com/iam/docs/service-accounts-create) with a
-[JSON key](https://cloud.google.com/iam/docs/keys-create-delete), the
-[Calendar API turned on](https://console.cloud.google.com/apis/library/calendar-json.googleapis.com), and the
-calendar [shared with the service account](https://support.google.com/calendar/answer/37082) at "Make changes and see
-all event details".
+## 5. Skylight or Google Calendar
 
-Setting Google up also makes the "Run without Skylight" switch usable, for the day Skylight breaks. See
-[the runbook](runbook.md#skylight-stops-working-run-without-it).
+Follow the one you picked in `npm run setup`.
 
-## 5. Skylight
+### With Skylight
 
 1. **Find your frame ID:** sign in to the Skylight web app; it lands on
    `https://ourskylight.com/my-skylight/<number>`. That number is the frame ID
@@ -142,6 +135,29 @@ Setting Google up also makes the "Run without Skylight" switch usable, for the d
    follow [Skylight sign-in](deploy.md#skylight-sign-in). Mantel keeps its own sign-in. Never copy a Skylight token
    from another app: the first one to refresh signs the other out.
 4. Open `https://your-worker-host/app/week`. `sources.skylight` should read `ok`.
+
+Google is optional here. Setting it up as below, but leaving `SKYLIGHT_FRAME_ID` and `WRITE_BACKEND` as they are, makes the
+"Run without Skylight" switch usable for the day Skylight breaks. See
+[the runbook](runbook.md#skylight-stops-working-run-without-it).
+
+### Without Skylight: Google Calendar
+
+1. **Pick the calendar** new events go to. A new one for the family is best: Google Calendar on a computer, Other
+   calendars, +, Create new calendar.
+2. **Make a service account.** In a Google Cloud project, turn on the
+   [Calendar API](https://console.cloud.google.com/apis/library/calendar-json.googleapis.com), then make a
+   [service account](https://cloud.google.com/iam/docs/service-accounts-create) and a
+   [JSON key](https://cloud.google.com/iam/docs/keys-create-delete) for it. It needs no role in the project.
+3. **Share the calendars** [with the service account's email address](https://support.google.com/calendar/answer/37082):
+   "Make changes and see event details" for the calendar in step 1, "See event details" for any others you want shown.
+4. **Check the IDs** in `wrangler.local.jsonc`: `GOOGLE_CALENDAR_ID` is the calendar from step 1, and
+   `GOOGLE_READ_CALENDARS` the others, with commas between. The Calendar ID is in the calendar's settings, under Integrate
+   calendar. Deploy again if you changed them.
+5. **Save the key in the Worker:** [deploy.md step 4](deploy.md#4-set-the-google-key).
+6. Open `https://your-worker-host/app/setup`. Google Calendar should be green. If it is red, one of the calendars isn't
+   shared, or its ID is wrong: every calendar must be readable, or none is shown.
+
+Meals live only in Mantel on this path, and there is no copy anywhere else.
 
 ## 6. Who can sign in
 
@@ -362,7 +378,7 @@ Screen app; nothing comes from an app store.
    shows a letter instead of the picture; the rest works.
 3. Optional: on each phone, open the Home Screen app, tap the person at the top right, Notifications, turn on what to hear about, then Allow.
    A first notification, "Notifications are on", arrives within a few seconds. This needs the `PUSH` binding and the `v6` migration in `wrangler.local.jsonc`.
-4. Check Calendar and Meals match Skylight, and that Manage shows the wall as green once the Pi has checked in.
+4. Check Calendar matches Skylight or Google Calendar, and that Manage shows the wall as green once the Pi has checked in.
 
 ## 9. Optional features
 
@@ -427,11 +443,11 @@ as Google Calendar ([deploy.md step 4](deploy.md#4-set-the-google-key)), and `GO
 
 - **computer:** `npm run deploy:pi` ends with `smoke: passed`.
 - **Pi:** `systemctl is-active mantel-screensaver.service mantel-photos.timer` prints two `active` lines.
-- The wall shows this week from Skylight, with dinner on each day.
-- Add a test event from the wall's + button, see it in the Skylight app, then delete it from the wall.
+- The wall shows this week from Skylight or Google Calendar, with dinner on each day that has one.
+- Add a test event from the wall's + button, see it in Skylight or Google Calendar, then delete it from the wall.
 - Leave the wall alone for 5 minutes: the slideshow starts.
-- On a phone, Manage shows the wall as green. That needs `DISPLAY_CLIENT_ID` set (step 4.6), Skylight signed in
-  (step 5), and a report from the wall in the last 3 minutes with every call under 5 seconds.
+- On a phone, Manage shows the wall as green. That needs `DISPLAY_CLIENT_ID` set (step 4.6), Skylight signed in or
+  Google Calendar green (step 5), and a report from the wall in the last 3 minutes with every call under 5 seconds.
 
 ## Keeping it up to date
 

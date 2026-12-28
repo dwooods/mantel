@@ -18,6 +18,7 @@
 import { escape, pickList, renderPage, statusLine } from "./page-shell";
 import { skylightRows } from "./setup-status";
 import type { Env } from "./env";
+import { NOT_CHOSEN, noSkylight } from "./household";
 import { sessionFor } from "./session";
 
 const MAX_BODY = 4096;
@@ -108,7 +109,8 @@ export async function handleSetup(request: Request, env: Env, pathname: string):
   if (request.method !== allowed) return new Response("Method not allowed", { status: 405, headers: { "Cache-Control": "no-store", Allow: allowed } });
 
   const stub = sessionFor(env);
-  if (!stub) return page(503, "<p>Skylight is not configured for this Worker (frame id missing).</p>");
+  if (!stub) return page(503, `<p>${NOT_CHOSEN}</p>`);
+  if (noSkylight(env)) return page(allowed === "GET" ? 200 : 409, NO_SKYLIGHT_NOTE);
   if (allowed === "POST" && !sameOrigin(request)) return page(403, "<p>Request refused.</p>");
 
   if (route === "") {
@@ -138,7 +140,8 @@ export async function handleSetup(request: Request, env: Env, pathname: string):
 /** The sign-in, as Set up's Skylight tab shows it; the status line is in Set up's Status above it. */
 export async function skylightPanel(env: Env): Promise<string> {
   const stub = sessionFor(env);
-  if (!stub) return "<p>Skylight is not configured for this Worker (frame id missing).</p>";
+  if (!stub) return `<p>${NOT_CHOSEN}</p>`;
+  if (noSkylight(env)) return NO_SKYLIGHT_NOTE;
   try {
     return startForm((await stub.status()).signedIn);
   } catch {
@@ -148,12 +151,15 @@ export async function skylightPanel(env: Env): Promise<string> {
 
 const FALLBACK_NOTE = `<p class="note">New events go to Google Calendar while Mantel runs without Skylight (Manage, Skylight tab).</p>`;
 
+const NO_SKYLIGHT_NOTE = `<p class="note">Mantel is set up without Skylight. Events come from Google Calendar, and meals are kept here. Repeating events can only be added or changed in Google Calendar.</p>`;
+const fallbackNote = (env: Env): string => (noSkylight(env) ? `<p class="note">New events go to Google Calendar.</p>` : FALLBACK_NOTE);
+
 /** The new-events default, as the Calendars page under Settings shows it. Empty when Skylight can't be asked. */
 export async function newEventsPanel(env: Env): Promise<string> {
   const stub = sessionFor(env);
   if (!stub) return "";
   try {
-    if (await stub.fallback()) return FALLBACK_NOTE;
+    if (await stub.fallback()) return fallbackNote(env);
     if (!(await stub.status()).signedIn) return `<p class="note">Sign in to Skylight first (the Skylight tab) to pick where new events go.</p>`;
     return (await defaultForm(stub)) || `<p class="error">Skylight's calendars couldn't be read right now.</p>`;
   } catch {
@@ -166,9 +172,9 @@ export async function handleNewEvents(request: Request, env: Env): Promise<Respo
   const allowed = ["GET", "POST"];
   if (!allowed.includes(request.method)) return new Response("Method not allowed", { status: 405, headers: { "Cache-Control": "no-store", Allow: allowed.join(", ") } });
   const stub = sessionFor(env);
-  if (!stub) return newEventsPage(503, "<p>Skylight is not configured for this Worker (frame id missing).</p>");
+  if (!stub) return newEventsPage(503, `<p>${NOT_CHOSEN}</p>`);
   if (request.method === "POST" && !sameOrigin(request)) return newEventsPage(403, "<p>Request refused.</p>");
-  if (await stub.fallback()) return newEventsPage(request.method === "GET" ? 200 : 409, FALLBACK_NOTE);
+  if (await stub.fallback()) return newEventsPage(request.method === "GET" ? 200 : 409, fallbackNote(env));
   if (request.method === "GET") {
     const status = await stub.status();
     if (!status.signedIn) return newEventsPage(200, `<p>Not signed in to Skylight, so the calendars can't be listed.</p><a class="btn main" href="/app/setup?tab=skylight">Sign In</a>`);
