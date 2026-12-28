@@ -251,7 +251,7 @@ describe("the wall reports its own health; Manage's Wall and Photos tiles read i
 
 describe("one frame on every page (navigation redesign, David 2026-12-05)", () => {
   const TABS = ["/app/", "/app/calendar", "/app/meal-plan", "/app/photos", "/app/family"];
-  const SIDEBAR = [...TABS, "/app/house", "/app/notes", "/app/polls", "/app/countdowns", "/app/guide", "/app/more", "/app/notifications", "/app/setup"];
+  const SIDEBAR = ["/app/", "/app/calendar", "/app/meal-plan", "/app/photos", "/app/notes", "/app/polls", "/app/countdowns", "/app/house", "/app/guide", "/app/more"];
   const links = (html: string, cls: string): string[] => [...html.matchAll(new RegExp(`<a class="${cls}" href="([^"]+)"`, "g"))].map((m) => m[1]!);
   const current = (html: string, cls: string): string[] => [...html.matchAll(new RegExp(`<a class="${cls}" href="([^"]+)" aria-current="page"`, "g"))].map((m) => m[1]!);
 
@@ -280,7 +280,7 @@ describe("one frame on every page (navigation redesign, David 2026-12-05)", () =
       ["/app/", "/app/", ["/app/"], null],
       ["/app/calendar", "/app/calendar", ["/app/calendar"], null],
       ["/app/meal-plan", "/app/meal-plan", ["/app/meal-plan"], null],
-      ["/app/family", "/app/family", ["/app/family"], null],
+      ["/app/family", null, ["/app/family"], null],
       ["/app/polls", "/app/polls", ["/app/family"], "/app/family"],
       ["/app/trivia", null, ["/app/family"], "/app/family"],
       ["/app/countdowns", "/app/countdowns", ["/app/family"], "/app/family"],
@@ -288,12 +288,12 @@ describe("one frame on every page (navigation redesign, David 2026-12-05)", () =
       ["/app/guide", "/app/guide", ["/app/family"], "/app/family"],
       ["/app/photos", "/app/photos", ["/app/photos"], null],
       ["/app/more", "/app/more", [], null],
-      ["/app/notifications", "/app/notifications", [], "/app/more"],
-      ["/app/setup", "/app/setup", [], "/app/more"],
-      ["/app/setup/skylight", "/app/setup", [], "/app/more"],
-      ["/app/texts/people", "/app/setup", [], "/app/more"],
-      ["/app/setup/home", "/app/setup", [], "/app/more"],
-      ["/app/calendar-links", "/app/setup", [], "/app/more"],
+      ["/app/notifications", "/app/more", [], "/app/more"],
+      ["/app/setup", "/app/more", [], "/app/more"],
+      ["/app/setup/skylight", "/app/more", [], "/app/more"],
+      ["/app/texts/people", "/app/more", [], "/app/more"],
+      ["/app/setup/home", "/app/more", [], "/app/more"],
+      ["/app/calendar-links", "/app/more", [], "/app/more"],
     ];
     for (const [path, side, tab, up] of cases) {
       const text = (await get(path)).text;
@@ -303,6 +303,21 @@ describe("one frame on every page (navigation redesign, David 2026-12-05)", () =
       // Settings are one tap away: the profile button, except where the page is already under them or has a way up.
       expect(text.includes('<a class="round" href="/app/more" aria-label="You and settings">'), path).toBe(up === null && path !== "/app/more");
     }
+  });
+
+  it("the sidebar is grouped by subject, and no heading names a page in its own group (David, 2026-12-28)", async () => {
+    await boot({ WRITE_BACKEND: "skylight" });
+    const nav = /<nav aria-label="Site">(.*?)<\/nav>/s.exec((await get("/app/")).text)![1]!;
+    const words = [...nav.matchAll(/<p class="nav-grp">([^<]+)<\/p>|<span>([^<]+)<\/span>|class="nav-(gap)"/g)].map((m) => (m[1] ? `# ${m[1]}` : m[2] ?? "-"));
+    expect(words).toEqual(["Home", "Calendar", "Meals", "# Family", "Photos", "Notes", "Polls", "Countdowns", "# House", "Lights and heat", "House guide", "-", "Settings"]);
+  });
+
+  it("a wide screen drops the way up to Family where the sidebar lists the page, and keeps it for pages inside Settings", async () => {
+    await boot({ WRITE_BACKEND: "skylight" });
+    for (const path of ["/app/notes", "/app/polls", "/app/countdowns", "/app/house", "/app/guide"]) expect((await get(path)).text, path).toContain('<div class="nav-bar listed"><a class="up" href="/app/family">');
+    for (const path of ["/app/notifications", "/app/setup", "/app/trivia"]) expect((await get(path)).text, path).toContain('<div class="nav-bar"><a class="up"');
+    const { text } = await get("/app/notes");
+    expect(text.indexOf(".nav-bar.listed{display:none}")).toBeGreaterThan(text.indexOf("@media (min-width:60rem){"));
   });
 
   it("the shell script is on every page but the settings pages, where keys are typed and no script may run", async () => {
@@ -331,8 +346,9 @@ describe("one frame on every page (navigation redesign, David 2026-12-05)", () =
     for (const path of ["/app/setup", "/app/more", "/app/", "/app/calendar", "/app/house"]) {
       const text = (await get(path)).text;
       expect(text, path).not.toMatch(/Set up/);
-      expect(text, path).toMatch(/href="\/app\/setup"[^>]*>(?:<[^>]+>)*[^<]*Manage/);
     }
+    // Settings is the way in to it, on a phone and in the sidebar.
+    expect((await get("/app/more")).text).toMatch(/<a class="item" href="\/app\/setup"[^>]*>(?:<svg.*?<\/svg>)?(?:<[^>]+>)*Manage/);
   });
 
   it("every setting sits in a Set up tab; the old addresses open their tab; Settings leads to them and out", async () => {
@@ -365,7 +381,7 @@ describe("one frame on every page (navigation redesign, David 2026-12-05)", () =
         expect(page.match(/value="[a-z]+" checked>/g), href).toHaveLength(1);
       }
       expect(current(page, "tab"), href).toEqual([]);
-      expect(current(page, "nav-link"), href).toEqual(["/app/setup"]);
+      expect(current(page, "nav-link"), href).toEqual(["/app/more"]);
     }
     // A Home result code rides along to the tab; anything else in it is dropped.
     const home = await mf!.dispatchFetch(`${ORIGIN}/app/setup/home?m=tuya_saved`, { headers: { "Cf-Access-Jwt-Assertion": await accessToken() }, redirect: "manual" });
