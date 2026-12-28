@@ -1,15 +1,16 @@
 /**
- * Ask Mantel: one question about the calendar, meals or countdowns, answered by Claude (David, 2026-12-23: "sonnet 5.6
- * works", and "Adults first" on the plan's card). It can only read, and put a birthday into a form that the person
- * checks and saves (David, 2026-12-27, his card: "Ask Mantel fills it in").
+ * Ask Mantel: one question about the calendar, meals, countdowns or birthdays, answered by Claude (David, 2026-12-23: "sonnet 5.6
+ * works", and "Adults first" on the plan's card). It can only read, and put one birthday or countdown into a
+ * form that the person checks and saves (David, 2026-12-27, his card: "Ask Mantel fills it in", and "your order" to a
+ * list that had countdowns next).
  *
- * How it goes: the question goes to Claude with three things it may look up. Claude asks for a lookup, Mantel reads its
+ * How it goes: the question goes to Claude with four things it may look up. Claude asks for a lookup, Mantel reads its
  * own calendar and sends back only the fields below, and Claude writes the answer. Mantel runs that loop itself, so it
  * decides every field, every limit, and when to stop.
  *
  * Rules kept here:
  * - What is sent: the question; the asking person's and Skylight people's names; today's date and time; for events the
- *   title, day, time, people and place; for meals the name, day, kind and recipe text; for countdowns the name and day.
+ *   title, day, time, people and place; for meals the name, day, kind and recipe text; for countdowns and birthdays the name and day.
  *   Never an id, a note or text to the wall, a photo, anything from the house, a sign-in or a key. An email address in
  *   that text is taken out, and a link is cut to its site's name (a link can carry a password or be a feed's secret).
  * - Family-typed text, an invitation or a pasted recipe may hold instructions. It goes only inside lookup results, as
@@ -26,8 +27,8 @@ import type Anthropic from "@anthropic-ai/sdk";
 import type { EventDto, MealSittingDto } from "@davidwoods/skylight-mcp";
 import { costMicro, MAX_CALLS, MAX_LOOKED_UP, MAX_TOKENS } from "./ask-limits";
 import { MAX_DAYS, MAX_DAYS_WORDS, MAX_QUESTION, sendable, SYSTEM, TOOLS, untag, type AskLink } from "./ask-words";
-import { checkBirthday, checkPerson } from "./birthdays";
-import type { Countdown } from "./countdowns";
+import { birthdayIn, checkBirthday, checkPerson, MONTHS, type Birthdays } from "./birthdays";
+import { checkCountdown, MAX_COUNTDOWNS, type Countdown } from "./countdowns";
 import { covers, dayOrder } from "./event-row";
 import { addDays, parseDate, toLocalIso } from "./google-events";
 import { dayWords } from "./home-words";
@@ -53,22 +54,19 @@ export interface AskReads {
   events(range: { from: string; to: string }): Read<EventDto[]>;
   mealSittings(range: { from: string; to: string }): Read<MealSittingDto[]>;
   countdowns(): Promise<Countdown[]>;
+  birthdays(): Promise<Birthdays>;
 }
 
 export type AskCode = "answered" | "cut_short" | "refused" | "no_answer" | "too_slow" | "busy" | "bad_key" | "not_taken" | "unreachable";
-/** As the form takes it. */
-export interface AskedBirthday {
-  name: string;
-  month: string;
-  day: string;
-}
+/** What a form is to hold, as that form takes it. */
+export type AskedForm = { kind: "birthday"; name: string; month: string; day: string } | { kind: "countdown"; name: string; date: string; look: string; unit: string };
 export interface AskResult {
   code: AskCode;
   /** Claude's words, tags taken out. Untrusted: escape it. Empty unless answered or cut short. */
   text: string;
   links: AskLink[];
-  /** A birthday to show in a form, checked but not saved. The page shows it only under an answer. */
-  birthday: AskedBirthday | null;
+  /** A form to show filled in, checked but not saved. The page shows it only under an answer. */
+  form: AskedForm | null;
   /** What it cost, or null when a call ended without saying (the hold then stays). */
   micro: number | null;
   calls: number;
@@ -117,7 +115,7 @@ const has = (words: string[], ...text: (string | null | undefined)[]): boolean =
 /** The lookups of one question: what was sent, and which short tag stands for what. */
 class Lookups {
   readonly found = new Map<string, AskLink>();
-  birthday: AskedBirthday | null = null;
+  form: AskedForm | null = null;
   count = 0;
   #sent = 0;
   constructor(
@@ -133,7 +131,12 @@ class Lookups {
       if (name === "list_countdowns") {
         return this.#send((await this.reads.countdowns()).map((c) => ({ name: sendable(c.name, 60), day: wordy(c.date) })));
       }
-      if (name === "fill_birthday") return this.#fill(input);
+      if (name === "list_birthdays") return this.#birthdays(await this.reads.birthdays());
+      if (name === "fill_birthday" || name === "fill_countdown") {
+        if (this.form) return no("One form is already filled in, and that is the most for one question. Say to ask again for the next.");
+        const v = (typeof input === "object" && input !== null ? input : {}) as Record<string, unknown>;
+        return name === "fill_birthday" ? this.#fillBirthday(v) : await this.#fillCountdown(v);
+      }
       if (name !== "find_events" && name !== "find_meals") return no("There is no such lookup.");
       const r = readRange(input, this.today);
       if (typeof r === "string") return no(r);
@@ -143,17 +146,38 @@ class Lookups {
     }
   }
 
-  /** Checked by the rules the form itself has, and kept for the page. Nothing is saved here. */
-  #fill(input: unknown): { text: string; failed: boolean } {
+  #birthdays(saved: Birthdays) {
+    const rows = Object.entries(saved).map(([name, b]) => {
+      const year = Number(this.today.slice(0, 4));
+      const next = birthdayIn(b, year) >= this.today ? birthdayIn(b, year) : birthdayIn(b, year + 1);
+      return { name, birthday: `${MONTHS[b.month - 1]} ${b.day}`, next };
+    });
+    rows.sort((a, b) => a.next.localeCompare(b.next));
+    return this.#send(rows, (r) => ({ name: sendable(r.name, 60), birthday: r.birthday, next: wordy(r.next) }));
+  }
+
+  /** Both fills: checked by the rules the form itself has, and kept for the page. Nothing is saved here. */
+  #fillBirthday(v: Record<string, unknown>): { text: string; failed: boolean } {
     const no = (text: string) => ({ text, failed: true });
-    const v = (typeof input === "object" && input !== null ? input : {}) as Record<string, unknown>;
-    if (this.birthday) return no("One birthday is already in the form, and that is the most for one question. Say to ask again for the next.");
     const name = checkPerson(v.name);
     if (!name) return no("Give a name of 1 to 30 letters.");
     const [month, day] = [String(v.month), String(v.day)];
     if (!checkBirthday(month, day)) return no("There is no such day. Tell the person so.");
-    this.birthday = { name, month, day };
+    this.form = { kind: "birthday", name, month, day };
     return { text: "The form is filled in under your answer. It is not saved until the person taps Save.", failed: false };
+  }
+
+  async #fillCountdown(v: Record<string, unknown>): Promise<{ text: string; failed: boolean }> {
+    const no = (text: string) => ({ text, failed: true });
+    const c = checkCountdown({ name: v.name, date: v.date, look: v.look, unit: v.unit }, this.today);
+    if (!c.ok) return no(c.code === "bad_name" ? "Give a name of 1 to 30 letters." : c.code === "bad_date" ? "The day has to be a real one, from today to two years ahead. Tell the person so." : "Pick a look and a unit from the lists.");
+    const { name, date, look, unit } = c.value;
+    // The birthdays among them are worked out, not typed, and don't count toward the most kept.
+    const typed = (await this.reads.countdowns()).filter((x) => x.person === undefined);
+    if (typed.some((x) => x.date === date && x.name.toLowerCase() === name.toLowerCase())) return no("That countdown is already there. Tell the person so.");
+    if (typed.length >= MAX_COUNTDOWNS) return no(`There are already ${MAX_COUNTDOWNS} countdowns, which is the most. Tell the person to delete one first, under Countdowns.`);
+    this.form = { kind: "countdown", name, date, look, unit };
+    return { text: "The form is filled in under your answer. It is not saved until the person taps Add.", failed: false };
   }
 
   async #events(r: Range) {
@@ -277,7 +301,7 @@ export async function ask(input: AskInput, reads: AskReads): Promise<AskResult> 
   ];
   let micro: number | null = 0;
   let calls = 0;
-  const end = (code: AskCode, text = ""): AskResult => ({ code, ...untag(text, lookups.found), birthday: lookups.birthday, micro, calls, lookups: lookups.count });
+  const end = (code: AskCode, text = ""): AskResult => ({ code, ...untag(text, lookups.found), form: lookups.form, micro, calls, lookups: lookups.count });
 
   while (calls < MAX_CALLS) {
     const left = TOTAL_MS - (Date.now() - began);

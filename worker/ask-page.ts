@@ -20,8 +20,9 @@
 import { ask, type AskCode, type AskResult } from "./ask";
 import { HOUSE_A_DAY, MONTH_MICRO, PERSON_A_DAY } from "./ask-limits";
 import { MAX_QUESTION, type AskLink } from "./ask-words";
-import { askedForm, BIRTHDAY_STYLE } from "./birthdays-page";
+import { askedForm } from "./birthdays-page";
 import { FROM_ASK } from "./came-from";
+import { askedCountdown, COUNTDOWNS_STYLE } from "./countdowns-page";
 import type { Env } from "./env";
 import { dinnerRows, EVENT_STYLE, eventRow } from "./event-row";
 import { readBody, sameOrigin, todayIn } from "./events";
@@ -36,7 +37,7 @@ const MAX_BODY = 4096;
 
 const STYLE =
   EVENT_STYLE +
-  BIRTHDAY_STYLE +
+  COUNTDOWNS_STYLE +
   `.answer{white-space:pre-wrap;overflow-wrap:anywhere}.asked{color:var(--soft);font-weight:700;margin:0 0 var(--s2);overflow-wrap:anywhere}.when{color:var(--soft);font-weight:700;font-size:var(--t-small);margin:.8rem 0 0}` +
   `.eg{display:flex;flex-direction:column;gap:.5rem}.eg .btn{margin:0;padding-block:.6rem}.sent{margin:.4rem 0;padding-left:1.2rem}.sent li{margin:.3rem 0}` +
   // Says what is happening while an answer is on its way: the shell script marks a sent form busy.
@@ -70,10 +71,10 @@ const EXAMPLES = ["When is the next dentist appointment?", "Which evenings is ev
 
 const SENT =
   `<p>Claude, an AI made by Anthropic, reads your question and writes the answer. It can be wrong, so check anything important on the calendar.</p>` +
-  `<h2>What is sent to Anthropic</h2><ul class="sent"><li>Your question and your name</li><li>The names of the people in Skylight</li><li>The events it looks up: title, time, people and place</li><li>The meals it looks up: name, day and recipe</li><li>Countdowns: name and day</li></ul>` +
+  `<h2>What is sent to Anthropic</h2><ul class="sent"><li>Your question and your name</li><li>The names of the people in Skylight</li><li>The events it looks up: title, time, people and place</li><li>The meals it looks up: name, day and recipe</li><li>Countdowns and birthdays: name and day</li></ul>` +
   `<p>Notes, photos, the house, email addresses and passwords are never sent, unless you type them in your question.</p>` +
   `<p>Anthropic deletes this within 30 days, except where its safety rules or the law need longer, and does not train on it by default. No questions or answers are kept here.</p>` +
-  `<p>Ask Mantel can’t add, change or delete anything by itself. Tell it a birthday and it fills in the form; nothing is saved until you tap Save.</p>`;
+  `<p>Ask Mantel can’t add, change or delete anything by itself. Tell it a birthday, or something to count down to, and it fills in the form for you to check and save.</p>`;
 
 const byAi = `<p class="ai"><span>An AI writes the answers. They can be wrong.</span><a href="${BASE}/about">What Is Sent</a></p>`;
 
@@ -83,7 +84,7 @@ const field = (value = "", label = "Your question"): string =>
 
 const examples = (): string =>
   `<h2>Try asking</h2><form method="post" action="${BASE}" class="eg">${EXAMPLES.map((q) => `<button type="submit" name="q" value="${escape(q)}" class="btn pick">${escape(q)}</button>`).join("")}<p class="wait" role="status">Looking at the family’s calendar. This can take up to a minute.</p></form>` +
-  `<p class="note">Or tell it a birthday, such as “Grandma’s birthday is June 9”. It fills in the form for you to save.</p>`;
+  `<p class="note">Or tell it something to add, such as “Grandma’s birthday is June 9” or “Count down to the beach on July 1”. It fills in the form for you to check and save.</p>`;
 
 const REFUSED: Record<Exclude<Extract<AskTake, { ok: false }>["code"], "not_told" | "not_allowed">, string> = {
   person_day: `You have asked ${PERSON_A_DAY} questions today, which is the limit. Ask again tomorrow. Everything else works as usual.`,
@@ -142,10 +143,11 @@ async function answer(env: Env, user: string, question: string): Promise<Respons
       events: (r) => session.events(r) as ReturnType<Parameters<typeof ask>[1]["events"]>,
       mealSittings: (r) => session.mealSittings(r) as ReturnType<Parameters<typeof ask>[1]["mealSittings"]>,
       countdowns: () => room.countdowns(today),
+      birthdays: () => room.birthdays(),
     });
   } catch {
     // The hold stays: what it cost is not known.
-    got = { code: "unreachable", text: "", links: [], birthday: null, micro: null, calls: 0, lookups: 0 };
+    got = { code: "unreachable", text: "", links: [], form: null, micro: null, calls: 0, lookups: 0 };
   }
   // Counts, cost and a code: never the question, the answer or who asked.
   console.log(JSON.stringify({ mantel: "ask", outcome: got.code, calls: got.calls, lookups: got.lookups, usd: got.micro === null ? null : got.micro / 1e6, ms: Date.now() - now }));
@@ -159,11 +161,11 @@ async function answer(env: Env, user: string, question: string): Promise<Respons
   const asked = `<p class="asked">${escape(question)}</p>`;
   if (got.code !== "answered" && got.code !== "cut_short") return page(got.code === "refused" || got.code === "no_answer" ? 200 : 503, `${asked}${errorBox(WRONG[got.code])}${field(question)}${byAi}`);
   let filled = "";
-  if (got.birthday) {
+  if (got.form) {
     try {
-      filled = await askedForm(env, room, got.birthday);
+      filled = got.form.kind === "birthday" ? await askedForm(env, room, got.form) : askedCountdown(today, got.form);
     } catch {
-      filled = errorBox("Couldn’t open the birthday form just now. Nothing was saved. Try again in a minute.");
+      filled = errorBox("Couldn’t open the form just now. Nothing was saved. Try again in a minute.");
     }
   }
   const few = took.left <= 3 ? `<p class="note">${took.left === 0 ? "That was the last question for today." : `${took.left} more ${took.left === 1 ? "question" : "questions"} today.`}</p>` : "";

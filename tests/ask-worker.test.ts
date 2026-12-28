@@ -306,7 +306,7 @@ describe("a question", () => {
       claude.script = [fill("Grandma", 6, 9), fill("Grandpa", 7, 1), say("Grandma is below. Ask again for Grandpa.")];
       expect(formOf((await askIt()).html)!.fields.name).toBe("Grandma");
       const told = JSON.stringify(claude.seen.at(-1)!.body.messages);
-      expect(told).toContain("One birthday is already in the form");
+      expect(told).toContain("One form is already filled in");
     });
 
     it("a hostile name is escaped, and no form comes with a refusal", async () => {
@@ -320,11 +320,86 @@ describe("a question", () => {
     });
   });
 
+  it("reads every birthday on the list, whatever the month, and sends only name and day", async () => {
+    await boot();
+    const [y, m, d] = day(-1).split("-").map(Number) as [number, number, number];
+    const [ty, tm, td] = day(0).split("-").map(Number) as [number, number, number];
+    for (const [name, month, dd] of [["Grandma", m, d], ["Uncle Joe", tm, td]] as const) await go("/app/countdowns/birthdays/add", "sub-mom", { name, month: String(month), day: String(dd) });
+    claude.script = [look(lookup("list_birthdays", {})), say("ok")];
+    await askIt("When is Grandma's birthday?");
+    const got = JSON.parse(claude.results()[0]!.text);
+    // Today's comes first, and is today; yesterday's is next year's.
+    expect(got.items.map((i: any) => i.name)).toEqual(["Uncle Joe", "Grandma"]);
+    expect(got.items[0].next).toMatch(new RegExp(` ${td}, ${ty}$`));
+    expect(got.items[1].next).toMatch(new RegExp(`, ${y + 1}$`));
+    expect(Object.keys(got.items[0]).sort()).toEqual(["birthday", "name", "next"]);
+  });
+
+  describe("something to count down to (2026-12-27)", () => {
+    const fill = (over: Record<string, unknown> = {}) => look(lookup("fill_countdown", { name: "Hawaii", date: day(40), look: "vacation", unit: "sleeps", ...over }));
+    const formOf = (html: string) => {
+      const f = /<form method="post" action="\/app\/countdowns\/add">(.*?)<\/form>/s.exec(html)?.[1];
+      if (!f) return null;
+      const value = (re: RegExp) => re.exec(f)?.[1] ?? "";
+      return { name: value(/name="name" value="([^"]*)"/), date: value(/name="date" value="([^"]*)"/), look: value(/<option value="(\w+)" selected>/), unit: value(/name="unit" value="(\w+)" checked/) };
+    };
+    const list = async (): Promise<string> => (await go("/app/countdowns")).html;
+
+    it("fills in the add form, saves nothing until Add, and Add adds it", async () => {
+      await boot();
+      claude.script = [fill(), say("The form is below. It is not saved until you tap Add.")];
+      const f = formOf((await askIt("Count down to Hawaii")).html)!;
+      expect(f).toEqual({ name: "Hawaii", date: day(40), look: "vacation", unit: "sleeps" });
+      expect(await list()).not.toContain("Hawaii");
+      expect((await go("/app/countdowns/add", "sub-mom", f)).location).toBe("/app/countdowns?m=added");
+      expect(await list()).toContain("Hawaii");
+      expect(logs.join("\n")).not.toContain("Hawaii");
+      // Asked for again, it is said to be there.
+      claude.script = [fill({ name: "hawaii" }), say("It is already there.")];
+      expect(formOf((await askIt("Count down to Hawaii")).html)).toBeNull();
+      expect(claude.results()[0]!.text).toContain("already there");
+    });
+
+    it("refuses a day gone by, an unknown icon, and a second form of either kind", async () => {
+      await boot();
+      claude.script = [fill({ date: day(-1) }), fill({ look: "rocket" }), fill({ name: "" }), say("No.")];
+      expect(formOf((await askIt()).html)).toBeNull();
+      const told = JSON.stringify(claude.seen.at(-1)!.body.messages);
+      for (const why of ["from today to two years ahead", "Pick a look", "1 to 30 letters"]) expect(told).toContain(why);
+      claude.script = [fill(), look(lookup("fill_birthday", { name: "Grandma", month: 6, day: 9 })), say("Hawaii is below.")];
+      const { html } = await askIt();
+      expect(formOf(html)!.name).toBe("Hawaii");
+      expect(html).not.toContain("Grandma");
+    });
+
+    it("says so when there is no room, without counting birthdays", async () => {
+      await boot();
+      const [, m, d] = day(0).split("-").map(Number) as [number, number, number];
+      await go("/app/countdowns/birthdays/add", "sub-mom", { name: "Uncle Joe", month: String(m), day: String(d) });
+      const add = (n: number) => go("/app/countdowns/add", "sub-mom", { name: `Trip ${n}`, date: day(20 + n), look: "trip", unit: "days" });
+      for (let n = 1; n <= 11; n++) await add(n);
+      claude.script = [fill(), say("Below.")];
+      expect(formOf((await askIt()).html)).not.toBeNull();
+      await add(12);
+      claude.script = [fill(), say("There are 12.")];
+      expect(formOf((await askIt()).html)).toBeNull();
+      expect(claude.results()[0]!.text).toContain("already 12 countdowns");
+    });
+
+    it("escapes a hostile name", async () => {
+      await boot();
+      claude.script = [fill({ name: '"><img src=x>' }), say("Below.")];
+      const { html } = await askIt();
+      expect(html).not.toContain("<img src=x");
+      expect(html).toContain("&lt;img src=x&gt;");
+    });
+  });
+
   it("offers Claude no way to change anything", async () => {
     await boot();
     claude.script = [say("I can only read.")];
     await askIt("Delete practice");
-    expect(claude.seen[0]!.body.tools.map((t: any) => t.name)).toEqual(["find_events", "find_meals", "list_countdowns", "fill_birthday"]);
+    expect(claude.seen[0]!.body.tools.map((t: any) => t.name)).toEqual(["find_events", "find_meals", "list_countdowns", "list_birthdays", "fill_countdown", "fill_birthday"]);
   });
 
   it("makes at most five calls, and the last one has to answer", async () => {
