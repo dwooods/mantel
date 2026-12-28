@@ -41,11 +41,11 @@ afterEach(() => new Promise<void>((r) => (server ? server.close(() => r()) : r()
 
 describe("reading the guide", () => {
   it("keeps the last good guide, who is here included, through failures and an older Worker", async () => {
-    const good = answer({ status: "ok", guide: { babysitter: "2026-12-28T06:00", housesitter: { from: "2026-12-27", to: "2026-12-29", x: 1 }, guest: true, wifi: true, contacts: "A\u202E\n b ", notes: "N", tasks: [task(1)], day: "2026-12-27", done: [id(1), "x"] } });
+    const good = answer({ status: "ok", guide: { babysitter: "2026-12-28T06:00", housesitter: { from: "2026-12-27", to: "2026-12-29", x: 1 }, wifi: true, contacts: "A\u202E\n b ", notes: "N", tasks: [task(1)], day: "2026-12-27", done: [id(1), "x"] } });
     const { guide, asked } = wall([good, new Error("offline"), answer({}, 503), answer({ status: "ok", guide: { items: [] } }), new Response(null, { status: 302 })]);
     await guide.poll();
     const first = guide.current();
-    expect(first).toMatchObject({ state: "ok", babysitter: "2026-12-28T06:00", housesitter: { from: "2026-12-27", to: "2026-12-29" }, guest: true, wifi: true, contacts: "A\nb", notes: "N", day: "2026-12-27", done: [id(1)] });
+    expect(first).toMatchObject({ state: "ok", babysitter: "2026-12-28T06:00", housesitter: { from: "2026-12-27", to: "2026-12-29" }, wifi: true, contacts: "A\nb", notes: "N", day: "2026-12-27", done: [id(1)] });
     for (const state of ["unavailable", "unavailable", "unavailable", "not_allowed"]) {
       await guide.poll();
       expect(guide.current()).toEqual({ ...first, state });
@@ -94,7 +94,7 @@ describe("ticking a task off", () => {
 });
 
 describe("the copy on disk", () => {
-  const good = (over = {}) => answer({ status: "ok", guide: { babysitter: "2026-12-28T06:00", guest: true, wifi: true, contacts: "Vet 555-0123", notes: "The key.", tasks: [task(1)], day: "2026-12-27", done: [], ...over } });
+  const good = (over = {}) => answer({ status: "ok", guide: { babysitter: "2026-12-28T06:00", wifi: true, contacts: "Vet 555-0123", notes: "The key.", tasks: [task(1)], day: "2026-12-27", done: [], ...over } });
   const opts = { baseUrl: "https://mantel.example.com", clientId: "id", clientSecret: "client-secret" };
   let dir: string;
   beforeEach(async () => { dir = await mkdtemp(path.join(tmpdir(), "guide-")); });
@@ -134,7 +134,7 @@ describe("the copy on disk", () => {
 describe("the guest Wi-Fi", () => {
   it("is asked for only when opened, and leaves as a picture and a name, never the password", async () => {
     const text = `WIFI:T:WPA;S:Example Guest;P:${PASSWORD};;`;
-    const { guide, asked } = wall([answer({ status: "ok", guide: { babysitter: "soon", housesitter: { from: "2026-12-27" }, guest: "yes", wifi: true, tasks: [task(1)] } }), answer({ status: "ok", name: "Example Guest", text }), answer({ status: "ok", done: [id(1)] })]);
+    const { guide, asked } = wall([answer({ status: "ok", guide: { babysitter: "soon", housesitter: { from: "2026-12-27" }, wifi: true, tasks: [task(1)] } }), answer({ status: "ok", name: "Example Guest", text }), answer({ status: "ok", done: [id(1)] })]);
     const args: unknown[] = Array(28).fill(undefined);
     args[0] = { allowedHosts: [], mediaDir: "/tmp", photoSeconds: 10, videoMaxSeconds: 60, rescanSeconds: 600, quiet: null };
     args[1] = { list: () => [], resolve: () => null, refresh: async () => 0 };
@@ -143,7 +143,7 @@ describe("the guest Wi-Fi", () => {
     await new Promise<void>((r) => server!.listen(0, "127.0.0.1", () => r()));
     const base = `http://127.0.0.1:${(server!.address() as AddressInfo).port}`;
     await guide.poll();
-    expect(await (await fetch(`${base}/api/guide`)).json()).toEqual({ state: "ok", babysitter: null, housesitter: null, guest: false, wifi: true, contacts: "", notes: "", tasks: [task(1)], day: "", done: [] });
+    expect(await (await fetch(`${base}/api/guide`)).json()).toEqual({ state: "ok", babysitter: null, housesitter: null, wifi: true, contacts: "", notes: "", tasks: [task(1)], day: "", done: [] });
     expect(asked).toHaveLength(1);
     const body = await (await fetch(`${base}/api/guide/wifi`)).text();
     expect(asked[1]!.url).toBe("https://mantel.example.com/app/room/wifi");
@@ -214,7 +214,7 @@ describe("on the page", () => {
     { title: "Lunch", start: "2026-12-27T12:00:00-08:00", end: "2026-12-27T13:00:00-08:00", allDay: false },
     { title: "Next day", start: "2026-12-28T12:00:00-08:00", end: "2026-12-28T13:00:00-08:00", allDay: false },
   ];
-  const none = { state: "ok", babysitter: null, housesitter: null, guest: false, wifi: true, contacts: "Vet 555-0123", notes: "The key.", tasks, day: SUN, done: [] as string[] };
+  const none = { state: "ok", babysitter: null, housesitter: null, wifi: true, contacts: "Vet 555-0123", notes: "The key.", tasks, day: SUN, done: [] as string[] };
   const draw = (g: any, today = SUN, sh: any = {}) => R.renderGuide(g, sh, R.guideToday(g.tasks, events, today, "America/Los_Angeles"), today) as string;
 
   it("puts today's tasks and events in one order of time", () => {
@@ -264,15 +264,16 @@ describe("on the page", () => {
     expect([at(SUN, 720), at("2026-12-28", 359), at("2026-12-28", 360), at("2026-12-29", 1439), at("2026-12-30", 0)]).toEqual([["babysitter"], ["babysitter", "housesitter"], ["housesitter"], ["housesitter"], []]);
   });
 
-  it("a guest gets the Wi-Fi code and no way into the guide, and nothing without a network", () => {
-    const band = R.guideBand({ ...none, guest: true }, SUN, 720) as string;
-    expect(band).toContain('data-guide="guest"');
-    expect(band).not.toMatch(/data-guide="open"|Late/);
-    expect(R.guideBand({ ...none, guest: true, wifi: false }, SUN, 720)).toBe("");
-    const code = { status: "ready", name: "x", qr: qrSvg("WIFI:") };
-    const own = draw(none, SUN, { guest: true, wifi: code });
-    expect(own).toContain("<svg xmlns");
-    expect(own).not.toMatch(/Vet|The key|Sundays/);
+  it("House has the guest Wi-Fi code beside the lights, also without lights, and nothing without a network", () => {
+    const lights = { state: "ok", devices: [{ key: "3".repeat(16), label: "Porch", online: true, on: true, canSwitch: true, kind: "light" }] };
+    const house = (wifi: unknown, over = {}) => R.renderHouse({ ok: true, data: { nest: { state: "ok", thermostats: [] }, lights, ...over } }, null, { wifi }) as string;
+    const code = { status: "ready", name: "<b>x</b>", qr: qrSvg("WIFI:") };
+    expect(house(code)).toMatch(/house-lower.*Porch.*Guest Wi-Fi.*<svg xmlns.*&lt;b&gt;x/s);
+    expect(house(code, { lights: { state: "not_set_up" } })).toMatch(/No thermostats found.*house-lower.*<svg xmlns/s);
+    expect(house({ status: "ready", name: "x", qr: "<svg onload=1>" })).not.toContain("onload");
+    expect(house({ status: "failed" })).toContain("tries again");
+    expect(house(null)).not.toMatch(/Guest Wi-Fi|house-lower/);
+    expect(R.guideBand({ ...none, guest: true }, SUN, 720)).toBe("");
   });
 
   it("a sitter's page holds the Wi-Fi code itself, with nothing to tap, and only when a network is set", () => {
@@ -291,7 +292,7 @@ describe("on the page", () => {
   });
 
   it("escapes what the family typed, in the line and on the page", () => {
-    const g = { ...none, babysitter: "2026-12-28T06:00", guest: true, contacts: "<b>x</b>", notes: "<img src=x>\n# <b>x</b>\n**<b>x</b>**", tasks: [task(1, { title: "<b>x</b>" }), task(2, { title: "<b>x</b>", when: "weekly", days: [1] })] };
+    const g = { ...none, babysitter: "2026-12-28T06:00", contacts: "<b>x</b>", notes: "<img src=x>\n# <b>x</b>\n**<b>x</b>**", tasks: [task(1, { title: "<b>x</b>" }), task(2, { title: "<b>x</b>", when: "weekly", days: [1] })] };
     const all = [R.guideBand(g, SUN, 0), draw(g), draw(g, SUN, { wifi: { status: "ready", name: "<b>x</b>", qr: qrSvg("WIFI:") } })].join("");
     expect(all).not.toMatch(/<b>x|<img/);
     expect(draw(g, SUN, { wifi: { status: "ready", name: "x", qr: "<svg onload=1>" } })).not.toContain("onload");

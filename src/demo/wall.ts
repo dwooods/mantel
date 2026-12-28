@@ -17,7 +17,7 @@
  *   DEMO_TIME=17:30        the time of day it starts at (the clock then runs on)
  *   DEMO_PORT=8787         the wall's port (the screen service must be on 8788: the page asks there)
  *   DEMO_TEXT_SIZE=large   small, medium or large
- *   DEMO_HERE=babysitter   who is here, on Calendar: babysitter, housesitter, guest, or several with commas
+ *   DEMO_HERE=babysitter   who is here, on Calendar: babysitter, housesitter, or both with commas
  *   http://127.0.0.1:8787/demo                 this list, with links
  *   http://127.0.0.1:8787/demo/text            drops the next made-up text onto the wall (it lands within 15 s)
  *   POST /demo/event (JSON, from the phone demo) puts an event added on the phone on the wall's week
@@ -93,7 +93,7 @@ export interface DemoWallOptions {
   offsetMs?: number;
   textSize?: "small" | "medium" | "large";
   /** Who is here, for the house guide's line on Calendar. */
-  here?: ("babysitter" | "housesitter" | "guest")[];
+  here?: ("babysitter" | "housesitter")[];
   /** Smaller photos for tests. */
   photoSize?: { w: number; h: number };
   log?: (line: string) => void;
@@ -332,7 +332,6 @@ export async function startDemoWall(opts: DemoWallOptions): Promise<DemoWall> {
       state: "ok" as const,
       babysitter: opts.here?.includes("babysitter") ? `${plus(1)}T06:00` : null,
       housesitter: opts.here?.includes("housesitter") ? { from: plus(0), to: plus(3) } : null,
-      guest: opts.here?.includes("guest") === true,
       wifi: true,
       contacts: "Avery: (217) 555-0123\nBlake: (217) 555-0124\nNeighbors, number 12: (217) 555-0131\n**Vet**, open until 6: (217) 555-0150\nwww.example.com/book-a-visit",
       notes: "# Dog\nOne scoop of dry food each time, and half a can from the fridge at dinner. The bag is in the pantry. **No table scraps**, even if he asks nicely.\n\n# Trash\nThe blue bin goes out every other week. Wheels to the curb.\n\n# House\nThe spare key is with the neighbors. The back door sticks, so lift it as you close it.",
@@ -467,7 +466,7 @@ async function main(): Promise<void> {
   const size = process.env.DEMO_TEXT_SIZE;
   if (size && !["small", "medium", "large"].includes(size)) throw new Error("DEMO_TEXT_SIZE must be small, medium or large");
   const offsetMs = clockOffset(process.env);
-  const demo = await startDemoWall({ port, offsetMs, here: (process.env.DEMO_HERE ?? "").split(",").filter((w): w is "babysitter" | "housesitter" | "guest" => ["babysitter", "housesitter", "guest"].includes(w)), ...(size ? { textSize: size as "small" | "medium" | "large" } : {}), log: (l) => console.log(l) });
+  const demo = await startDemoWall({ port, offsetMs, here: (process.env.DEMO_HERE ?? "").split(",").filter((w): w is "babysitter" | "housesitter" => ["babysitter", "housesitter"].includes(w)), ...(size ? { textSize: size as "small" | "medium" | "large" } : {}), log: (l) => console.log(l) });
   const base = `http://127.0.0.1:${port}`;
   console.log(`\nMantel demo: ${base}/   (open in Chrome, window 1920x1080)`);
   console.log(`  Drop a text onto Mantel: ${base}/demo/text`);

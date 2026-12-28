@@ -12,6 +12,7 @@
 //   - the first tap on a set point's + is sent at once; taps made while it is out go as one follow-up change;
 //   - a refused change says so in a toast and puts the control back as it was;
 //   - a section that could not be read says so with Try again, and one that is not set up is left out;
+//   - the guest Wi-Fi's code is beside the lights, whole and 140 px or more, in both orientations, with nothing scrolling (smaller while More is open at Large);
 //   - the free plan's end shows in the row under the header when it is near.
 // Exit 0 only if every check holds.
 //
@@ -31,6 +32,8 @@ try {
   process.exit(2);
 }
 const repo = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
+const { qrSvg } = await import(path.join(repo, "dist/qr.js"));
+const WIFI = { state: "ok", name: "Example guest network, 32 letters", qr: qrSvg(`WIFI:T:WPA;S:Example guest network, 32 letters;P:${"x".repeat(63)};;`) };
 const CHROME = process.env.CHROME || "/usr/bin/google-chrome";
 const PORT = 8800 + Math.floor(Math.random() * 9);
 const SHOTS = process.argv[2] || null;
@@ -72,15 +75,17 @@ async function startServer(textSize) {
 }
 
 const browser = await puppeteer.launch({ executablePath: CHROME, args: ["--no-sandbox", "--no-proxy-server"] });
-async function open() {
+async function open(width = 1920, height = 1080) {
   const p = await browser.newPage();
-  await p.setViewport({ width: 1920, height: 1080 });
+  await p.setViewport({ width, height });
   await p.setRequestInterception(true);
   p.on("request", (r) => {
     const u = new URL(r.url());
     const json = (body, status = 200) => r.respond({ status, contentType: "application/json", body: JSON.stringify(body) });
     if (u.pathname === "/api/week") return json({ state: "ok", fetchedAt: new Date().toISOString(), data: { today: new Date().toISOString().slice(0, 10), timezone: "America/Los_Angeles", events: { status: "ok", items: [] }, meals: { status: "ok", items: [] }, profiles: { status: "ok", items: [] }, labels: { status: "ok", items: [] }, chores: { status: "ok", items: [] }, sources: { skylight: "ok", google: "ok" } } });
     if (u.pathname === "/api/media") return json({ items: [], settings: serverSettings });
+    if (u.pathname === "/api/guide") return json({ state: "ok", babysitter: null, housesitter: null, wifi: true, contacts: "", notes: "", tasks: [], day: "", done: [] });
+    if (u.pathname === "/api/guide/wifi") return json(WIFI);
     if (u.pathname === "/api/control") return json(control);
     if (u.pathname === "/api/control/switch" || u.pathname === "/api/control/thermostat") {
       const body = JSON.parse(r.postData() || "{}");
@@ -101,8 +106,17 @@ async function open() {
   await p.goto(`http://127.0.0.1:${PORT}/`, { waitUntil: "networkidle0" });
   await p.mouse.click(78, 820); // the empty rail: wakes the panel and presses nothing
   await wait(800);
+  if (height > width) { await p.keyboard.press("Escape"); await wait(200); } // upright, that is a day: its sheet opened
   return p;
 }
+/** The guest Wi-Fi's code: its size, whether all of it is on screen, and whether anything is cut or scrolls. */
+const code = (p) => p.evaluate(() => {
+  const v = document.getElementById("pview"), svg = v.querySelector(".house-wifi svg");
+  if (!svg) return null;
+  const q = svg.getBoundingClientRect(), c = v.querySelector(".house-wifi").getBoundingClientRect(), b = v.getBoundingClientRect();
+  return { shown: !!v.querySelector(".house-wifi p").offsetHeight, px: Math.round(Math.min(q.width, q.height)), whole: q.top >= c.top && q.bottom <= c.bottom && q.left >= c.left && q.right <= c.right && c.bottom <= b.bottom + 1 && c.right <= b.right + 1, scrolls: v.scrollHeight > v.clientHeight + 1 || v.scrollWidth > v.clientWidth + 1, name: v.querySelector(".house-wifi").textContent };
+});
+const codeOk = (c) => !!c && c.px >= 140 && c.whole && !c.scrolls && c.name.includes("Example guest network");
 const railHome = (p) => p.evaluate(() => { const b = document.querySelector('#rail button[data-view="house"]'); return b ? { hidden: b.hidden, shown: b.getBoundingClientRect().height > 0, label: b.textContent.trim() } : null; });
 const tap = async (p, sel) => { const el = await p.$(sel); if (!el) throw new Error(`no ${sel}`); const b = await el.boundingBox(); await p.mouse.click(b.x + b.width / 2, b.y + b.height / 2); };
 
@@ -148,7 +162,7 @@ try {
         icons: [...view.querySelectorAll(".house-light")].map((e) => (e.querySelector(".house-icon path")?.getAttribute("d") || "").startsWith("M9 2v5") ? "plug" : "bulb").join(","),
       };
     });
-    check(m.cards === 6, `${size}: two thermostats and four lights (${m.cards})`);
+    check(m.cards === 7, `${size}: two thermostats, four lights and the guest Wi-Fi (${m.cards})`);
     check(m.fits, `${size}: the House screen fits with no scroll`);
     check(m.railBottom <= 1080, `${size}: the rail fits the screen (last button ends at ${Math.round(m.railBottom)})`);
     check(m.small === 0, `${size}: every control is at least 48 px (${m.small} smaller)`);
@@ -163,8 +177,20 @@ try {
     check(m.icons === "bulb,bulb,plug,plug", `${size}: plugs show a plug icon, lights a bulb (${m.icons})`);
     // With More closed the light tiles take the lower half: tall, and ending near the screen's foot.
     check(m.tileH >= 250 && m.viewBottom - m.tileBottom <= 260, `${size}: the light tiles fill the lower half (tiles ${Math.round(m.tileH)} px, ${Math.round(m.viewBottom - m.tileBottom)} px left below)`);
+    const wifi = await code(p);
+    check(codeOk(wifi) && (wifi.shown || size === "large"), `${size}: the guest Wi-Fi's code is beside the lights, whole (${JSON.stringify(wifi)})`);
+    const tall = await open(1080, 1920);
+    await tap(tall, '#rail button[data-view="house"]');
+    await wait(600);
+    const upright = await code(tall);
+    check(codeOk(upright) && upright.shown, `${size}, portrait: so is it there (${JSON.stringify(upright)})`);
+    if (SHOTS) await tall.screenshot({ path: path.join(SHOTS, `house-${size}-portrait.png`) });
+    await tall.close();
     await tap(p, '[data-house-more="open"][data-house-key="2222222222222222"]');
     await wait(200);
+    const openCode = await code(p);
+    // At Large with the free plan's line on, an open More leaves one row: the code shrinks until More is closed again.
+    check(codeOk(openCode) || (size === "large" && openCode.whole && !openCode.scrolls), `${size}: the code is still whole with More open (${JSON.stringify(openCode)})`);
     const opened = await p.evaluate(() => { const v = document.getElementById("pview"); const small = [...v.querySelectorAll("button")].map((b) => b.getBoundingClientRect()).filter((b) => b.height < 48 || b.width < 48).length; const cut = [...v.querySelectorAll(".house-light")].filter((t) => [...t.children].some((c) => c.getBoundingClientRect().bottom > t.getBoundingClientRect().bottom + 1 || c.getBoundingClientRect().top < t.getBoundingClientRect().top - 1)).length; return { rows: v.querySelectorAll('[data-house-card="2222222222222222"] [data-house-mode]').length, fits: v.scrollHeight <= v.clientHeight + 1, small, cut }; });
     check(opened.rows === 4 && opened.fits && opened.small === 0 && opened.cut === 0, `${size}: More opens Mode, Eco and the fan on the busiest card, still fitting, every control 48 px (${JSON.stringify(opened)})`);
     if (SHOTS) await p.screenshot({ path: path.join(SHOTS, `house-${size}-more.png`) });
@@ -236,7 +262,7 @@ try {
       await tap(p, '#rail button[data-view="house"]');
       await wait(600);
       const failed = await p.evaluate(() => ({ text: document.getElementById("pview").textContent, retry: !!document.querySelector("[data-house-retry]"), sections: document.querySelectorAll(".house-section").length }));
-      check(failed.sections === 1 && failed.retry && failed.text.includes("Couldn't reach the lights just now."), `a failed read says so with Try again, and a section not set up is left out (${JSON.stringify(failed)})`);
+      check(failed.sections === 2 /* the lights and the guest Wi-Fi */ && failed.retry && failed.text.includes("Couldn't reach the lights just now."), `a failed read says so with Try again, and a section not set up is left out (${JSON.stringify(failed)})`);
       if (SHOTS) await p.screenshot({ path: path.join(SHOTS, "house-failed.png") });
     }
     await p.close();

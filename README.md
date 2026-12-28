@@ -1329,11 +1329,11 @@ when; and the guest Wi-Fi. Anyone signed in on a phone types it; nothing is look
   day is a task, and its instructions go under its name in Instructions; the rest go there whole, or into Contacts if
   they had the phone icon. The first change stores the page and drops the old entries, so the Worker from before can't
   show a guide after that.
-- **Who's here**, set from a phone anywhere, each without undoing the others:
-  - **Babysitter**: a switch. Ends by itself at 6 the next morning.
-  - **House-sitter**: a first and a last day. Starts and ends by itself.
-  - **Guest**: a switch, offered once a guest Wi-Fi is saved. Stays on until someone turns it off.
-- **Phone page** (`worker/guide-page.ts`, a signed-in person only): `GET /app/guide`, `/edit`, `/add`, `/change?id=`,
+- **Who's here**, set from a phone anywhere. One switch, **Sitter is here**, ends by itself at 6 the next morning. For a
+  longer stay, **Staying longer** takes a first and a last day, and starts and ends by itself (David, 2026-12-28; before,
+  Babysitter and House-sitter were two). Turning the switch off ends a stay under way; days still to come are kept.
+- **Phone page** (`worker/guide-page.ts`, a signed-in person only): Contacts, Instructions and To do are three blocks that
+  look the same, each with its own Edit or Add (David, 2026-12-28). `GET /app/guide`, `/edit?box=contacts` or `notes`, `/add`, `/change?id=`,
   `/stay`, `/wifi` and `/doc`. A task ticked off today says so, with the time. The writes are same-origin POSTs; a delete asks first.
 - **Bold, headings and links** (David, 2026-12-27; `worker/guide-text.ts`): kept and sent as plain text with two marks,
   `**bold**` and a line that starts with `# `. The phone's boxes show them as they will look, with a **Bold** and a
@@ -1356,7 +1356,10 @@ events, and tasks for other days on the right. A half too long for the sheet scr
 the tasks are in view beside long instructions. A link is a button that opens the page, or a Google Doc to read, in the
 viewer, by the same list of sites as a meal's links; a site that isn't on it yet has **Add site** beside it, which asks
 first. An opened page needs the internet; the guide itself doesn't. A tick needs the internet too; one that doesn't save
-says so and goes back. While a guest is here, a Guest Wi-Fi button shows the code alone.
+says so and goes back. Nothing about a guest is on
+Calendar: once a guest Wi-Fi is saved, its code is always on **House**, beside the lights (David, 2026-12-28), read while
+House is open and forgotten when it is left. House is in the side bar only when a thermostat or a light is set up; the
+code is also in the House guide on Apps.
 The **House guide** tile on Apps always opens the page. The Pi turns the Wi-Fi text into a picture and drops it. **Anyone
 who can touch Mantel can read the page, scan the code and join, so use the router's guest network, and leave alarm codes out.**
 

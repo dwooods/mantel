@@ -36,7 +36,6 @@ export interface GuideView {
   babysitter: string | null;
   /** The house-sitter's first and last day. */
   housesitter: { from: string; to: string } | null;
-  guest: boolean;
   /** A guest network is set, so the code can be asked for. */
   wifi: boolean;
   contacts: string;
@@ -46,7 +45,7 @@ export interface GuideView {
   day: string;
   done: string[];
 }
-export const NO_GUIDE = { babysitter: null, housesitter: null, guest: false, wifi: false, contacts: "", notes: "", tasks: [], day: "", done: [] };
+export const NO_GUIDE = { babysitter: null, housesitter: null, wifi: false, contacts: "", notes: "", tasks: [], day: "", done: [] };
 export type WifiView = { state: "ok"; name: string; qr: string } | { state: "not_set" | "unavailable" };
 
 export interface GuideOptions {
@@ -109,7 +108,7 @@ function cleanGuide(v: unknown): Omit<GuideView, "state"> | null {
   const g = v as Record<string, unknown> | null | undefined;
   if (!g || typeof g !== "object" || !Array.isArray(g.tasks)) return null;
   return {
-    babysitter: clock(g.babysitter), housesitter: stay(g.housesitter), guest: g.guest === true, wifi: g.wifi === true,
+    babysitter: clock(g.babysitter), housesitter: stay(g.housesitter), wifi: g.wifi === true,
     contacts: lines(g.contacts), notes: lines(g.notes),
     tasks: g.tasks.slice(0, MAX_TASKS).map(readTask).filter((t): t is GuideTask => t !== null),
     day: typeof g.day === "string" && DATE.test(g.day) ? g.day : "", done: ids(g.done),

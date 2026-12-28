@@ -513,7 +513,7 @@ async function loadGuide() {
 state.guideTicks = 0;
 function guideChanged() {
   if (state.mode === "panel" && (state.view === "calendar" || (state.view === "apps" && !state.appsOpen))) draw();
-  if (state.guideSheet && !state.guideSheet.guest) {
+  if (state.guideSheet) {
     if (state.guide.wifi && !state.guideSheet.wifi) void readGuestWifi(state.guideSheet);
     drawAdd();
   }
@@ -564,9 +564,9 @@ function onGuide(d) {
   else if (d.guide === "site-add") { void addGuideSite(sh); return; }
   drawAdd();
 }
-function openGuide(guest) {
-  state.guideSheet = { guest };
-  if (guest || (state.guide && state.guide.wifi)) void readGuestWifi(state.guideSheet);
+function openGuide() {
+  state.guideSheet = {};
+  if (state.guide && state.guide.wifi) void readGuestWifi(state.guideSheet);
   drawAdd();
 }
 /** The code is asked for each time the guide is opened, and forgotten when it is closed. */
@@ -3370,8 +3370,7 @@ panel.addEventListener("click", (event) => {
   if (d.week) { goWeek(d.week === "today" ? "today" : Number(d.week)); return; }
   if (d.appsPage !== undefined) { goAppsPage(Number(d.appsPage) === -1 ? -1 : 1); return; }
   if (d.youtube !== undefined) { openPick(Number(d.youtube), d.youtube); return; }
-  if (d.guide === "open") { openGuide(false); return; }
-  if (d.guide === "guest") { openGuide(true); return; }
+  if (d.guide === "open") { openGuide(); return; }
   if (d.pollsQr === "open") { void openPollsQr(); return; }
   if (d.appsOpen !== undefined) { if (d.appsOpen === "youtube") { state.appsOpen = "youtube"; state.appsPage = 0; draw(); } else if (d.appsOpen === "word") openWord(); else if (d.appsOpen === "trivia") openTrivia(); else if (d.appsOpen === "sky") openSky(); else if (d.appsOpen === "hop") openHop(); else if (d.appsOpen === "chess") openChess(); return; }
   if (d.appsBack !== undefined) { leaveWord(); leaveTrivia(); leaveSky(); leaveHop(); state.appsOpen = null; draw(); return; }

@@ -135,6 +135,25 @@ describe("the page", () => {
     expect((await post("/app/guide/edit", { contacts: "\u00e9".repeat(12_000), notes: "x".repeat(12_000) })).status).toBe(303);
   });
 
+  it("each block edits only itself: one box on its page, and saving it leaves the other as it is", async () => {
+    await boot();
+    await post("/app/guide/edit", { contacts: "Avery", notes: "One scoop." });
+    const { html } = await get("/app/guide");
+    expect([...html.matchAll(/<div class="g-head"><h2>([^<]+)<\/h2><a href="([^"]+)"[^>]*>(\w+)<\/a><\/div><div class="card">/g)].map((m) => m.slice(1))).toEqual([
+      ["Contacts", "/app/guide/edit?box=contacts", "Edit"], ["Instructions", "/app/guide/edit?box=notes", "Edit"], ["To do", "/app/guide/add", "Add"],
+    ]);
+    const notes = (await get("/app/guide/edit?box=notes")).html;
+    expect([notes.includes('name="notes"'), notes.includes('name="contacts"'), notes.includes("Avery")]).toEqual([true, false, false]);
+    expect((await get("/app/guide/edit?box=contacts")).html).not.toContain('name="notes"');
+    await post("/app/guide/edit", { contacts: "Rowan" });
+    expect((await room()).guide).toMatchObject({ contacts: "Rowan", notes: "One scoop." });
+    await post("/app/guide/edit", { notes: "" });
+    expect((await room()).guide).toMatchObject({ contacts: "Rowan", notes: "" });
+    expect((await post("/app/guide/edit", { contacts: "x".repeat(12_001) })).html).not.toContain('name="notes"');
+    expect((await post("/app/guide/edit", {})).location).toBe("/app/guide?m=bad_input");
+    expect((await room()).guide).toMatchObject({ contacts: "Rowan", notes: "" });
+  });
+
   it("saving the boxes leaves the tasks, and the other way round", async () => {
     await boot();
     await add();
@@ -195,7 +214,7 @@ describe("tasks", () => {
     expect(r.status, r.html).toBe(303);
     expect(r.location).toBe("/app/guide?m=added");
     const { http, status, guide } = await room();
-    expect([http, status, guide.babysitter, guide.housesitter, guide.guest, guide.wifi, guide.day, guide.done]).toEqual([200, "ok", null, null, false, false, day(0), []]);
+    expect([http, status, guide.babysitter, guide.housesitter, guide.wifi, guide.day, guide.done]).toEqual([200, "ok", null, null, false, day(0), []]);
     expect(guide.tasks.map(({ id: _id, ...t }: any) => t)).toEqual([
       { title: "Feed the dog", when: "daily", time: "07:30" },
       { title: "Trash out", when: "weekly", days: [1, 4], time: "07:30" },
@@ -306,39 +325,39 @@ describe("ticking a task off", () => {
 });
 
 describe("who is here", () => {
-  const here = async () => { const { babysitter, housesitter, guest } = (await room()).guide; return { babysitter, housesitter, guest }; };
+  const here = async () => { const { babysitter, housesitter, guest } = (await room()).guide; return { babysitter, housesitter, ...(guest === undefined ? {} : { guest }) }; };
 
-  it("Babysitter is one tap each way, says so on Family, and refuses anything else", async () => {
+  it("Sitter is one tap each way, says so on Family, and refuses anything else", async () => {
     await boot();
     expect((await get("/app/guide")).html).toMatch(/name="on" value="on"[^>]*aria-checked="false"/);
-    await post("/app/guide/babysitter", { on: "on" });
+    await post("/app/guide/sitter", { on: "on" });
     expect((await here()).babysitter).toMatch(/T06:00$/);
     expect((await get("/app/guide")).html).toMatch(/name="on" value="off"[^>]*aria-checked="true"/);
-    expect((await get("/app/family")).html).toContain("Babysitter is on");
-    await post("/app/guide/babysitter", { on: "maybe" });
+    expect((await get("/app/family")).html).toContain("On until 6 AM");
+    await post("/app/guide/sitter", { on: "maybe" });
     expect((await here()).babysitter).not.toBeNull();
-    await post("/app/guide/babysitter", { on: "off" });
+    await post("/app/guide/sitter", { on: "off" });
     expect((await here()).babysitter).toBeNull();
   });
 
-  it("a babysitter ends at 6 the next morning, whichever side of midnight it was turned on", async () => {
+  it("the switch ends at 6 the next morning, whichever side of midnight it was turned on", async () => {
     await boot();
     for (const [on, ends] of [["2026-12-31T18:00", "2027-01-01T06:00"], ["2027-01-01T00:30", "2027-01-01T06:00"], ["2027-01-01T04:00", "2027-01-02T06:00"]] as const) {
-      await op("room:setBabysitter", [true, on]);
+      await op("room:setSitter", [true, on]);
       expect((await op("room:guide", [ends.replace("06:00", "05:59")])).here.babysitter, on).toBe(ends);
       expect((await op("room:guide", [ends])).here.babysitter, on).toBeNull();
     }
   });
 
-  it("a house-sitter lasts through the last day, and is gone the day after", async () => {
+  it("a longer stay lasts through the last day, and is gone the day after", async () => {
     await boot();
     expect((await post("/app/guide/stay/save", { from: day(1), to: day(3) })).location).toBe("/app/guide?m=stay");
     expect((await here()).housesitter).toEqual({ from: day(1), to: day(3) });
-    expect((await get("/app/family")).html).not.toContain("House-sitter is on");
+    expect((await get("/app/family")).html).not.toContain("On through");
     expect((await op("room:guide", [`${day(3)}T23:59`])).here.housesitter).not.toBeNull();
     expect((await op("room:guide", [`${day(4)}T00:00`])).here.housesitter).toBeNull();
     await post("/app/guide/stay/save", { from: day(0), to: day(0) });
-    expect((await get("/app/family")).html).toContain("House-sitter is on");
+    expect((await get("/app/family")).html).toContain("On through today");
     await post("/app/guide/stay/off", {});
     expect((await here()).housesitter).toBeNull();
   });
@@ -355,20 +374,33 @@ describe("who is here", () => {
     expect((await get("/app/guide/stay")).html).toContain(`value="${day(-2)}" min="${day(-2)}"`);
   });
 
-  it("a guest needs a network, and goes when the network does; the three don't undo each other", async () => {
+  it("one switch for both: on shows until when, off ends tonight and a stay under way, and keeps days still to come", async () => {
     await boot();
+    const on = /name="on" value="off"[^>]*aria-checked="true"/;
+    await post("/app/guide/stay/save", { from: day(0), to: day(3) });
+    let { html } = await get("/app/guide");
+    expect(html).toMatch(on);
+    expect(html).toContain("On through");
+    await post("/app/guide/sitter", { on: "on" });
+    expect(await here()).toEqual({ babysitter: expect.stringMatching(/T06:00$/), housesitter: { from: day(0), to: day(3) } });
+    expect((await get("/app/guide")).html).toContain("On through");
+    await post("/app/guide/sitter", { on: "off" });
+    expect(await here()).toEqual({ babysitter: null, housesitter: null });
+    await post("/app/guide/stay/save", { from: day(2), to: day(3) });
+    ({ html } = await get("/app/guide"));
+    expect(html).not.toMatch(on);
+    await post("/app/guide/sitter", { on: "on" });
+    expect((await get("/app/guide")).html).toContain("On until 6 AM");
+    await post("/app/guide/sitter", { on: "off" });
+    expect(await here()).toEqual({ babysitter: null, housesitter: { from: day(2), to: day(3) } });
+  });
+
+  it("a guest has no switch, and one sent from a page left open changes nothing", async () => {
+    await boot();
+    await post("/app/guide/wifi/save", { ssid: "Example", key: "password1" });
     expect((await get("/app/guide")).html).not.toContain("/app/guide/guest");
-    expect((await post("/app/guide/guest", { on: "on" })).location).toBe("/app/guide?m=no_wifi");
-    const wifi = () => post("/app/guide/wifi/save", { ssid: "Example", key: "password1" });
-    await wifi();
     await post("/app/guide/guest", { on: "on" });
-    await post("/app/guide/stay/save", { from: day(0), to: day(1) });
-    await post("/app/guide/babysitter", { on: "on" });
-    expect(await here()).toEqual({ babysitter: expect.stringMatching(/T06:00$/), housesitter: { from: day(0), to: day(1) }, guest: true });
-    expect((await get("/app/family")).html).toContain("Babysitter, House-sitter and Guest are on");
-    await post("/app/guide/wifi/remove/commit", {});
-    await wifi();
-    expect((await here()).guest).toBe(false);
+    expect(await here()).toEqual({ babysitter: null, housesitter: null });
   });
 });
 
@@ -439,14 +471,14 @@ describe("who, and whose words", () => {
     await boot();
     await add();
     const { id } = (await room()).guide.tasks[0];
-    const tries: [string, Record<string, string>][] = [["/edit", { contacts: "x", notes: "x" }], ["/add", { title: "x", when: "daily" }], ["/save", { id, title: "x" }], ["/delete/commit", { id }], ["/babysitter", { on: "on" }], ["/guest", { on: "on" }], ["/stay/save", { from: day(0), to: day(1) }], ["/stay/off", {}], ["/wifi/save", { ssid: "Example", key: "password1" }], ["/wifi/remove/commit", {}], ["/doc/save", { link: "https://docs.google.com/document/d/your_document_id_00000000000000000000/edit" }], ["/doc/update", {}], ["/doc/stop/commit", {}]];
+    const tries: [string, Record<string, string>][] = [["/edit", { contacts: "x", notes: "x" }], ["/add", { title: "x", when: "daily" }], ["/save", { id, title: "x" }], ["/delete/commit", { id }], ["/babysitter", { on: "on" }], ["/stay/save", { from: day(0), to: day(1) }], ["/stay/off", {}], ["/wifi/save", { ssid: "Example", key: "password1" }], ["/wifi/remove/commit", {}], ["/doc/save", { link: "https://docs.google.com/document/d/your_document_id_00000000000000000000/edit" }], ["/doc/update", {}], ["/doc/stop/commit", {}]];
     for (const [p, f] of tries) {
       expect((await post(`/app/guide${p}`, f, DISPLAY)).status, p).toBe(403);
       expect((await post(`/app/guide${p}`, f, "sub-mom", "https://elsewhere.example")).status, p).toBe(403);
     }
     expect((await get("/app/guide", DISPLAY)).status).toBe(403);
     const { guide } = await room();
-    expect([guide.babysitter, guide.housesitter, guide.guest, guide.wifi, guide.tasks.length, guide.tasks[0].title, guide.contacts]).toEqual([null, null, false, false, 1, "Feed the dog", ""]);
+    expect([guide.babysitter, guide.housesitter, guide.wifi, guide.tasks.length, guide.tasks[0].title, guide.contacts]).toEqual([null, null, false, 1, "Feed the dog", ""]);
   });
 
   it("escapes the words everywhere and keeps them out of the log", async () => {
