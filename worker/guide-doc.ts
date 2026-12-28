@@ -10,8 +10,8 @@
  * - What changed since both last agreed wins (mergeDoc). If the phone and the Doc changed the same box, the phone's stays:
  *   the Doc keeps its own old versions, the phone doesn't. Tasks are compared one by one, so both sides' changes hold.
  * - A change made in the Doc never makes Mantel write to it: somebody may still be typing there.
- * - The guest Wi-Fi's name and password are never put in it. The family may paste a picture of the code under Guest Wi-Fi QR code;
- *   whatever they put there is left alone and never read. Ticks aren't in the Doc: they are for one day, on Mantel.
+ * - The guest Wi-Fi's name and password are never put in it. It sends a guest to the code on House (David, 2026-12-28).
+ *   Whatever the family put under Guest Wi-Fi QR code, such as a picture of it, is left alone and never read. Ticks aren't in the Doc: they are for one day, on Mantel.
  * - Words from the Doc are family text, cleaned and limited as if typed on the phone.
  * - Google drops some characters by itself, which would shift every style after them, so they are dropped here first.
  *   Lengths are UTF-16 units, as Google counts and as JavaScript does.
@@ -66,14 +66,17 @@ const taskLine = (t: TypedTask): string => clean(`${t.title} (${when(t)})`);
 
 const WIFI_HEADING = "Guest Wi-Fi QR code";
 /** The start of what Mantel says for itself. Any line that starts so is not the family's. */
-const OWN = ["Mantel keeps this page up to date", "Change this page here or", "Scan the code on Mantel"];
+const OWN = ["Mantel keeps this page up to date", "Change this page here or"];
 /** What to type under each heading. Never the family's words, but what they type on the same line is. */
 const HINT = {
   contacts: "Who to call, one on each line with the phone number: you, a neighbor, the vet, the doctor.",
   notes: "What a sitter should know: the dog, meals, bedtime, packages, how things work.",
   todo: "One thing on each line, with its days: Feed the dog (every day at 7:30 AM), Trash out (Thursday).",
-  wifi: "Paste a picture of the Wi-Fi code here.",
+  wifi: "No guest Wi-Fi yet. Add it in the phone app, in House guide.",
 };
+const WIFI_LINE = "Go to House on Mantel in the kitchen and scan the QR code.";
+/** Also what Mantel wrote there before 2026-12-28, so a Doc that has it gets the new line. */
+const PROMPTS = [...Object.values(HINT), WIFI_LINE, "Scan the code on Mantel in the kitchen.", "Paste a picture of the Wi-Fi code here."];
 
 /** The Doc's paragraphs, in order. The headings are always there, so there is a place to type under each. `kept`: the last part is the family's own and stays as it is. */
 export function docLines(g: Pick<GuidePage, "contacts" | "notes" | "tasks">, wifi: boolean, kept = false): DocLine[] {
@@ -89,7 +92,7 @@ export function docLines(g: Pick<GuidePage, "contacts" | "notes" | "tasks">, wif
     { kind: "heading", text: "To do" },
     text(HINT.todo),
     ...under(g.tasks.map((t) => ({ kind: "task", text: taskLine(t) }))),
-    ...(kept ? [] : [{ kind: "heading", text: WIFI_HEADING } as const, ...(wifi ? [text("Scan the code on Mantel in the kitchen.")] : []), text(HINT.wifi)]),
+    ...(kept ? [] : [{ kind: "heading", text: WIFI_HEADING } as const, text(wifi ? WIFI_LINE : HINT.wifi)]),
   ];
 }
 
@@ -213,7 +216,7 @@ export function readDoc(doc: RawDoc): DocLook | "not_ours" | null {
       continue;
     }
     if (text !== null && OWN.some((w) => text.startsWith(w))) continue;
-    const hint = Object.values(HINT).find((h) => text?.startsWith(h));
+    const hint = PROMPTS.find((h) => text?.startsWith(h));
     const rest = hint && text!.slice(hint.length).trim();
     if (rest === "") continue;
     if (part === "wifi") {
