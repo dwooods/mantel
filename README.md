@@ -1402,7 +1402,7 @@ is June 9"), something to count down to ("Count down to Hawaii on March 14"), or
 the person's own tap saves it (David, 2026-12-27). Since 2026-12-28 the same goes for a note ("Leave a note that dinner is at 6"), a poll ("Ask everyone
 pizza or tacos"), a change to a countdown ("Move Hawaii to March 20"),
 a house guide task ("Add trash out on Thursday to the house guide") and a meal, new or already planned ("Change tonight's dinner to tacos"). An event or a meal goes through its page's own Preview first;
-a changed meal keeps its recipe, with a line saying it is the old dish's, and the person picks which ones of a repeating meal. One form a question. Off until the Worker has a key,
+a different dish takes the old one's recipe off, a recipe link in the question goes in, and the person picks which ones of a repeating meal. One form a question. Off until the Worker has a key,
 `npx wrangler secret put ANTHROPIC_API_KEY -c wrangler.local.jsonc`; without one no page shows it.
 
 - **How it works** (`worker/ask.ts`): the Worker sends the question to `api.anthropic.com` with four lookups

@@ -58,7 +58,8 @@ Meals:
 - Use either only when the question itself asks for it or plainly tells you what the family will eat. Asking for ideas is not that; you do not suggest meals.
 - The name is the dish, short, from the question: "Tacos". If it is missing, say so and fill in nothing. If two planned meals could be meant, say which two and to ask again naming one.
 - To swap two dinners, fill in the first and say to ask again for the other.
-- A recipe, who a meal is for, and repeating every week are for the person to put in the form; say so if the question gives one. You cannot take a meal off the plan: that is under Meals.
+- A different dish takes the old dish's recipe off. Set same_dish to true only when the name is corrected or made fuller and the recipe still fits: "call it beef tacos".
+- A recipe link in the question goes into the form by itself; you see only its site's name. Other recipe words, who a meal is for, and repeating every week are for the person to put in the form; say so if the question gives one. You cannot take a meal off the plan: that is under Meals.
 
 Birthdays:
 - When asked when a birthday is, or whose is next, use list_birthdays. It holds only the ones the family typed in; if someone is missing, say their birthday isn't on the list. list_countdowns has a birthday only during its month.
@@ -200,10 +201,11 @@ export const TOOLS: Anthropic.Tool[] = [
       properties: {
         ref: { type: "string", description: "Which one: its ref from find_meals, such as m2." },
         name: { type: "string", description: "The new dish. Empty to keep it." },
+        same_dish: { type: "boolean", description: "true when it stays the same dish, so its recipe stays: moved, or only its name corrected. false for a different dish." },
         date: { type: "string", description: "The new day, YYYY-MM-DD, only to move it. Otherwise empty." },
         kind: { type: "string", enum: ["keep", ...MEAL_KINDS], description: "keep unless the question asks for another kind." },
       },
-      required: ["ref", "name", "date", "kind"],
+      required: ["ref", "name", "same_dish", "date", "kind"],
       additionalProperties: false,
     },
   },

@@ -687,7 +687,7 @@ describe("a question", () => {
     const CHANGE = "/app/meal-plan/change/preview\\?from=ask";
     const ADD = "/app/meal-plan/add/preview\\?from=ask";
     const find = look(lookup("find_meals", { ...everything, recipes: false }));
-    const change = (over: Record<string, unknown> = {}) => look(lookup("fill_meal_change", { ref: "m1", name: "Pizza", date: "", kind: "keep", ...over }));
+    const change = (over: Record<string, unknown> = {}) => look(lookup("fill_meal_change", { ref: "m1", name: "Pizza", same_dish: false, date: "", kind: "keep", ...over }));
     const add = (over: Record<string, unknown> = {}) => look(lookup("fill_meal", { name: "Pizza", date: day(2), kind: "Dinner", ...over }));
     /** One planned meal, as Skylight holds it. */
     const plan = (over: Record<string, unknown> = {}, who: string[] = []) => {
@@ -702,7 +702,7 @@ describe("a question", () => {
       claude.script = [find, change(), say2];
       const { html } = await askIt("Make tomorrow's dinner pizza");
       const f = sent(html, CHANGE)!;
-      expect(f).toMatchObject({ id: "701", date: day(1), title: "Pizza", mealDate: day(1), category: "Dinner", text: "Beef, 1 lb" });
+      expect(f).toMatchObject({ id: "701", date: day(1), title: "Pizza", mealDate: day(1), category: "Dinner", text: "" });
       expect(html).toContain("Planned now: Tacos, Dinner");
       // Claude is told what the person still has to tap, and never the id or the version.
       expect(claude.results().at(-1)!.text).toContain("until the person taps Preview and then Save");
@@ -719,20 +719,39 @@ describe("a question", () => {
       expect(logs.join("\n")).not.toMatch(/Pizza|Tacos/);
     });
 
-    it("says the recipe is still the old dish's, and only when there is one and the name changed", async () => {
-      const old = "The recipe is still the one for Tacos";
+    it("takes the old recipe off with the old dish, and keeps it for a move or a corrected name", async () => {
+      const off = "The recipe for Tacos comes off";
       await boot();
       plan({ description: "Beef, 1 lb" });
       claude.script = [find, change(), say2];
-      expect((await askIt()).html).toContain(old);
-      expect(claude.results().at(-1)!.text).toContain("recipe");
-      claude.script = [find, change({ name: "", date: day(3) }), say2];
-      const moved = await askIt();
-      expect(sent(moved.html, CHANGE)).toMatchObject({ title: "Tacos", mealDate: day(3) });
-      expect(moved.html).not.toContain(old);
+      const { html } = await askIt();
+      expect(html).toContain(off);
+      expect(claude.results().at(-1)!.text).toContain("old recipe comes off");
+      const seen = await go("/app/meal-plan/change/preview?from=ask", "sub-mom", sent(html, CHANGE)!);
+      expect(seen.html).toMatch(/Instructions<\/dt><dd>None/);
+      for (const [over, title, date] of [[{ name: "", date: day(3) }, "Tacos", day(3)], [{ name: "Beef tacos", same_dish: true }, "Beef tacos", day(1)]] as const) {
+        claude.script = [find, change(over), say2];
+        const kept = await askIt();
+        expect(sent(kept.html, CHANGE)).toMatchObject({ title, mealDate: date, text: "Beef, 1 lb" });
+        expect(kept.html).not.toContain(off);
+      }
       plan();
       claude.script = [find, change(), say2];
-      expect((await askIt()).html).not.toContain(old);
+      expect((await askIt()).html).not.toContain(off);
+    });
+
+    it("puts a recipe link from the question in the form, whole, and never sends Claude more than the site's name", async () => {
+      await boot();
+      plan({ description: "Beef, 1 lb" });
+      const q = "Change dinner tomorrow to pizza https://example.org/pizza?k=1";
+      claude.script = [find, change(), say2];
+      expect(sent((await askIt(q)).html, CHANGE)).toMatchObject({ title: "Pizza", text: "https://example.org/pizza?k=1" });
+      expect(JSON.stringify(claude.seen.map((x) => x.body))).not.toContain("pizza?k=1");
+      claude.script = [add(), say2];
+      expect(sent((await askIt(q)).html, ADD)).toMatchObject({ text: "https://example.org/pizza?k=1" });
+      // The same dish with a new link: the link goes under what is there.
+      claude.script = [find, change({ name: "", same_dish: true }), say2];
+      expect(sent((await askIt(q)).html, CHANGE)).toMatchObject({ title: "Tacos", text: "Beef, 1 lb\nhttps://example.org/pizza?k=1" });
     });
 
     it("leaves which ones of a repeating dinner to the person, and won't move it", async () => {

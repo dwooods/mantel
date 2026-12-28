@@ -431,21 +431,21 @@ function editForm(m: MealSittingDto, ref: Ref, v: { title: string; date: string;
 }
 
 /** The add form with what someone asked Ask Mantel for in it (ask-page.ts), under its answer. Preview and Add save it, as here. */
-export const askedMeal = async (env: Env, d: { title: string; date: string; category: string }): Promise<string> =>
-  `<h2>New meal</h2>${addForm({ ...d, text: "", people: [], weekly: false, until: "" }, await peopleOf(env), undefined, true)}`;
+export const askedMeal = async (env: Env, d: { title: string; date: string; category: string; text: string }): Promise<string> =>
+  `<h2>New meal</h2>${addForm({ ...d, people: [], weekly: false, until: "" }, await peopleOf(env), undefined, true)}`;
 
 /**
- * A planned meal's change form with what someone asked Ask Mantel to change in it. Its recipe, note and who it is for stay as they
- * were; a recipe that was the old dish's is pointed out, not cleared, since clearing it can't be taken back.
+ * A planned meal's change form with what someone asked Ask Mantel to change in it. Its note and who it is for stay as they
+ * were. `off`: it is a different dish, so the old one's recipe is out of the form, and the page says so.
  */
-export async function askedMealChange(env: Env, m: MealSittingDto, day: string, d: { title: string; date: string; category: string }): Promise<string> {
+export async function askedMealChange(env: Env, m: MealSittingDto, day: string, d: { title: string; date: string; category: string; text: string; off: boolean }): Promise<string> {
   const ref = { id: m.id, date: day, version: m.version };
   if (!ID.test(ref.id) || !VERSION.test(ref.version)) return `<p class="error" role="alert">${escape(say("read_failed"))}</p>`;
   const was = m.title || "Untitled";
-  const old = d.title !== (m.title ?? "") && m.description ? `<p class="note">The recipe is still the one for ${escape(was)}. Change or clear it below if you need to.</p>` : "";
+  const old = d.off ? `<p class="note">The recipe for ${escape(was)} comes off when you save.</p>` : "";
   return (
     `<h2>Change the meal</h2><p class="note">Planned now: ${escape([was, m.category, dayWords(day)].filter(Boolean).join(", "))}</p>${old}` +
-    editForm(m, ref, { ...d, text: typed(m.description), people: [...m.profiles] }, await peopleOf(env), undefined, "ask")
+    editForm(m, ref, { ...d, people: [...m.profiles] }, await peopleOf(env), undefined, "ask")
   );
 }
 
