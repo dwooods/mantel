@@ -329,10 +329,12 @@ try {
     ["poll", "Ask everyone pizza or tacos", "[name=question]"],
     ["task", "Add trash out on Thursday to the house guide", "textarea[name=title]"],
     ["change", "Move the first countdown", "[name=m1_name]"],
+    ["meal", "Plan pancakes for breakfast", "[name=mealDate]"],
+    ["dinner", "Change tonight’s dinner to tacos", "[name=mealDate], [name=scope][value=one]"],
   ])
     for (const [scheme, width, large] of [["light", 390, false], ["dark", 390, false], ["light", 320, true]]) {
       const { context, page, errors } = await phone(width, scheme);
-      if (what === "change" || what === "task") {
+      if (["change", "task", "meal", "dinner"].includes(what)) {
         // Someone else asks: Avery's 20 questions for the day are used up above.
         await page.goto(`${SITE}/demo/signin?as=Blake`);
         await page.goto(`${SITE}/app/ask`);
@@ -349,7 +351,7 @@ try {
       await page.goto(`${SITE}/app/ask`);
       await page.locator("[name=q]").first().fill(question);
       await page.getByRole("button", { name: "Ask", exact: true }).click();
-      await page.locator(there).waitFor();
+      await page.locator(there).first().waitFor();
       if (large) await page.addStyleTag({ content: "html{font-size:200%!important}" });
       const found = [...(await page.evaluate(faults, width)), ...errors];
       check(found.length === 0, `${what} answer ${scheme} ${width}: ${found.slice(0, 4).join("; ")}`);
@@ -359,6 +361,18 @@ try {
         await page.getByRole("button", { name: "Preview", exact: true }).last().click();
         await page.getByRole("heading", { name: "Add this event?" }).waitFor();
         check((await page.locator("dl").textContent())?.includes("Soccer practice") === true, "event answer: Preview shows the event");
+      }
+      if (what === "meal" && large) check(!(await page.locator("#until").isVisible()), "new meal answer: no end date while Every week is off");
+      if (what === "dinner" && scheme === "light" && !large) {
+        // Through to the preview and back, and nothing is saved: the checks after this one read tonight's dinner.
+        if (await page.locator("[name=scope][value=one]").count()) await page.locator("label.chip", { has: page.locator("[name=scope][value=one]") }).click();
+        await page.getByRole("button", { name: "Preview", exact: true }).click();
+        await page.getByRole("heading", { name: "Save this change?" }).waitFor();
+        check((await page.locator("dl").textContent())?.includes("Tacos with black beans") === true, "changed dinner: Preview shows the new dish");
+        if (shots) await page.screenshot({ path: path.join(shots, "answer-dinner-preview.png"), fullPage: true });
+        await page.getByRole("button", { name: "Edit" }).click();
+        await page.getByRole("heading", { name: "Change the meal" }).waitFor();
+        check((await page.locator("[name=title]").inputValue()) === "Tacos with black beans", "changed dinner: Edit keeps what was filled in");
       }
       if (what === "change") {
         await page.getByRole("button", { name: "Save", exact: true }).click();
