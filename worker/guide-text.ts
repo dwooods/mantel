@@ -84,7 +84,7 @@ export function guideHtml(text: string): string {
     const words = l.pieces.map(piece).join("");
     if (l.heading) {
       close();
-      html += `<h3 class="g-sub">${words}</h3>`;
+      html += `<h4 class="g-sub">${words}</h4>`;
     } else if (words || open.length) open.push(words);
   }
   close();

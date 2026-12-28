@@ -121,7 +121,7 @@ describe("the page", () => {
     await post("/app/guide/edit", { contacts: "**Vet** https://example.com/a?b=1&c=2", notes: "# Dog\nOne **<i>big</i>** scoop\njavascript:alert(1) http://example.com/plain" });
     const { html } = await get("/app/guide");
     expect(html).toContain('<b>Vet</b> <a href="https://example.com/a?b=1&amp;c=2" target="_blank" rel="noopener noreferrer">');
-    expect(html).toContain('<h3 class="g-sub">Dog</h3>');
+    expect(html).toContain('<h4 class="g-sub">Dog</h4>');
     expect(html).toContain("<b>&lt;i&gt;big&lt;/i&gt;</b>");
     expect(html).not.toMatch(/href="(?:javascript|http:)/);
     expect((await get("/app/guide/edit")).html).toContain('src="/app/guide-edit.js"');
@@ -135,11 +135,14 @@ describe("the page", () => {
     expect((await post("/app/guide/edit", { contacts: "\u00e9".repeat(12_000), notes: "x".repeat(12_000) })).status).toBe(303);
   });
 
-  it("each block edits only itself: one box on its page, and saving it leaves the other as it is", async () => {
+  it("each part edits only itself: one box on its page, and saving it leaves the other as it is", async () => {
     await boot();
     await post("/app/guide/edit", { contacts: "Avery", notes: "One scoop." });
     const { html } = await get("/app/guide");
-    expect([...html.matchAll(/<div class="g-head"><h2>([^<]+)<\/h2><a href="([^"]+)"[^>]*>(\w+)<\/a><\/div><div class="card">/g)].map((m) => m.slice(1))).toEqual([
+    // One card holds the three (David, 2026-12-28).
+    const cards = html.split('<div class="card">').filter((c) => c.includes('class="g-part"'));
+    expect(cards).toHaveLength(1);
+    expect([...cards[0]!.matchAll(/<div class="g-part"><div class="g-head"><h3>([^<]+)<\/h3><a href="([^"]+)"[^>]*>(\w+)<\/a><\/div>/g)].map((m) => m.slice(1))).toEqual([
       ["Contacts", "/app/guide/edit?box=contacts", "Edit"], ["Instructions", "/app/guide/edit?box=notes", "Edit"], ["To do", "/app/guide/add", "Add"],
     ]);
     const notes = (await get("/app/guide/edit?box=notes")).html;
