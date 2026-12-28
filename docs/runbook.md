@@ -626,7 +626,7 @@ ssh pi wpctl set-volume @DEFAULT_AUDIO_SINK@ 1.0
 ```
 
 Since 2026-12-20 Mantel sets this itself: the wall's volume setting (music bar, the Playing sheet, or Wall volume
-on the phone's House page) is the master volume, and the screen service puts it back every 10 seconds if anything
+on the phone's Lights and heat page) is the master volume, and the screen service puts it back every 10 seconds if anything
 moves it. So `get-volume` reads the family's level (0.50 for 50%), not 1.0. If the wall is quiet, raise the wall's
 volume first. Set the monitor's own level once, loud enough at 100%. Above 1.0 is software gain and loud scenes
 clip, so Mantel never goes above it. To limit the control to music only (videos, chimes and the doorbell stay at

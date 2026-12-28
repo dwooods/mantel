@@ -607,7 +607,9 @@ in `tests/design-tokens.test.ts`). The styles are in `worker/page-style.ts`, and
   of today, tonight's dinner, notes, open polls, and what is coming up. Every part is read at once with its own time
   limit, and one that fails is named while the rest shows. A part with nothing to say is left out.
 - **Navigation:** five tabs on a phone (Home, Calendar, Meals, Photos, Family), with settings behind the person button at
-  the top right. On a wide screen a left sidebar has the same five, what is in Family, and the settings. The current
+  the top right. On a wide screen a left sidebar groups the pages by subject (David, 2026-12-28): Home, Calendar and Meals;
+  Family (Photos, Notes, Polls, Countdowns); House (Lights and heat, House guide); Settings, which holds Notifications and
+  Manage. Family's own page has no row there, because the sidebar already lists what is on it. The current
   page is marked `aria-current`. A page one level down has Back at the top left, naming where it goes (2026-12-23). A job
   (adding, changing, deleting) has Cancel there instead and no tabs; Cancel asks before it drops something typed.
 - **iPhone patterns** (David, 2026-12-23) come from Apple's Human Interface Guidelines, the same on every page: Add is a
@@ -697,7 +699,7 @@ Google; then the subscribed calendars) and **Who can send texts** (`?tab=texts`)
 are unchanged. Manage is for a signed-in person only; the display's service token gets 403. Mantel's last call is
 stored at most once a minute in the session Durable Object, as a time only.
 
-The **House** page (`/app/house`, David 2026-12-04) shows the thermostats and lights Mantel's House screen shows,
+The **Lights and heat** page (`/app/house`, David 2026-12-04; called House until 2026-12-28) shows the thermostats and lights Mantel's House screen shows,
 with the same words and rules: a set point (− 68° +) and Inside on each thermostat card, Mode, Eco and the fan behind
 **More**, and each light or plug with a switch. One tap changes a device, with no preview.
 Each tap is a form post (`/app/house/thermostat`, `/app/house/switch`) answered by a redirect back to that

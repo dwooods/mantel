@@ -110,10 +110,10 @@ export const PAGE_STYLE =
   `body{padding-bottom:0}.tabs,.head>.round{display:none}` +
   `.side{display:block;position:fixed;top:0;bottom:0;left:0;width:15rem;overflow-y:auto;background:var(--card);border-right:1px solid var(--line);padding:1rem .75rem}` +
   `.brand{display:inline-flex;align-items:center;min-height:var(--tap);color:var(--accent);font-weight:700;text-decoration:none;font-size:1.2rem;padding:0 .6rem;margin:0 0 1rem}` +
-  `.nav-grp{margin:1.2rem .6rem .3rem;color:var(--soft);font-size:var(--t-tab);font-weight:700}` +
+  `.nav-grp{margin:1.2rem .6rem .3rem;color:var(--soft);font-size:var(--t-tab);font-weight:700}.nav-gap{height:1.2rem}` +
   `.nav-link{display:flex;align-items:center;gap:.7rem;min-height:var(--tap);padding:0 .6rem;border-radius:var(--r-s);color:var(--ink);text-decoration:none}` +
   `.nav-link:hover{background:var(--paper)}.nav-link[aria-current=page]{background:var(--sunk);color:var(--accent);font-weight:700}` +
-  `.page{margin-left:15rem}main{max-width:52rem;margin:0;padding:2rem 2.5rem 3rem}.nav-bar,.head.top{position:static;margin:0;padding:0}.head.top{margin-bottom:var(--s3)}.bar-title{display:none}` +
+  `.page{margin-left:15rem}main{max-width:52rem;margin:0;padding:2rem 2.5rem 3rem}.nav-bar,.head.top{position:static;margin:0;padding:0}.head.top{margin-bottom:var(--s3)}.bar-title,.nav-bar.listed{display:none}` +
   `.wide-add{display:flex;width:auto;margin:0;padding:0 1.1rem;min-height:var(--tap)}` +
   `}` +
   // ----- one status language: a dot that repeats the word (rubric re-score 2026-12-05) -----

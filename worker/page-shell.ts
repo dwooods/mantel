@@ -101,7 +101,7 @@ export const PHOTO_PAGE_HEADERS: Readonly<Record<string, string>> = {
 /**
  * The site's navigation (David's brief, 2026-12-22): five tabs at the bottom of a phone, Home first, and settings behind
  * the profile button at the top right, so they are one tap away and never in the way. On a wide screen a sidebar takes
- * their place and lists what is in Family too. Both are drawn on every page and CSS shows one. Photos is a tab and House
+ * their place, grouped by subject. Both are drawn on every page and CSS shows one. Photos is a tab and House
  * is in Family (David, 2026-12-23). Trivia is in neither: it starts on the wall, so Home and Family show it while one is on.
  */
 type Nav = [Section, string, IconName, string];
@@ -112,11 +112,17 @@ const TABS: Nav[] = [
   ["photos", "/app/photos", "photos", "Photos"],
   ["family", "/app/family", "family", "Family"],
 ];
+/**
+ * The sidebar's groups, by subject (David, 2026-12-28). Family has no row: its page only gathers what is listed here.
+ * Notifications and Manage are inside Settings. No heading names a page in its own group.
+ */
 const SIDEBAR: { group: string; items: Nav[] }[] = [
-  { group: "", items: TABS },
-  { group: "In Family", items: [["house", "/app/house", "house", "House"], ["notes", "/app/notes", "note", "Notes"], ["polls", "/app/polls", "polls", "Polls"], ["countdowns", "/app/countdowns", "countdowns", "Countdowns"], ["guide", "/app/guide", "guide", "House guide"]] },
-  { group: "Settings", items: [["more", "/app/more", "person", "Settings"], ["notifications", "/app/notifications", "notifications", "Notifications"], ["setup", "/app/setup", "setup", "Manage"]] },
+  { group: "", items: TABS.slice(0, 3) },
+  { group: "Family", items: [TABS[3]!, ["notes", "/app/notes", "note", "Notes"], ["polls", "/app/polls", "polls", "Polls"], ["countdowns", "/app/countdowns", "countdowns", "Countdowns"]] },
+  { group: "House", items: [["house", "/app/house", "house", "Lights and heat"], ["guide", "/app/guide", "guide", "House guide"]] },
+  { group: "", items: [["more", "/app/more", "person", "Settings"]] },
 ];
+const IN_SIDEBAR = new Set<Section>(SIDEBAR.flatMap((g) => g.items.map(([key]) => key)));
 /** Sections one level down: the page they sit under, which a phone's tab bar marks and the link above the heading opens. */
 const UNDER: Partial<Record<Section, { tab: Section | null; href: string; name: string }>> = {
   notes: { tab: "family", href: "/app/family", name: "Family" },
@@ -134,10 +140,12 @@ const here = (on: boolean): string => (on ? ` aria-current="page"` : "");
 
 /** The wide-screen sidebar. */
 export function sideNav(section: Section): string {
+  // Notifications and Manage are inside Settings, so they mark it.
+  const on = !IN_SIDEBAR.has(section) && UNDER[section]?.href === "/app/more" ? "more" : section;
   const groups = SIDEBAR.map(
-    (g) =>
-      (g.group ? `<p class="nav-grp">${escape(g.group)}</p>` : "") +
-      g.items.map(([key, href, ic, name]) => `<a class="nav-link" href="${href}"${here(key === section)}>${icon(ic)}<span>${escape(name)}</span></a>`).join(""),
+    (g, i) =>
+      (g.group ? `<p class="nav-grp">${escape(g.group)}</p>` : i ? `<div class="nav-gap"></div>` : "") +
+      g.items.map(([key, href, ic, name]) => `<a class="nav-link" href="${href}"${here(key === on)}>${icon(ic)}<span>${escape(name)}</span></a>`).join(""),
   ).join("");
   return `<aside class="side"><a class="brand" href="/app/">Mantel</a><nav aria-label="Site">${groups}</nav></aside>`;
 }
@@ -169,11 +177,13 @@ export const cancelWith = (action: string, fields: string): string => backWith(a
 function head(o: PageOptions, back: string): string {
   const under = UNDER[o.section];
   const up = back || (under ? `<a class="up" href="${under.href}">${upWords(under.name)}</a>` : "");
+  // The sidebar already lists this page, so on a wide screen a way up to Family would lead somewhere it doesn't name.
+  const bar = !back && IN_SIDEBAR.has(o.section) ? "nav-bar listed" : "nav-bar";
   const text = `<div class="head-text">${o.heading ? `<h1>${escape(o.heading)}</h1>` : ""}</div>`;
   const add = o.add ? `<a class="btn main wide-add" href="${escape(o.add.href)}">${escape(o.add.label)}</a>` : "";
   const plus = o.add ? `<a class="round plus" href="${escape(o.add.href)}" aria-label="${escape(o.add.label)}">${icon("add")}</a>` : "";
   const profile = up || o.section === "more" ? "" : `<a class="round" href="/app/more" aria-label="You and settings">${icon("person")}</a>`;
-  return `${up ? `<div class="nav-bar">${up}<span class="bar-title" aria-hidden="true">${escape(o.heading)}</span></div>` : ""}<header class="head${up ? "" : " top"}">${text}${add}${plus}${profile}</header>${o.sub ? `<p class="sub">${escape(o.sub)}</p>` : ""}`;
+  return `${up ? `<div class="${bar}">${up}<span class="bar-title" aria-hidden="true">${escape(o.heading)}</span></div>` : ""}<header class="head${up ? "" : " top"}">${text}${add}${plus}${profile}</header>${o.sub ? `<p class="sub">${escape(o.sub)}</p>` : ""}`;
 }
 
 export function renderPage(status: number, options: PageOptions): Response {
