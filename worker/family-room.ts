@@ -570,21 +570,23 @@ export class FamilyRoom extends DurableObject<Env> {
     return now;
   }
 
-  /** The page, today's ticks, who is here, and the guest network's name (never its password). A guest needs a network to be here for. */
+  /** The page, today's ticks, who is here, and the guest network's name (never its password). */
   async guide(clock: string): Promise<GuidePage & { done: Record<string, string>; here: GuideHere; wifi: string | null }> {
     const wifi = this.#kv.get<GuestWifi>(G_WIFI)?.name ?? null;
     const here = this.#here(clock);
     const today = clock.slice(0, 10);
     const done = this.#kv.get<GuideDone>(G_DONE);
-    return { ...this.#guide(today), done: done?.day === today ? done.at : {}, here: { ...here, guest: here.guest && wifi !== null }, wifi };
+    return { ...this.#guide(today), done: done?.day === today ? done.at : {}, here, wifi };
   }
 
   /** The contacts and the instructions, saved together. */
-  async setGuideText(input: { contacts: unknown; notes: unknown }, today: string): Promise<"ok" | "too_long"> {
-    const contacts = cleanLines(input.contacts);
-    const notes = cleanLines(input.notes);
+  /** The boxes that were sent; the other one stays as it is. */
+  async setGuideText(input: { contacts?: unknown; notes?: unknown }, today: string): Promise<"ok" | "too_long"> {
+    const page = this.#guide(today);
+    const contacts = input.contacts === undefined ? page.contacts : cleanLines(input.contacts);
+    const notes = input.notes === undefined ? page.notes : cleanLines(input.notes);
     if (contacts === null || notes === null) return "too_long";
-    this.#saveGuide({ ...this.#guide(today), contacts, notes });
+    this.#saveGuide({ ...page, contacts, notes });
     return "ok";
   }
 
@@ -631,23 +633,18 @@ export class FamilyRoom extends DurableObject<Env> {
     return { outcome: "ok", done: at };
   }
 
-  /** The babysitter's switch: on until 6 the next morning. */
-  async setBabysitter(on: boolean, clock: string): Promise<void> {
-    this.#kv.put(G_HERE, { ...this.#here(clock), babysitter: on ? babysitterEnds(clock) : null });
+  /** The sitter's switch: on until 6 the next morning. Off ends a stay under way too; days still to come are kept. */
+  async setSitter(on: boolean, clock: string): Promise<void> {
+    const { babysitter, housesitter } = this.#here(clock);
+    const later = housesitter && housesitter.from > clock.slice(0, 10) ? housesitter : null;
+    this.#kv.put(G_HERE, on ? { babysitter: babysitter ?? babysitterEnds(clock), housesitter } : { babysitter: null, housesitter: later });
   }
 
-  /** The house-sitter's days, or null for none. */
-  async setHousesitter(stay: { from: unknown; to: unknown } | null, clock: string): Promise<"ok" | "bad_stay"> {
+  /** The days of a longer stay, or null for none. */
+  async setStay(stay: { from: unknown; to: unknown } | null, clock: string): Promise<"ok" | "bad_stay"> {
     const checked = stay && checkStay(stay.from, stay.to, clock.slice(0, 10));
     if (stay && !checked) return "bad_stay";
     this.#kv.put(G_HERE, { ...this.#here(clock), housesitter: checked });
-    return "ok";
-  }
-
-  /** The guest's switch: on until it is turned off. Refused without a network, which is all a guest gets. */
-  async setGuest(on: boolean, clock: string): Promise<"ok" | "no_wifi"> {
-    if (on && !this.#kv.get<GuestWifi>(G_WIFI)) return "no_wifi";
-    this.#kv.put(G_HERE, { ...this.#here(clock), guest: on });
     return "ok";
   }
 
@@ -659,9 +656,7 @@ export class FamilyRoom extends DurableObject<Env> {
     return "ok";
   }
 
-  /** The network goes, and the guest's switch with it: a new network later must not show by itself. */
-  async clearGuestWifi(clock: string): Promise<void> {
-    this.#kv.put(G_HERE, { ...this.#here(clock), guest: false });
+  async clearGuestWifi(): Promise<void> {
     this.#kv.delete(G_WIFI);
     this.#docChanged();
   }

@@ -104,7 +104,7 @@ const faults = (wide) => {
 };
 
 const LONG = "https://example.com/averyveryverylongaddresswithnobreaksanywhereinit/abcdefghijklmnop";
-const PAGES = ["", "calendar", "calendar?view=week", "calendar?view=month", "add", "meal-plan", "meal-plan/add", "family", "notes", "polls", "polls/new", "countdowns", "countdowns/add", "countdowns/birthdays", "countdowns/birthdays/add", "guide", "guide/edit", "guide/add", "guide/stay", "guide/wifi", "guide/doc", "trivia", "photos", "house", "more", "more/name", "ask", "ask/about", "ask/people", "notifications", "setup", "setup?tab=skylight", "setup?tab=calendars", "setup?tab=texts", "setup?tab=photos", "not-a-page"];
+const PAGES = ["", "calendar", "calendar?view=week", "calendar?view=month", "add", "meal-plan", "meal-plan/add", "family", "notes", "polls", "polls/new", "countdowns", "countdowns/add", "countdowns/birthdays", "countdowns/birthdays/add", "guide", "guide/edit", "guide/edit?box=contacts", "guide/edit?box=notes", "guide/add", "guide/stay", "guide/wifi", "guide/doc", "trivia", "photos", "house", "more", "more/name", "ask", "ask/about", "ask/people", "notifications", "setup", "setup?tab=skylight", "setup?tab=calendars", "setup?tab=texts", "setup?tab=photos", "not-a-page"];
 
 try {
   // Something in every list, with long words.
@@ -189,8 +189,8 @@ try {
   await useDoc("another_document_id_0000000000000000");
   check(await first.page.getByRole("alert").isVisible(), "google doc: a Doc that isn't there is said");
   await docAt("problem");
-  await first.page.getByRole("button", { name: "Stop Updating" }).click();
-  await first.page.getByRole("button", { name: "Stop", exact: true }).click();
+  await first.page.getByRole("button", { name: "Disconnect" }).click();
+  await first.page.getByRole("button", { name: "Disconnect" }).click();
   await first.page.waitForURL(/m=nodoc/);
   await first.page.goto(`${SITE}/app/guide/doc`);
   await useDoc("your_document_id_00000000000000000000");

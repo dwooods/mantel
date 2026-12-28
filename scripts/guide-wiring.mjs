@@ -2,8 +2,7 @@
 // The house guide on Mantel (David, 2026-12-27). Runs the demo wall (made-up household) and the real page in Chrome, at
 // 1920x1080 and 1080x1920, at Small, Medium and Large, and checks:
 //   - a sitter here: one line on Week and Month, at least 48 px tall, nothing past its edge, and every task of today either
-//     shown or counted; no day's list runs over its tile because of it. Nobody here: no line, no room taken; a guest: a
-//     button for the code, with no way into the guide;
+//     shown or counted; no day's list runs over its tile because of it. Nobody here: no line, no room taken;
 //   - the tile is on Apps, Timer still last; it opens the guide, which fits; a half too long for it scrolls by itself under
 //     a bar that shows, to its last line, by a finger on the words or on the bar, and stays put through a tick; a half that
 //     fits has no bar; nothing is wider than its half; every button is at least 48 px;
@@ -44,7 +43,7 @@ const errors = [];
 const LONG_NOTES = Array.from({ length: 60 }, (_v, i) => `Note ${i + 1}. Wipe every paw dry by the door first, then hang the towel on the hook to the left of the washing machine so it dries before the next walk.`).join("\n");
 const ids = Array.from({ length: 40 }, (_v, i) => `0e0000${String(i).padStart(2, "0")}-aaaa-4bbb-8ccc-dddddddddddd`);
 const long = {
-  state: "ok", babysitter: "2099-01-01T06:00", housesitter: { from: "2020-01-01", to: "2099-01-01" }, guest: true, wifi: true,
+  state: "ok", babysitter: "2099-01-01T06:00", housesitter: { from: "2020-01-01", to: "2099-01-01" }, wifi: true,
   contacts: Array.from({ length: 12 }, (_v, i) => `Contact ${i + 1}: (217) 555-01${String(i).padStart(2, "0")}`).join("\n"), notes: LONG_NOTES, day: "", done: [],
   tasks: ids.map((id, i) => ({ id, title: `Give both dogs their dinner in the garage, number ${i + 1}`.padEnd(80, "!"), when: i < 20 ? "daily" : "once", ...(i < 20 ? { time: `${String(4 + i).padStart(2, "0")}:15` } : { date: "2099-01-01" }) })),
 };
@@ -202,9 +201,9 @@ try {
     await setSize(size);
     await Promise.all([[1920, 1080], [1080, 1920]].flatMap(([w, h]) => [one(w, h, size, null), one(w, h, size, long)]));
   }
-  const off = await open(1920, 1080, { ...long, babysitter: null, housesitter: null, guest: false });
+  const off = await open(1920, 1080, { ...long, babysitter: null, housesitter: null });
   check((await band(off)) === null && (await off.$eval("#pguide", (e) => e.getBoundingClientRect().height)) === 0, "nobody here: no line and no room taken");
-  const bare = await open(1920, 1080, { state: "ok", babysitter: "2099-01-01T06:00", housesitter: null, guest: true, wifi: false, contacts: "", notes: "", tasks: [], day: "", done: [] });
+  const bare = await open(1920, 1080, { state: "ok", babysitter: "2099-01-01T06:00", housesitter: null, wifi: false, contacts: "", notes: "", tasks: [], day: "", done: [] });
   await tap(off, '[data-cal-view="month"]', 500);
   const plain = await off.$eval("#pview", (v) => v.scrollHeight - v.clientHeight);
   check(plain <= MONTH_EDGE, `Month alone is ${plain} px over (its border), as with the line`);
@@ -213,14 +212,6 @@ try {
   const s = await sheet(bare);
   check(s.text.includes("Nothing added yet") && !s.text.includes("Guest Wi-Fi"), "an empty guide says where to add, and offers no Wi-Fi that isn't set");
   if (SHOTS) await bare.screenshot({ path: path.join(SHOTS, "empty.png") });
-  await setSize("large");
-  const guest = await open(1080, 1920, { ...long, babysitter: null, housesitter: null });
-  if (SHOTS) await guest.screenshot({ path: path.join(SHOTS, "guest-week.png") });
-  await tap(guest, "#pguide .guide-guest", 500);
-  const code = await sheet(guest);
-  check(code.qr && code.fits && !(await guest.$("[data-guide=back]")), "a guest gets the code, and no way into the guide");
-  await guest.keyboard.press("Escape"); await wait(100);
-  check((await sheet(guest)) === null, "Escape closes a guest's code");
   // Links, with the Pi's list and its viewer stood in for: one site listed, one not until Add it is tapped.
   await setSize("medium");
   const linkPage = await (await browser.createBrowserContext()).newPage();

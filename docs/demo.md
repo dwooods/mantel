@@ -40,7 +40,7 @@ Both need ports 8787, 8788 (the wall's screen service, fixed) and 8789 free. Nod
 | `DEMO_DATE` | today | The wall's date, `YYYY-MM-DD`. The holiday themes follow it: `2026-12-25` Christmas, `2027-07-04` the Fourth, `2026-10-31` Halloween, `2027-02-14` Valentine's. |
 | `DEMO_TIME` | now | The wall's time of day at start, `HH:MM` (24-hour); the clock then runs on. `17:30` puts dinner still to come. |
 | `DEMO_TEXT_SIZE` | `medium` | `small`, `medium` or `large`. Settings > Display on the wall changes it too. |
-| `DEMO_HERE` | nobody | Who is here, for the house guide's line on Calendar: `babysitter`, `housesitter`, `guest`, or several with commas. |
+| `DEMO_HERE` | nobody | Who is here, for the house guide's line on Calendar: `babysitter`, `housesitter`, or both with a comma. |
 | `DEMO_PORT` | `8787` | The wall's port. |
 | `DEMO_PHONE_PORT` | `8789` | The phone site's port. |
 | `DEMO_WALL_PORT` | `8787` | Where the phone demo sends events added on the phone. |

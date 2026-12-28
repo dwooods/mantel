@@ -513,7 +513,7 @@ async function loadGuide() {
 state.guideTicks = 0;
 function guideChanged() {
   if (state.mode === "panel" && (state.view === "calendar" || (state.view === "apps" && !state.appsOpen))) draw();
-  if (state.guideSheet && !state.guideSheet.guest) {
+  if (state.guideSheet) {
     if (state.guide.wifi && !state.guideSheet.wifi) void readGuestWifi(state.guideSheet);
     drawAdd();
   }
@@ -564,9 +564,9 @@ function onGuide(d) {
   else if (d.guide === "site-add") { void addGuideSite(sh); return; }
   drawAdd();
 }
-function openGuide(guest) {
-  state.guideSheet = { guest };
-  if (guest || (state.guide && state.guide.wifi)) void readGuestWifi(state.guideSheet);
+function openGuide() {
+  state.guideSheet = {};
+  if (state.guide && state.guide.wifi) void readGuestWifi(state.guideSheet);
   drawAdd();
 }
 /** The code is asked for each time the guide is opened, and forgotten when it is closed. */
@@ -1720,15 +1720,34 @@ function onHouse(d) {
   }
 }
 
+/**
+ * The guest Wi-Fi code beside the lights, always there (David, 2026-12-28: "a good place, not on calendar, to permanently
+ * have guest wifi"). Asked for while House is open, forgotten when it is left. What is shown stays through a failed read.
+ */
+async function loadHouseWifi() {
+  if (!state.guide || !state.guide.wifi) { house.wifi = null; return; }
+  const visit = house.timer;
+  let r = null;
+  try { r = await getJson("/api/guide/wifi"); } catch { r = null; }
+  if (house.timer !== visit) return;
+  const next = r && r.state === "ok" ? { status: "ready", name: r.name, qr: r.qr } : r && r.state === "not_set" ? null : house.wifi && house.wifi.status === "ready" ? house.wifi : { status: "failed" };
+  if (JSON.stringify(next) === JSON.stringify(house.wifi)) return;
+  house.wifi = next;
+  if (state.view === "house" && state.mode === "panel") draw();
+}
+
 function startHouse() {
   clearInterval(house.timer);
   house.open = null;
-  house.timer = setInterval(() => { if (state.view === "house" && state.mode === "panel") void loadHouse(); else stopHouse(); }, 60000);
+  house.timer = setInterval(() => { if (state.view === "house" && state.mode === "panel") { void loadHouse(); void loadHouseWifi(); } else stopHouse(); }, 60000);
+  house.wifi = state.guide && state.guide.wifi ? { status: "loading" } : null;
   void loadHouse();
+  void loadHouseWifi();
 }
 function stopHouse() {
   clearInterval(house.timer);
   house.timer = 0;
+  house.wifi = null;
 }
 
 // ---- Daily word (David, 2026-12-12/13) ----
@@ -3020,7 +3039,7 @@ function draw() {
   else if (state.view === "apps") { view.innerHTML = R.renderAppsHome(state.apps, state.viewer && state.viewer.hidden ? state.viewer.app : null, R.railTimerShown(state.timers) ? R.railTimerLabel(state.timers, Date.now()) : null, !!(state.settings && state.settings.polls), !!state.guide && state.guide.state !== "not_configured"); clearTheme(); }
   else if (state.view === "house") {
     $("pbanner").innerHTML = R.houseBanner(house.read);
-    view.innerHTML = R.renderHouse(house.read, house.pending, { tz: zone(), now: Date.now(), open: house.open });
+    view.innerHTML = R.renderHouse(house.read, house.pending, { tz: zone(), now: Date.now(), open: house.open, wifi: house.wifi });
     clearTheme();
   }
   else if (state.view === "weather") {
@@ -3351,8 +3370,7 @@ panel.addEventListener("click", (event) => {
   if (d.week) { goWeek(d.week === "today" ? "today" : Number(d.week)); return; }
   if (d.appsPage !== undefined) { goAppsPage(Number(d.appsPage) === -1 ? -1 : 1); return; }
   if (d.youtube !== undefined) { openPick(Number(d.youtube), d.youtube); return; }
-  if (d.guide === "open") { openGuide(false); return; }
-  if (d.guide === "guest") { openGuide(true); return; }
+  if (d.guide === "open") { openGuide(); return; }
   if (d.pollsQr === "open") { void openPollsQr(); return; }
   if (d.appsOpen !== undefined) { if (d.appsOpen === "youtube") { state.appsOpen = "youtube"; state.appsPage = 0; draw(); } else if (d.appsOpen === "word") openWord(); else if (d.appsOpen === "trivia") openTrivia(); else if (d.appsOpen === "sky") openSky(); else if (d.appsOpen === "hop") openHop(); else if (d.appsOpen === "chess") openChess(); return; }
   if (d.appsBack !== undefined) { leaveWord(); leaveTrivia(); leaveSky(); leaveHop(); state.appsOpen = null; draw(); return; }

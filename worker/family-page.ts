@@ -50,7 +50,7 @@ export async function handleFamilyPage(request: Request, env: Env, user: string 
       : `<ul class="list">${list.map((c) => countdownRow(c, today!)).join("")}${link("/app/countdowns", "countdowns", list.length ? "Add or change" : "Add a countdown", "It shows beside today's date")}</ul>`;
   const game = trivia.status === "fulfilled" && trivia.value?.game && trivia.value.game.phase !== "done";
   const g = guide.status === "fulfilled" ? guide.value : undefined;
-  const guideWords = guide.status === "rejected" ? "Couldn't be read just now" : (g && today && hereWords(g.here, today)) || "For a babysitter, a house-sitter or a guest";
+  const guideWords = guide.status === "rejected" ? "Couldn't be read just now" : (g && today && hereWords(g.here, today)) || "What a sitter needs, and the guest Wi-Fi";
   return page(
     200,
     // A running game is the one thing that can't wait: it goes first, as on Home.

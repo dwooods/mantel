@@ -1965,26 +1965,19 @@ export function guideToday(tasks, events, today, tz) {
 }
 
 /**
- * Who is here, on Calendar: one line. For a sitter, today's tasks, and a tap opens the guide; for a guest, a button for the
- * Wi-Fi code. A task ticked off, or whose time has passed by more than an hour, is marked, so the page can leave those out
+ * Who is here, on Calendar: one line. For a sitter, today's tasks, and a tap opens the guide. A task ticked off, or whose time has passed by more than an hour, is marked, so the page can leave those out
  * first when the line is full (drawGuideBand).
  */
 export function guideBand(guide, today, minutes) {
   if (!guide) return "";
-  const sitters = guideSitters(guide, today, minutes);
-  const guest = guide.guest && guide.wifi;
-  if (!sitters.length && !guest) return "";
+  if (!guideSitters(guide, today, minutes).length) return "";
   const due = guideFor(guide.tasks, today).map((t) => {
     const [h, m] = (t.time || "").split(":").map(Number);
     const done = guideTicked(guide, t, today);
     const past = done || (t.time && h * 60 + m + 60 < minutes);
     return `<span class="gb-item${past ? " gb-past" : ""}">${done ? `<span class="gb-tick" role="img" aria-label="Done">\u2713</span>` : ""}${t.time ? `<b>${guideClock(t.time)}</b>` : ""}<span class="gb-name">${esc(t.title)}</span></span>`;
   });
-  const list = sitters.length
-    ? `<button type="button" class="guide-band" data-guide="open"><span class="gb-title">${GUIDE_NAME}</span><span class="gb-items">${due.join("")}</span><span class="gb-more" hidden></span><span class="row-go" aria-hidden="true">&rsaquo;</span></button>`
-    : "";
-  const wifi = guest ? `<button type="button" class="guide-band guide-guest" data-guide="guest"><span class="gb-title">Guest Wi-Fi</span>${sitters.length ? "" : `<span class="gb-items"><span class="gb-none">Tap for the code</span></span>`}<span class="row-go" aria-hidden="true">&rsaquo;</span></button>` : "";
-  return `<div class="guide-bar">${list}${wifi}</div>`;
+  return `<div class="guide-bar"><button type="button" class="guide-band" data-guide="open"><span class="gb-title">${GUIDE_NAME}</span><span class="gb-items">${due.join("")}</span><span class="gb-more" hidden></span><span class="row-go" aria-hidden="true">&rsaquo;</span></button></div>`;
 }
 
 /*
@@ -2058,8 +2051,7 @@ function guideText(text, field, sites, canAdd) {
 }
 
 /**
- * `sh` is {guest?, failed?, site?, siteBusy?, siteFailed?, wifi?: {status, name, qr}}; `rows` from guideToday. `guest`: opened by a guest,
- * who gets the Wi-Fi code and no way into the guide. In the guide the code is part of the page, with nothing to tap first
+ * `sh` is {failed?, site?, siteBusy?, siteFailed?, wifi?: {status, name, qr}}; `rows` from guideToday. The Wi-Fi code is part of the page, with nothing to tap first
  * (David, 2026-12-27). The page is one sheet in two halves; one longer than the sheet scrolls by itself under its own bar
  * (David, 2026-12-27: "provide a bar to scroll"), so the tasks stay beside long instructions. `sites` are the sites a link
  * may open and `canAdd` whether one can be added here (/api/links); if not, a link shows as its address. `sh.site`: Add site was tapped, and this asks first.
@@ -2074,9 +2066,6 @@ export function renderGuide(guide, sh, rows, today, sites = [], canAdd = false) 
     : qr ? `Point a phone's camera at the code to join <b>${esc(w.name)}</b>.`
     : w.status === "not_set" ? "No guest Wi-Fi is set. Add it on a phone: Family, House guide, Guest Wi-Fi."
     : "The code can't be read just now. It tries again every half minute.";
-  if (sh.guest) {
-    return `<div class="sheet sheet-small phone-sheet">${head("Guest Wi-Fi")}` + (qr ? `<div class="phone-qr">${qr}</div><p class="phone-steps">${join}</p>` : note(join)) + `</div>`;
-  }
   if (sh.site) {
     return `<div class="sheet sheet-small">${head(`Add ${esc(sh.site)}?`, true)}` +
       (sh.siteFailed ? `<div class="banner banner-bad">Couldn't add ${esc(sh.site)}. Try again.</div>` : "") +
@@ -5088,11 +5077,18 @@ function lightCard(d, pending) {
 /** Lights that can be switched first, in Smart Life's order; offline or unswitchable ones after. */
 const houseLightOrder = (devices) => [...devices.filter((d) => d.online && d.canSwitch), ...devices.filter((d) => !(d.online && d.canSwitch))];
 
+/** The guest network's code. Its place is kept while it is read, so nothing moves when it comes. */
+function houseWifi(w) {
+  const qr = w.status === "ready" ? safeQr(w.qr) : null;
+  const words = qr ? `Point a phone's camera here to join <b>${esc(w.name)}</b>.` : w.status === "loading" ? "Getting the code ready..." : "The code can't be read just now. It tries again every minute.";
+  return `<section class="house-section house-section-wifi"><h2>Guest Wi-Fi</h2><div class="house-card house-wifi"><div class="house-qr">${qr || ""}</div><p>${words}</p></div></section>`;
+}
+
 /**
  * The House screen. `read` is the Pi's answer from /api/control: { ok, data } or { ok: false, reason }.
  * `pending` is the one change waiting for its answer: { key, heat?, cool?, mode?, eco?, fan?, on? }.
- * `opts` is { tz, now, open }: the household's zone and the time, for when a fan timer ends, and the key of the
- * thermostat whose More is open.
+ * `opts` is { tz, now, open, wifi }: the household's zone and the time, for when a fan timer ends, the key of the
+ * thermostat whose More is open, and the guest network, as in renderGuide; none when no network is saved.
  * A section that is not set up is left out; a section that could not be read says only that, with Try again.
  */
 export function renderHouse(read, pending = null, opts = {}) {
@@ -5110,6 +5106,10 @@ export function renderHouse(read, pending = null, opts = {}) {
     parts.push(`<section class="house-section house-section-${kind}"><h2>${title}</h2>${body}</section>`);
   }
   if (!parts.length) return `<div class="empty">Nothing is set up yet.</div>`;
+  if (opts.wifi) {
+    const last = parts.length > 1 ? parts.pop() : "";
+    parts.push(`<div class="house-lower">${last}${houseWifi(opts.wifi)}</div>`);
+  }
   return `<div class="house">${parts.join("")}</div>`;
 }
 

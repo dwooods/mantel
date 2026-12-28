@@ -796,10 +796,23 @@ body.clean-show #clock, body.clean-show #date, body.clean-show #weather, body.cl
    5.5em) when a card is open, so the screen never scrolls at any text size. */
 .house-section-lights { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; }
 .house-section-lights .house-grid-lights { flex: 1 1 0; min-height: 0; grid-auto-rows: minmax(5.5em, 1fr); align-content: start; }
+/* The guest Wi-Fi code beside the lights: as tall as they are, and square. */
+.house-lower { flex: 1 1 0; min-height: 0; display: flex; gap: 1.2em; }
+.house-lower > .house-section { min-width: 0; }
+/* As wide as a light, so four lights still stand in one row beside it. */
+.house-section-wifi { flex: none; width: 13em; display: flex; flex-direction: column; margin-left: auto; }
+.house-wifi { flex: 1 1 0; min-height: 0; max-height: 16em; box-sizing: border-box; align-items: center; justify-content: center; text-align: center; container-type: size; }
+#panel .house-wifi { padding: 0.8em; }
+.house-wifi p { margin: 0; line-height: 1.35; overflow-wrap: anywhere; }
+.house-qr { flex: none; width: min(100cqw, 100cqh - 5.6em); aspect-ratio: 1; }
+/* Little room (a thermostat's More is open): the code is what matters, and its name is right above it. */
+@container (max-height: 13em) { .house-wifi p { display: none; } .house-qr { width: min(100cqw, 100cqh); } }
+.house-qr svg { width: 100%; height: 100%; display: block; }
 .house-section h2 { font-size: 1.15em; margin: 0 0 0.6em; }
 .house-grid { display: grid; gap: 1em; }
 .house-grid-thermostats { grid-template-columns: repeat(auto-fit, minmax(22em, 1fr)); align-items: start; }
 .house-grid-lights { grid-template-columns: repeat(auto-fill, minmax(13em, 1fr)); }
+.house-lower .house-grid-lights { grid-template-columns: repeat(auto-fill, minmax(11em, 1fr)); }
 .house-card { background: var(--card); border: 1px solid var(--line); border-radius: 0.7em; padding: 0.9em 1.1em; display: flex; flex-direction: column; gap: 0.7em; }
 .house-card h3 { font-size: 1.1em; margin: 0; overflow-wrap: anywhere; }
 .house-head { display: flex; align-items: center; justify-content: space-between; gap: 0.8em; }
@@ -1398,8 +1411,6 @@ body.clean-show #clock, body.clean-show #date, body.clean-show #weather, body.cl
 #pguide:empty { display: none; }
 .guide-bar { display: flex; gap: 0.6em; margin-top: 0.6em; }
 #panel .guide-band { display: flex; flex: 1 1 0; min-width: 0; align-items: center; gap: 0.9em; min-height: max(3em, 48px); padding: 0.3em 1em; border-radius: 0.8em; background: #fbefe0; color: var(--ink); text-align: left; }
-/* A guest's button beside a sitter's line is as wide as its words. */
-#panel .guide-band + .guide-guest { flex: none; }
 .guide-band .gb-title { flex: none; font-weight: 700; color: #7a4a1e; }
 .guide-band .gb-items { flex: 1 1 0; min-width: 0; display: flex; gap: 1.4em; overflow: hidden; white-space: nowrap; }
 .guide-band .gb-item { flex: none; display: inline-flex; align-items: center; gap: 0.4em; max-width: 100%; }

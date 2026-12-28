@@ -10,10 +10,11 @@
  * - A task is one line and when it is for: every day, some days of the week, or one day, with a time or none. A task for
  *   one day is gone the day after. Several lines typed at once are several tasks.
  * - A task can be ticked off for today. Ticks are for one day: tomorrow the list starts clear.
- * - Who is here (David, 2026-12-26: "a babysitter watching the kids for the night or house-sitter watching house for a
- *   couple of days or a guest is over for WiFi"): three switches of their own, so tonight's babysitter does not undo next
- *   week's house-sitter. A babysitter ends by itself at 6 the next morning, a house-sitter after their last day; a guest
- *   stays until someone turns it off. Times are the household's own wall clock, compared as text ("2026-12-27T06:00").
+ * - Who is here: a sitter (David, 2026-12-28: "babysitter and house sitter are the same except that one may be there
+ *   longer"). One switch, which ends by itself at 6 the next morning (kept as `babysitter`), and days for a longer stay,
+ *   which end after the last one (kept as `housesitter`). Two keys, so tonight's sitter does not undo next week's days. A
+ *   guest needs no switch: the Wi-Fi code is always on House (David, 2026-12-28). Times are the household's own wall
+ *   clock, compared as text ("2026-12-27T06:00").
  * - Everything typed is family text: cleaned here, escaped by every screen.
  * - The guest Wi-Fi's password is written, never read back to a phone. Only the display's token may fetch the text that
  *   Mantel turns into a code (GET /app/room/wifi). It is never logged.
@@ -161,13 +162,12 @@ export function fromItems(items: OldItem[]): GuidePage {
 // ----- who is here -----
 
 export interface GuideHere {
-  /** When the babysitter's part ends, "YYYY-MM-DDTHH:MM" on the household's clock; null when none is here. */
+  /** When the switch ends, "YYYY-MM-DDTHH:MM" on the household's clock; null when it is off. */
   babysitter: string | null;
-  /** The house-sitter's first and last day. It may be days ahead. */
+  /** A longer stay's first and last day. It may be days ahead. */
   housesitter: { from: string; to: string } | null;
-  guest: boolean;
 }
-export const NOBODY: GuideHere = { babysitter: null, housesitter: null, guest: false };
+export const NOBODY: GuideHere = { babysitter: null, housesitter: null };
 
 /** The household's clock as text, so two times compare as they read. */
 export function clockIn(tz: string, now: number): string {
@@ -182,16 +182,15 @@ export function babysitterEnds(clock: string): string {
   return `${new Date(Date.parse(`${day}T12:00:00Z`) + 86_400_000).toISOString().slice(0, 10)}T06:00`;
 }
 
-/** What still holds at `clock`: a babysitter or a house-sitter whose time is over is gone. */
+/** What still holds at `clock`: a sitter whose time is over is gone. */
 export function stillHere(here: GuideHere, clock: string): GuideHere {
   return {
     babysitter: here.babysitter !== null && here.babysitter > clock ? here.babysitter : null,
     housesitter: here.housesitter !== null && here.housesitter.to >= clock.slice(0, 10) ? here.housesitter : null,
-    guest: here.guest,
   };
 }
 
-/** A house-sitter's days: from today on, in order, a year ahead at most. */
+/** A longer stay's days: from today on, in order, a year ahead at most. */
 export function checkStay(from: unknown, to: unknown, today: string): { from: string; to: string } | null {
   if (typeof from !== "string" || typeof to !== "string") return null;
   const start = daysBetween(today, from);
