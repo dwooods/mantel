@@ -420,6 +420,8 @@ as Google Calendar ([deploy.md step 4](deploy.md#4-set-the-google-key)), and `GO
 4. On a phone: Family, House guide, Google Doc. Paste the document's link and save. It fills in at once, or says what is wrong.
 5. Share the document with a sitter by name, as a **Viewer**. Your contacts are in it, so don't use "Anyone with the link". Whoever can edit it changes what Mantel shows.
 6. For a Wi-Fi code in the document, paste a picture of it under **Guest Wi-Fi QR code**. Mantel leaves that part alone.
+7. To change the guide in the document, type under its headings. In **To do**, put one thing on each line with its days, such as
+   `Trash out (Thursday)` or `Feed the dog (every day at 7:30 AM)`. Mantel looks every two minutes; **Update Now** on the phone looks at once.
 
 ## 10. Check it works
 
