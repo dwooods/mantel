@@ -193,10 +193,16 @@ describe("on the page", () => {
     expect(rows.map((r: any) => [r.task ? r.task.title : r.title, r.when])).toEqual([["Sundays", ""], ["Today only", ""], ["Early", "7:30 AM"], ["Lunch", "12 \u2013 1 PM"], ["Late", "6 PM"]]);
   });
 
-  it("is one page: today, contacts, instructions, then other days; yesterday's task is gone; only a task has a box", () => {
+  it("is one page: contacts and instructions on the left, Wi-Fi and tasks on the right; yesterday's task is gone; only a task has a box", () => {
     const html = draw(none);
-    const order = ["Today", "Sundays", "Lunch", "Contacts", "Vet 555-0123", "Instructions", "The key.", "Other days", "Mondays", "Tomorrow"].map((w) => html.indexOf(`>${w}<`));
+    const order = ["Contacts", "Vet 555-0123", "Instructions", "The key.", "Guest Wi-Fi", "Today", "Sundays", "Lunch", "Other days", "Mondays", "Tomorrow"].map((w) => html.indexOf(`>${w}<`));
     expect(order.every((at, i) => at > (order[i - 1] ?? -1)), order.join()).toBe(true);
+    const [left, right] = html.split('class="guide-clip"').slice(1) as [string, string];
+    expect(left).toContain("The key.");
+    expect(left).not.toMatch(/Guest Wi-Fi|Today/);
+    expect(right).toContain("Guest Wi-Fi");
+    // With nothing typed there is one half, not an empty one beside it.
+    expect(draw({ ...none, contacts: "", notes: "" }).match(/guide-clip/g)).toHaveLength(1);
     expect(html).not.toMatch(/Yesterday|Next day/);
     expect(html).toContain("Monday</span>");
     expect(html.match(/role="checkbox"/g)).toHaveLength(4);
@@ -242,7 +248,7 @@ describe("on the page", () => {
 
   it("a sitter's page holds the Wi-Fi code itself, with nothing to tap, and only when a network is set", () => {
     const html = draw(none, SUN, { wifi: { status: "ready", name: "Example Guest", qr: qrSvg("WIFI:") } });
-    expect(html).toMatch(/Vet 555-0123.*<svg xmlns.*Example Guest.*The key\./s);
+    expect(html).toMatch(/The key\..*<svg xmlns.*Example Guest.*Sundays/s);
     expect(html).not.toContain('data-guide="wifi"');
     expect(draw(none, SUN, { wifi: { status: "failed" } })).toContain("can't be read just now");
     expect(draw({ ...none, wifi: false })).not.toContain("Guest Wi-Fi");

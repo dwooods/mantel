@@ -1339,9 +1339,10 @@ when; and the guest Wi-Fi. Anyone signed in on a phone types it; nothing is look
 
 **On Mantel:** the Pi reads the guide every minute (`src/guide.ts`) and the page asks `GET /api/guide` every 30 seconds.
 While a sitter is here, one line on Calendar, **House instructions and contacts**, shows today's tasks; what doesn't fit
-is counted, done and past ones first. A tap opens the page: today's tasks, each with a box to tick, among the day's
-calendar events; then contacts, the guest Wi-Fi's code to scan (read each time the page is opened), instructions, and
-tasks for other days. It is laid out in columns and turns like a page when it is longer than one. A tick needs the
+is counted, done and past ones first. A tap opens the page in two halves: contacts and instructions on the left; the guest
+Wi-Fi's code to scan (read each time the page is opened), today's tasks, each with a box to tick, among the day's calendar
+events, and tasks for other days on the right. When either half is too long the page turns; the half that ends first
+stays, so the tasks are in view beside long instructions. A tick needs the
 internet; one that doesn't save says so and goes back. While a guest is here, a Guest Wi-Fi button shows the code alone.
 The **House guide** tile on Apps always opens the page. The Pi turns the Wi-Fi text into a picture and drops it. **Anyone
 who can touch Mantel can read the page, scan the code and join, so use the router's guest network, and leave alarm codes out.**

@@ -1990,8 +1990,8 @@ export function guideBand(guide, today, minutes) {
 /**
  * `sh` is {guest?, pages?, page?, failed?, wifi?: {status, name, qr}}; `rows` from guideToday. `guest`: opened by a guest,
  * who gets the Wi-Fi code and no way into the guide. In the guide the code is part of the page, with nothing to tap first
- * (David, 2026-12-27). The page is one sheet of columns, turned when it is longer than that, never scrolled: drawGuide in
- * panel.mjs measures it.
+ * (David, 2026-12-27). The page is one sheet in two halves, turned when either is longer than that, never scrolled:
+ * drawGuide in panel.mjs measures it.
  */
 export function renderGuide(guide, sh, rows, today) {
   const head = (title) =>
@@ -2021,8 +2021,8 @@ export function renderGuide(guide, sh, rows, today) {
   // The code's place is kept while it is read, so nothing moves when it comes.
   const wifi = guide && guide.wifi && w.status !== "not_set"
     ? `<div class="guide-wifi"><h3>Guest Wi-Fi</h3><div class="guide-join"><div class="guide-qr">${qr || ""}</div><p>${join}</p></div></div>` : "";
-  const rest = text("Contacts", contacts) + wifi + text("Instructions", notes) + list("Other days", other);
-  const body = `${rows.length ? `<section>${list("Today", now)}</section>` : ""}${rest ? `<section class="guide-rest">${rest}</section>` : ""}`;
+  // Two halves (David, 2026-12-27: "contacts and instructions on the left. wifi and tasks on the right"). An empty one gives its room away.
+  const sides = [text("Contacts", contacts) + text("Instructions", notes), wifi + list("Today", now) + list("Other days", other)].filter(Boolean);
   const none = !contacts && !notes && !tasks.length;
   const page = Math.min(sh.page | 0, (sh.pages || 1) - 1);
   const bar = sh.pages > 1
@@ -2033,7 +2033,7 @@ export function renderGuide(guide, sh, rows, today) {
   return `<div class="sheet guide-sheet">${head(GUIDE_NAME)}` +
     (none ? note(guide && guide.state === "ok" ? "Nothing added yet. On a phone, open Family, then House guide." : "The guide can't be read just now. It tries again every minute.") : "") +
     (sh.failed ? `<p class="sheet-note guide-failed" role="alert">That didn't save. Try again in a minute.</p>` : "") +
-    (body ? `<div class="guide-clip"><div class="guide-cols">${body}</div></div>` : "") +
+    (sides.length ? `<div class="guide-sides">${sides.map((s) => `<div class="guide-clip"><div class="guide-cols">${s}</div></div>`).join("")}</div>` : "") +
     (bar ? `<div class="sheet-actions usb-foot">${bar}</div>` : "") + `</div>`;
 }
 

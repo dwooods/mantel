@@ -574,44 +574,40 @@ async function readGuestWifi(sh) {
   drawAdd();
 }
 /**
- * The guide is one page of text in columns, as on paper: one column when all of it fits in one, two when Mantel is on its
- * side, and more pages of those when it is longer still. The browser breaks the columns; this gives them their height.
+ * The guide's two halves, side by side. When either is taller than the sheet, both are cut into pages of the height there
+ * is (the browser breaks them, as columns) and turned together; the half that runs out first stays on its last page, so
+ * the tasks are still there beside the third page of instructions.
  */
 function drawGuide(sheet) {
   const sh = state.guideSheet;
   const d = state.reading.data;
   const { today } = localNow();
   const rows = state.guide ? R.guideToday(state.guide.tasks, d && d.events ? d.events.items : [], today, zone()) : [];
-  const put = (pages) => { sh.pages = pages; sheet.innerHTML = R.renderGuide(state.guide, sh, rows, today); return sheet.querySelector(".guide-clip"); };
-  let clip = put(1);
-  if (!clip) return;
-  const box = clip.parentElement;
+  const put = (pages) => { sh.pages = pages; sheet.innerHTML = R.renderGuide(state.guide, sh, rows, today); return sheet.querySelector(".guide-sides"); };
+  let sides = put(1);
+  if (!sides) return;
+  const box = sides.parentElement;
   if (box.scrollHeight <= box.clientHeight) { sh.page = 0; return; }
-  // Longer than one column. The room for it is what is left of the tallest sheet, with the page buttons there or without.
-  const wide = innerWidth > innerHeight;
-  const lay = (pages, split) => {
-    clip = put(pages);
-    const sheetBox = clip.parentElement;
-    const cols = clip.firstElementChild;
-    const tallest = sheetBox.clientHeight;
-    clip.style.height = "0px";
-    clip.style.height = `${Math.floor(tallest - sheetBox.scrollHeight)}px`;
-    cols.classList.add(wide ? "guide-two" : "guide-one");
-    cols.classList.toggle("guide-split", split);
-    // To the fraction: rounded, the pages drift out of line by the fifth.
-    const step = cols.getBoundingClientRect().width + parseFloat(getComputedStyle(cols).columnGap);
-    return { cols, step, pages: Math.ceil((cols.scrollWidth - 1) / step) };
+  // Drawn with the page buttons, to see what height they leave and how many pages that makes; then with the right number.
+  let height = "";
+  const cut = () => {
+    sides.classList.add("guide-paged");
+    sides.style.height = height;
+    return [...sides.querySelectorAll(".guide-cols")].map((cols) => {
+      // To the fraction: rounded, the pages drift out of line by the fifth.
+      const step = cols.getBoundingClientRect().width + parseFloat(getComputedStyle(cols).columnGap);
+      return { cols, step, pages: Math.ceil((cols.scrollWidth - 1) / step) };
+    });
   };
-  if ((wide && lay(1, true).pages === 1) || lay(1, false).pages === 1) { sh.page = 0; return; }
-  const { cols, step, pages } = lay(9, false);
+  sides = put(2);
+  const tallest = sides.parentElement.clientHeight;
+  sides.classList.add("guide-paged");
+  sides.style.height = "0px";
+  height = `${Math.floor(tallest - sides.parentElement.scrollHeight)}px`;
+  const pages = Math.max(2, ...cut().map((c) => c.pages));
   sh.page = Math.min(sh.page | 0, pages - 1);
-  const height = clip.style.height;
-  if (pages !== 9) {
-    const again = put(pages);
-    again.style.height = height;
-    again.firstElementChild.className = cols.className;
-    again.firstElementChild.style.transform = `translateX(${-sh.page * step}px)`;
-  } else cols.style.transform = `translateX(${-sh.page * step}px)`;
+  sides = put(pages);
+  for (const c of cut()) c.cols.style.transform = `translateX(${-Math.min(sh.page, c.pages - 1) * c.step}px)`;
 }
 function countdownsOn() {
   return !state.settings || state.settings.countdowns !== false;
