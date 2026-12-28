@@ -1369,16 +1369,16 @@ text sizes. Not verified: a real phone scanning the code, a real iPhone, and the
 
 A person types a question ("Which evenings is everyone free next week?") and Claude Sonnet 5.6 answers from the family's
 events, meals, countdowns and birthdays. It changes nothing itself. Told a birthday ("Grandma's birthday
-is June 9") or something to count down to ("Count down to Hawaii on March 14"), it fills in that form under its answer, and
-the person's own tap saves it (David, 2026-12-27). One form a question. Off until the Worker has a key,
+is June 9"), something to count down to ("Count down to Hawaii on March 14"), or a new event ("Dentist for Alex Tuesday at 3:30"), it fills in that form under its answer, and
+the person's own tap saves it (David, 2026-12-27); an event goes through the add page's own Preview first. One form a question. Off until the Worker has a key,
 `npx wrangler secret put ANTHROPIC_API_KEY -c wrangler.local.jsonc`; without one no page shows it.
 
 - **How it works** (`worker/ask.ts`): the Worker sends the question to `api.anthropic.com` with four lookups
-  (`find_events`, `find_meals`, `list_countdowns`, `list_birthdays`) and two forms (`fill_birthday`, `fill_countdown`; `worker/ask-words.ts`), does each lookup itself and sends back only the
+  (`find_events`, `find_meals`, `list_countdowns`, `list_birthdays`) and three forms (`fill_birthday`, `fill_countdown`, `fill_event`; `worker/ask-words.ts`), does each lookup itself and sends back only the
   fields listed there. Mantel builds the links under an answer; anything Claude writes is shown as plain text.
 - **What is sent:** the question, the asking person's name and Skylight's people, today's date and time, and for what it
   looks up: an event's title, time, people and place; a meal's name, day, kind and, when asked for, its recipe; a
-  countdown's or birthday's name and day. Never notes, photos, the house, ids, keys or sign-ins. Email addresses are taken out and links
+  countdown's or birthday's name and day. Never the house guide, notes, photos, the house, ids, keys or sign-ins. Email addresses are taken out and links
   are cut to the site's name. The first visit says this before anything can be sent.
 - **What is kept:** no question and no answer, in storage or the log. The family room keeps who may ask, who has read
   what is sent, and the counts and cost (`ask:*`).
@@ -1393,7 +1393,7 @@ the person's own tap saves it (David, 2026-12-27). One form a question. Off unti
   sizes in Chrome. The demo phone has it on with the same stand-in. How good the answers are is checked by hand with
   `node --experimental-strip-types --no-warnings scripts/ask-check.mjs`: 40 questions with known answers, asked of real Claude
   about the made-up household. It asks for a key unseen, costs under $2 and stops there. On 2026-12-23: 32 of 32 right,
-  under a cent a question, 2.3 seconds as a rule. The eight birthday and countdown questions, added 2026-12-27, have not been run yet.
+  under a cent a question, 2.3 seconds as a rule. The eleven questions about birthdays and filled-in forms, added 2026-12-27, have not been run yet.
 
 `GOOGLE_SERVICE_ACCOUNT_KEY` is a Wrangler secret (command above), never a line in a file. With the calendar id, the key
 or the timezone missing or malformed, the Worker cannot reach `GoogleSession` at all and the week is Skylight only.

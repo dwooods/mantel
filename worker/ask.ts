@@ -1,8 +1,8 @@
 /**
  * Ask Mantel: one question about the calendar, meals, countdowns or birthdays, answered by Claude (David, 2026-12-23: "sonnet 5.6
- * works", and "Adults first" on the plan's card). It can only read, and put one birthday or countdown into a
- * form that the person checks and saves (David, 2026-12-27, his card: "Ask Mantel fills it in", and "your order" to a
- * list that had countdowns next).
+ * works", and "Adults first" on the plan's card). It can only read, and put one birthday, countdown or event
+ * into a form that the person checks and saves (David, 2026-12-27, his card: "Ask Mantel fills it in", and "your order" to a
+ * list of what to add next).
  *
  * How it goes: the question goes to Claude with four things it may look up. Claude asks for a lookup, Mantel reads its
  * own calendar and sends back only the fields below, and Claude writes the answer. Mantel runs that loop itself, so it
@@ -30,9 +30,12 @@ import { MAX_DAYS, MAX_DAYS_WORDS, MAX_QUESTION, sendable, SYSTEM, TOOLS, untag,
 import { birthdayIn, checkBirthday, checkPerson, MONTHS, type Birthdays } from "./birthdays";
 import { checkCountdown, MAX_COUNTDOWNS, type Countdown } from "./countdowns";
 import { covers, dayOrder } from "./event-row";
+import type { EventDraft } from "./events";
+import { cleanLine } from "./family-room";
 import { addDays, parseDate, toLocalIso } from "./google-events";
 import { dayWords } from "./home-words";
 import { shownMealText } from "./meal-links";
+import { aYearAfter, REPEAT_UNITS, WEEKDAY_CODES } from "./repeat-words";
 
 export const MODEL = "claude-sonnet-5-6";
 const API_VERSION = "2026-10-21";
@@ -59,7 +62,10 @@ export interface AskReads {
 
 export type AskCode = "answered" | "cut_short" | "refused" | "no_answer" | "too_slow" | "busy" | "bad_key" | "not_taken" | "unreachable";
 /** What a form is to hold, as that form takes it. */
-export type AskedForm = { kind: "birthday"; name: string; month: string; day: string } | { kind: "countdown"; name: string; date: string; look: string; unit: string };
+export type AskedForm =
+  | { kind: "birthday"; name: string; month: string; day: string }
+  | { kind: "countdown"; name: string; date: string; look: string; unit: string }
+  | ({ kind: "event" } & EventDraft);
 export interface AskResult {
   code: AskCode;
   /** Claude's words, tags taken out. Untrusted: escape it. Empty unless answered or cut short. */
@@ -75,6 +81,10 @@ export interface AskResult {
 
 const wordy = (day: string): string => `${dayWords(day)}, ${day.slice(0, 4)}`;
 const clockOf = (iso: string, tz: string): string => toLocalIso(Date.parse(iso), tz).slice(11, 16);
+
+const CLOCK = /^([01]\d|2[0-3]):[0-5]\d$/;
+/** An hour later, or the last minute of the day: the form's event is one day long. */
+const hourOn = (t: string): string => (t < "23:00" ? `${String(Number(t.slice(0, 2)) + 1).padStart(2, "0")}${t.slice(2)}` : "23:59");
 
 type Range = { from: string; to: string; words: string[] };
 /** The dates and words of a lookup, checked here whatever the schema promised, or what to tell Claude instead. */
@@ -122,6 +132,7 @@ class Lookups {
     private readonly reads: AskReads,
     private readonly tz: string,
     private readonly today: string,
+    private readonly people: string[],
   ) {}
 
   async run(name: string, input: unknown): Promise<{ text: string; failed: boolean }> {
@@ -132,10 +143,12 @@ class Lookups {
         return this.#send((await this.reads.countdowns()).map((c) => ({ name: sendable(c.name, 60), day: wordy(c.date) })));
       }
       if (name === "list_birthdays") return this.#birthdays(await this.reads.birthdays());
-      if (name === "fill_birthday" || name === "fill_countdown") {
+      if (name.startsWith("fill_")) {
         if (this.form) return no("One form is already filled in, and that is the most for one question. Say to ask again for the next.");
         const v = (typeof input === "object" && input !== null ? input : {}) as Record<string, unknown>;
-        return name === "fill_birthday" ? this.#fillBirthday(v) : await this.#fillCountdown(v);
+        if (name === "fill_birthday") return this.#fillBirthday(v);
+        if (name === "fill_countdown") return await this.#fillCountdown(v);
+        if (name === "fill_event") return this.#fillEvent(v);
       }
       if (name !== "find_events" && name !== "find_meals") return no("There is no such lookup.");
       const r = readRange(input, this.today);
@@ -156,7 +169,7 @@ class Lookups {
     return this.#send(rows, (r) => ({ name: sendable(r.name, 60), birthday: r.birthday, next: wordy(r.next) }));
   }
 
-  /** Both fills: checked by the rules the form itself has, and kept for the page. Nothing is saved here. */
+  /** The fills: checked by the rules the form itself has, and kept for the page. Nothing is saved here. */
   #fillBirthday(v: Record<string, unknown>): { text: string; failed: boolean } {
     const no = (text: string) => ({ text, failed: true });
     const name = checkPerson(v.name);
@@ -178,6 +191,41 @@ class Lookups {
     if (typed.length >= MAX_COUNTDOWNS) return no(`There are already ${MAX_COUNTDOWNS} countdowns, which is the most. Tell the person to delete one first, under Countdowns.`);
     this.form = { kind: "countdown", name, date, look, unit };
     return { text: "The form is filled in under your answer. It is not saved until the person taps Add.", failed: false };
+  }
+
+  /** Skylight's own checks come later, at Preview. Here: enough that the form opens with what was meant, or Claude is told why not. */
+  #fillEvent(v: Record<string, unknown>): { text: string; failed: boolean } {
+    const no = (text: string) => ({ text, failed: true });
+    const words = (x: unknown): string[] => (Array.isArray(x) ? x.filter((y): y is string => typeof y === "string") : []);
+    const title = cleanLine(v.title, 200);
+    if (!title) return no("Give a title of 1 to 200 letters.");
+    const date = v.date;
+    if (typeof date !== "string" || parseDate(date) === null || date < this.today || date > addDays(this.today, FAR)) return no("The day has to be a real one, from today to two years ahead. Tell the person so.");
+    const allDay = v.all_day === true;
+    const [startTime, given] = allDay ? ["", ""] : [v.start, v.end];
+    if (typeof startTime !== "string" || typeof given !== "string" || [startTime, given].some((t) => t !== "" && !CLOCK.test(t))) return no("Give times as HH:MM, 24 hours, or empty.");
+    if (startTime && given && given <= startTime) return no("The end has to be after the start, on the same day. Leave the end empty if it runs past midnight, and tell the person so.");
+    const people: string[] = [];
+    for (const who of words(v.people)) {
+      const known = this.people.find((p) => p.toLowerCase() === who.trim().toLowerCase());
+      if (!known) return no(`people can only hold: ${this.people.map((p) => sendable(p, 60)).join(", ") || "nobody, because the names could not be read"}. Put anyone else in the title.`);
+      if (!people.includes(known)) people.push(known);
+    }
+    const location = v.place === "" ? "" : cleanLine(v.place, 200);
+    if (location === null) return no("Give the place in one line of at most 200 letters, or empty.");
+    const every = REPEAT_UNITS.find((u) => u === v.repeat);
+    const interval = every ? v.interval : 1;
+    if (typeof interval !== "number" || !Number.isInteger(interval) || interval < 1 || interval > 99) return no("interval is a whole number from 1 to 99.");
+    const until = every && every !== "year" ? v.until : "";
+    if (typeof until !== "string" || (until !== "" && (parseDate(until) === null || until <= date || until > aYearAfter(date)))) return no("A repeat ends after its first day and at most a year later. Tell the person so.");
+    const weekdays = every === "week" ? WEEKDAY_CODES.filter((d) => words(v.weekdays).includes(d)) : [];
+    if (weekdays.length && !weekdays.includes(WEEKDAY_CODES[new Date(`${date}T12:00:00Z`).getUTCDay()]!)) return no("The first day has to be one of the weekdays. Use the first of them from that day on.");
+    this.form = { kind: "event", title, date, startTime, endTime: startTime ? given || hourOn(startTime) : "", allDay, location, people, repeats: every !== undefined, every: every ?? "week", interval, weekdays, until };
+    const also = [
+      !allDay && !startTime ? "No time is filled in: say they need to pick it." : !allDay && !given ? "It is filled in as one hour long, because no end was given: say so." : "",
+      every && every !== "year" && !until ? "The form shows a last day for the repeat that Mantel picked: say they should check it." : "",
+    ].filter(Boolean);
+    return { text: ["The form is filled in under your answer. It is not on the calendar until the person taps Preview and then Add.", ...also].join(" "), failed: false };
   }
 
   async #events(r: Range) {
@@ -287,7 +335,7 @@ export async function ask(input: AskInput, reads: AskReads): Promise<AskResult> 
   const began = Date.now();
   const local = toLocalIso(input.now, input.tz);
   const today = local.slice(0, 10);
-  const lookups = new Lookups(reads, input.tz, today);
+  const lookups = new Lookups(reads, input.tz, today, input.people);
   const people = input.people.map((p) => sendable(p, 60)).filter(Boolean);
   const messages: Anthropic.MessageParam[] = [
     {

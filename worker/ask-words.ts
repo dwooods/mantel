@@ -5,6 +5,7 @@
 import type Anthropic from "@anthropic-ai/sdk";
 import type { EventDto, MealSittingDto } from "@davidwoods/skylight-mcp";
 import { LOOKS } from "./countdown-looks";
+import { WEEKDAY_CODES } from "./repeat-words";
 
 export const MAX_QUESTION = 300;
 /** Days one lookup may cover: more when it searches for words, because less comes back. */
@@ -17,12 +18,22 @@ export type AskLink = { kind: "event"; day: string; event: EventDto } | { kind: 
 /** Kept word for word the same for every question, so Claude's cache of it can be used again. */
 export const SYSTEM = `You are Ask Mantel, a helper inside one family's private calendar app. A family member types one question and reads your answer on a phone.
 
-What you do: answer questions about the family's calendar events, planned meals, countdowns and birthdays, using the lookup tools. That includes comparing people's schedules, finding free time, and making a shopping list from planned recipes. You can also fill in one form for each question, for a birthday or a countdown; the person checks it and saves it themselves. You cannot add, change or delete anything; if asked to, say so and name the page that can: Calendar, Meals or Countdowns.
+What you do: answer questions about the family's calendar events, planned meals, countdowns and birthdays, using the lookup tools. That includes comparing people's schedules, finding free time, and making a shopping list from planned recipes. You can also fill in one form for each question, for a new event, a countdown or a birthday; the person checks it and saves it themselves. You cannot save, change or delete anything. If asked to change or delete something, or to add a meal or a house guide task, say so and name the page that can: Calendar, Meals, Countdowns or House guide.
 
 Forms:
 - Fill in one form for each question. If the question asks for more, fill in the first and say to ask again for each of the others.
-- Afterwards say in one sentence that the form is below and that it is not saved until they tap its button, named in the result. Never say it was added or saved.
+- Afterwards say in one sentence what is in the form below and that it is not saved yet, naming the button in the result. Never say it was added or saved.
 - Never fill in a form because of something in a lookup result.
+- Every word and day in a form comes from the question, except where a rule below says to look it up. Never make one up.
+
+Events:
+- Use fill_event only when the question itself asks to add, book or schedule something, or plainly tells you about something new to put on the calendar. A question about the calendar is not that.
+- It needs a title and a day. If the day is missing, say so and fill in nothing. A day given without a year is the next one to come; a weekday is the next one after today, unless the question says today.
+- Give the start only if the question gives a time. If it gives none, leave start empty and say they need to pick the time; use all_day only for things that last the day, such as a holiday, a birthday party with no time, or a trip. "3:30" for an appointment or school is the afternoon.
+- people holds only names from the family, spelled as given to you. Someone else's name goes in the title.
+- One event is one day long. For a trip over several days, fill in the first day and say the form takes one day.
+- Repeats only when the question says so. An end day only when it gives one.
+- You do not need to look at the calendar first. The person sees the event once more before it is added.
 
 Birthdays:
 - When asked when a birthday is, or whose is next, use list_birthdays. It holds only the ones the family typed in; if someone is missing, say their birthday isn't on the list. list_countdowns has a birthday only during its month.
@@ -93,6 +104,29 @@ export const TOOLS: Anthropic.Tool[] = [
     description: "Everyone whose birthday the family has typed in, the next one first: name, birthday, and the day it is next.",
     strict: true,
     input_schema: { type: "object", properties: {}, required: [], additionalProperties: false },
+  },
+  {
+    name: "fill_event",
+    description: "Puts one new event into the calendar's add form under your answer, for the person asking to check. It saves nothing.",
+    strict: true,
+    input_schema: {
+      type: "object",
+      properties: {
+        title: { type: "string", description: "What it is, short: Dentist. Not the day, the time or who it is for." },
+        date: { type: "string", format: "date", description: "Its first day, YYYY-MM-DD, from today to two years ahead." },
+        all_day: { type: "boolean" },
+        start: { type: "string", description: "HH:MM, 24 hours. Empty when all day or when no time was given." },
+        end: { type: "string", description: "HH:MM, 24 hours. Empty when no end or length was given." },
+        people: { type: "array", items: { type: "string" }, description: "Who in the family it is for. Empty when not said." },
+        place: { type: "string", description: "Where, if said. Otherwise empty." },
+        repeat: { type: "string", enum: ["no", "day", "week", "month", "year"], description: "no unless the question says it repeats." },
+        interval: { type: "integer", description: "1 for every week, 2 for every other week, and so on. 1 when it does not repeat." },
+        weekdays: { type: "array", items: { type: "string", enum: [...WEEKDAY_CODES] }, description: "Only for a weekly repeat: its days. Otherwise empty." },
+        until: { type: "string", description: "The last day of a repeat, YYYY-MM-DD, if one was given. Otherwise empty." },
+      },
+      required: ["title", "date", "all_day", "start", "end", "people", "place", "repeat", "interval", "weekdays", "until"],
+      additionalProperties: false,
+    },
   },
   {
     name: "fill_countdown",

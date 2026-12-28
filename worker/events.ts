@@ -642,7 +642,26 @@ function calendarPicker(v: FormValues, picker: Picker, fresh: boolean): string {
   );
 }
 
-function form(v: FormValues, error?: string, people: string[] = [], backend: Backend = "google", calendars: Picker = null, fresh = false, find = false): string {
+/** What someone asked Ask Mantel to put in the form, checked in ask.ts. A blank start is a time it was not told. */
+export type EventDraft = Pick<FormValues, "title" | "date" | "startTime" | "endTime" | "allDay" | "location" | "people" | "repeats" | "every" | "interval" | "weekdays" | "until">;
+/**
+ * The add form with that in it, under Ask Mantel's answer (ask-page.ts). It goes the same way as here: Preview, which
+ * checks it all again, then Add. What the form can't show is said above it, never dropped quietly.
+ */
+export async function askedEvent(env: Env, d: EventDraft): Promise<string> {
+  const backend = backendOf(env) ?? "google";
+  const [people, calendars] = await Promise.all([peopleOf(env), pickerOf(env)]);
+  const v: FormValues = { ...EMPTY, ...d, people: d.people.filter((p) => people.includes(p)), until: d.until || defaultUntil(d.date) };
+  const repeats = backend === "skylight" && !(typeof calendars === "object" && calendars?.noRepeats);
+  const notes = [
+    d.repeats && !repeats ? message("repeat_unsupported") : "",
+    d.people.length && !people.length ? "Couldn't read who is on the calendar, so no one is picked." : "",
+    !d.allDay && !d.startTime ? "Pick when it starts and ends." : "",
+  ].filter(Boolean);
+  return `<h2>New event</h2>${notes.map((n) => `<p class="error">${escape(n)}</p>`).join("")}${form(v, undefined, people, backend, calendars, true, placesReady(env), false)}`;
+}
+
+function form(v: FormValues, error?: string, people: string[] = [], backend: Backend = "google", calendars: Picker = null, fresh = false, find = false, leave = true): string {
   const val = (s: string) => `value="${escape(s)}"`;
   // The wall's words, in the phone's own order (David's review, 2026-12-23): what and who, when, then the parts most
   // events leave alone. The wall shows its whole form at once; on a phone, who was below the fold.
@@ -653,7 +672,7 @@ function form(v: FormValues, error?: string, people: string[] = [], backend: Bac
     : "";
   return (
     (error ? `<p class="error">${escape(error)}</p>` : "") +
-    cancelTo("/app/calendar") +
+    (leave ? cancelTo("/app/calendar") : "") +
     `<p class="note">You will see the event before it is added.</p>` +
     `<form method="post" action="/app/add/preview">` +
     // Enter in a field means Preview: the first submit button is the default, so a Preview sits first,
