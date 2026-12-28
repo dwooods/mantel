@@ -1329,7 +1329,7 @@ when; and the guest Wi-Fi. Anyone signed in on a phone types it; nothing is look
   day is a task, and its instructions go under its name in Instructions; the rest go there whole, or into Contacts if
   they had the phone icon. The first change stores the page and drops the old entries, so the Worker from before can't
   show a guide after that.
-- **Who's here**, set from a phone anywhere. One switch, **Sitter is here**, ends by itself at 6 the next morning. For a
+- **Who's here**, set from a phone anywhere. In one block, **Sitter**: a switch, **Here now**, ends by itself at 6 the next morning. For a
   longer stay, **Staying longer** takes a first and a last day, and starts and ends by itself (David, 2026-12-28; before,
   Babysitter and House-sitter were two). Turning the switch off ends a stay under way; days still to come are kept.
 - **Phone page** (`worker/guide-page.ts`, a signed-in person only): Contacts, Instructions and To do are three blocks that
