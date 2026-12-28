@@ -1332,8 +1332,8 @@ when; and the guest Wi-Fi. Anyone signed in on a phone types it; nothing is look
 - **Who's here**, set from a phone anywhere. In one block, **Sitter**: a switch, **Here now**, ends by itself at 6 the next morning. For a
   longer stay, **Staying longer** takes a first and a last day, and starts and ends by itself (David, 2026-12-28; before,
   Babysitter and House-sitter were two). Turning the switch off ends a stay under way; days still to come are kept.
-- **Phone page** (`worker/guide-page.ts`, a signed-in person only): Contacts, Instructions and To do are three blocks that
-  look the same, each with its own Edit or Add (David, 2026-12-28). `GET /app/guide`, `/edit?box=contacts` or `notes`, `/add`, `/change?id=`,
+- **Phone page** (`worker/guide-page.ts`, a signed-in person only): Contacts, Instructions and To do are in one block, **Guide**,
+  split by lines, each with its own Edit or Add (David, 2026-12-28). `GET /app/guide`, `/edit?box=contacts` or `notes`, `/add`, `/change?id=`,
   `/stay`, `/wifi` and `/doc`. A task ticked off today says so, with the time. The writes are same-origin POSTs; a delete asks first.
 - **Bold, headings and links** (David, 2026-12-27; `worker/guide-text.ts`): kept and sent as plain text with two marks,
   `**bold**` and a line that starts with `# `. The phone's boxes show them as they will look, with a **Bold** and a

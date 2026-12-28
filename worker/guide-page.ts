@@ -48,7 +48,7 @@ const MAX_BODY = 100_000;
 export const TASK_STYLE = `.g-once summary{display:flex;align-items:center;justify-content:space-between;min-height:var(--tap);color:var(--accent);font-weight:700;cursor:pointer;list-style:none}.g-once summary::-webkit-details-marker{display:none}.g-once summary::after{content:"\\203A";margin:0 .3rem 0 .8rem;font-size:1.3rem;line-height:1;transform:rotate(90deg)}.g-once[open] summary::after{transform:rotate(-90deg)}`;
 const GUIDE_STYLE =
   TASK_STYLE +
-  `.em{flex:none;font-size:1.6rem;line-height:1}.g-head{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;column-gap:1rem}.g-head a{display:inline-flex;align-items:center;min-height:var(--tap);min-width:var(--tap);justify-content:flex-end;color:var(--accent);font-weight:600;text-decoration:none}.g-text{margin:.6rem 0 0;white-space:pre-wrap;overflow-wrap:anywhere}.g-sub{margin:1rem 0 0;font-size:1.25rem;line-height:1.3;overflow-wrap:anywhere}.g-sub+.g-text{margin-top:.2rem}.g-done{font-weight:600}.g-empty{margin:0;color:var(--soft)}.g-tasks{margin:0}.card:has(>.g-tasks){padding-bottom:.4rem}.g-now{border-bottom:1px solid var(--line);padding-bottom:.7rem}.g-now .switch-row{margin:0}.g-now .note{margin:0}.g-steps{margin:0 0 1rem;padding-left:1.4rem}.g-steps li{margin:.5rem 0}` +
+  `.em{flex:none;font-size:1.6rem;line-height:1}.g-head{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;column-gap:1rem}.g-head a{display:inline-flex;align-items:center;min-height:var(--tap);min-width:var(--tap);justify-content:flex-end;color:var(--accent);font-weight:600;text-decoration:none}.g-text{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}.g-sub{margin:.7rem 0 0;font-size:1rem;line-height:1.3;overflow-wrap:anywhere}.g-done{font-weight:600}.g-empty{margin:0;color:var(--soft)}.g-tasks{margin:0}.card:has(>.g-tasks){padding-bottom:.4rem}.g-now{border-bottom:1px solid var(--line);padding-bottom:.7rem}.g-now .switch-row{margin:0}.g-now .note{margin:0}.g-part+.g-part{border-top:1px solid var(--line);margin-top:.9rem;padding-top:.3rem}.g-part h3{margin:0;font-size:1.1rem;line-height:1.3}.g-head+.g-sub{margin-top:0}.card:has(>.g-part:last-child>.g-tasks){padding-bottom:.4rem}.g-steps{margin:0 0 1rem;padding-left:1.4rem}.g-steps li{margin:.5rem 0}` +
   // The two boxes with their Bold and Heading buttons (guide-edit-script.ts). The buttons stay in view over a long page.
   `textarea[hidden]{display:none}.fmt{position:sticky;top:calc(env(safe-area-inset-top) + 3.1rem);z-index:1;display:flex;flex-wrap:wrap;gap:.5rem;padding:.4rem 0 .3rem;background:var(--paper)}.fmt button{min-height:var(--tap);min-width:var(--tap);padding:0 1rem;border:1px solid var(--edge);border-radius:var(--r-s);background:var(--card);color:var(--ink);font:inherit;cursor:pointer}.fmt button.fmt-b{font-weight:800}.fmt button.fmt-h{font-weight:700;font-size:1.15rem}.fmt button[aria-pressed=true]{background:var(--fill);border-color:var(--fill);color:var(--on-fill)}.fmt button:disabled{color:var(--soft)}` +
   `.rich{padding:.55rem .8rem;background:var(--card);border:1px solid var(--edge);border-radius:var(--r-s);white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.4}.rich h3{margin:0;font-size:1.25rem;line-height:1.3}.rich.blank{position:relative}.rich.blank::before{content:attr(data-ph);position:absolute;color:var(--soft);white-space:pre-wrap;pointer-events:none}` +
@@ -204,21 +204,23 @@ function docPage(status: number, d: Doc, tz: string, link = "", error?: string):
 function listPage(g: GuidePage & { done: Record<string, string>; here: GuideHere; wifi: string | null }, doc: Doc, tz: string, today: string, m: string): Response {
   const full = g.tasks.length >= MAX_GUIDE_TASKS;
   const here = hereWords(g.here, today);
-  // Every block looks the same: a name, what changes it beside the name, and a card (David, 2026-12-28).
-  const block = (words: string, to: string, act: "Edit" | "Add" | null, inside: string): string =>
-    `<div class="g-head"><h2>${words}</h2>${act ? `<a href="${to}" aria-label="${act === "Add" ? "Add a task" : `Edit ${words.toLowerCase()}`}">${act}</a>` : ""}</div><div class="card">${inside}</div>`;
+  // Every block looks the same: a name, and one card for all that belongs to it (David, 2026-12-28).
+  const block = (words: string, inside: string): string => `<h2>${words}</h2><div class="card">${inside}</div>`;
+  /** A part of the guide's card: its name, what changes it beside the name, and what it says. */
+  const part = (words: string, to: string, act: "Edit" | "Add" | null, inside: string): string =>
+    `<div class="g-part"><div class="g-head"><h3>${words}</h3>${act ? `<a href="${to}" aria-label="${act === "Add" ? "Add a task" : `Edit ${words.toLowerCase()}`}">${act}</a>` : ""}</div>${inside}</div>`;
   const empty = (words: string): string => `<p class="g-empty">${words}</p>`;
-  const text = (name: "contacts" | "notes", words: string, hint: string): string => block(words, `${BASE}/edit?box=${name}`, "Edit", g[name] ? guideHtml(g[name]) : empty(hint));
+  const text = (name: "contacts" | "notes", words: string, hint: string): string => part(words, `${BASE}/edit?box=${name}`, "Edit", g[name] ? guideHtml(g[name]) : empty(hint));
   return page(
     200,
     (DONE[m] ? `<p class="done" role="status">${DONE[m]}</p>` : m in PROBLEMS ? errorBox(m) : "") +
-      block("Sitter", "", null, `<div class="g-now">${tapSwitch(`${BASE}/sitter`, "on", "Here now", here !== null)}<p class="note">${here === null ? "Shows the guide on Calendar until 6 AM" : escape(here)}</p></div>` +
+      block("Sitter", `<div class="g-now">${tapSwitch(`${BASE}/sitter`, "on", "Here now", here !== null)}<p class="note">${here === null ? "Shows the guide on Calendar until 6 AM" : escape(here)}</p></div>` +
       `<ul class="list g-tasks"><li><a class="item" href="${STAY}"><span class="item-text"><span class="item-name">Staying longer</span><span class="item-meta">${escape(g.here.housesitter ? stayWords(g.here.housesitter) : "Pick the days, and it turns itself off")}</span></span></a></li></ul>`) +
-      text("contacts", "Contacts", "You, a neighbor, the vet") +
+      block("Guide", text("contacts", "Contacts", "You, a neighbor, the vet") +
       text("notes", "Instructions", "Anything else they need to know") +
-      block("To do", `${BASE}/add`, full ? null : "Add", g.tasks.length ? `<ul class="list g-tasks">${g.tasks.map((t) => row(t, today, g.done[t.id])).join("")}</ul>` : empty("Feed the dog every day, trash out on Thursday")) +
+      part("To do", `${BASE}/add`, full ? null : "Add", g.tasks.length ? `<ul class="list g-tasks">${g.tasks.map((t) => row(t, today, g.done[t.id])).join("")}</ul>` : empty("Feed the dog every day, trash out on Thursday"))) +
       (full && m !== "too_many" ? `<p class="note">${escape(PROBLEMS.too_many![1])}</p>` : "") +
-      block("Share", "", null, `<ul class="list g-tasks"><li><a class="item" href="${WIFI}"><span class="em" aria-hidden="true">\u{1F4F6}</span><span class="item-text"><span class="item-name">Guest Wi-Fi</span><span class="item-meta">${g.wifi === null ? "Add it, and a guest scans a code to join" : escape(g.wifi)}</span></span></a></li>` +
+      block("Share", `<ul class="list g-tasks"><li><a class="item" href="${WIFI}"><span class="em" aria-hidden="true">\u{1F4F6}</span><span class="item-text"><span class="item-name">Guest Wi-Fi</span><span class="item-meta">${g.wifi === null ? "Add it, and a guest scans a code to join" : escape(g.wifi)}</span></span></a></li>` +
       `<li><a class="item" href="${DOC}"><span class="em" aria-hidden="true">\u{1F4C4}</span><span class="item-text"><span class="item-name">Google Doc</span><span class="item-meta">${escape(docWords(doc, tz))}</span></span></a></li></ul>`),
   );
 }
