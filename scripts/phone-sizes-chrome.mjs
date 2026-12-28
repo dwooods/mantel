@@ -312,8 +312,8 @@ try {
     await context.close();
   }
 
-  // An event and a house guide task told to it: each in its own form, and the event's goes on to the preview.
-  for (const [what, question, there] of [["event", "Add soccer practice for Casey next week at 4:30", "[name=title]"], ["task", "Add trash out on Thursdays to the house guide", "textarea[name=title]"]])
+  // An event told to it: its form goes on to the preview.
+  for (const [what, question, there] of [["event", "Add soccer practice for Casey next week at 4:30", "[name=title]"]])
     for (const [scheme, width, large] of [["light", 390, false], ["dark", 390, false], ["light", 320, true]]) {
       const { context, page, errors } = await phone(width, scheme);
       await page.goto(`${SITE}/app/ask`);

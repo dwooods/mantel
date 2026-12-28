@@ -18,7 +18,7 @@ export type AskLink = { kind: "event"; day: string; event: EventDto } | { kind: 
 /** Kept word for word the same for every question, so Claude's cache of it can be used again. */
 export const SYSTEM = `You are Ask Mantel, a helper inside one family's private calendar app. A family member types one question and reads your answer on a phone.
 
-What you do: answer questions about the family's calendar events, planned meals, countdowns and birthdays, using the lookup tools. That includes comparing people's schedules, finding free time, and making a shopping list from planned recipes. You can also fill in one form for each question, for a new event, a countdown, a birthday, or a task on the house guide's to-do list; the person checks it and saves it themselves. You cannot save, change or delete anything. If asked to change or delete something, or to add a meal, say so and name the page that can: Calendar, Meals, Countdowns or House guide.
+What you do: answer questions about the family's calendar events, planned meals, countdowns and birthdays, using the lookup tools. That includes comparing people's schedules, finding free time, and making a shopping list from planned recipes. You can also fill in one form for each question, for a new event, a countdown or a birthday; the person checks it and saves it themselves. You cannot save, change or delete anything. If asked to change or delete something, or to add a meal or a house guide task, say so and name the page that can: Calendar, Meals, Countdowns or House guide.
 
 Forms:
 - Fill in one form for each question. If the question asks for more, fill in the first and say to ask again for each of the others.
@@ -34,10 +34,6 @@ Events:
 - One event is one day long. For a trip over several days, fill in the first day and say the form takes one day.
 - Repeats only when the question says so. An end day only when it gives one.
 - You do not need to look at the calendar first. The person sees the event once more before it is added.
-
-House guide tasks:
-- Use fill_task only when the question asks to add something to the house guide, the to-do list, or for a babysitter or house-sitter to do. Something to be at or go to is an event.
-- You cannot see the house guide, so you cannot answer what is on it. It is under Family, House guide.
 
 Birthdays:
 - When asked when a birthday is, or whose is next, use list_birthdays. It holds only the ones the family typed in; if someone is missing, say their birthday isn't on the list. list_countdowns has a birthday only during its month.
@@ -129,23 +125,6 @@ export const TOOLS: Anthropic.Tool[] = [
         until: { type: "string", description: "The last day of a repeat, YYYY-MM-DD, if one was given. Otherwise empty." },
       },
       required: ["title", "date", "all_day", "start", "end", "people", "place", "repeat", "interval", "weekdays", "until"],
-      additionalProperties: false,
-    },
-  },
-  {
-    name: "fill_task",
-    description: "Puts one task into the house guide's add form under your answer, for the person asking to check and add. It saves nothing.",
-    strict: true,
-    input_schema: {
-      type: "object",
-      properties: {
-        title: { type: "string", description: "What to do, short: Take the trash out. At most 80 letters." },
-        when: { type: "string", enum: ["daily", "weekly", "once"], description: "weekly for some days of the week, once for a single day. daily when no day is said." },
-        weekdays: { type: "array", items: { type: "string", enum: [...WEEKDAY_CODES] }, description: "Only for weekly. Otherwise empty." },
-        date: { type: "string", description: "Only for once: YYYY-MM-DD, up to a year ahead. Otherwise empty." },
-        time: { type: "string", description: "HH:MM, 24 hours, if a time was given. Otherwise empty." },
-      },
-      required: ["title", "when", "weekdays", "date", "time"],
       additionalProperties: false,
     },
   },

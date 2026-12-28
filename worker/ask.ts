@@ -1,7 +1,7 @@
 /**
  * Ask Mantel: one question about the calendar, meals, countdowns or birthdays, answered by Claude (David, 2026-12-23: "sonnet 5.6
- * works", and "Adults first" on the plan's card). It can only read, and put one birthday, countdown, event or house guide
- * task into a form that the person checks and saves (David, 2026-12-27, his card: "Ask Mantel fills it in", and "your order" to a
+ * works", and "Adults first" on the plan's card). It can only read, and put one birthday, countdown or event
+ * into a form that the person checks and saves (David, 2026-12-27, his card: "Ask Mantel fills it in", and "your order" to a
  * list of what to add next).
  *
  * How it goes: the question goes to Claude with four things it may look up. Claude asks for a lookup, Mantel reads its
@@ -33,7 +33,6 @@ import { covers, dayOrder } from "./event-row";
 import type { EventDraft } from "./events";
 import { cleanLine } from "./family-room";
 import { addDays, parseDate, toLocalIso } from "./google-events";
-import { checkTasks, MAX_GUIDE_TASKS } from "./guide";
 import { dayWords } from "./home-words";
 import { shownMealText } from "./meal-links";
 import { aYearAfter, REPEAT_UNITS, WEEKDAY_CODES } from "./repeat-words";
@@ -59,8 +58,6 @@ export interface AskReads {
   mealSittings(range: { from: string; to: string }): Read<MealSittingDto[]>;
   countdowns(): Promise<Countdown[]>;
   birthdays(): Promise<Birthdays>;
-  /** How many tasks the house guide has: never a word of it. */
-  tasks(): Promise<number>;
 }
 
 export type AskCode = "answered" | "cut_short" | "refused" | "no_answer" | "too_slow" | "busy" | "bad_key" | "not_taken" | "unreachable";
@@ -68,7 +65,6 @@ export type AskCode = "answered" | "cut_short" | "refused" | "no_answer" | "too_
 export type AskedForm =
   | { kind: "birthday"; name: string; month: string; day: string }
   | { kind: "countdown"; name: string; date: string; look: string; unit: string }
-  | { kind: "task"; title: string; when: string; days: string[]; date: string; time: string }
   | ({ kind: "event" } & EventDraft);
 export interface AskResult {
   code: AskCode;
@@ -153,7 +149,6 @@ class Lookups {
         if (name === "fill_birthday") return this.#fillBirthday(v);
         if (name === "fill_countdown") return await this.#fillCountdown(v);
         if (name === "fill_event") return this.#fillEvent(v);
-        if (name === "fill_task") return await this.#fillTask(v);
       }
       if (name !== "find_events" && name !== "find_meals") return no("There is no such lookup.");
       const r = readRange(input, this.today);
@@ -231,19 +226,6 @@ class Lookups {
       every && every !== "year" && !until ? "The form shows a last day for the repeat that Mantel picked: say they should check it." : "",
     ].filter(Boolean);
     return { text: ["The form is filled in under your answer. It is not on the calendar until the person taps Preview and then Add.", ...also].join(" "), failed: false };
-  }
-
-  async #fillTask(v: Record<string, unknown>): Promise<{ text: string; failed: boolean }> {
-    const no = (text: string) => ({ text, failed: true });
-    const codes: readonly string[] = WEEKDAY_CODES;
-    const days = Array.isArray(v.weekdays) ? v.weekdays.map((d) => codes.indexOf(d as string)) : [];
-    const t = checkTasks({ title: v.title, when: v.when, days, date: v.date, time: v.time }, this.today);
-    if (!t.ok) return no({ bad_title: "Give a task of 1 to 80 letters.", bad_days: "Give at least one weekday.", bad_date: "The day has to be a real one, from today to a year ahead. Tell the person so.", bad_time: "Give the time as HH:MM, 24 hours, or empty.", bad_input: "when is daily, weekly or once." }[t.code]);
-    if (t.value.length > 1) return no("One task at a time, on one line.");
-    if ((await this.reads.tasks()) >= MAX_GUIDE_TASKS) return no(`The to-do list already has ${MAX_GUIDE_TASKS} tasks, which is the most. Tell the person to delete one first, under Family, House guide.`);
-    const task = t.value[0]!;
-    this.form = { kind: "task", title: task.title, when: task.when, days: (task.days ?? []).map(String), date: task.date ?? "", time: task.time ?? "" };
-    return { text: "The form is filled in under your answer. It is not saved until the person taps Add.", failed: false };
   }
 
   async #events(r: Range) {

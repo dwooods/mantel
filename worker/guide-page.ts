@@ -42,7 +42,7 @@ const DOC = `${BASE}/doc`;
 /** Room for both boxes at their fullest. */
 const MAX_BODY = 100_000;
 
-export const GUIDE_STYLE =
+const GUIDE_STYLE =
   `.em{flex:none;font-size:1.6rem;line-height:1}.g-head{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;column-gap:1rem}.g-head a{display:inline-flex;align-items:center;min-height:var(--tap);min-width:var(--tap);justify-content:flex-end;color:var(--accent);font-weight:600;text-decoration:none}.g-text{margin:.6rem 0 0;white-space:pre-wrap;overflow-wrap:anywhere}.g-done{font-weight:600}.g-steps{margin:0 0 1rem;padding-left:1.4rem}.g-steps li{margin:.5rem 0}` +
   // Only the fields the picked "When" uses show. Without :has() they all do, and the room drops what does not belong.
   `@supports selector(:has(*)){.g-days,.g-date{display:none}form:has(option[value=weekly]:checked) .g-days,form:has(option[value=once]:checked) .g-date{display:block}form:has(input[name=open]:checked) .g-pass{display:none}}` +
@@ -127,10 +127,6 @@ function fields(d: Draft, today: string, adding: boolean): string {
     `<label class="field"><span class="field-label">Time (optional)</span><input type="time" name="time" value="${escape(d.time)}"></label>`
   );
 }
-
-/** The add form with what someone asked Ask Mantel for in it (ask-page.ts), under its answer. Add saves it, as here. */
-export const askedTask = (today: string, d: Draft): string =>
-  `<h2>New task</h2><p class="note">For the house guide's to-do list.</p><form method="post" action="${BASE}/add"><div class="card">${fields(d, today, true)}</div><button type="submit" class="btn main">Add</button></form>`;
 
 const addPage = (status: number, today: string, d: Draft, error?: string): Response =>
   page(status, `<form method="post" action="${BASE}/add">${error ? errorBox(error) : ""}<div class="card">${fields(d, today, true)}</div><button type="submit" class="btn main">Add</button></form>${cancelTo(BASE)}`, "Add a task");

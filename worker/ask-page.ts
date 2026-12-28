@@ -26,8 +26,7 @@ import { askedCountdown, COUNTDOWNS_STYLE } from "./countdowns-page";
 import type { Env } from "./env";
 import { dinnerRows, EVENT_STYLE, eventRow } from "./event-row";
 import { askedEvent, readBody, REPEAT_STYLE, sameOrigin, todayIn } from "./events";
-import { guideClock, roomFor, type AskTake } from "./family-room";
-import { askedTask, GUIDE_STYLE } from "./guide-page";
+import { roomFor, type AskTake } from "./family-room";
 import { dayWords } from "./home-words";
 import { backTo, escape, icon, renderPage, tapSwitch } from "./page-shell";
 import { sessionFor } from "./session";
@@ -39,7 +38,6 @@ const MAX_BODY = 4096;
 const STYLE =
   EVENT_STYLE +
   COUNTDOWNS_STYLE +
-  GUIDE_STYLE +
   REPEAT_STYLE +
   `.answer{white-space:pre-wrap;overflow-wrap:anywhere}.asked{color:var(--soft);font-weight:700;margin:0 0 var(--s2);overflow-wrap:anywhere}.when{color:var(--soft);font-weight:700;font-size:var(--t-small);margin:.8rem 0 0}` +
   `.eg{display:flex;flex-direction:column;gap:.5rem}.eg .btn{margin:0;padding-block:.6rem}.sent{margin:.4rem 0;padding-left:1.2rem}.sent li{margin:.3rem 0}` +
@@ -77,7 +75,7 @@ const SENT =
   `<h2>What is sent to Anthropic</h2><ul class="sent"><li>Your question and your name</li><li>The names of the people in Skylight</li><li>The events it looks up: title, time, people and place</li><li>The meals it looks up: name, day and recipe</li><li>Countdowns and birthdays: name and day</li></ul>` +
   `<p>Notes, photos, the house, email addresses and passwords are never sent, unless you type them in your question.</p>` +
   `<p>Anthropic deletes this within 30 days, except where its safety rules or the law need longer, and does not train on it by default. No questions or answers are kept here.</p>` +
-  `<p>Ask Mantel can’t add, change or delete anything by itself. Tell it about an event, a birthday, a countdown or a house guide task, and it fills in the form for you to check and save.</p>`;
+  `<p>Ask Mantel can’t add, change or delete anything by itself. Tell it about an event, a birthday or a countdown, and it fills in the form for you to check and save.</p>`;
 
 const byAi = `<p class="ai"><span>An AI writes the answers. They can be wrong.</span><a href="${BASE}/about">What Is Sent</a></p>`;
 
@@ -147,7 +145,6 @@ async function answer(env: Env, user: string, question: string): Promise<Respons
       mealSittings: (r) => session.mealSittings(r) as ReturnType<Parameters<typeof ask>[1]["mealSittings"]>,
       countdowns: () => room.countdowns(today),
       birthdays: () => room.birthdays(),
-      tasks: async () => (await room.guide(guideClock(env))).tasks.length,
     });
   } catch {
     // The hold stays: what it cost is not known.
@@ -168,7 +165,7 @@ async function answer(env: Env, user: string, question: string): Promise<Respons
   if (got.form) {
     try {
       const f = got.form;
-      filled = f.kind === "event" ? await askedEvent(env, f) : f.kind === "task" ? askedTask(today, f) : f.kind === "countdown" ? askedCountdown(today, f) : await askedForm(env, room, f);
+      filled = f.kind === "event" ? await askedEvent(env, f) : f.kind === "countdown" ? askedCountdown(today, f) : await askedForm(env, room, f);
     } catch {
       filled = errorBox("Couldn’t open the form just now. Nothing was saved. Try again in a minute.");
     }
