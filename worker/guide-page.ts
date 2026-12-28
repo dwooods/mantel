@@ -15,11 +15,13 @@
  *   GET  /app/guide/add, /change?id=      a task's forms
  *   GET  /app/guide/wifi                  the guest network's form: no script runs on it
  *   GET  /app/guide/stay                  the house-sitter's days
+ *   GET  /app/guide/doc                   the Google Doc that copies the page (guide-doc.ts)
  *   POST /app/guide/babysitter, /guest    the switches: the tap is the save
  *   POST /app/guide/stay/save, /stay/off
  *   POST /app/guide/edit
  *   POST /app/guide/add, /save, /delete (asks), /delete/commit
  *   POST /app/guide/wifi/save, /wifi/remove (asks), /wifi/remove/commit
+ *   POST /app/guide/doc/save, /doc/update, /doc/stop (asks), /doc/stop/commit
  *
  * Rules: a signed-in person only, never the display's token; every POST carries this Worker's own Origin and a capped
  * body; a done POST answers 303, so a reload does nothing twice. The Wi-Fi password is never sent back to a page, not
@@ -29,17 +31,19 @@ import { dayText } from "./countdowns-page";
 import type { Env } from "./env";
 import { readBody, sameOrigin } from "./events";
 import { guideClock, roomFor } from "./family-room";
+import { docUrl, type DocProblem } from "./guide-doc";
 import { MAX_GUIDE_AHEAD, MAX_GUIDE_TASKS, MAX_GUIDE_TEXT, MAX_GUIDE_TITLE, taskOn, WHENS, type GuideHere, type GuidePage, type GuideTask, type When } from "./guide";
-import { cancelTo, escape, renderPage, switchRow, tapSwitch, type PageOptions } from "./page-shell";
+import { backTo, cancelTo, escape, renderPage, switchRow, tapSwitch, type PageOptions } from "./page-shell";
 
 const BASE = "/app/guide";
 const WIFI = `${BASE}/wifi`;
 const STAY = `${BASE}/stay`;
+const DOC = `${BASE}/doc`;
 /** Room for both boxes at their fullest. */
 const MAX_BODY = 100_000;
 
 const GUIDE_STYLE =
-  `.em{flex:none;font-size:1.6rem;line-height:1}.g-head{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;column-gap:1rem}.g-head a{display:inline-flex;align-items:center;min-height:var(--tap);min-width:var(--tap);justify-content:flex-end;color:var(--accent);font-weight:600;text-decoration:none}.g-text{margin:.6rem 0 0;white-space:pre-wrap;overflow-wrap:anywhere}.g-done{font-weight:600}` +
+  `.em{flex:none;font-size:1.6rem;line-height:1}.g-head{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;column-gap:1rem}.g-head a{display:inline-flex;align-items:center;min-height:var(--tap);min-width:var(--tap);justify-content:flex-end;color:var(--accent);font-weight:600;text-decoration:none}.g-text{margin:.6rem 0 0;white-space:pre-wrap;overflow-wrap:anywhere}.g-done{font-weight:600}.g-steps{margin:0 0 1rem;padding-left:1.4rem}.g-steps li{margin:.5rem 0}` +
   // Only the fields the picked "When" uses show. Without :has() they all do, and the room drops what does not belong.
   `@supports selector(:has(*)){.g-days,.g-date{display:none}form:has(option[value=weekly]:checked) .g-days,form:has(option[value=once]:checked) .g-date{display:block}form:has(input[name=open]:checked) .g-pass{display:none}}` +
   `.row-del{display:flex;justify-content:flex-end;margin-top:1.2rem}.row-del .btn{width:auto;min-height:var(--tap);padding:0 1.2rem;font-size:var(--t-small)}.hint{display:block;color:var(--soft);font-size:var(--t-small);margin-top:.2rem}`;
@@ -62,12 +66,13 @@ const PROBLEMS: Record<string, [status: number, words: string]> = {
   bad_time: [400, "Pick a time, or leave it blank."],
   bad_input: [400, "Pick when."],
   too_many: [409, `The list holds ${MAX_GUIDE_TASKS} tasks. Delete some first.`],
+  bad_link: [400, "Paste the Doc's link. It starts with https://docs.google.com/document/"],
   bad_wifi_name: [400, "Type the network's name as it shows on a phone, with no space at either end."],
   bad_wifi_password: [400, "Type the password: 8 to 63 letters, with no space at either end."],
 };
 const problem = (code: string): [number, string] => PROBLEMS[code] ?? PROBLEMS.store_failed!;
 const errorBox = (code: string): string => `<p class="error">${escape(problem(code)[1])}</p>`;
-const DONE: Record<string, string> = { stay: "House-sitter saved.", added: "Added.", saved: "Saved.", deleted: "Deleted.", wifi: "Guest Wi-Fi saved.", nowifi: "Guest Wi-Fi removed." };
+const DONE: Record<string, string> = { stay: "House-sitter saved.", added: "Added.", saved: "Saved.", deleted: "Deleted.", wifi: "Guest Wi-Fi saved.", nowifi: "Guest Wi-Fi removed.", nodoc: "Mantel stopped updating the Google Doc." };
 
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const WHEN_WORDS: Record<When, string> = { daily: "Every day", weekly: "Some days of the week", once: "One day" };
@@ -153,7 +158,40 @@ function row(t: GuideTask, today: string, done: string | undefined): string {
   return `<li><a class="item" href="${BASE}/change?id=${encodeURIComponent(t.id)}"><span class="item-text"><span class="item-name">${escape(t.title)}</span><span class="item-meta">${escape(whenWords(t, today))}${done && taskOn(t, today) ? ` \u00b7 <span class="g-done">Done today at ${clock(done)}</span>` : ""}</span></span></a></li>`;
 }
 
-function listPage(g: GuidePage & { done: Record<string, string>; here: GuideHere; wifi: string | null }, today: string, m: string): Response {
+type Doc = { id: string; at: number | null; problem: DocProblem | null } | null;
+
+/** "Dec 27 at 5:12 PM", on the household's clock. */
+const stamp = (at: number, tz: string): string => {
+  const p = (o: Intl.DateTimeFormatOptions): string => new Intl.DateTimeFormat("en-US", { timeZone: tz, ...o }).format(new Date(at)).replace(/\u202F/g, " ");
+  return `${p({ month: "short", day: "numeric" })} at ${p({ hour: "numeric", minute: "2-digit" })}`;
+};
+const docWords = (d: Doc, tz: string): string =>
+  d === null ? "Keep a copy that a sitter opens from a link" : d.problem !== null ? "Not up to date" : d.at === null ? "Not written yet" : `Updated ${stamp(d.at, tz)}`;
+
+const DOC_WHY: Record<DocProblem, string> = {
+  docs_off: "Google Docs isn't turned on for Mantel's Google project yet. Turn it on, wait a few minutes, then tap Update Now.",
+  doc_not_shared: "Mantel can't change this Doc. In Google Docs, share it with Mantel's Google account as an Editor, then tap Update Now.",
+  doc_not_found: "Google can't find this Doc. It may have been deleted. Tap Stop Updating, then add a new one.",
+  doc_not_ours: "This Doc already has something else in it, so Mantel left it alone. Tap Stop Updating, then add a blank one.",
+  google_signed_out: "Mantel's Google access isn't working, so the Doc can't be updated.",
+  unavailable: "Couldn't reach Google. Mantel tries again by itself.",
+};
+
+function docPage(status: number, d: Doc, tz: string, link = "", error?: string): Response {
+  const setUp =
+    `<form method="post" action="${DOC}/save">${error ? errorBox(error) : ""}<ol class="g-steps"><li>In Google Docs, make a blank document.</li><li>Tap Share. Add Mantel's Google account as an Editor. It is the address the family calendar is shared with, ending in gserviceaccount.com.</li><li>Copy the document's link and paste it here.</li></ol>` +
+    `<div class="card"><label class="field"><span class="field-label">Link to the document</span><input type="text" inputmode="url" name="link" value="${escape(link)}" maxlength="400" placeholder="https://docs.google.com/document/" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" required></label></div>` +
+    `<p class="note">Mantel copies the contacts, to-do list and instructions into it after every change. The Wi-Fi password is never in it.</p><button type="submit" class="btn main">Save</button></form>`;
+  const kept = (doc: NonNullable<Doc>): string =>
+    (doc.problem === null ? `<p class="done" role="status">${escape(docWords(doc, tz))}.</p>` : `<p class="error" role="alert">${DOC_WHY[doc.problem]}</p>`) +
+    `<a class="btn main" href="${escape(docUrl(doc.id))}" target="_blank" rel="noopener noreferrer">Open the Google Doc</a>` +
+    `<p class="note">To give it to a sitter, open it and tap Share. Add them by name as a Viewer: anyone who can open it can read your contacts.</p>` +
+    `<p class="note">Make changes here, not in the document. Mantel replaces what is typed there.</p>` +
+    `<form method="post" action="${DOC}/update"><button type="submit" class="btn">Update Now</button><div class="row-del"><button type="submit" class="btn danger" formaction="${DOC}/stop">Stop Updating</button></div></form>`;
+  return page(status, d === null ? setUp + cancelTo(BASE) : kept(d) + backTo(BASE, "House guide"), "Google Doc");
+}
+
+function listPage(g: GuidePage & { done: Record<string, string>; here: GuideHere; wifi: string | null }, doc: Doc, tz: string, today: string, m: string): Response {
   const full = g.tasks.length >= MAX_GUIDE_TASKS;
   const text = (name: "contacts" | "notes", words: string, empty: string): string =>
     g[name]
@@ -174,7 +212,8 @@ function listPage(g: GuidePage & { done: Record<string, string>; here: GuideHere
         : `<ul class="list"><li><a class="item" href="${BASE}/add"><span class="item-text"><span class="item-name">Add a task</span><span class="item-meta">Feed the dog every day, trash out on Thursday</span></span></a></li></ul>`) +
       (full && m !== "too_many" ? `<p class="note">${escape(PROBLEMS.too_many![1])}</p>` : "") +
       text("notes", "Instructions", "Anything else they need to know") +
-      `<h2>Wi-Fi</h2><ul class="list"><li><a class="item" href="${WIFI}"><span class="em" aria-hidden="true">\u{1F4F6}</span><span class="item-text"><span class="item-name">Guest Wi-Fi</span><span class="item-meta">${g.wifi === null ? "Add it, and a guest scans a code to join" : escape(g.wifi)}</span></span></a></li></ul>`,
+      `<h2>Wi-Fi</h2><ul class="list"><li><a class="item" href="${WIFI}"><span class="em" aria-hidden="true">\u{1F4F6}</span><span class="item-text"><span class="item-name">Guest Wi-Fi</span><span class="item-meta">${g.wifi === null ? "Add it, and a guest scans a code to join" : escape(g.wifi)}</span></span></a></li></ul>` +
+      `<h2>Share</h2><ul class="list"><li><a class="item" href="${DOC}"><span class="em" aria-hidden="true">\u{1F4C4}</span><span class="item-text"><span class="item-name">Google Doc</span><span class="item-meta">${escape(docWords(doc, tz))}</span></span></a></li></ul>`,
     undefined,
     full ? {} : { add: { href: `${BASE}/add`, label: "Add a task" } },
   );
@@ -213,6 +252,7 @@ function stayPage(status: number, today: string, on: boolean, d: { from: string;
 }
 
 const see = (code: string): Response => new Response(null, { status: 303, headers: { Location: `${BASE}?m=${code}`, "Cache-Control": "no-store" } });
+const toDoc = (): Response => new Response(null, { status: 303, headers: { Location: DOC, "Cache-Control": "no-store" } });
 const missing = (): Response => new Response("Not found", { status: 404, headers: { "Cache-Control": "no-store" } });
 
 /** Never a word of the page or anything of the Wi-Fi: only what was done and how it ended. */
@@ -231,10 +271,12 @@ export async function handleGuide(request: Request, env: Env, pathname: string, 
   const clock = guideClock(env);
   const today = clock.slice(0, 10);
   const part = pathname.slice(BASE.length);
+  const tz = env.SKYLIGHT_TIMEZONE || "UTC";
   if (request.method === "GET") {
-    if (!["", "/edit", "/add", "/change", "/stay", "/wifi"].includes(part)) return missing();
+    if (!["", "/edit", "/add", "/change", "/stay", "/wifi", "/doc"].includes(part)) return missing();
     if (!room) return refuse(code);
     try {
+      if (part === "/doc") return docPage(200, await room.guideDoc(), tz);
       const g = await room.guide(clock);
       if (part === "/edit") return editPage(200, g);
       if (part === "/add") return g.tasks.length < MAX_GUIDE_TASKS ? addPage(200, today, BLANK) : see("too_many");
@@ -244,7 +286,7 @@ export async function handleGuide(request: Request, env: Env, pathname: string, 
         const i = g.tasks.find((x) => x.id === url.searchParams.get("id"));
         return i ? changePage(200, today, i.id, draftOf(i)) : see("not_found");
       }
-      return listPage(g, today, url.searchParams.get("m") ?? "");
+      return listPage(g, await room.guideDoc(), tz, today, url.searchParams.get("m") ?? "");
     } catch {
       return refuse("store_failed");
     }
@@ -319,6 +361,24 @@ export async function handleGuide(request: Request, env: Env, pathname: string, 
         await room.clearGuestWifi(clock);
         audit("wifi_remove", "ok", user);
         return see("nowifi");
+      }
+      case "/doc/save": {
+        const link = form.get("link") ?? "";
+        const outcome = await room.setGuideDoc(link);
+        audit("doc", outcome, user);
+        return outcome === "ok" ? toDoc() : docPage(400, null, tz, link, outcome);
+      }
+      case "/doc/update": {
+        await room.writeGuideDoc(true);
+        audit("doc_update", "ok", user);
+        return toDoc();
+      }
+      case "/doc/stop":
+        return question("Google Doc", "Mantel stops updating it. The document stays in Google Drive, and anyone it is shared with can still open it.", `${DOC}/stop/commit`, "", "Stop", DOC);
+      case "/doc/stop/commit": {
+        await room.clearGuideDoc();
+        audit("doc_stop", "ok", user);
+        return see("nodoc");
       }
     }
   } catch {

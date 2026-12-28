@@ -1330,7 +1330,7 @@ when; and the guest Wi-Fi. Anyone signed in on a phone types it; nothing is look
   - **House-sitter**: a first and a last day. Starts and ends by itself.
   - **Guest**: a switch, offered once a guest Wi-Fi is saved. Stays on until someone turns it off.
 - **Phone page** (`worker/guide-page.ts`, a signed-in person only): `GET /app/guide`, `/edit`, `/add`, `/change?id=`,
-  `/stay` and `/wifi`. A task ticked off today says so, with the time. The writes are same-origin POSTs; a delete asks first.
+  `/stay`, `/wifi` and `/doc`. A task ticked off today says so, with the time. The writes are same-origin POSTs; a delete asks first.
 - **`GET /app/room?parts=guide`** (a signed-in person or the display's token): the page, today's ticks, who is here, and
   whether a guest Wi-Fi is set. Never its name or password.
 - **`POST /app/room/guide`** (the display's token only): tick a task off, or take the tick back. Refused for any day but
@@ -1347,6 +1347,20 @@ stays, so the tasks are in view beside long instructions. A tick needs the
 internet; one that doesn't save says so and goes back. While a guest is here, a Guest Wi-Fi button shows the code alone.
 The **House guide** tile on Apps always opens the page. The Pi turns the Wi-Fi text into a picture and drops it. **Anyone
 who can touch Mantel can read the page, scan the code and join, so use the router's guest network, and leave alarm codes out.**
+
+**A Google Doc of it** (David, 2026-12-27; optional; `worker/guide-doc.ts`): a copy a sitter can open from a link, and one
+that is still there if Mantel isn't. The family makes a blank Doc, shares it with Mantel's Google service account as an
+Editor, and pastes its link on the phone (setup in [docs/setup.md](docs/setup.md#the-house-guide-as-a-google-doc)).
+
+- About 5 seconds after a change to the guide, the family room's alarm sends the whole page and Google replaces the Doc in
+  one batch, all or nothing. What is typed in the Doc is lost at the next change. A task for one day goes within 6 hours.
+- **Only a blank Doc, or one that starts with the guide's title, is ever written**, so a wrong link can't wipe a document;
+  and only at the revision Mantel just read, so nobody's typing is overwritten halfway.
+- Contacts, tasks and instructions are in it. The guest Wi-Fi's name and password and the day's ticks never are.
+- Its token has the `documents` scope alone and is kept apart from the calendar's, so neither can do the other's work and
+  trouble with one never stops the other. The scope reaches every Doc shared with the service account: share only this one.
+- An outage is tried again after 1, 5, 15 and then every 60 minutes. Anything a person has to fix is said on the phone page.
+- Checked in workerd against a stand-in for Google Docs (`tests/helpers/google-doc.ts`), not yet against the real one.
 
 `scripts/guide-wiring.mjs` checks the line, the page, the ticks and the code in Chrome, in both orientations at all three
 text sizes. Not verified: a real phone scanning the code, a real iPhone, and the Pi.
