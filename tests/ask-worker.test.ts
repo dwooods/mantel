@@ -395,11 +395,128 @@ describe("a question", () => {
     });
   });
 
+  describe("an event told to it (2026-12-27)", () => {
+    const fill = (over: Record<string, unknown> = {}) => look(lookup("fill_event", { title: "Dentist", date: day(6), all_day: false, start: "15:30", end: "", people: ["alex"], place: "", repeat: "no", interval: 1, weekdays: [], until: "", ...over }));
+    /** The answer page's event form, as a phone would send it back: boxes only when ticked. */
+    const formOf = (html: string): Record<string, string | string[]> | null => {
+      const f = /<form method="post" action="\/app\/add\/preview">(.*?)<\/form>/s.exec(html)?.[1];
+      if (!f) return null;
+      const out: Record<string, string | string[]> = {};
+      for (const [tag] of f.matchAll(/<input[^>]*>/g)) {
+        const at = (n: string) => new RegExp(` ${n}="([^"]*)"`).exec(tag)?.[1];
+        const name = at("name");
+        if (!name || (/type="(radio|checkbox)"/.test(tag) && !/ checked/.test(tag))) continue;
+        const value = at("value") ?? "on";
+        out[name] = name in out ? [out[name]!, value].flat() : value;
+      }
+      return out;
+    };
+    const writes = () => sky.seen.filter((s) => s.method !== "GET" && s.path.startsWith("/api/"));
+
+    it("fills in the add form, writes nothing, and goes on to the preview", async () => {
+      await boot();
+      claude.script = [fill({ place: "12 Main St" }), say("Dentist for Alex is below. It is not on the calendar until you tap Preview and then Add.")];
+      const { html } = await askIt("Dentist for Alex at 3:30");
+      const f = formOf(html)!;
+      expect(f).toMatchObject({ title: "Dentist", date: day(6), startTime: "15:30", endTime: "16:30", people: "Alex", location: "12 Main St" });
+      expect(f).not.toHaveProperty("repeat");
+      expect(f).not.toHaveProperty("allDay");
+      expect(claude.results()[0]!.text).toContain("one hour long");
+      const seen = await go("/app/add/preview", "sub-mom", f);
+      expect(seen.html).toContain("Dentist");
+      expect(writes()).toEqual([]);
+      expect(logs.join("\n")).not.toContain("Dentist");
+    });
+
+    it("a repeat keeps its days, how often and its end; without an end the form's own is there to check", async () => {
+      await boot();
+      const wd = (n: number) => ["SU", "MO", "TU", "WE", "TH", "FR", "SA"][new Date(`${day(n)}T12:00:00Z`).getUTCDay()]!;
+      claude.script = [fill({ repeat: "week", interval: 2, weekdays: [wd(6), wd(8)], until: day(60) }), say("Below.")];
+      const f = formOf((await askIt()).html)!;
+      expect(f).toMatchObject({ repeat: "on", every: "week", interval: "2", until: day(60) });
+      expect([f.weekday].flat().sort()).toEqual([wd(6), wd(8)].sort());
+      claude.script = [fill({ repeat: "week" }), say("Below.")];
+      expect(formOf((await askIt()).html)!.until).toMatch(/^\d{4}-\d\d-\d\d$/);
+      expect(claude.results()[0]!.text).toContain("last day for the repeat");
+    });
+
+    it("says on the page that a time is missing, and never makes one up", async () => {
+      await boot();
+      claude.script = [fill({ start: "" }), say("Below; pick the time.")];
+      const { html } = await askIt();
+      expect(formOf(html)).toMatchObject({ startTime: "", endTime: "" });
+      expect(html).toContain("Pick when it starts and ends.");
+      claude.script = [fill({ start: "", all_day: true }), say("Below.")];
+      const all = await askIt();
+      expect(formOf(all.html)!.allDay).toBe("on");
+      expect(all.html).not.toContain("Pick when it starts and ends.");
+    });
+
+    it("refuses what the form couldn't mean, and tells Claude why", async () => {
+      await boot();
+      const bad: [Record<string, unknown>, string][] = [
+        [{ people: ["Grandma"] }, "people can only hold: Mom, Alex"],
+        [{ date: day(-1) }, "from today to two years ahead"],
+        [{ start: "3:30 PM" }, "HH:MM"],
+        [{ end: "15:00" }, "after the start"],
+        [{ title: " " }, "Give a title"],
+        [{ repeat: "week", until: day(500) }, "at most a year later"],
+        [{ repeat: "week", interval: 0 }, "1 to 99"],
+        [{ repeat: "week", weekdays: [["SU", "MO", "TU", "WE", "TH", "FR", "SA"][new Date(`${day(7)}T12:00:00Z`).getUTCDay()]] }, "one of the weekdays"],
+      ];
+      for (const [over, why] of bad) {
+        claude.script = [fill(over), say("No.")];
+        expect(formOf((await askIt()).html), why).toBeNull();
+        expect(claude.results()[0]!.text).toContain(why);
+      }
+    });
+
+    it("escapes a hostile title and place", async () => {
+      await boot();
+      claude.script = [fill({ title: '"><img src=x>', place: '"><script>1</script>' }), say("Below.")];
+      const { html } = await askIt();
+      expect(html).not.toMatch(/<img src=x|<script>1/);
+      expect(html).toContain("&lt;img src=x&gt;");
+    });
+  });
+
+  describe("a task for the house guide told to it (2026-12-27)", () => {
+    const fill = (over: Record<string, unknown> = {}) => look(lookup("fill_task", { title: "Trash out", when: "weekly", weekdays: ["TH"], date: "", time: "19:00", ...over }));
+    const formOf = (html: string) => /<form method="post" action="\/app\/guide\/add">(.*?)<\/form>/s.exec(html)?.[1] ?? null;
+
+    it("fills in the add form, saves nothing until Add, and sends nothing of the guide", async () => {
+      await boot();
+      await go("/app/guide/edit", "sub-mom", { contacts: "Vet, 555-0123", notes: "Key in the bowl" });
+      claude.script = [fill(), say("Below.")];
+      const f = formOf((await askIt("Trash out on Thursdays")).html)!;
+      expect(f).toContain("Trash out</textarea>");
+      expect(f).toContain('<option value="weekly" selected>');
+      expect([...f.matchAll(/name="day" value="(\d)" checked/g)].map((m) => m[1])).toEqual(["4"]);
+      expect(f).toContain('name="time" value="19:00"');
+      expect((await go("/app/guide")).html).not.toContain("Trash out");
+      expect((await go("/app/guide/add", "sub-mom", { title: "Trash out", when: "weekly", day: "4", time: "19:00" })).location).toBe("/app/guide?m=added");
+      expect((await go("/app/guide")).html).toContain("Trash out");
+      expect(JSON.stringify(claude.seen.map((s) => s.body))).not.toMatch(/555-0123|Key in the bowl/);
+    });
+
+    it("refuses several at once, no day, a wrong day, and a full list", async () => {
+      await boot();
+      claude.script = [fill({ title: "One\nTwo" }), fill({ weekdays: [] }), fill({ when: "once", date: day(-2) }), say("No.")];
+      expect(formOf((await askIt()).html)).toBeNull();
+      const told = JSON.stringify(claude.seen.at(-1)!.body.messages);
+      for (const why of ["One task at a time", "at least one weekday", "a year ahead"]) expect(told).toContain(why);
+      await go("/app/guide/add", "sub-mom", { title: Array.from({ length: 40 }, (_v, i) => `Task ${i}`).join("\n"), when: "daily" });
+      claude.script = [fill(), say("Full.")];
+      expect(formOf((await askIt()).html)).toBeNull();
+      expect(claude.results()[0]!.text).toContain("already has 40 tasks");
+    });
+  });
+
   it("offers Claude no way to change anything", async () => {
     await boot();
     claude.script = [say("I can only read.")];
     await askIt("Delete practice");
-    expect(claude.seen[0]!.body.tools.map((t: any) => t.name)).toEqual(["find_events", "find_meals", "list_countdowns", "list_birthdays", "fill_countdown", "fill_birthday"]);
+    expect(claude.seen[0]!.body.tools.map((t: any) => t.name)).toEqual(["find_events", "find_meals", "list_countdowns", "list_birthdays", "fill_event", "fill_task", "fill_countdown", "fill_birthday"]);
   });
 
   it("makes at most five calls, and the last one has to answer", async () => {

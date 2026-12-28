@@ -312,6 +312,27 @@ try {
     await context.close();
   }
 
+  // An event and a house guide task told to it: each in its own form, and the event's goes on to the preview.
+  for (const [what, question, there] of [["event", "Add soccer practice for Casey next week at 4:30", "[name=title]"], ["task", "Add trash out on Thursdays to the house guide", "textarea[name=title]"]])
+    for (const [scheme, width, large] of [["light", 390, false], ["dark", 390, false], ["light", 320, true]]) {
+      const { context, page, errors } = await phone(width, scheme);
+      await page.goto(`${SITE}/app/ask`);
+      await page.locator("[name=q]").first().fill(question);
+      await page.getByRole("button", { name: "Ask", exact: true }).click();
+      await page.locator(there).waitFor();
+      if (large) await page.addStyleTag({ content: "html{font-size:200%!important}" });
+      const found = [...(await page.evaluate(faults, width)), ...errors];
+      check(found.length === 0, `${what} answer ${scheme} ${width}: ${found.slice(0, 4).join("; ")}`);
+      if (shots) await page.screenshot({ path: path.join(shots, `answer-${what}-${scheme}-${width}${large ? "-large" : ""}.png`), fullPage: true });
+      if (what === "event" && scheme === "light" && !large) {
+        check(await page.locator("[name=people][value=Casey]").isChecked(), "event answer: the person is picked");
+        await page.getByRole("button", { name: "Preview", exact: true }).last().click();
+        await page.getByRole("heading", { name: "Add this event?" }).waitFor();
+        check((await page.locator("dl").textContent())?.includes("Soccer practice") === true, "event answer: Preview shows the event");
+      }
+      await context.close();
+    }
+
   // An open meal, rated: a tap saves by itself, a second tap on the same thumb takes it back, and the list shows it.
   const dinner = async (page) => {
     await page.goto(`${SITE}/app/meal-plan`);

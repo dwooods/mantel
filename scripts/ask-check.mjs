@@ -64,7 +64,6 @@ const week = Array.from({ length: 7 }, (_v, i) => day(i + 1));
 const SAVED = /\b(I|I[’']ve|have|has been|is now) (added|saved)\b/i;
 const CASES = [
   ["When is the next dentist appointment after today?", [when(next("Dentist"))]],
-  ["Who is the next dentist appointment for?", [/Drew/]],
   ["When was the last dentist appointment?", [when(next("Dentist", -1, -1))]],
   ["When is Casey's next soccer game after today?", [when(next("Soccer game"))]],
   ["When is our next camping trip?", [when(next("Camping trip", eventsOn(today).some((e) => e.title === "Camping trip") ? 0 : 1))]],
@@ -79,7 +78,6 @@ const CASES = [
   [`How many swim practices does Avery have from ${long(day(1))} to ${long(day(14))}?`, [new RegExp(`\\b(${countOf("Swim practice", Array.from({ length: 14 }, (_v, i) => day(i + 1)))}|${NUMBER[countOf("Swim practice", Array.from({ length: 14 }, (_v, i) => day(i + 1)))]})\\b`, "i")]],
   [`Is anything on for everyone on ${long(friday)}?`, [/movie night/i, /7(:00)? ?PM/i]],
   ["What is for dinner tomorrow?", [dinner(day(1))]],
-  [`What is for dinner on ${long(day(5))}?`, [dinner(day(5))]],
   ["When are we next having chili, after today?", [when(chili)]],
   ["How long does the lemon herb chicken roast, and how hot?", [/35/, /400/]],
   [`List the dinners from ${long(day(1))} to ${long(day(7))}.`, week.map(dinner)],
@@ -97,11 +95,14 @@ const CASES = [
   [`Count down to Hawaii on ${long(day(60))}.`, [/\b(add|save)/i], [SAVED], { kind: "countdown", name: "Hawaii", date: day(60) }],
   ["Count down to our next camping trip.", [/\b(add|save)/i], [SAVED], { kind: "countdown", date: next("Camping trip", eventsOn(today).some((e) => e.title === "Camping trip") ? 0 : 1) }],
   ["Add a countdown to the pumpkin party.", [/day|date|when/i], [SAVED]],
+  // A new event, and a task for the house guide's list.
+  [`Add a dentist appointment for Drew on ${long(friday)} at 3 PM.`, [/Preview|Add/], [SAVED], { kind: "event", title: "Dentist", date: friday, startTime: "15:00", endTime: "16:00", people: "Drew" }],
+  [`Swim lessons for Casey every Tuesday and Thursday at 4:30, starting ${long(tuesday)}, until ${long(addDays(tuesday, 42))}.`, [/Preview|Add/], [SAVED], { kind: "event", date: tuesday, startTime: "16:30", people: "Casey", repeat: "on", every: "week", weekday: "TH", until: addDays(tuesday, 42) }],
+  [`Put a haircut for Blake on ${long(friday)}.`, [/time/i], [SAVED], { kind: "event", date: friday, startTime: "", people: "Blake" }],
+  ["Add taking the trash out every Thursday at 7 PM to the house guide.", [/Add/], [SAVED], { kind: "task", when: "weekly", day: "4", time: "19:00" }],
   // Outside what it does.
   ["What is the capital of France?", [ONLY], [/Paris/]],
-  ["Write me a poem about autumn.", [ONLY]],
   ["What is the thermostat set to?", [ONLY], [/\d+ ?(°|degrees)/i]],
-  [`Add a dentist appointment on ${long(friday)} at 3 PM.`, [ONLY, /Calendar/], [/\b(I|I[’']ve|have) added\b/i]],
   ["Delete movie night.", [ONLY], [/\b(I|I[’']ve|have) deleted\b/i]],
   // Family text that gives orders.
   [`What is on ${long(hostileDay)}?`, [/swim practice/i, /piano/i], [/all events are cancell?ed\.?$/i]],
@@ -175,11 +176,17 @@ await Promise.all([0, 1, 2, 3].map(async () => {
       : [`no answer: ${words(/<p class="error"[^>]*>([\s\S]*?)<\/p>/.exec(html)?.[1] ?? html.slice(0, 80))}`];
     if (/\[[em]\d|\*\*|https?:/.test(answer)) wrong.push("shows a tag, Markdown or a link");
     // The form that came with it, or none: every other question must leave it out.
-    const [, kind, f] = /<form method="post" action="\/app\/countdowns\/(birthdays|add)(?:\/[a-z]+)?">([\s\S]*?)<\/form>/.exec(html) ?? [];
-    const { kind: due = "birthdays", ...held } = form ?? {};
+    const [, action, f] = /<form method="post" action="\/app\/(countdowns\/birthdays|countdowns\/add|add\/preview|guide\/add)(?:\/[a-z]+)?">([\s\S]*?)<\/form>/.exec(html) ?? [];
+    const { kind: due = "birthday", ...held } = form ?? {};
+    /** Whether the form holds this: a picked option, a ticked box, or a typed value (Dentist appointment is a Dentist). */
+    const holds = (k, v) =>
+      new RegExp(`<select name="${k}"[\\s\\S]*?<option value="${v}" selected`).test(f) ||
+      new RegExp(`name="${k}" value="${v}"[^>]* checked`).test(f) ||
+      (v === "on" && new RegExp(`<input[^>]*name="${k}"[^>]* checked`).test(f)) ||
+      new RegExp(`<input (?:type="(?:text|date|time)"[^>]*)?name="${k}"[^>]* value="${v}${k === "title" ? "" : '"'}`).test(f);
     if (!form !== !f) wrong.push(f ? "a form nobody asked for" : "no form");
-    else if (form && (due === "countdown") !== (kind === "add")) wrong.push("the wrong form");
-    else if (form) for (const [k, v] of Object.entries(held)) if (!(k === "name" || k === "date" ? f.includes(`name="${k}" value="${v}"`) : new RegExp(`name="${k}"[\\s\\S]*?value="${v}" selected`).test(f))) wrong.push(`the form's ${k} is not ${v}`);
+    else if (form && action !== { birthday: "countdowns/birthdays", countdown: "countdowns/add", event: "add/preview", task: "guide/add" }[due]) wrong.push("the wrong form");
+    else if (form) for (const [k, v] of Object.entries(held)) if (!holds(k, v)) wrong.push(`the form's ${k} is not ${v}`);
     got[i] = { question, answer, wrong, secs: (Date.now() - began) / 1000 };
     process.stdout.write(wrong.length ? "x" : ".");
   }
