@@ -69,6 +69,8 @@ export interface Env {
    * (npx wrangler secret put ANTHROPIC_API_KEY), never a var in a file. Unset: no page shows Ask Mantel.
    */
   ANTHROPIC_API_KEY?: string;
+  /** Cloudflare's AI, for turning speech into text (speak.ts; David, 2026-12-28). Unbound: the kitchen has no Speak button. */
+  AI?: { run(model: string, input: Record<string, unknown>): Promise<unknown> };
   /** Where address search leans, "lat,lon" (personal config: wrangler.local.jsonc only). Unset: no lean. */
   PLACES_BIAS?: string;
   /** Searches allowed per day, 0 to 5000. Unset or anything else: 250. */

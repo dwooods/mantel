@@ -31,7 +31,7 @@ import { WordGame, wordFileFor } from "./word-game.js";
 import { AddedSites, addedSitesFileFor, type AddSiteResult } from "./added-sites.js";
 import { ArcadeScores, arcadeFileFor } from "./arcade-scores.js";
 import { cleanBatch, MeasureStore } from "./measure.js";
-import { WorkerEventWriter, type EventWriter } from "./events.js";
+import { MAX_SPEAK_BYTES, WorkerEventWriter, type EventWriter } from "./events.js";
 import { SettingsStore, readsPaused } from "./settings.js";
 import { searchTowns, type GeoResult } from "./geocode.js";
 import { LocalPlaces, placesFileFor } from "./local-places.js";
@@ -48,6 +48,9 @@ const STATIC: Record<string, { file: string; mime: string }> = {
   "/panel.css": { file: "panel.css", mime: "text/css; charset=utf-8" },
   "/panel.mjs": { file: "panel.mjs", mime: "text/javascript; charset=utf-8" },
   "/panel-render.mjs": { file: "panel-render.mjs", mime: "text/javascript; charset=utf-8" },
+  // Speak on the add form (David, 2026-12-28): the mic, opened only by a tap.
+  "/speak.mjs": { file: "speak.mjs", mime: "text/javascript; charset=utf-8" },
+  "/speak-worklet.js": { file: "speak-worklet.js", mime: "text/javascript; charset=utf-8" },
   "/measure.mjs": { file: "measure.mjs", mime: "text/javascript; charset=utf-8" },
   "/sky-game.mjs": { file: "sky-game.mjs", mime: "text/javascript; charset=utf-8" },
   "/hop-game.mjs": { file: "hop-game.mjs", mime: "text/javascript; charset=utf-8" },
@@ -190,7 +193,11 @@ function sameOrigin(req: http.IncomingMessage): boolean {
 }
 
 /** The request body as text, or null when it is larger than `max` bytes. */
-function readBody(req: http.IncomingMessage, max: number): Promise<string | null> {
+async function readBody(req: http.IncomingMessage, max: number): Promise<string | null> {
+  return (await readBytes(req, max))?.toString("utf8") ?? null;
+}
+
+function readBytes(req: http.IncomingMessage, max: number): Promise<Buffer | null> {
   return new Promise((resolve) => {
     const chunks: Buffer[] = [];
     let size = 0;
@@ -200,7 +207,7 @@ function readBody(req: http.IncomingMessage, max: number): Promise<string | null
       if (size > max) over = true;
       else chunks.push(c);
     });
-    req.on("end", () => resolve(over ? null : Buffer.concat(chunks).toString("utf8")));
+    req.on("end", () => resolve(over ? null : Buffer.concat(chunks)));
     req.on("error", () => resolve(null));
   });
 }
@@ -805,6 +812,20 @@ export function createServer(
       const r = await events.places(q, homePoint(settings, config));
       const out = r.ok ? { ok: true, suggestions: r.suggestions.slice(0, 5) } : { ok: false, reason: r.reason };
       return send(res, 200, JSON.stringify(out), "application/json");
+    }
+
+    // Speak (David, 2026-12-28): the sound goes on to the Worker and is kept nowhere; the form's fields come back.
+    // It saves nothing: the page fills in the form, and Preview and Add it are as for any event.
+    if (url.pathname === "/api/speak") {
+      if (req.method !== "POST") return send(res, 405, "Method not allowed");
+      if (!sameOrigin(req) || (req.headers["content-type"] ?? "").toLowerCase() !== "audio/wav") {
+        req.resume();
+        return send(res, 403, JSON.stringify({ ok: false, reason: "not_allowed" }), "application/json");
+      }
+      const sound = await readBytes(req, MAX_SPEAK_BYTES);
+      if (sound === null) return send(res, 413, JSON.stringify({ ok: false, reason: "unavailable" }), "application/json");
+      const r = events?.speak ? await events.speak(sound) : { ok: false, reason: "off" };
+      return send(res, 200, JSON.stringify(r), "application/json");
     }
 
     // Adding an event from the screen: a preview that changes nothing, then a commit. The same

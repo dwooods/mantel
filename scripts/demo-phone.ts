@@ -156,6 +156,8 @@ export async function startDemoPhone(opts: { port: number; wallPort?: number | n
       TEXTS_FORWARDER: "family@example.com",
       TEXTS_SENDERS: "",
       ANTHROPIC_API_KEY: opts.claude?.key ?? "your_api_key",
+      // Speak's switch shows on Ask Mantel's settings; nothing is ever heard here.
+      FAKE_AI: "1",
       // A stand-in Google, for the house guide's Doc.
       ...(opts.google ? { GOOGLE_CALENDAR_ID: GOOGLE_CALENDAR, GOOGLE_SERVICE_ACCOUNT_KEY: SERVICE_ACCOUNT_KEY } : {}),
     },

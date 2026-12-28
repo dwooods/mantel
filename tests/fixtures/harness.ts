@@ -147,6 +147,17 @@ export default {
       // X-Test-Break names a binding that throws when it is read, standing in for a bug nobody foresaw.
       const broken = request.headers.get("X-Test-Break");
       const given = broken ? new Proxy(env as object, { get: (t, k) => { if (k === broken) throw new RangeError("family words in here"); return Reflect.get(t, k) as unknown; } }) : env;
+      // FAKE_AI stands in for Cloudflare's AI binding: what it is asked goes to the test, as a request to ai.test.
+      if ((env as unknown as { FAKE_AI?: string }).FAKE_AI) {
+        const AI = {
+          run: async (model: string, input: unknown): Promise<unknown> => {
+            const r = await fetch("https://ai.test/", { method: "POST", body: JSON.stringify({ model, input }) });
+            if (!r.ok) throw new Error("leak-check-ai-text");
+            return r.json();
+          },
+        };
+        return worker.fetch(request, { ...(given as object), AI } as unknown as RealEnv, ctx);
+      }
       return worker.fetch(request, given as unknown as RealEnv, ctx);
     }
     const { op, args = [] } = (await request.json()) as Op;

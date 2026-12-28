@@ -62,8 +62,9 @@ export interface CalendarChoice {
 }
 
 export type CalendarsResult =
-  | { ok: true; picker: false }
-  | { ok: true; picker: true; choices: CalendarChoice[]; defaultKey: string | null; defaultState: "set" | "unset" | "missing"; sameLabels: boolean }
+  // `speak`: the form may offer Speak (it still needs a mic). Left out when it may not.
+  | { ok: true; picker: false; speak?: true }
+  | { ok: true; picker: true; choices: CalendarChoice[]; defaultKey: string | null; defaultState: "set" | "unset" | "missing"; sameLabels: boolean; speak?: true }
   | { ok: false; reason: Reason };
 
 export interface EventView {
@@ -99,6 +100,51 @@ export interface EventWriter {
   /** The calendars an add form offers, read fresh. Optional so older fakes still fit; absent means no picker. */
   calendars?(): Promise<CalendarsResult>;
   places?(input: string, near?: { lat: number; lon: number } | null): Promise<PlacesResult>;
+  /** What was said in the kitchen (a WAV), as an event for the add form. */
+  speak?(sound: Buffer): Promise<SpeakResult>;
+}
+
+/** Speak on the add form (David, 2026-12-28), answered by the Worker (worker/speak.ts). `said` is untrusted text. */
+export interface SpokenEvent {
+  title: string;
+  date: string;
+  /** HH:MM, or both empty when no time was said or it is all day. */
+  startTime: string;
+  endTime: string;
+  allDay: boolean;
+  location: string;
+  people: string[];
+  repeat: { every: "day" | "week" | "month" | "year"; interval: number; weekdays: string[]; until: string } | null;
+}
+const SPEAK_REASONS = ["off", "nothing_heard", "no_event", "no_day", "over_limit", "not_allowed"] as const;
+export type SpeakResult = { ok: true; said: string; event: SpokenEvent } | { ok: false; reason: (typeof SPEAK_REASONS)[number] | "unavailable"; said?: string };
+/** A little over 15 seconds of the page's sound (public/speak.mjs). */
+export const MAX_SPEAK_BYTES = 500_000;
+const MAX_SAID = 300;
+/** The Worker gives itself 10 seconds for the sound and 10 for each of two tries at the form. */
+const SPEAK_MS = 35_000;
+const SPOKEN_DAY = /^\d{4}-\d{2}-\d{2}$/;
+const SPOKEN_TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+/** The Worker's event, field by field; null when any is not what the form takes. */
+function spokenEvent(raw: unknown): SpokenEvent | null {
+  const o = (typeof raw === "object" && raw !== null ? raw : {}) as Record<string, unknown>;
+  const line = (v: unknown): v is string => typeof v === "string" && v.length <= 200 && !PLACE_CONTROL.test(v);
+  if (!line(o.title) || o.title.trim() === "" || !line(o.location) || typeof o.allDay !== "boolean") return null;
+  if (typeof o.date !== "string" || !SPOKEN_DAY.test(o.date)) return null;
+  const { startTime, endTime } = o;
+  if (typeof startTime !== "string" || typeof endTime !== "string") return null;
+  if (startTime === "" ? endTime !== "" : o.allDay || !SPOKEN_TIME.test(startTime) || !SPOKEN_TIME.test(endTime) || endTime <= startTime) return null;
+  if (!Array.isArray(o.people) || o.people.length > 10 || !o.people.every(line)) return null;
+  let repeat: SpokenEvent["repeat"] = null;
+  if (o.repeats === true) {
+    const every = (["day", "week", "month", "year"] as const).find((u) => u === o.every);
+    if (!every || typeof o.interval !== "number" || !Number.isInteger(o.interval) || o.interval < 1 || o.interval > 99) return null;
+    if (!Array.isArray(o.weekdays) || !o.weekdays.every((d) => ["SU", "MO", "TU", "WE", "TH", "FR", "SA"].includes(d as string))) return null;
+    if (typeof o.until !== "string" || (o.until !== "" && !SPOKEN_DAY.test(o.until))) return null;
+    repeat = { every, interval: o.interval, weekdays: o.weekdays as string[], until: o.until };
+  }
+  return { title: o.title, date: o.date, startTime, endTime, allDay: o.allDay, location: o.location, people: o.people as string[], repeat };
 }
 
 /** Address search for "Where" (David, 2026-11-28), answered by the Worker. */
@@ -306,7 +352,8 @@ export class WorkerEventWriter implements EventWriter {
         return { ok: false, reason: "unavailable" };
       }
       const b = (typeof body === "object" && body !== null ? body : {}) as Record<string, unknown>;
-      if (b.status === "no_picker" && res.ok) return { ok: true, picker: false };
+      const speak = b.speak === true ? { speak: true as const } : {};
+      if (b.status === "no_picker" && res.ok) return { ok: true, picker: false, ...speak };
       if (b.status === "signed_out") return { ok: false, reason: "signed_out" };
       if (b.status === "not_configured") return { ok: false, reason: "not_configured" };
       if (!res.ok || b.status !== "ok" || !Array.isArray(b.choices) || b.choices.length > MAX_CALENDARS) return { ok: false, reason: "unavailable" };
@@ -320,7 +367,32 @@ export class WorkerEventWriter implements EventWriter {
       const state = b.defaultState === "set" || b.defaultState === "unset" || b.defaultState === "missing" ? b.defaultState : null;
       const defaultKey = typeof b.defaultKey === "string" && choices.some((c) => c.key === b.defaultKey) ? b.defaultKey : null;
       if (state === null || (state === "set") !== (defaultKey !== null)) return { ok: false, reason: "unavailable" };
-      return { ok: true, picker: true, choices, defaultKey, defaultState: state, sameLabels: b.sameLabels === true };
+      return { ok: true, picker: true, choices, defaultKey, defaultState: state, sameLabels: b.sameLabels === true, ...speak };
+    } catch {
+      return { ok: false, reason: "unavailable" };
+    }
+  }
+
+  /** What was said, as an event for the form. The sound goes in the body and is kept nowhere here; the reply is a closed set. */
+  async speak(sound: Buffer): Promise<SpeakResult> {
+    try {
+      const url = new URL("/app/speak", this.opts.baseUrl);
+      const res = await this.fetchFn(url.toString(), {
+        method: "POST",
+        redirect: "manual",
+        signal: AbortSignal.timeout(SPEAK_MS),
+        headers: { Accept: "application/json", "Content-Type": "audio/wav", Origin: url.origin, "CF-Access-Client-Id": this.opts.clientId, "CF-Access-Client-Secret": this.opts.clientSecret },
+        body: new Uint8Array(sound),
+      });
+      if ((res.status >= 300 && res.status < 400) || res.status === 401) return { ok: false, reason: "not_allowed" };
+      const raw = await res.text();
+      if (raw.length > 20_000) return { ok: false, reason: "unavailable" };
+      const b = JSON.parse(raw) as Record<string, unknown> | null;
+      const said = typeof b?.said === "string" && b.said.length <= MAX_SAID && !PLACE_CONTROL.test(b.said) ? b.said : "";
+      const reason = SPEAK_REASONS.find((r) => r === b?.status);
+      if (reason) return { ok: false, reason, ...(said ? { said } : {}) };
+      const event = res.ok && b?.status === "ok" && said ? spokenEvent(b.event) : null;
+      return event ? { ok: true, said, event } : { ok: false, reason: "unavailable" };
     } catch {
       return { ok: false, reason: "unavailable" };
     }

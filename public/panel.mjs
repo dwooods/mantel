@@ -9,6 +9,7 @@ import * as R from "/panel-render.mjs";
 import { startMeasuring } from "/measure.mjs";
 import * as Sky from "/sky-game.mjs";
 import * as Hop from "/hop-game.mjs";
+import { hasMic, listen } from "/speak.mjs";
 
 const $ = (id) => document.getElementById(id);
 const panel = $("panel");
@@ -2508,6 +2509,64 @@ async function loadCalendars(add) {
   add.calendars = R.calendarsState(result);
   add.values = R.withDefaultCalendar(add.values, add.calendars);
   drawAdd();
+  if (add.calendars.speak && (await hasMic()) && state.add === add) { add.canSpeak = true; drawAdd(); }
+}
+
+/**
+ * Speak (David, 2026-12-28): listen, then fill in the form. The mic closes as soon as this step is not what is on the
+ * screen: Back, Close, the idle clock, or a ring or a timer that covers it.
+ */
+let listening = null;
+function startSpeak(add) {
+  add.step = "speak";
+  add.speak = "opening";
+  add.error = null;
+  add.picker = null;
+  const mine = (add.speakTry = {});
+  const here = () => state.add === add && add.speakTry === mine && add.step === "speak";
+  const say = (reason) => { add.step = "form"; add.speak = null; add.error = R.speakProblem(reason); drawAdd(); };
+  drawAdd();
+  const levels = Array(R.SPEAK_BARS).fill(0);
+  const ears = listen({
+    onLevel: (level) => {
+      if (!here() || state.mode !== "panel" || state.ding || state.timers.done.length) return false;
+      if (add.speak !== "listening") { add.speak = "listening"; drawAdd(); }
+      levels.push(level);
+      levels.shift();
+      // A voice near the mic is about 0.1; the root spreads the quiet end.
+      $("sheet").querySelectorAll(".speak-bars i").forEach((bar, i) => { bar.style.height = `${Math.round(8 + 92 * Math.min(1, Math.sqrt(levels[i] * 6)))}%`; });
+      return true;
+    },
+    onEnd: async (sound) => {
+      if (listening === ears) listening = null;
+      if (!here()) return;
+      if (sound === "cancelled") { add.step = "form"; add.speak = null; drawAdd(); return; }
+      if (sound === "nothing") return say("nothing_heard");
+      if (sound === "no_mic") return say("no_mic");
+      add.speak = "thinking";
+      drawAdd();
+      let r;
+      try {
+        r = await (await R.fetchWhole("/api/speak", { method: "POST", headers: { "Content-Type": "audio/wav" }, body: sound })).json();
+      } catch {
+        r = null;
+      }
+      if (!here()) return;
+      state.lastInput = Date.now(); // The answer is new to look at.
+      if (!r || r.ok !== true || !r.event) return say(reasonOf(r));
+      const filled = R.fillSpoken(add, r.said, r.event);
+      if (!filled) return say("unavailable");
+      Object.assign(add, filled);
+      drawAdd();
+    },
+  });
+  listening = ears;
+}
+function stopSpeak(add) {
+  add.speakTry = null;
+  add.step = "form";
+  add.speak = null;
+  if (listening) listening.cancel();
 }
 
 /** Find: the addresses for what was typed in Where, as a step. A step closed while waiting drops the answer. */
@@ -2605,6 +2664,9 @@ function onAdd(d) {
   const add = state.add;
   if (d.add === "open") { const n = localNow(); state.add = R.newAdd(n.today, n.minutes); drawAdd(); void loadCalendars(state.add); return; }
   if (!add) return;
+  if (d.add === "speak") { if (add.canSpeak && !add.edit && add.step === "form" && !add.busy) startSpeak(add); return; }
+  if (d.add === "speak-done") { if (listening) listening.done(); return; }
+  if (d.add === "speak-back") { stopSpeak(add); drawAdd(); return; }
   // The Repeats step (2026-11-28): the meal's step and taps; the form underneath comes back as it was left.
   if (add.step === "form" && !add.edit && onRepeatStep(add, d, "add")) { add.suggestOff = true; add.picker = null; drawAdd(); return; }
   // The type-ahead list closes on any tap but a key or a tap on Where itself; typing opens it again.
@@ -2637,7 +2699,7 @@ function onAdd(d) {
     const i = Number(d.addSuggest);
     if (add.step === "form" && add.field === "location" && Number.isInteger(i) && list[i]) add.values.location = list[i].text;
   }
-  else if (d.addField) { add.field = d.addField === "location" ? "location" : "title"; add.picker = null; }
+  else if (d.addField) { add.field = d.addField === "location" ? "location" : "title"; add.picker = null; add.noKeys = false; }
   else if (d.addPick) {
     const pick = ["date", "start", "end"].includes(d.addPick) ? d.addPick : null;
     add.picker = add.picker === pick ? null : pick;
@@ -4267,7 +4329,7 @@ document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") { e.preventDefault(); onAdd(add.untilMonth ? { addUntilClose: "" } : { addRepeatClose: "" }); }
     return;
   }
-  if (e.key === "Escape") { e.preventDefault(); onAdd({ add: add.step === "find" ? "find-back" : "cancel" }); return; }
+  if (e.key === "Escape") { e.preventDefault(); onAdd({ add: add.step === "find" ? "find-back" : add.step === "speak" ? "speak-back" : "cancel" }); return; }
   if (add.step !== "form" || add.busy) return;
   if (add.picker === "date") return;
   if (add.picker) {
@@ -4282,6 +4344,7 @@ document.addEventListener("keydown", (e) => {
   const key = e.key === "Backspace" ? "back" : e.key === " " ? "space" : Array.from(e.key).length === 1 ? e.key : null;
   if (key === null) return;
   e.preventDefault();
+  add.noKeys = false;
   add.values[add.field] = R.typeKey(add.values[add.field], key, false);
   add.shift = add.values[add.field] === "";
   add.error = null;

@@ -24,6 +24,7 @@
  *   routes return them as JSON strings and the screen must escape them too.
  */
 import { backWith, cancelTo, escape, renderPage, switchRow } from "./page-shell";
+import { speakReady } from "./ask-field";
 import { dayWords } from "./home-words";
 import { freshWhen } from "./fresh-when";
 import type { Env } from "./env";
@@ -410,7 +411,9 @@ export async function handleCalendars(request: Request, env: Env, user: string |
   if (user === null) return json({ status: "person_required" }, 403);
   const backend = backendOf(env);
   if (backend === null) return json({ status: "not_configured" }, 503);
-  if (backend !== "skylight") return json({ status: "no_picker" });
+  // The kitchen's form may offer Speak. Left out when it may not, and for a phone, which has no use for it.
+  const speak = user === DISPLAY && (await speakReady(env)) ? { speak: true } : {};
+  if (backend !== "skylight") return json({ status: "no_picker", ...speak });
   const session = sessionFor(env);
   if (!session) return json({ status: "not_configured" }, 503);
   let result: Result<CalendarChoices>;
@@ -419,7 +422,7 @@ export async function handleCalendars(request: Request, env: Env, user: string |
   } catch {
     return json({ status: "unavailable" }, 503);
   }
-  if (result.ok) return json({ status: "ok", choices: result.data.choices, defaultKey: result.data.defaultKey, defaultState: result.data.defaultState, sameLabels: result.data.sameLabels });
+  if (result.ok) return json({ status: "ok", choices: result.data.choices, defaultKey: result.data.defaultKey, defaultState: result.data.defaultState, sameLabels: result.data.sameLabels, ...speak });
   if (isSignedOut(result.error)) return json({ status: "signed_out" }, 503);
   return json({ status: "unavailable" }, 503);
 }

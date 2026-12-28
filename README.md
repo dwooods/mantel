@@ -1455,6 +1455,23 @@ a different dish takes the old one's recipe off, a recipe link in the question g
   about the made-up household. It asks for a key unseen, costs under $2 and stops there. On 2026-12-23: 32 of 32 right,
   under a cent a question, 2.3 seconds as a rule. The questions about birthdays and filled-in forms, added 2026-12-27 and 12-28, have not been run yet.
 
+### Speak (2026-12-28)
+
+On a kitchen screen with a mic, **Add event** has a **Speak** button. Tap it and say "Dentist for Alex on Tuesday at 3": the
+form is filled in, and Preview and Add it are as always. It adds new events only, and answers no questions.
+
+- **How it works:** the page opens the mic on the tap (`public/speak.mjs`) and closes it on Done, on Back, 1.8 seconds after
+  the last word, or after 15 seconds. The Pi or PC hands the sound to the Worker (`worker/speak.ts`), Whisper on Cloudflare's
+  Workers AI turns it into text, and Claude turns the text into an event, checked by the same rules as Ask Mantel's.
+- **What is sent:** the sound and the family's first names to Cloudflare; the text, those names and the date to Claude. Nothing
+  from the calendar. The sound and the text are not stored or logged by Mantel; the log has seconds, cost and a code.
+- **Who:** anyone in the kitchen, children too, which is why it only fills in a form. Whoever has Ask Mantel can turn it off
+  under Settings, Ask Mantel (`/app/ask/people`). It has 20 uses a day, out of the household's 40, and the same $40 a month.
+- **Needs:** Ask Mantel's key, the `AI` binding ([runbook](docs/runbook.md#speak-set-up)) and a mic the browser may use
+  ([Linux PC](docs/linux-pc.md)). Without any one of them there is no button; a Raspberry Pi has no mic.
+- **Checked** in workerd against stand-ins (`tests/speak-worker.test.ts`), and in Chrome with a made-up mic
+  (`scripts/speak-chrome.mjs`). Not verified: a real mic in a real kitchen, and how well names and noise come through.
+
 `GOOGLE_SERVICE_ACCOUNT_KEY` is a Wrangler secret (command above), never a line in a file. With the calendar id, the key
 or the timezone missing or malformed, the Worker cannot reach `GoogleSession` at all and the week is Skylight only.
 

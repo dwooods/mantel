@@ -184,6 +184,34 @@ for (const [size, ts] of [["small", 1.75], ["medium", 2], ["large", 2.3]]) for (
   console.log(`${fits ? "fits" : "FAIL"}  ${size.padEnd(6)} event Repeats step ${unit.padEnd(5)}  sheet ${r.top}-${r.bottom} of ${r.vh}, over ${r.over}`);
   if (shots) await tab.screenshot({ path: path.join(shots, `${size}-event-repeats-${unit}.png`) });
 }
+// Speak (2026-12-28): its button beside Close with the keys up; the listening step; and the form it filled in, with the
+// longest sentence kept (300 letters), four calendars, a repeat and every person.
+for (const [size, ts] of [["small", 1.75], ["medium", 2], ["large", 2.3]]) for (const what of ["button", "problem", "listening", "filled"]) {
+  const r = await tab.evaluate(async ({ ts, what, people }) => {
+    const R = await import("/panel-render.mjs");
+    document.getElementById("panel").style.setProperty("--ts", String(ts));
+    const host = document.getElementById("sheet");
+    let add = R.newAdd("2027-03-01", 600);
+    const key = (n) => String(n).repeat(24);
+    add.canSpeak = true;
+    add.calendars = R.calendarsState({ ok: true, picker: true, defaultKey: key(1), defaultState: "set", sameLabels: false, choices: [{ key: key(1), label: "Family", kind: "google" }, { key: key(2), label: "Google calendar", kind: "google" }] });
+    add.values.calendar = key(1);
+    if (what === "problem") add.error = R.speakProblem("no_event");
+    if (what === "listening") { add.step = "speak"; add.speak = "listening"; }
+    if (what === "filled") add = R.fillSpoken(add, "Soccer practice for everyone ".repeat(11).slice(0, 300), { title: "Soccer practice at the aquatics center", date: "2027-03-03", startTime: "", endTime: "", allDay: false, location: "Springfield Aquatics Center at Lincoln Park", people: people.slice(0, 10), repeat: { every: "week", interval: 2, weekdays: ["SU", "TU", "WE", "FR"], until: "2027-09-29" } });
+    host.innerHTML = R.renderAdd(add, "America/Los_Angeles", people);
+    await document.fonts.ready;
+    const s = host.querySelector(".sheet");
+    const box = s.getBoundingClientRect();
+    const buttons = [...s.querySelectorAll(".sheet-head .btn")].map((b) => b.getBoundingClientRect());
+    return { top: Math.round(box.top), bottom: Math.round(box.bottom), over: s.scrollHeight - s.clientHeight, vh: innerHeight, small: Math.round(Math.min(...buttons.map((b) => b.height))), gap: buttons.length > 1 ? Math.round(buttons[1].left - buttons[0].right) : null, level: buttons.every((b) => b.top === buttons[0].top) };
+    // A problem over the keys is checked with 4 people, as for a meal.
+  }, { ts, what, people: what === "problem" ? few : many });
+  const fits = r.top >= 0 && r.bottom <= r.vh && r.over <= 0 && r.small >= 48 && r.level && (r.gap === null || r.gap >= 12);
+  if (!fits) bad++;
+  console.log(`${fits ? "fits" : "FAIL"}  ${size.padEnd(6)} Speak ${what.padEnd(11)}  sheet ${r.top}-${r.bottom} of ${r.vh}, over ${r.over}, head buttons ${r.small} px${r.gap === null ? "" : `, ${r.gap} px apart`}`);
+  if (shots) await tab.screenshot({ path: path.join(shots, `${size}-speak-${what.replace(" ", "-")}.png`) });
+}
 // Address search (2026-11-28): the "Pick the address" step with five long addresses, and the form with Find.
 for (const [size, ts] of [["small", 1.75], ["medium", 2], ["large", 2.3]]) {
   const r = await tab.evaluate(async ({ ts }) => {
