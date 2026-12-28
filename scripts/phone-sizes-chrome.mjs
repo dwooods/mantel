@@ -104,7 +104,7 @@ const faults = (wide) => {
 };
 
 const LONG = "https://example.com/averyveryverylongaddresswithnobreaksanywhereinit/abcdefghijklmnop";
-const PAGES = ["", "calendar", "calendar?view=week", "calendar?view=month", "add", "meal-plan", "meal-plan/add", "family", "notes", "polls", "polls/new", "countdowns", "countdowns/add", "guide", "guide/edit", "guide/add", "guide/stay", "guide/wifi", "trivia", "photos", "house", "more", "more/name", "ask", "ask/about", "ask/people", "notifications", "setup", "setup?tab=skylight", "setup?tab=calendars", "setup?tab=texts", "setup?tab=photos", "not-a-page"];
+const PAGES = ["", "calendar", "calendar?view=week", "calendar?view=month", "add", "meal-plan", "meal-plan/add", "family", "notes", "polls", "polls/new", "countdowns", "countdowns/add", "countdowns/birthdays", "guide", "guide/edit", "guide/add", "guide/stay", "guide/wifi", "trivia", "photos", "house", "more", "more/name", "ask", "ask/about", "ask/people", "notifications", "setup", "setup?tab=skylight", "setup?tab=calendars", "setup?tab=texts", "setup?tab=photos", "not-a-page"];
 
 try {
   // Something in every list, with long words.
@@ -120,6 +120,21 @@ try {
   await first.page.locator("input[type=text]").first().fill("Grandparents visit");
   await first.page.locator("input[type=date]").first().fill(new Date(Date.now() + 9 * 864e5).toISOString().slice(0, 10));
   await first.page.locator("main button[type=submit]").first().click();
+  // A birthday in this month: its form, then the row that says it counts down, which the page checks below also see.
+  await first.page.goto(`${SITE}/app/countdowns/birthdays`);
+  await first.page.locator("main .item").first().click();
+  await first.page.locator("[name=month]").waitFor();
+  for (const width of [320, 390]) {
+    await first.page.setViewportSize({ width, height: 844 });
+    const found = await first.page.evaluate(faults, width);
+    check(found.length === 0, `a birthday at ${width}: ${found.join("; ")}`);
+    await shot(first.page, `birthday-${width}`);
+  }
+  const lastOfMonth = new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0);
+  await first.page.locator("[name=month]").selectOption(String(lastOfMonth.getMonth() + 1));
+  await first.page.locator("[name=day]").selectOption(String(lastOfMonth.getDate()));
+  await first.page.getByRole("button", { name: "Save" }).click();
+  await first.page.getByText("counting down now").waitFor();
   await first.page.goto(`${SITE}/app/notes`);
   await first.page.locator("textarea").fill(`Practice runs late.\n${LONG}`);
   await first.page.locator("main button[type=submit]").click();

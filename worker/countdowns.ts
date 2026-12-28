@@ -5,7 +5,7 @@
  * (family-room.ts) under one key. Nothing here touches Skylight.
  *
  * Rules kept here, so the room and the page agree:
- * - Only what the family types in counts down (no holidays or calendar birthdays by themselves).
+ * - Only what the family types in counts down, and the birthdays it gave (birthdays.ts; David, 2026-12-27). No holidays.
  * - A countdown is a name, a day, a look and a unit. The look is one of a fixed list (LOOK_TABLE) and gives the emoji and
  *   how the day is celebrated: Plain never celebrates (a dentist countdown fires no confetti). Days and sleeps are the same
  *   number, the nights until the day; only the word differs.
@@ -39,6 +39,8 @@ export interface Countdown {
   milestones?: Milestone[];
   /** When it was added: a steady order between two on the same day, and where the wall's path starts. */
   at: number;
+  /** Whose birthday it is, on one that birthdays.ts worked out. Such a one is never stored, changed or deleted here. */
+  person?: string;
 }
 
 export interface Milestone {
