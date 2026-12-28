@@ -17,7 +17,8 @@
  * - meal ratings (meal-ratings.ts) under `meal-rating:<name of the meal>`: each person's thumb up or down. Which photos
  *   are on a meal (meal-photos.ts) under `meal-photos:<name of the meal>`: names only, the pictures are in R2.
  *
- * - the house guide (guide.ts): its page (`guide:page`), today's ticks (`guide:done`), who is here (`guide:here`) and the guest Wi-Fi (`guide:wifi`).
+ * - the house guide (guide.ts): its page (`guide:page`), today's ticks (`guide:done`), who is here (`guide:here`), the guest Wi-Fi (`guide:wifi`)
+ *   and the Google Doc that copies it (`guide:doc`, guide-doc.ts). This object's alarm is only for that Doc.
  * - birthdays (birthdays.ts) under `birthdays`: a person's name to a month and a day, never a year.
  *
  * It holds names, family-typed words and times; never a sign-in, an email address or a Skylight id. The one secret here is
@@ -34,6 +35,8 @@ import type { HistDay } from "./history-lines";
 import type { SmileDay } from "./smiles-lines";
 import { birthdayCountdowns, MAX_BIRTHDAYS, type Birthday, type Birthdays } from "./birthdays";
 import { byDate, checkCountdown, MAX_COUNTDOWNS, wallCountdown, type Countdown, type CountdownCode, type CountdownInput } from "./countdowns";
+import { googleFor } from "./google";
+import { DOC_CHECK_MS, DOC_PROBLEMS, DOC_SOON_MS, docIdFrom, docLines, docRetryMs, type DocProblem, type GuideDoc } from "./guide-doc";
 import { babysitterEnds, checkStay, checkTasks, checkWifi, cleanLines, clockIn, fromItems, MAX_GUIDE_TASKS, NOBODY, stillHere, taskOn, taskOrder, wifiText, type GuestWifi, type GuideCode, type GuideDone, type GuideHere, type GuidePage, type OldItem, type TaskInput, type WifiCode } from "./guide";
 import { BANK } from "./trivia-bank";
 import type { Rating, Vote } from "./meal-ratings";
@@ -89,6 +92,7 @@ const G_DONE = "guide:done";
 const G_ITEMS = "guide:items";
 const G_HERE = "guide:here";
 const G_WIFI = "guide:wifi";
+const G_DOC = "guide:doc";
 const T_GAME = "trivia:game";
 const T_WINS = "trivia:wins";
 const T_SEEN = "trivia:seen";
@@ -460,6 +464,77 @@ export class FamilyRoom extends DurableObject<Env> {
   #saveGuide(page: GuidePage): void {
     this.#kv.put(G_PAGE, page);
     this.#kv.delete(G_ITEMS);
+    this.#docChanged();
+  }
+
+  // ----- its Google Doc (guide-doc.ts) -----
+
+  /** The guide changed: write the Doc in a moment. The phone never waits for Google. */
+  #docChanged(): void {
+    const doc = this.#kv.get<GuideDoc>(G_DOC);
+    if (!doc) return;
+    this.#kv.put(G_DOC, { ...doc, seq: doc.seq + 1 });
+    void this.ctx.storage.setAlarm(Date.now() + DOC_SOON_MS);
+  }
+
+  /** The Doc, for a signed-in phone: null when there is none. `behind`: a change isn't in it yet. */
+  async guideDoc(): Promise<{ id: string; at: number | null; problem: DocProblem | null } | null> {
+    const doc = this.#kv.get<GuideDoc>(G_DOC);
+    return doc ? { id: doc.id, at: doc.at, problem: doc.problem } : null;
+  }
+
+  /** Use the Doc at this address from now on, and fill it. */
+  async setGuideDoc(link: unknown): Promise<"ok" | "bad_link"> {
+    const id = docIdFrom(link);
+    if (!id) return "bad_link";
+    this.#kv.put(G_DOC, { id, seq: 0, digest: null, at: null, problem: null, tries: 0 } satisfies GuideDoc);
+    await this.writeGuideDoc(true);
+    return "ok";
+  }
+
+  /** Stop keeping it. The Doc itself stays as it is, in the family's own Google Drive. */
+  async clearGuideDoc(): Promise<void> {
+    this.#kv.delete(G_DOC);
+    await this.ctx.storage.deleteAlarm();
+  }
+
+  override async alarm(): Promise<void> {
+    await this.writeGuideDoc(false);
+  }
+
+  /** Write the Doc, unless it already says this and nobody asked for it (`asked`), then set when to look again. */
+  async writeGuideDoc(asked: boolean): Promise<void> {
+    const doc = this.#kv.get<GuideDoc>(G_DOC);
+    if (!doc) return;
+    const page = this.#guide(guideClock(this.env).slice(0, 10));
+    const lines = docLines(page, this.#kv.get<GuestWifi>(G_WIFI) !== undefined);
+    const digest = createHash("sha256").update(JSON.stringify(lines)).digest("hex");
+    let problem: DocProblem | null = null;
+    if (asked || doc.problem !== null || doc.digest !== digest) {
+      try {
+        const google = googleFor(this.env);
+        const done = google ? await google.writeGuideDoc(doc.id, lines) : null;
+        if (!done?.ok) {
+          const code = done === null || done.error.code === "GOOGLE_SIGNED_OUT" ? "google_signed_out" : done.error.code;
+          problem = DOC_PROBLEMS.find((p) => p === code) ?? "unavailable";
+        }
+      } catch {
+        problem = "unavailable";
+      }
+      // Never the Doc's address or a word of it.
+      console.log(JSON.stringify({ mantel: "guide-doc", outcome: problem ?? "ok" }));
+    }
+    // The link may have been changed, or the guide edited, while Google answered.
+    const now = this.#kv.get<GuideDoc>(G_DOC);
+    if (!now || now.id !== doc.id) return;
+    const tries = problem === null ? 0 : now.tries + 1;
+    this.#kv.put(G_DOC, { ...now, problem, tries, ...(problem === null ? { digest, at: Date.now() } : {}) } satisfies GuideDoc);
+    const next =
+      now.seq !== doc.seq ? DOC_SOON_MS
+      : problem === "unavailable" ? docRetryMs(tries)
+      : problem === null && page.tasks.some((t) => t.when === "once") ? DOC_CHECK_MS
+      : null;
+    if (next !== null) await this.ctx.storage.setAlarm(Date.now() + next);
   }
 
   /** Who is here at `clock` (the household's, as text). One whose time is over is forgotten. */
@@ -555,6 +630,7 @@ export class FamilyRoom extends DurableObject<Env> {
     const checked = checkWifi(input);
     if (!checked.ok) return checked.code;
     this.#kv.put(G_WIFI, checked.value);
+    this.#docChanged();
     return "ok";
   }
 
@@ -562,6 +638,7 @@ export class FamilyRoom extends DurableObject<Env> {
   async clearGuestWifi(clock: string): Promise<void> {
     this.#kv.put(G_HERE, { ...this.#here(clock), guest: false });
     this.#kv.delete(G_WIFI);
+    this.#docChanged();
   }
 
   /** What Mantel turns into a code. The only method that returns the password: the caller checks it is the display. */

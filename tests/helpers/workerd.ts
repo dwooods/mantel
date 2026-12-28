@@ -3,6 +3,7 @@
  * every outbound request with a fake Skylight that records what it saw.
  * No real token, frame id or network is involved.
  */
+import { FakeDoc } from "./google-doc.ts";
 import { execFileSync } from "node:child_process";
 import { createVerify, generateKeyPairSync, type KeyObject } from "node:crypto";
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
@@ -539,9 +540,11 @@ export const MEAL_SITTINGS = {
 
 export const GOOGLE_TOKEN_HOST = "oauth2.googleapis.com";
 export const GOOGLE_API_HOST = "www.googleapis.com";
+export const GOOGLE_DOCS_HOST = "docs.googleapis.com";
 export const GOOGLE_CALENDAR = "your_calendar_id@calendar.example.com";
 export const SERVICE_ACCOUNT_EMAIL = "test-agent@your-project.iam.gserviceaccount.com";
 export const GOOGLE_SCOPE = "https://www.googleapis.com/auth/calendar.events";
+export const GOOGLE_DOCS_SCOPE = "https://www.googleapis.com/auth/documents";
 
 /** A key file the way Google hands it out, made fresh for each test run. Never written to disk. */
 export function makeServiceAccountKey(): { file: string; publicKey: KeyObject; privateBody: string } {
@@ -603,6 +606,11 @@ export class FakeGoogle {
   /** Other calendars shared with the service account, by id: lists only. Any calendar not here answers 404. */
   others: Record<string, Record<string, unknown>[]> = {};
   inserts: Record<string, unknown>[] = [];
+  /** The house guide's Doc, with a token of its own. */
+  doc = new FakeDoc();
+  docsToken = "";
+  /** Refuse a token for Docs only. */
+  docsRevoked = false;
   /** Bodies of PATCH requests and ids of DELETE requests, in order. */
   patches: Record<string, unknown>[] = [];
   deletes: string[] = [];
@@ -647,7 +655,7 @@ export class FakeGoogle {
     verify.update(`${parts[0]}.${parts[1]}`);
     if (!verify.verify(this.publicKey, Buffer.from(parts[2]!, "base64url"))) return "signature";
     if (claims.iss !== SERVICE_ACCOUNT_EMAIL) return "iss";
-    if (claims.scope !== GOOGLE_SCOPE) return "scope";
+    if (claims.scope !== GOOGLE_SCOPE && claims.scope !== GOOGLE_DOCS_SCOPE) return "scope";
     if (claims.aud !== `https://${GOOGLE_TOKEN_HOST}/token`) return "aud";
     const now = Date.now() / 1000;
     if (typeof claims.iat !== "number" || Math.abs(claims.iat - now) > 60) return "iat";
@@ -657,7 +665,7 @@ export class FakeGoogle {
   }
 
   handles(host: string): boolean {
-    return host === GOOGLE_TOKEN_HOST || host === GOOGLE_API_HOST;
+    return host === GOOGLE_TOKEN_HOST || host === GOOGLE_API_HOST || host === GOOGLE_DOCS_HOST;
   }
 
   handle = async (request: Request): Promise<MfResponse> => {
@@ -676,10 +684,16 @@ export class FakeGoogle {
       if (refusal !== null || this.revoked) {
         return MfResponse.json({ error: "invalid_grant", error_description: "leak-check-token-description" }, { status: 400 });
       }
+      if (this.claims.at(-1)?.scope === GOOGLE_DOCS_SCOPE) {
+        if (this.docsRevoked) return MfResponse.json({ error: "invalid_grant" }, { status: 400 });
+        this.docsToken = `test-google-docs-access-${this.tokenCalls}`;
+        return MfResponse.json({ access_token: this.docsToken, expires_in: 3600, token_type: "Bearer" });
+      }
       this.generation++;
       return MfResponse.json({ access_token: this.access, expires_in: 3600, token_type: "Bearer" });
     }
 
+    if (url.host === GOOGLE_DOCS_HOST) return auth === `Bearer ${this.docsToken}` ? this.doc.handle(request.method, url.pathname, text) : MfResponse.json({ error: { code: 401 } }, { status: 401 });
     if (auth !== `Bearer ${this.access}`) return MfResponse.json({ error: { code: 401 } }, { status: 401 });
     if (this.redirectTo !== null) return new MfResponse(null, { status: 302, headers: { Location: this.redirectTo } });
     if (this.apiStatus !== null) return MfResponse.json({ error: { code: this.apiStatus, message: "leak-check-google-message" } }, { status: this.apiStatus });

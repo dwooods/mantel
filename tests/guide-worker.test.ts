@@ -12,7 +12,8 @@
 import { webcrypto } from "node:crypto";
 import type { Miniflare } from "miniflare";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
-import { ACCESS_HOST, build, FakeSkylight, start, type Built } from "./helpers/workerd";
+import { DOC_TITLE, docIdFrom, docLines, docRequests } from "../worker/guide-doc";
+import { ACCESS_HOST, build, FakeGoogle, FakeSkylight, GOOGLE_CALENDAR, GOOGLE_DOCS_SCOPE, GOOGLE_SCOPE, SERVICE_ACCOUNT_KEY, start, type Built } from "./helpers/workerd";
 
 const AUD = "test-audience-tag";
 const ORIGIN = "http://mantel.test";
@@ -57,12 +58,14 @@ async function accessToken(who: Who): Promise<string> {
   return `${header}.${payload}.${b64url(new Uint8Array(sig))}`;
 }
 
-async function boot(): Promise<void> {
+let google: FakeGoogle;
+async function boot(more: Record<string, string> = {}): Promise<void> {
+  google = new FakeGoogle();
   const sky = new FakeSkylight();
   sky.accessKeys = { keys: [keys.jwk] };
   sky.categories = PEOPLE;
   logs = [];
-  mf = start(built, { fake: sky, bindings: BASE, sessionClass: "TestSession", logs });
+  mf = start(built, { fake: sky, google, bindings: { ...BASE, ...more }, sessionClass: "TestSession", logs });
   await op("seed", [sky.credential(60 * 60 * 1000)]);
 }
 
@@ -413,7 +416,7 @@ describe("who, and whose words", () => {
     await boot();
     await add();
     const { id } = (await room()).guide.tasks[0];
-    const tries: [string, Record<string, string>][] = [["/edit", { contacts: "x", notes: "x" }], ["/add", { title: "x", when: "daily" }], ["/save", { id, title: "x", when: "daily" }], ["/delete/commit", { id }], ["/babysitter", { on: "on" }], ["/guest", { on: "on" }], ["/stay/save", { from: day(0), to: day(1) }], ["/stay/off", {}], ["/wifi/save", { ssid: "Example", key: "password1" }], ["/wifi/remove/commit", {}]];
+    const tries: [string, Record<string, string>][] = [["/edit", { contacts: "x", notes: "x" }], ["/add", { title: "x", when: "daily" }], ["/save", { id, title: "x", when: "daily" }], ["/delete/commit", { id }], ["/babysitter", { on: "on" }], ["/guest", { on: "on" }], ["/stay/save", { from: day(0), to: day(1) }], ["/stay/off", {}], ["/wifi/save", { ssid: "Example", key: "password1" }], ["/wifi/remove/commit", {}], ["/doc/save", { link: "https://docs.google.com/document/d/your_document_id_00000000000000000000/edit" }], ["/doc/update", {}], ["/doc/stop/commit", {}]];
     for (const [p, f] of tries) {
       expect((await post(`/app/guide${p}`, f, DISPLAY)).status, p).toBe(403);
       expect((await post(`/app/guide${p}`, f, "sub-mom", "https://elsewhere.example")).status, p).toBe(403);
@@ -434,5 +437,156 @@ describe("who, and whose words", () => {
     }
     expect(logs.join()).toContain("guide-write");
     expect(logs.join()).not.toContain("Dog");
+  });
+});
+
+describe("the Google Doc", () => {
+  const GOOGLE = { GOOGLE_CALENDAR_ID: GOOGLE_CALENDAR, GOOGLE_SERVICE_ACCOUNT_KEY: SERVICE_ACCOUNT_KEY };
+  const ID = "your_document_id_00000000000000000000";
+  const save = (link = `https://docs.google.com/document/d/${ID}/edit?usp=sharing`) => post("/app/guide/doc/save", { link });
+  const rest = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+  const until = async (ok: () => boolean): Promise<void> => {
+    for (let i = 0; i < 100 && !ok(); i++) await rest(100);
+  };
+
+  it("holds the whole guide, and never the Wi-Fi's name or password or where it is kept", async () => {
+    await boot(GOOGLE);
+    await post("/app/guide/edit", { contacts: "Avery 555-0100\nVet \u{1F436} 555-0123", notes: "Dog\n\nOne \uE000scoop." });
+    await add({ title: "Feed the dog" });
+    await add({ title: "Trash out", when: "weekly", day: ["1", "4"], time: "19:00" });
+    await post("/app/guide/wifi/save", { ssid: "Example Guest", key: SECRET });
+    expect((await save()).location).toBe("/app/guide/doc");
+    expect(google.doc.read()).toEqual([
+      `TITLE ${DOC_TITLE}`,
+      "NORMAL_TEXT Mantel keeps this page up to date. Change it in the phone app: anything typed here is replaced.",
+      "HEADING_1 Contacts",
+      "NORMAL_TEXT Avery 555-0100",
+      "NORMAL_TEXT Vet \u{1F436} 555-0123",
+      "HEADING_1 To do",
+      "* NORMAL_TEXT Feed the dog (every day at 7:30 AM)",
+      "* NORMAL_TEXT Trash out (Monday and Thursday at 7:00 PM)",
+      "HEADING_1 Instructions",
+      "NORMAL_TEXT Dog",
+      "NORMAL_TEXT ",
+      "NORMAL_TEXT One  scoop.",
+      "HEADING_1 Guest Wi-Fi",
+      "NORMAL_TEXT Scan the code on Mantel in the kitchen.",
+    ]);
+    const { html } = await get("/app/guide/doc");
+    expect(html).toMatch(/Updated \w+ \d+ at \d+:\d\d [AP]M/);
+    expect(html).toContain(`href="https://docs.google.com/document/d/${ID}/edit"`);
+    // Only a signed-in phone is told where the Doc is.
+    expect(JSON.stringify(await room())).not.toContain(ID);
+    expect(logs.join()).not.toContain(ID);
+    expect(logs.join()).not.toContain("Avery");
+  });
+
+  it("follows changes by itself, several as one write, and does not send a page that says the same", async () => {
+    await boot(GOOGLE);
+    await save();
+    expect(google.doc.batches).toBe(1);
+    await add({ title: "First" });
+    await add({ title: "Second" });
+    await until(() => google.doc.batches > 1);
+    expect(google.doc.read().filter((l) => l.startsWith("* "))).toHaveLength(2);
+    await post("/app/guide/edit", { contacts: "", notes: "" });
+    await rest(6_500);
+    expect(google.doc.batches).toBe(2);
+    // The list was last. Its bullet must not end up on the title.
+    await post("/app/guide/doc/update", {});
+    expect(google.doc.batches).toBe(3);
+    expect(google.doc.read()[0]).toBe(`TITLE ${DOC_TITLE}`);
+    expect(google.doc.read()[1]).toMatch(/^NORMAL_TEXT Mantel/);
+  }, 40_000);
+
+  it.each([
+    ["words", (): void => google.doc.set("Our taxes")],
+    ["the guide's title further down", (): void => google.doc.set(`Our taxes\n${DOC_TITLE}`)],
+    ["a table", (): void => void (google.doc.table = true)],
+  ])("leaves a Doc alone that holds %s, and says so", async (_what, fill) => {
+    await boot(GOOGLE);
+    fill();
+    const before = google.doc.text;
+    await save();
+    await post("/app/guide/doc/update", {});
+    expect([google.doc.text, google.doc.batches]).toEqual([before, 0]);
+    expect((await get("/app/guide/doc")).html).toContain("already has something else in it");
+    expect((await get("/app/guide")).html).toContain("Not up to date");
+  });
+
+  it("does not write over what someone typed while it was looking", async () => {
+    await boot(GOOGLE);
+    google.doc.beforeWrite = () => google.doc.set("Just typed");
+    await save();
+    expect(google.doc.text).toBe("Just typed\n");
+  });
+
+  it.each([
+    ["Docs is off", 403, { error: { code: 403, details: [{ reason: "SERVICE_DISABLED" }] } }, "turned on"],
+    ["it isn't shared", 403, { error: { code: 403, status: "PERMISSION_DENIED" } }, "as an Editor"],
+    ["it is gone", 404, {}, "find this Doc"],
+    ["Google is down", 503, {}, "tries again by itself"],
+  ])("says what to do when %s, and works once it is put right", async (_what, status, body, words) => {
+    await boot(GOOGLE);
+    google.doc.answer = { status, body };
+    await save();
+    expect((await get("/app/guide/doc")).html).toContain(words);
+    google.doc.answer = null;
+    await post("/app/guide/doc/update", {});
+    expect(google.doc.batches).toBe(1);
+    expect((await get("/app/guide/doc")).html).not.toContain(words);
+  });
+
+  it("says so when it may only read the Doc, and when Mantel has no Google access", async () => {
+    await boot(GOOGLE);
+    google.doc.viewOnly = true;
+    await save();
+    expect((await get("/app/guide/doc")).html).toContain("as an Editor");
+    await mf!.dispose();
+    await boot();
+    await save();
+    expect((await get("/app/guide/doc")).html).toContain("Google access isn't working");
+  });
+
+  it("uses a token that can't touch the calendar, and its trouble never signs the calendar out", async () => {
+    await boot(GOOGLE);
+    google.docsRevoked = true;
+    await save();
+    expect(google.doc.batches).toBe(0);
+    expect((await op("google:events", [{ from: "2026-11-09", to: "2026-11-15" }])).ok).toBe(true);
+    expect(google.claims.map((c) => c.scope)).toEqual([GOOGLE_DOCS_SCOPE, GOOGLE_SCOPE]);
+    // Working again (after the wait a refusal brings), each keeps its own token: neither pushes the other's out.
+    await mf!.dispose();
+    await boot(GOOGLE);
+    for (let i = 0; i < 2; i++) {
+      await post(i ? "/app/guide/doc/update" : "/app/guide/doc/save", i ? {} : { link: `https://docs.google.com/document/d/${ID}/edit` });
+      expect((await op("google:events", [{ from: "2026-11-09", to: "2026-11-15" }])).ok).toBe(true);
+    }
+    expect([google.doc.batches, google.tokenCalls]).toEqual([2, 2]);
+  });
+
+  it("stops when told, after asking, and leaves the Doc as it is", async () => {
+    await boot(GOOGLE);
+    await save();
+    const kept = google.doc.text;
+    expect((await post("/app/guide/doc/stop", {})).html).toContain("stays in Google Drive");
+    expect((await post("/app/guide/doc/stop/commit", {})).location).toBe("/app/guide?m=nodoc");
+    await add();
+    await rest(6_000);
+    expect(google.doc.text).toBe(kept);
+    expect((await get("/app/guide/doc")).html).toContain("Link to the document");
+  }, 20_000);
+
+  it("takes only a Google Doc's own address, and keeps a wrong one in the box", async () => {
+    await boot(GOOGLE);
+    const r = await save(`https://docs.google.com.example.com/document/d/${ID}/edit`);
+    expect([r.status, r.html.includes("example.com/document")]).toEqual([400, true]);
+    expect([`https://docs.google.com/document/d/${ID}/edit?tab=t.0`, ` https://docs.google.com/document/u/1/d/${ID} `, `https://docs.google.com/spreadsheets/d/${ID}/edit`, `http://docs.google.com/document/d/${ID}/edit`, `https://docs.google.com/document/d/${ID}%2F..`, null].map(docIdFrom)).toEqual([ID, ID, null, null, null, null]);
+  });
+
+  it("makes a page of an empty guide, with no list", () => {
+    const lines = docLines({ contacts: "", notes: "", tasks: [] }, false);
+    expect(lines).toHaveLength(2);
+    expect(JSON.stringify(docRequests(lines, 2))).not.toMatch(/deleteContentRange|createParagraphBullets/);
   });
 });

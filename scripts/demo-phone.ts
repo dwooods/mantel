@@ -23,7 +23,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Miniflare } from "miniflare";
 import { FakeClaude, look, lookup, say } from "../tests/helpers/claude.ts";
-import { ACCESS_HOST, build, FakeSkylight, start } from "../tests/helpers/workerd.ts";
+import { ACCESS_HOST, build, FakeGoogle, FakeSkylight, GOOGLE_CALENDAR, SERVICE_ACCOUNT_KEY, start } from "../tests/helpers/workerd.ts";
 import { addDays, at, dinnerOn, eventsOn, PEOPLE, ymd, type DemoEvent } from "../src/demo/fixtures.ts";
 
 const ORIGIN = "http://mantel.demo";
@@ -84,7 +84,7 @@ export interface DemoPhone {
   close(): Promise<void>;
 }
 
-export async function startDemoPhone(opts: { port: number; wallPort?: number | null; log?: (line: string) => void; claude?: { key: string } & Pick<FakeClaude, "handles" | "handle"> }): Promise<DemoPhone> {
+export async function startDemoPhone(opts: { port: number; wallPort?: number | null; log?: (line: string) => void; claude?: { key: string } & Pick<FakeClaude, "handles" | "handle">; google?: boolean }): Promise<DemoPhone> {
   const log = opts.log ?? (() => undefined);
   const pair = await webcrypto.subtle.generateKey({ name: "RSASSA-PKCS1-v1_5", modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256" }, true, ["sign", "verify"]);
   const jwk = (await webcrypto.subtle.exportKey("jwk", pair.publicKey)) as Record<string, unknown>;
@@ -122,6 +122,7 @@ export async function startDemoPhone(opts: { port: number; wallPort?: number | n
   const mf = start(built, {
     fake,
     claude: opts.claude ?? claude,
+    ...(opts.google ? { google: new FakeGoogle() } : {}),
     sessionClass: "TestSession",
     r2Buckets: ["PHOTO_BACKUP"],
     bindings: {
@@ -136,6 +137,8 @@ export async function startDemoPhone(opts: { port: number; wallPort?: number | n
       TEXTS_FORWARDER: "family@example.com",
       TEXTS_SENDERS: "",
       ANTHROPIC_API_KEY: opts.claude?.key ?? "your_api_key",
+      // A stand-in Google, for the house guide's Doc.
+      ...(opts.google ? { GOOGLE_CALENDAR_ID: GOOGLE_CALENDAR, GOOGLE_SERVICE_ACCOUNT_KEY: SERVICE_ACCOUNT_KEY } : {}),
     },
   });
   // Signed in to the fake Skylight, and new events go to "Family" unless the form picks another.

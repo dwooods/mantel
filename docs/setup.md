@@ -408,6 +408,18 @@ offers no simple hard cap. Set it up so a runaway can't happen:
 
 Without the key, Find address does not show and nothing is ever sent to Google.
 
+### The house guide as a Google Doc
+
+Optional. Mantel keeps a Google Doc in step with the house guide, to share with a sitter. It uses the same service account
+as Google Calendar ([deploy.md step 4](deploy.md#4-set-the-google-key)), and `GOOGLE_CALENDAR_ID` must be set.
+
+1. In the service account's Google Cloud project, turn on the
+   [Google Docs API](https://console.cloud.google.com/apis/library/docs.googleapis.com).
+2. Make a blank document at [docs.new](https://docs.new). Service accounts can't own files, so it has to be yours.
+3. Share it with the service account's address (it ends in `gserviceaccount.com`) as an **Editor**. Share nothing else with it.
+4. On a phone: Family, House guide, Google Doc. Paste the document's link and save. It fills in at once, or says what is wrong.
+5. Share the document with a sitter by name, as a **Viewer**. Your contacts are in it, so don't use "Anyone with the link".
+
 ## 10. Check it works
 
 - **computer:** `npm run deploy:pi` ends with `smoke: passed`.

@@ -15,13 +15,15 @@
  * - No fetch handler. It is reachable only by RPC from Mantel's own Worker.
  * - No method returns a token, the key, the service account's address, or any part of them.
  * - Errors cross RPC as a name and a code. Google's response bodies stay inside the object.
- * - Two hosts only, fixed in code: the signed request goes to oauth2.googleapis.com and
- *   the access token to www.googleapis.com. The key's own token_uri field is ignored.
+ * - Three hosts only, fixed in code: the signed request goes to oauth2.googleapis.com and
+ *   an access token to www.googleapis.com (calendar) or docs.googleapis.com (the house guide's Doc). The key's own token_uri field is ignored.
  *   Redirects are not followed (the Workers runtime has no "error" mode, so they are
  *   left unfollowed and the 3xx answer is treated as a failure).
  * - One calendar is written: the configured one. No method takes a calendar, and nothing lists calendars.
  *   household() also reads the calendars in GOOGLE_READ_CALENDARS, for the Skylight fallback; they are never written.
- * - One scope only: calendar.events.
+ * - One scope to a token: calendar.events, or documents for the house guide's Doc (David, 2026-12-27). They are asked for
+ *   and kept apart, so trouble with one never stops the other, and the calendar's token can't touch a Doc.
+ * - One Doc is written, by writeGuideDoc: only one that is blank or already the guide (guide-doc.ts).
  * - Every write is two methods with the same arguments: a preview that changes nothing,
  *   and a commit that runs every check again, writes, and reads back.
  * - Commits run one at a time, so two taps on the same button cannot both pass the
@@ -37,13 +39,19 @@
  */
 import { DurableObject } from "cloudflare:workers";
 import type { Env } from "./env";
+import { DOC_FIELDS, DOC_ID, docEnd, docRequests, mayReplace, type DocLine, type RawDoc } from "./guide-doc";
 import { addDays, localDate, parseDate, sameEventKey, startOfDay, toLocalIso, validateCreate, type CreateEventInput, type NormalizedEvent } from "./google-events";
 import type { Result, SessionError, SessionStatus } from "./session";
 
 const TOKEN_URL = "https://oauth2.googleapis.com/token";
 const API_BASE = "https://www.googleapis.com/calendar/v3";
-const TOKEN_KEY = "google-token";
-const SCOPE = "https://www.googleapis.com/auth/calendar.events";
+const DOCS_BASE = "https://docs.googleapis.com/v1/documents";
+/** Each access: where its token is kept, and the one scope it is asked for with. */
+const ACCESS = {
+  calendar: { key: "google-token", scope: "https://www.googleapis.com/auth/calendar.events" },
+  docs: { key: "google-docs-token", scope: "https://www.googleapis.com/auth/documents" },
+} as const;
+type Access = keyof typeof ACCESS;
 /** After Google rejects the key, do not ask again for this long. */
 const REJECTED_BACKOFF_MS = 60 * 1000;
 const ASSERTION_LIFETIME_S = 3600;
@@ -249,11 +257,11 @@ interface RawEvent {
 const shape = (e: GoogleEventDto | CreatePreview): EventShape => ({ title: e.title, start: e.start, end: e.end, allDay: e.allDay, location: e.location });
 
 export class GoogleSession extends DurableObject<Env> {
-  /** One refresh at a time, shared by every caller that needs it. */
-  #refreshing: Promise<string> | null = null;
+  /** One refresh at a time for each access, shared by every caller that needs it. */
+  #refreshing: Partial<Record<Access, Promise<string>>> = {};
   #imported: { email: string; key: CryptoKey } | null = null;
   /** Epoch milliseconds before which Mantel will not ask Google for a token again. */
-  #rejectedUntil = 0;
+  #rejectedUntil: Record<Access, number> = { calendar: 0, docs: 0 };
   /** Commits wait on this, so they run one after another. */
   #writes: Promise<unknown> = Promise.resolve();
 
@@ -266,8 +274,8 @@ export class GoogleSession extends DurableObject<Env> {
     return `/calendars/${encodeURIComponent(id)}/events`;
   }
 
-  #stored(): GoogleToken | null {
-    return this.ctx.storage.kv.get<GoogleToken>(TOKEN_KEY) ?? null;
+  #stored(access: Access = "calendar"): GoogleToken | null {
+    return this.ctx.storage.kv.get<GoogleToken>(ACCESS[access].key) ?? null;
   }
 
   /** The key, imported once per object lifetime. A key that cannot be imported counts as signed out. */
@@ -285,20 +293,19 @@ export class GoogleSession extends DurableObject<Env> {
     return this.#imported;
   }
 
-  async #accessToken(): Promise<string> {
-    const stored = this.#stored();
+  async #accessToken(access: Access): Promise<string> {
+    const stored = this.#stored(access);
     if (stored && stored.expiresAt - EXPIRY_MARGIN_MS > Date.now()) return stored.accessToken;
-    if (this.#rejectedUntil > Date.now()) throw signedOut();
-    this.#refreshing ??= this.#refresh().finally(() => {
-      this.#refreshing = null;
-    });
-    return this.#refreshing;
+    if (this.#rejectedUntil[access] > Date.now()) throw signedOut();
+    return (this.#refreshing[access] ??= this.#refresh(access).finally(() => {
+      delete this.#refreshing[access];
+    }));
   }
 
-  async #refresh(): Promise<string> {
+  async #refresh(access: Access): Promise<string> {
     const { email, key } = await this.#signingKey();
     const issuedAt = Math.floor(Date.now() / 1000);
-    const unsigned = `${base64urlText({ alg: "RS256", typ: "JWT" })}.${base64urlText({ iss: email, scope: SCOPE, aud: TOKEN_URL, iat: issuedAt, exp: issuedAt + ASSERTION_LIFETIME_S })}`;
+    const unsigned = `${base64urlText({ alg: "RS256", typ: "JWT" })}.${base64urlText({ iss: email, scope: ACCESS[access].scope, aud: TOKEN_URL, iat: issuedAt, exp: issuedAt + ASSERTION_LIFETIME_S })}`;
     let signature: ArrayBuffer;
     try {
       signature = await crypto.subtle.sign("RSASSA-PKCS1-v1_5", key, new TextEncoder().encode(unsigned));
@@ -323,8 +330,8 @@ export class GoogleSession extends DurableObject<Env> {
       const body = (await response.json().catch(() => null)) as { error?: unknown } | null;
       if (body?.error === "invalid_grant" || body?.error === "invalid_client") {
         // Google does not accept this key (deleted, disabled or wrong). Drop the token and wait before asking again.
-        this.ctx.storage.kv.delete(TOKEN_KEY);
-        this.#rejectedUntil = Date.now() + REJECTED_BACKOFF_MS;
+        this.ctx.storage.kv.delete(ACCESS[access].key);
+        this.#rejectedUntil[access] = Date.now() + REJECTED_BACKOFF_MS;
         throw signedOut();
       }
       throw unavailable();
@@ -332,13 +339,13 @@ export class GoogleSession extends DurableObject<Env> {
     if (!response.ok) throw unavailable();
     const body = (await response.json().catch(() => null)) as { access_token?: unknown; expires_in?: unknown } | null;
     if (typeof body?.access_token !== "string" || typeof body.expires_in !== "number") throw unavailable();
-    this.ctx.storage.kv.put<GoogleToken>(TOKEN_KEY, { version: 2, accessToken: body.access_token, expiresAt: Date.now() + body.expires_in * 1000 });
+    this.ctx.storage.kv.put<GoogleToken>(ACCESS[access].key, { version: 2, accessToken: body.access_token, expiresAt: Date.now() + body.expires_in * 1000 });
     return body.access_token;
   }
 
   async #api(method: "GET" | "POST" | "PATCH" | "DELETE", path: string, body?: unknown): Promise<unknown> {
     for (let attempt = 0; attempt < 2; attempt++) {
-      const token = await this.#accessToken();
+      const token = await this.#accessToken("calendar");
       let response: Response;
       try {
         response = await fetch(`${API_BASE}${path}`, {
@@ -352,13 +359,46 @@ export class GoogleSession extends DurableObject<Env> {
       }
       if (response.status === 401 && attempt === 0) {
         // The access token was rejected early. Drop it and get a new one once.
-        this.ctx.storage.kv.delete(TOKEN_KEY);
+        this.ctx.storage.kv.delete(ACCESS.calendar.key);
         continue;
       }
       if (response.status === 403) throw new GoogleError("GoogleCalendarError", "GOOGLE_FORBIDDEN");
       if (response.status === 404 || response.status === 410) throw new GoogleError("GoogleCalendarError", "GOOGLE_NOT_FOUND");
       if (!response.ok) throw unavailable();
       if (response.status === 204) return null;
+      return response.json().catch(() => {
+        throw unavailable();
+      });
+    }
+    throw unavailable();
+  }
+
+  /** One call to Google Docs. Why Google said no matters here, because a person has to put it right. */
+  async #docs(path: string, body?: unknown): Promise<unknown> {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const token = await this.#accessToken("docs");
+      let response: Response;
+      try {
+        response = await fetch(`${DOCS_BASE}/${path}`, {
+          method: body === undefined ? "GET" : "POST",
+          redirect: "manual",
+          headers: { Authorization: `Bearer ${token}`, ...(body === undefined ? {} : { "Content-Type": "application/json" }) },
+          body: body === undefined ? undefined : JSON.stringify(body),
+        });
+      } catch {
+        throw unavailable();
+      }
+      if (response.status === 401 && attempt === 0) {
+        this.ctx.storage.kv.delete(ACCESS.docs.key);
+        continue;
+      }
+      if (response.status === 403) {
+        const said = (await response.json().catch(() => null)) as { error?: { details?: unknown } } | null;
+        const details = Array.isArray(said?.error?.details) ? (said.error.details as { reason?: unknown }[]) : [];
+        throw new GoogleError("GoogleDocError", details.some((d) => d?.reason === "SERVICE_DISABLED") ? "docs_off" : "doc_not_shared");
+      }
+      if (response.status === 404) throw new GoogleError("GoogleDocError", "doc_not_found");
+      if (!response.ok) throw unavailable();
       return response.json().catch(() => {
         throw unavailable();
       });
@@ -512,6 +552,27 @@ export class GoogleSession extends DurableObject<Env> {
     });
   }
 
+  // ----- the house guide's Doc -----
+
+  /**
+   * Replace all of one Doc with `lines`, or change nothing. Refused for a Doc that holds anything but the guide, and when
+   * someone typed in it between the look and the write (Google checks the revision). There is no preview: it is a copy of
+   * a page already saved on the phone.
+   */
+  writeGuideDoc(id: string, lines: DocLine[]): Promise<Result<null>> {
+    return this.#run(async () => {
+      if (typeof id !== "string" || !DOC_ID.test(id)) throw new GoogleError("GoogleDocError", "doc_not_found");
+      const doc = (await this.#docs(`${id}?fields=${encodeURIComponent(DOC_FIELDS)}`)) as RawDoc;
+      const end = docEnd(doc);
+      if (end === null) throw unavailable();
+      if (!mayReplace(doc)) throw new GoogleError("GoogleDocError", "doc_not_ours");
+      // Google gives a revision only to an account that may edit.
+      if (typeof doc.revisionId !== "string" || !doc.revisionId) throw new GoogleError("GoogleDocError", "doc_not_shared");
+      await this.#docs(`${id}:batchUpdate`, { requests: docRequests(lines, end), writeControl: { requiredRevisionId: doc.revisionId } });
+      return null;
+    });
+  }
+
   // ----- writes: preview, then commit, same arguments -----
 
   /** Changes nothing. Returns exactly what createEvent would write, or why it would be refused. */
@@ -661,7 +722,7 @@ export class GoogleSession extends DurableObject<Env> {
   /** Whether a usable-looking key is configured and when the cached access token expires. Never any token material. */
   status(): SessionStatus {
     const stored = this.#stored();
-    const signedIn = parseServiceAccountKey(this.env.GOOGLE_SERVICE_ACCOUNT_KEY) !== null && this.#rejectedUntil <= Date.now();
+    const signedIn = parseServiceAccountKey(this.env.GOOGLE_SERVICE_ACCOUNT_KEY) !== null && this.#rejectedUntil.calendar <= Date.now();
     return { signedIn, expired: !stored || stored.expiresAt <= Date.now(), expiresAt: stored?.expiresAt ?? null };
   }
 }
