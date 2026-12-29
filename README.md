@@ -658,6 +658,8 @@ in `tests/design-tokens.test.ts`). The styles are in `worker/page-style.ts`, and
   (`worker/follow-script.ts`): it updates in place, keeps the focus, says when it may be out of date and rests in the
   background; with scripts off it reloads on a timer. All
   come from this Worker and the CSP allows nothing inline. The settings pages, where keys are typed, run no script.
+  A tapped link answers at once: its tab is marked, a line runs along the top when the page takes over 0.3 seconds, and a
+  second tap on the same link within 8 seconds doesn't start the wait over.
 - **No dead ends:** the Home Screen app has no address bar and no Back, so a person's browser never gets bare text. No
   sign-in gives a page with a Sign In button (still a 401), an address that isn't there a page with Go Home, and a page
   that breaks says so and, after a save, to look before trying again (`worker/plain-page.ts`, `worker/index.ts`; the log
