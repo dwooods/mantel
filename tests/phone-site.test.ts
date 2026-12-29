@@ -403,7 +403,7 @@ describe("one frame on every page (navigation redesign, David 2026-12-05)", () =
 
   it("only navigation is pinned; actions sit with the page", () => {
     const rules = [...PAGE_STYLE.matchAll(/([^{}]+)\{[^}]*position:fixed/g)].map((m) => m[1]!.trim());
-    expect(rules.sort()).toEqual([".side", ".tabs"]);
+    expect(rules.sort()).toEqual([".loading", ".side", ".tabs"]);
     expect(PAGE_STYLE).not.toMatch(/\.(bar|btn|acts)[^{]*\{[^}]*position:(fixed|sticky)/);
   });
 

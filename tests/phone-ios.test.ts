@@ -116,6 +116,95 @@ describe("Cancel", () => {
   });
 });
 
+describe("a tapped link", () => {
+  /** The shell script on a page with two tabs, Calendar open; the clock and the timers are the test's own. */
+  const open = () => {
+    type El = Record<string, any>;
+    const on: Record<string, ((e: El) => void)[]> = {};
+    const win: Record<string, (e: El) => void> = {};
+    const timers = new Map<number, () => void>();
+    const bars: El[] = [];
+    let id = 0;
+    let now = 1000;
+    const tabs: El[] = [];
+    const link = (href: string, tab = false, more: El = {}): El => {
+      const url = new URL(href, "http://mantel.test");
+      const attrs = new Map<string, string>();
+      const a: El = {
+        attrs, href: url.href, origin: url.origin, pathname: url.pathname, search: url.search, hash: url.hash, target: "", ...more,
+        matches: () => tab, hasAttribute: (k: string) => attrs.has(k), setAttribute: (k: string, v: string) => attrs.set(k, v), removeAttribute: (k: string) => attrs.delete(k),
+        closest: (q: string) => (q === "a[href]" ? a : q === "nav" && tab ? { querySelectorAll: () => tabs.filter((t) => t.attrs.has("aria-current")) } : null),
+      };
+      if (tab) tabs.push(a);
+      return a;
+    };
+    const calendar = link("/app/calendar", true);
+    const meals = link("/app/meal-plan", true);
+    calendar.attrs.set("aria-current", "page");
+    const document = {
+      addEventListener: (k: string, f: (e: El) => void) => (on[k] ??= []).push(f), querySelector: () => null, querySelectorAll: () => [],
+      createElement: () => { const e: El = { attrs: {} as El, setAttribute: (k: string, v: string) => (e.attrs[k] = v), remove: () => bars.splice(bars.indexOf(e), 1) }; return e; },
+      body: { append: (e: El) => bars.push(e) },
+    };
+    new Function("navigator", "document", "window", "location", "setTimeout", "clearTimeout", "Date", SHELL_JS)(
+      {}, document, { addEventListener: (k: string, f: (e: El) => void) => (win[k] = f) }, { pathname: "/app/calendar", search: "", origin: "http://mantel.test" },
+      (f: () => void) => (timers.set(++id, f), id), (n: number) => timers.delete(n), { now: () => now });
+    return {
+      calendar, meals, link, bars, win,
+      /** Whether the browser was left to open it. */
+      tap: (a: El, more: El = {}): boolean => {
+        const e: El = { target: a, button: 0, defaultPrevented: false, preventDefault: () => (e.defaultPrevented = true), ...more };
+        on.click!.forEach((f) => f(e));
+        return !e.defaultPrevented;
+      },
+      wait: (ms: number) => { now += ms; const due = [...timers.values()]; timers.clear(); due.forEach((f) => f()); },
+      current: () => tabs.filter((t) => t.attrs.get("aria-current") === "page").map((t) => t.pathname),
+      waiting: () => timers.size,
+    };
+  };
+
+  it("marks its tab at once, and a wait that lasts is shown and said", () => {
+    const p = open();
+    expect(p.tap(p.meals)).toBe(true);
+    expect(p.current()).toEqual(["/app/meal-plan"]);
+    expect(p.bars).toEqual([]);
+    p.wait(300);
+    expect(p.bars.map((b) => [b.className, b.attrs.role, b.textContent])).toEqual([["loading", "status", "Loading"]]);
+  });
+
+  it("tapped again it does not start over, until the wait is long enough to try again; another tab always opens", () => {
+    const p = open();
+    p.tap(p.meals);
+    expect(p.tap(p.meals)).toBe(false);
+    expect(p.tap(p.calendar)).toBe(true);
+    expect(p.current()).toEqual(["/app/calendar"]);
+    expect(p.tap(p.meals)).toBe(true);
+    p.wait(8000);
+    expect(p.tap(p.meals)).toBe(true);
+    p.wait(300);
+    expect(p.bars).toHaveLength(1);
+  });
+
+  it("a link that leaves this page where it is says nothing", () => {
+    const p = open();
+    p.tap(p.meals, { metaKey: true });
+    p.tap(p.meals, { defaultPrevented: true });
+    p.tap(p.link("/app/meal-plan", false, { target: "_blank" }));
+    p.tap(p.link("https://example.com/recipe"));
+    p.tap(p.link("/app/calendar#today"));
+    expect([p.current(), p.waiting()]).toEqual([["/app/calendar"], 0]);
+  });
+
+  it("back on a page the phone kept, its own tab is marked again and nothing is loading", () => {
+    const p = open();
+    p.tap(p.meals);
+    p.wait(300);
+    p.win.pageshow!({ persisted: true });
+    expect([p.current(), p.bars]).toEqual([["/app/calendar"], []]);
+    expect(p.tap(p.meals)).toBe(true);
+  });
+});
+
 describe("text size and controls", () => {
   it("on an iPhone the page's text is the size set in Settings, and spaces stay as they are", () => {
     expect(TOKENS).toMatch(/@supports \(-webkit-touch-callout:none\)\{:root\{font:-apple-system-body/);

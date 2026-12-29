@@ -71,6 +71,8 @@ export const PAGE_STYLE =
   `.danger{color:var(--bad)}.btn.main.danger{background:var(--bad-wash);border-color:var(--bad);color:var(--bad)}` +
   `.btn:active,.ev:active,.item:active,.tab:active,.round:active,.chip:active,.seg-btn:active,.tog:active{filter:brightness(.92)}` +
   `button:disabled{opacity:.6;cursor:default}.busy{cursor:progress}.btn.busy::after{content:"";width:1rem;height:1rem;margin-left:.6rem;border:.15rem solid currentColor;border-right-color:transparent;border-radius:50%;animation:turn .8s linear infinite}@keyframes turn{to{transform:rotate(1turn)}}` +
+  // A page on its way (shell-script.ts): a line under the notch. Its word is for a screen reader.
+  `.loading{position:fixed;top:env(safe-area-inset-top);left:0;right:0;z-index:4;height:4px;overflow:hidden;color:transparent;font-size:0;background:var(--line)}.loading::after{content:"";position:absolute;inset:0;background:var(--accent);animation:load 1.1s ease-in-out infinite}@keyframes load{from{transform:translateX(-100%)}to{transform:translateX(100%)}}` +
   `.bar{margin:0}` +
   `.find{width:auto;min-height:var(--tap);margin:.5rem 0 0}` +
   `.pick{justify-content:flex-start;text-align:left;color:var(--ink);font-weight:400;background:var(--card)}` +
@@ -136,4 +138,4 @@ export const PAGE_STYLE =
   // One of a list, saved by the tap (pickList): a tick on the one in use, not the chevron of a row that opens something.
   `.item.choice{min-height:3rem}.item.choice::after{content:none}.item.choice[aria-pressed=true]::after{content:"\\2713";color:var(--accent);font-weight:700}` +
   `.sec{font-size:var(--t-body);color:var(--soft);margin:1.6rem 0 .2rem}` +
-  `@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition:none!important}}`;
+  `@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition:none!important}.loading::after{animation:none!important}}`;

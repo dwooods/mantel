@@ -115,7 +115,8 @@ export async function startDemoPhone(opts: { port: number; wallPort?: number | n
     const got = body.messages.at(-1).content;
     if (/house guide/i.test(q)) return typeof got === "string" ? look(lookup("fill_task", { title: "Take out the trash", weekdays: ["TH"], date: "", time: "19:00" })) : say("The task is filled in below, every Thursday at 7:00 PM. It is not on the list until you tap Add.");
     if (/^Question: (add|put) /im.test(q)) {
-      if (typeof got === "string") return look(lookup("fill_event", { title: "Soccer practice", date: addDays(today, 7), all_day: false, start: "16:30", end: "", people: ["Casey"], place: "Community field", repeat: "week", interval: 1, weekdays: [], until: "" }));
+      // Not 4:30: the made-up household has Soccer practice on Tuesdays then, so on a Tuesday this was a duplicate.
+      if (typeof got === "string") return look(lookup("fill_event", { title: "Soccer practice", date: addDays(today, 7), all_day: false, start: "16:45", end: "", people: ["Casey"], place: "Community field", repeat: "week", interval: 1, weekdays: [], until: "" }));
       return say("Soccer practice for Casey is filled in below, one hour long. It is not on the calendar until you tap Preview and then Add. Check the last day of the repeat.");
     }
     if (/^Question: change .*dinner/im.test(q)) {

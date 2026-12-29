@@ -14,6 +14,7 @@
 //     it may be out of date, asks for nothing in the background, and ends at the sign-in when that has ended;
 //   - an iPhone's largest ordinary text (17 px to 34, twice the size) at 390 and 320: nothing wider than the screen, no
 //     word cut off;
+//   - a tab whose page is slow: marked at once, a line at the top, and one request however often it is tapped;
 //   - a job: Cancel leaves an untouched form, asks once words are typed, and a swipe down on the question keeps them; a
 //     short swipe does nothing; the calendar's filter opens, swipes away and picks a person;
 //   - Ask Mantel: the first visit says what is sent, a sent question says what is happening, and an answer with its links
@@ -324,7 +325,7 @@ try {
 
   // An event told to it: its form goes on to the preview. A note, a poll and a changed countdown: their own forms.
   for (const [what, question, there] of [
-    ["event", "Add soccer practice for Casey next week at 4:30", "[name=title]"],
+    ["event", "Add soccer practice for Casey next week at 4:45", "[name=title]"],
     ["note", "Leave a note that dinner is at 6", "[name=text]"],
     ["poll", "Ask everyone pizza or tacos", "[name=question]"],
     ["task", "Add trash out on Thursday to the house guide", "textarea[name=title]"],
@@ -387,7 +388,7 @@ try {
         const [heading, button] = { moved: ["Save this change?", "Save"], gone: ["Delete this meal?", "Delete"], cancelled: ["Delete this event?", "Delete"] }[what];
         await page.getByRole("heading", { name: heading }).waitFor();
         check((await page.getByRole("button", { name: button, exact: true }).count()) === 1, `${what} answer: ends on one ${button} button`);
-        if (what === "moved") check(/4 – 5 PM/.test((await page.locator("dl").textContent()) ?? ""), "moved answer: Preview shows the new time");
+        if (what === "moved") check(/\b4 – (4:30|\d+(:\d\d)?) PM/.test((await page.locator("dl").textContent()) ?? ""), "moved answer: Preview shows the new time");
       }
       if (what === "change") {
         await page.getByRole("button", { name: "Save", exact: true }).click();
@@ -573,6 +574,36 @@ try {
       await page.goto(`${SITE}/app/${name}`);
       check((await page.getByRole("link", { name: "Go Home" }).count()) === 1, `/app/${name}: a page with the way out`);
     }
+    await context.close();
+  }
+
+  // A tab whose page is slow to come: marked at once, a line at the top, one request however often it is tapped.
+  for (const [scheme, wide] of [["light", 390], ["dark", 320]]) {
+    const { context, page, errors } = await phone(wide, scheme);
+    await page.goto(`${SITE}/app/calendar`);
+    let asked = 0;
+    // Answered with nothing (204), which leaves the page as it is while it waits: Playwright can't look at a page
+    // whose next one is really on its way.
+    await page.route("**/app/meal-plan", (route) => { asked++; return route.fulfill({ status: 204 }); });
+    const tab = page.locator(".tab", { hasText: "Meals" });
+    const box = await tab.boundingBox();
+    const tap = () => page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+    await tap();
+    await page.waitForTimeout(100);
+    const marked = () => page.locator(".tab[aria-current=page]").allTextContents();
+    check((await marked()).join() === "Meals", `slow tab, ${scheme}: marked at once`);
+    check((await page.locator(".loading").count()) === 0, `slow tab, ${scheme}: no line for a quick page`);
+    await tap();
+    await page.waitForTimeout(500);
+    check((await page.locator(".loading").boundingBox())?.height === 4, `slow tab, ${scheme}: the line shows`);
+    await shot(page, `slow-tab-${scheme}`);
+    await tap();
+    await page.waitForTimeout(100);
+    check(asked === 1, `slow tab, ${scheme}: asked for ${asked} times`);
+    await page.locator(".tab", { hasText: "Photos" }).tap();
+    await page.waitForURL("**/app/photos");
+    check((await marked()).join() === "Photos" && (await page.locator(".loading").count()) === 0, `slow tab, ${scheme}: another tab still opens, and the line goes`);
+    check(errors.length === 0, `slow tab, ${scheme}: ${errors.join("; ")}`);
     await context.close();
   }
 

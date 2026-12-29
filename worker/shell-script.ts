@@ -1,12 +1,15 @@
 /**
  * The script every page of the phone site loads (/app/shell.js), except the settings pages where keys and sign-ins are
- * typed, which run none. It adds four things, and every page works without it:
+ * typed, which run none. It adds five things, and every page works without it:
  * - With no connection a form is not sent at all: the words stay where they were typed and a line says so. Sending it
  *   would leave an app with no browser buttons on a blank error page. Nothing is kept to be sent later.
  * - A form is sent once. The tapped button says it is working and the form's buttons rest until the next page, so a
  *   second tap cannot send the same change again (the Worker's one-use tickets stay the real guard).
  * - The service worker (push-script.ts) is registered, so a phone with no connection gets Mantel's own page saying so.
  * - Cancel asks before it drops something typed, and a sheet from the bottom closes with a swipe down.
+ * - A tapped link shows at once that it was tapped: its tab is marked, and a line at the top says the page is loading
+ *   when that takes a moment. The next page is only drawn once Skylight has answered, and until then the app looked
+ *   frozen (David, 2026-12-29). Tapping the same link again does not start the wait over.
  * Nothing here reads or writes family data.
  */
 export const SHELL_JS = `"use strict";
@@ -63,6 +66,37 @@ export const SHELL_JS = `"use strict";
     document.body.append(ask);
     ask.showModal();
   });
+  // After Cancel's listener above, so a link that only asked a question is not taken for one that opens.
+  var going = "", since = 0, soon = 0, bar = null, tabs = null;
+  function mark(list) { list.forEach(function (t) { if (t[1]) t[0].setAttribute("aria-current", "page"); else t[0].removeAttribute("aria-current"); }); }
+  function arrived() {
+    clearTimeout(soon);
+    if (bar) bar.remove();
+    if (tabs) mark(tabs);
+    going = ""; bar = tabs = null;
+  }
+  document.addEventListener("click", function (e) {
+    var a = e.target.closest("a[href]");
+    if (!a || e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || a.target || a.hasAttribute("download") || a.origin !== location.origin) return;
+    if (a.hash && a.pathname === location.pathname && a.search === location.search) return;
+    if (a.href === going && Date.now() - since < 8000) return e.preventDefault();
+    arrived();
+    going = a.href;
+    since = Date.now();
+    if (a.matches(".tab,.nav-link")) {
+      tabs = Array.prototype.map.call(a.closest("nav").querySelectorAll("[aria-current]"), function (t) { return [t, true]; });
+      mark(tabs.map(function (t) { return [t[0], false]; }));
+      if (!tabs.some(function (t) { return t[0] === a; })) tabs.push([a, false]);
+      a.setAttribute("aria-current", "page");
+    }
+    soon = setTimeout(function () {
+      bar = document.createElement("div");
+      bar.className = "loading";
+      bar.setAttribute("role", "status");
+      bar.textContent = "Loading";
+      document.body.append(bar);
+    }, 300);
+  });
   // A swipe down puts a sheet away. Its own button, a tap outside and Escape do the same.
   var sheet = null, from = 0, by = 0;
   document.addEventListener("touchstart", function (e) {
@@ -88,6 +122,7 @@ export const SHELL_JS = `"use strict";
   // Back to a page the phone kept: its buttons work again.
   window.addEventListener("pageshow", function (e) {
     if (!e.persisted) return;
+    arrived();
     Array.prototype.forEach.call(document.querySelectorAll("form[aria-busy]"), function (f) { rest(f, false); });
     Array.prototype.forEach.call(document.querySelectorAll(".busy"), function (b) { b.classList.remove("busy"); });
   });
