@@ -1306,7 +1306,7 @@ to Skylight.
   (`worker/countdown-looks.ts`, 2026-12-17; no free emoji): it gives the icon, the colour of the day and the reveal's
   effect (snow, fireworks or confetti), and Plain never celebrates. Optional: a time on the day ("HH:MM"; without one
   the count is to the day's start) and up to 3 milestones (a name up to 24 characters and a day before the countdown's
-  own; 2026-12-18). The room also keeps the day each was added, for Mantel's path. At most 12. A countdown stays
+  own; 2026-12-18; a row with no name is left out, so clearing the name or tapping Remove, then Save, takes one off). The room also keeps the day each was added, for Mantel's path. At most 12. A countdown stays
   through its own day and is gone the day after.
 - **Phone page** (`worker/countdowns-page.ts`, a signed-in person only): `GET /app/countdowns` lists each countdown
   with its days or sleeps left and the next milestone; a row opens `GET /app/countdowns/change?id=`, with every field,

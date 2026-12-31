@@ -97,13 +97,13 @@ export function checkCountdown(input: CountdownInput, today: string): { ok: true
   }
   const milestones: Milestone[] = [];
   for (const m of input.milestones ?? []) {
-    const blankName = typeof m.name !== "string" || m.name.trim() === "";
-    const blankDate = typeof m.date !== "string" || m.date === "";
-    if (blankName && blankDate) continue;
+    // No name is no milestone, whatever its day says: an iPhone's date field fills itself in when it is opened and has no
+    // plain way to be cleared, so a cleared name is how a person takes one out (David, 2026-12-30).
     const mName = cleanLine(m.name, MAX_MILESTONE_NAME);
+    if (!mName) continue;
     const before = typeof m.date === "string" ? daysBetween(m.date, input.date) : null;
     const fromToday = typeof m.date === "string" ? daysBetween(today, m.date) : null;
-    if (!mName || before === null || fromToday === null || before < 1 || fromToday < 0) return { ok: false, code: "bad_milestone" };
+    if (before === null || fromToday === null || before < 1 || fromToday < 0) return { ok: false, code: "bad_milestone" };
     milestones.push({ name: mName, date: m.date as string });
   }
   if (milestones.length > MAX_MILESTONES) return { ok: false, code: "bad_milestone" };
