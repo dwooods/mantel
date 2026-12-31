@@ -238,14 +238,29 @@ describe("time and milestones (change page)", () => {
     expect(b).not.toContain("Tree goes up");
   });
 
-  it("refuses a bad time or a milestone with no name, on or after the day, or in the past, keeping what was typed", async () => {
+  it("a milestone whose name was cleared is removed on Save, even with its day left in, and each row has its own Remove", async () => {
+    await boot();
+    await add("Lake trip", day(20), "trip");
+    const id = (await room()).countdowns[0].id;
+    const base = { id, name: "Lake trip", date: day(20), look: "trip", unit: "days" };
+    await post("/app/countdowns/save", { ...base, m1_name: "Check-in", m1_date: day(18), m2_name: "Pack bags", m2_date: day(19) });
+    const { html } = await get(`/app/countdowns/change?id=${id}`);
+    // Never a submit button: Remove must not save or delete by itself. Hidden until the page's script can act on it.
+    expect(html.match(/<button type="button" class="ms-del" aria-label="Remove milestone \d" hidden>Remove<\/button>/g)).toHaveLength(3);
+    // The name of the second one cleared, its day still there (an iPhone's date field has no plain way to clear it).
+    const r = await post("/app/countdowns/save", { ...base, m1_name: "Check-in", m1_date: day(18), m2_name: " ", m2_date: day(19), m3_name: "", m3_date: day(-1) });
+    expect(r.location, r.html).toBe("/app/countdowns?m=saved");
+    expect((await room()).countdowns[0].milestones).toEqual([{ name: "Check-in", date: day(18) }]);
+  });
+
+  it("refuses a bad time or a milestone with no day, on or after the day, or in the past, keeping what was typed", async () => {
     await boot();
     await add("Lake trip", day(20), "trip");
     const id = (await room()).countdowns[0].id;
     const base = { id, name: "Lake trip", date: day(20), look: "trip", unit: "days" };
     for (const [extra, msg] of [
       [{ time: "25:00" }, "Pick a time, or leave it blank for all day."],
-      [{ m1_name: "", m1_date: day(5) }, "Each milestone needs a name"],
+      [{ m1_name: "No day", m1_date: "" }, "Each milestone needs a name"],
       [{ m1_name: "Same day", m1_date: day(20) }, "Each milestone needs a name"],
       [{ m1_name: "Past", m1_date: day(-1) }, "Each milestone needs a name"],
     ] as const) {

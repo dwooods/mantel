@@ -429,6 +429,42 @@ try {
   await undo.page.locator(".thumb[aria-pressed=true]").waitFor();
   await undo.context.close();
 
+  // A countdown's milestones: Remove shows once a row has something in it, empties that row only, and Save keeps it so.
+  const stops = await phone(390);
+  const near = (n) => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
+  const openStops = async () => { await stops.page.goto(`${SITE}/app/countdowns`); await stops.page.locator(".cd-row", { hasText: "Grandparents visit" }).click(); await stops.page.locator("[name=m1_name]").waitFor(); };
+  await openStops();
+  const removes = stops.page.locator(".ms-del:visible");
+  check((await removes.count()) === 0, "milestones: no Remove on empty rows");
+  await stops.page.locator("[name=m1_name]").fill("Clean the guest bedroom");
+  await stops.page.locator("[name=m1_date]").fill(near(3));
+  await stops.page.locator("[name=m2_date]").fill(near(4));
+  check((await removes.count()) === 2, "milestones: Remove on a row with only a day too");
+  for (const [scheme, width, large] of [["light", 390, false], ["dark", 390, false], ["light", 320, false], ["light", 320, true]]) {
+    await stops.page.emulateMedia({ colorScheme: scheme });
+    await stops.page.setViewportSize({ width, height: 844 });
+    if (large) await stops.page.addStyleTag({ content: ":root{font-size:34px!important}" });
+    const found = await stops.page.evaluate(faults, width);
+    check(found.length === 0, `milestones ${scheme} ${width}${large ? " large" : ""}: ${found.join("; ")}`);
+    if (shots) await stops.page.screenshot({ path: path.join(shots, `milestones-${scheme}-${width}${large ? "-large" : ""}.png`), fullPage: true });
+  }
+  await stops.page.getByRole("button", { name: "Remove milestone 2" }).click();
+  check((await stops.page.locator("[name=m2_date]").inputValue()) === "" && (await stops.page.locator("[name=m1_name]").inputValue()) !== "", "milestones: Remove empties its own row only");
+  await stops.page.getByRole("button", { name: "Save" }).click();
+  await stops.page.locator(".done").waitFor();
+  await openStops();
+  check((await removes.count()) === 1, "milestones: a saved one can be removed");
+  await removes.first().click();
+  await stops.page.locator(".cancel").first().click();
+  check(await stops.page.getByRole("button", { name: "Discard" }).isVisible(), "milestones: Cancel after Remove asks first");
+  await stops.page.getByRole("button", { name: "Keep Editing" }).click();
+  await stops.page.getByRole("button", { name: "Save" }).click();
+  await stops.page.locator(".done").waitFor();
+  await openStops();
+  check((await stops.page.locator("[name=m1_name]").inputValue()) === "" && (await removes.count()) === 0, "milestones: gone after Save");
+  check(stops.errors.length === 0, `milestones: ${stops.errors.join("; ")}`);
+  await stops.context.close();
+
   // Add Meal: Every week is a switch, and the end date is there only while it is on.
   const weekly = await phone(390);
   await weekly.page.goto(`${SITE}/app/meal-plan/add`);

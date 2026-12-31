@@ -38,7 +38,7 @@ export const COUNTDOWNS_STYLE =
   `.cd-row .n{flex:none;max-width:40%;text-align:center;font-weight:700;color:var(--accent)}.cd-row .n b{display:block;font-size:var(--t-title);line-height:1.1}.cd-row .n small{color:inherit}` +
   `.cd h2{margin:.6rem 0 .1rem}.cd .meta{color:var(--soft);font-size:var(--t-small);margin:0 0 .4rem;font-weight:700}` +
   `.cd .left{color:var(--accent)}.row2{display:flex;gap:.5rem;margin-top:.6rem}.row2 .btn{flex:1 1 0;min-height:2.9rem}` +
-  `.ms-row{display:flex;flex-wrap:wrap;gap:.5rem;margin-bottom:.8rem}.ms-row input[type=text]{flex:1 1 9rem;width:auto}.ms-row input[type=date]{flex:1 1 9.5rem;width:auto}.ms-hint{margin:0 0 .5rem}.row-del{display:flex;justify-content:flex-end;margin-top:1.2rem}.row-del .btn{width:auto;min-height:var(--tap);padding:0 1.2rem;font-size:var(--t-small)}.hint{display:block;color:var(--soft);font-size:var(--t-small);margin-top:.2rem}` +
+  `.ms-row{display:flex;flex-wrap:wrap;gap:.5rem;margin-bottom:1.2rem}.ms-row:focus{outline:none}.ms-row input[type=text]{flex:1 1 100%}.ms-row input[type=date]{flex:1 1 9.5rem;width:auto}.ms-del{flex:none;min-height:var(--tap);padding:0 .6rem;border:0;background:none;color:var(--bad);font:inherit;font-weight:700}.ms-del[hidden]{display:none}.ms-hint{margin:0 0 .5rem}.row-del{display:flex;justify-content:flex-end;margin-top:1.2rem}.row-del .btn{width:auto;min-height:var(--tap);padding:0 1.2rem;font-size:var(--t-small)}.hint{display:block;color:var(--soft);font-size:var(--t-small);margin-top:.2rem}` +
   BIRTHDAY_STYLE;
 
 function page(status: number, body: string, heading = "Countdowns", title = "Countdowns", add = false): Response {
@@ -128,14 +128,19 @@ function msExamples(look: string): [string, string, string] {
   return MS_EXAMPLES[look] ?? MS_EXAMPLES[l ? l.group : "Other"] ?? MS_EXAMPLES.Other!;
 }
 
-/** The change page's extras: an optional time and up to three milestones (David's brief, 2026-12-17). */
+/**
+ * The change page's extras: an optional time and up to three milestones (David's brief, 2026-12-17). Remove empties its
+ * row on the page (shell-script.ts shows it once there is something to remove); Save keeps that. Without the script,
+ * clearing the name does the same.
+ */
 function extraFields(d: Draft, today: string, date: string): string {
   const ms = d.milestones ?? [];
   const ex = msExamples(d.look);
   const rows = Array.from({ length: MAX_MILESTONES }, (_, i) => {
     const m = ms[i] ?? { name: "", date: "" };
-    return `<div class="ms-row"><input type="text" name="m${i + 1}_name" value="${escape(m.name)}" maxlength="${MAX_MILESTONE_NAME}" autocomplete="off" placeholder="${escape(ex[i]!)}" aria-label="Milestone ${i + 1} name">` +
-      `<input type="date" name="m${i + 1}_date" value="${escape(m.date)}" min="${today}"${/^\d{4}-\d{2}-\d{2}$/.test(date) ? ` max="${escape(date)}"` : ""} aria-label="Milestone ${i + 1} day"></div>`;
+    return `<div class="ms-row" role="group" aria-label="Milestone ${i + 1}" tabindex="-1"><input type="text" name="m${i + 1}_name" value="${escape(m.name)}" maxlength="${MAX_MILESTONE_NAME}" autocomplete="off" placeholder="${escape(ex[i]!)}" aria-label="Milestone ${i + 1} name">` +
+      `<input type="date" name="m${i + 1}_date" value="${escape(m.date)}" min="${today}"${/^\d{4}-\d{2}-\d{2}$/.test(date) ? ` max="${escape(date)}"` : ""} aria-label="Milestone ${i + 1} day">` +
+      `<button type="button" class="ms-del" aria-label="Remove milestone ${i + 1}" hidden>Remove</button></div>`;
   }).join("");
   return (
     `<label class="field"><span class="field-label">Time (optional)</span><input type="time" name="time" value="${escape(d.time ?? "")}"><span class="hint">Blank counts to the start of the day.</span></label>` +

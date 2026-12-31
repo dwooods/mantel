@@ -78,7 +78,7 @@ describe("Cancel", () => {
     } };
     new Function("navigator", "document", "window", "location", SHELL_JS)({}, document, { addEventListener: () => undefined }, { pathname });
     return {
-      type: () => on.input!.forEach((f) => f({ target: { closest: () => ({}) } })),
+      type: () => on.input!.forEach((f) => f({ target: { closest: (q: string) => (q === "main form" ? {} : null) } })),
       cancel: () => cancel.click(),
       asks: () => shown[0]?.parts.map((p: El) => p.textContent) ?? null,
       tap: (w: string) => shown[0]!.parts.find((p: El) => p.textContent === w)!.onclick(),
