@@ -399,7 +399,9 @@ describe.skipIf(!haveConvert || !haveHeicDecoder || !havePillowHeif)(
       const result = await syncPhotos({ source, dest, convert: realConverter() });
       expect(result.failed).toBe(0);
       expect(await dims(path.join(dest, "IMG_0001.HEIC.jpg"))).toBe("1440x1920");
-    });
+      // Makes and decodes a real 12-megapixel photo: 2.3 to 4.7 s on GitHub's
+      // machines, too close to the usual 5 s limit.
+    }, 30_000);
   },
 );
 
