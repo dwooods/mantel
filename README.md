@@ -655,6 +655,11 @@ in `tests/design-tokens.test.ts`). The styles are in `worker/page-style.ts`, and
   cost: a change made in the Skylight app can show up to a minute late on these pages. The first page opened, a view not
   opened in the last minute, and the first page after a change wait as before. Changing, deleting, Ask Mantel, the kitchen
   and Manage's checks always read live. With changes going to Google (`WRITE_BACKEND`), nothing is kept.
+- **A window left open brings itself up to date** (David, 2027-01-01): Home, Calendar and Meals look again when you come
+  back to them after a minute away, and every ten minutes while they are on screen, so the day and "in 30 minutes" stay
+  true. The page changes in place: no flash, and the scroll stays. It waits while a sheet is open or words are typed.
+- **The last day of a repeating all-day event:** Skylight leaves it out when asked from that very day (New Year's Day
+  2027). `events()` in `worker/session.ts` asks from the day before and drops what had ended, for every screen.
 - **Ask Mantel** (`/app/ask`): a field on Home that answers questions about the calendar, meals and countdowns. See
   [Ask Mantel](#ask-mantel-2026-12-23).
 - **Scripts:** every page works with none. `/app/shell.js` (`worker/shell-script.ts`) rests a form's buttons once it is
