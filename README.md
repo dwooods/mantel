@@ -1345,7 +1345,8 @@ icon and name, and closes only by Close. It shows the detail that matters for ho
 more), days, hours and minutes in the last day, minutes and seconds in the last hour (flip tiles), then the day itself.
 Under it a path of stepping stones runs from the day it was added to its day, the ones behind filled and the next one
 glowing, milestones as bigger stones (a stone a day up to 30 days, else a week a stone); Christmas in December is an
-advent row of 24 doors, one opening each morning. The rest are listed, with a small code to the phone page ("Add /
+advent row of 24 doors, one opening each morning. The rest are listed, with a small code to the phone page (2 screen pixels a square, as small as a phone
+reads from about 25 cm; "Add /
 Update", `GET /api/countdowns/qr`). Days are calendar days in Mantel's zone, the same number as the chip. Over the
 slideshow they take a turn on the corner card with history, jokes and quotes: "Counting down", up to four in days, the
 nearest with a thin progress bar once a day of the wait has passed. On the day, the first time Mantel is awake between 6 AM and 8 PM, a full-screen
