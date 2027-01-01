@@ -26,6 +26,7 @@ import type { Env } from "./env";
 import { isSignedOut } from "./errors";
 import { googleFor } from "./google";
 import { householdPeople, noSkylight } from "./household";
+import { KeptAnswers } from "./kept-answers";
 import { ownCalendar } from "./own-calendar";
 import { copyInfo, copyRange, keepCopy, takeCopy } from "./meal-copy";
 import { newMealId, ownMeals } from "./own-meals";
@@ -512,6 +513,9 @@ export class SkylightSession extends DurableObject<Env> {
   #writes: Promise<unknown> = Promise.resolve();
   /** Commits running under a one-use ticket, so a second commit with the same ticket waits for the first. */
   #running = new Map<string, Promise<Result<unknown>>>();
+  /** What Home, Calendar and Meals were last told, for up to keepMs (kept-answers.ts). Every change clears it. */
+  protected kept = new KeptAnswers();
+  protected keepMs = 60 * 1000;
 
   /** Runs one library write call, and logs it when the write trace is on (see traceLine). */
   async #trace<T>(op: string, args: unknown, run: () => Promise<T>): Promise<T> {
@@ -582,7 +586,7 @@ export class SkylightSession extends DurableObject<Env> {
         // The copy is a help, not a condition: the calendar must still come back when meals can't.
         console.error(JSON.stringify({ mantel: "meal-copy", outcome: "not_taken" }));
       }
-    });
+    }).finally(() => this.kept.clear());
     this.#writes = flip.catch(() => undefined);
     return flip;
   }
@@ -632,7 +636,10 @@ export class SkylightSession extends DurableObject<Env> {
       const safe = safeError(error);
       // The client caches what it read from storage, including "nothing stored".
       // After any signed-out error, start clean so a later sign-in is picked up.
-      if (isSignedOut(safe)) this.#client = null;
+      if (isSignedOut(safe)) {
+        this.#client = null;
+        this.kept.clear();
+      }
       return { ok: false, error: safe };
     }
   }
@@ -656,6 +663,18 @@ export class SkylightSession extends DurableObject<Env> {
     const read = await this.#read((s) => s.meals.sittings(range));
     if (read.ok && !this.fallback()) await this.#scheduleCopy();
     return read;
+  }
+  /** events(), for drawing a page of the phone app and nothing else: up to a minute old. */
+  pageEvents(range: { from: string; to: string }) {
+    return this.#forPage(`events ${range.from} ${range.to}`, () => this.events(range));
+  }
+  /** mealSittings(), for drawing a page of the phone app and nothing else: up to a minute old. */
+  pageMeals(range: { from: string; to: string }) {
+    return this.#forPage(`meals ${range.from} ${range.to}`, () => this.mealSittings(range));
+  }
+  /** Keeps an answer only where every change goes through this object; with changes going to Google it would not hear of them. */
+  #forPage<T extends { ok: boolean }>(key: string, live: () => Promise<T>): Promise<T> {
+    return this.env.WRITE_BACKEND === "skylight" || noSkylight(this.env) ? this.kept.read(key, this.keepMs, live) : live();
   }
   recipes() {
     return this.#read((s) => s.meals.recipes());
@@ -867,7 +886,13 @@ export class SkylightSession extends DurableObject<Env> {
 
   /** Every commit waits for the one before, so each one's checks see the last one's effect. */
   #commit<T>(run: (skylight: Skylight) => Promise<T>): Promise<Result<T>> {
-    const commit = this.#writes.then(() => this.#read(run));
+    const commit = this.#writes.then(async () => {
+      const result = await this.#read(run);
+      // Whatever the outcome. After one with no clear answer the change may still land, so pages read live for a while.
+      const unsure = !result.ok && (result.error.code === "outcome_unknown" || result.error.code === "not_confirmed");
+      this.kept.clear(unsure ? this.keepMs : 0);
+      return result;
+    });
     this.#writes = commit.then(
       () => undefined,
       () => undefined,
@@ -1291,6 +1316,7 @@ export class SkylightSession extends DurableObject<Env> {
       });
       // The old client cached the previous credential; start clean so the new one is used.
       this.#client = null;
+      this.kept.clear();
       return { ok: true, data: { expiresAt: done.expiresAt } };
     } catch (error) {
       return { ok: false, error: safeError(error) };
@@ -1300,6 +1326,7 @@ export class SkylightSession extends DurableObject<Env> {
   /** Remove the stored sign-in. Returns whether there was one. */
   async signOut(): Promise<boolean> {
     this.#client = null;
+    this.kept.clear();
     return credentialStore(this.ctx.storage).delete();
   }
 }

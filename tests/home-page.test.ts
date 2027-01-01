@@ -304,6 +304,8 @@ describe("Home (David's brief, 2026-12-22)", () => {
 
   it("one part failing names itself and leaves the rest; it is never shown as an empty day (fails if one failed read took the page down)", async () => {
     await boot();
+    // The test changes Skylight behind Mantel's back, so pages must not keep the last answer (kept-answers.test.ts).
+    await op("keepFor", [0]);
     sky.mealSittings = meal("Tacos");
     sky.events = "not json" as unknown as typeof sky.events;
     let html = (await get("/app/")).html;

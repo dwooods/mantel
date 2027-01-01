@@ -113,9 +113,9 @@ export async function handleHomePage(request: Request, env: Env, user: string | 
   const room = roomFor(env);
   const texts = textsFor(env);
   const [events, profiles, meals, me, countdowns, polls, trivia, notes, strip, asking] = await Promise.all([
-    part(() => read<EventDto[]>(session.events({ from: today, to: addDays(today, AHEAD_DAYS) }))),
+    part(() => read<EventDto[]>(session.pageEvents({ from: today, to: addDays(today, AHEAD_DAYS) }))),
     part(() => read<{ id: string; color: string | null }[]>(session.profiles())),
-    part(() => read<MealSittingDto[]>(session.mealSittings({ from: today, to: today }))),
+    part(() => read<MealSittingDto[]>(session.pageMeals({ from: today, to: today }))),
     // Not set up is not a failure: those parts answer null and are left out.
     part(async () => (await room?.whoIs(user)) ?? null),
     part(async () => ((await room?.countdowns(today)) as Countdown[] | undefined) ?? null),
