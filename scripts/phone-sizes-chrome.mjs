@@ -12,6 +12,8 @@
 //   - a keyboard up (the screen 380 px shorter: 334 in Apple's iOS 27 kit, and Safari's bar over it): the field being typed in is on screen and not under the tab bar;
 //   - a page that follows something (a note on its way to the wall): it catches up in place, keeps the focus, says when
 //     it may be out of date, asks for nothing in the background, and ends at the sign-in when that has ended;
+//   - Home, Calendar and Meals left open: coming back after a minute updates the page in place, at once; not while a
+//     sheet is open; what was unfolded stays so; a site that fails leaves the page as it was, and says so;
 //   - an iPhone's largest ordinary text (17 px to 34, twice the size) at 390 and 320: nothing wider than the screen, no
 //     word cut off;
 //   - a tab whose page is slow: marked at once, a line at the top, and one request however often it is tapped;
@@ -682,6 +684,56 @@ try {
     await context.clearCookies();
     await page.getByText("pick who you are").waitFor({ timeout: 14_000 });
     check(true, "following: a sign-in that ended opens the sign-in");
+    await context.close();
+  }
+
+  // Home, Calendar and Meals left open, and come back to.
+  for (const [name, at] of [["home", ""], ["calendar", "calendar"], ["meals", "meal-plan"]]) {
+    const { context, page, errors } = await phone(390);
+    let asked = 0;
+    let fails = false;
+    const fold = (words) => `<details class="earlier"><summary>Fold</summary><p>${words}</p></details></main>`;
+    await page.route(`${SITE}/app/${at}`, async (route) => {
+      const again = route.request().resourceType() === "fetch";
+      if (again) asked++;
+      if (again && fails) return route.fulfill({ status: 502, contentType: "text/html", body: "<h1>Bad gateway</h1>" });
+      const response = await route.fetch();
+      await route.fulfill({ response, body: (await response.text()).replace("</main>", fold(again ? `Answer ${asked}` : "First")) });
+    });
+    const back = (minutes, event = "visibilitychange") => page.evaluate(([m, e]) => {
+      const now = Date.now.bind(Date);
+      Date.now = () => now() + m * 60_000;
+      (e === "focus" ? window : document).dispatchEvent(new Event(e));
+    }, [minutes, event]);
+    const says = (words) => page.locator("main").getByText(words, { exact: true });
+    await page.goto(`${SITE}/app/${at}`);
+    await page.evaluate(() => { window.sameDocument = true; document.querySelector("main details:last-of-type").open = true; });
+    await back(0);
+    await page.waitForTimeout(400);
+    check(asked === 0, `left open, ${name}: coming back within a minute asks for nothing`);
+    await back(2);
+    await says("Answer 1").waitFor({ timeout: 3000 }).catch(() => {});
+    check(await says("Answer 1").isVisible(), `left open, ${name}: coming back updates the page, and what was unfolded stays so`);
+    await back(2, "focus");
+    await says("Answer 2").waitFor({ timeout: 3000 }).catch(() => {});
+    check(await says("Answer 2").isVisible(), `left open, ${name}: so does a computer's window that was behind another`);
+    if (name === "calendar") {
+      await page.locator("[popovertarget=whose]").first().click();
+      await back(2);
+      await page.waitForTimeout(600);
+      check(asked === 2 && (await page.locator("#whose").isVisible()), "left open, calendar: an open sheet is left alone");
+      await page.keyboard.press("Escape");
+      await says("Answer 3").waitFor({ timeout: 4000 }).catch(() => {});
+      check(await says("Answer 3").isVisible(), "left open, calendar: updated once the sheet is closed");
+    }
+    fails = true;
+    const last = asked;
+    await back(2);
+    await page.getByText("This may be out of date.").waitFor({ timeout: 3000 }).catch(() => {});
+    check((await says(`Answer ${last}`).count()) === 1 && (await page.getByText("This may be out of date.").count()) === 1, `left open, ${name}: a failing site leaves the page and says so`);
+    fails = false;
+    check(await page.evaluate(() => window.sameDocument === true), `left open, ${name}: never reloaded`);
+    check(errors.length === 0, `left open, ${name}: ${errors.join("; ")}`);
     await context.close();
   }
 

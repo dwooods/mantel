@@ -19,7 +19,7 @@ import { fromCalendar } from "./came-from";
 import { covers, dayOrder, dinnerRows, EVENT_STYLE, eventRow } from "./event-row";
 import { addDays, parseDate, toLocalIso } from "./google-events";
 import { dayWords } from "./home-words";
-import { escape, icon, renderPage } from "./page-shell";
+import { escape, FAILED_S, icon, LEFT_OPEN_S, renderPage } from "./page-shell";
 import { sessionFor } from "./session";
 import { attentionStrip } from "./setup-status";
 import { NOT_PEOPLE } from "./texts-people";
@@ -61,7 +61,7 @@ export async function calendarView(request: Request, env: Env): Promise<Response
   const session = sessionFor(env);
   const today = todayIn(tz);
   const draw = (status: number, body: string, add?: string) =>
-    renderPage(status, { title: "Calendar", heading: "Calendar", section: "calendar", body, style: STYLE, ...(add ? { add: { href: add, label: "Add Event" } } : {}) });
+    renderPage(status, { title: "Calendar", heading: "Calendar", section: "calendar", body, style: STYLE, refresh: status === 200 ? LEFT_OPEN_S : FAILED_S, ...(add ? { add: { href: add, label: "Add Event" } } : {}) });
   if (!session || !today) return draw(200, `<p>The calendar isn't set up yet.</p>`);
 
   const q = new URL(request.url).searchParams;

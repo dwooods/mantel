@@ -258,3 +258,22 @@ describe("who never gets a kept answer", () => {
     expect((await get("/app/")).html).toContain("Concert");
   });
 });
+
+describe("a page left open (David, 2027-01-01)", () => {
+  it("Home, Calendar and Meals bring themselves up to date; a failed read is tried again sooner", async () => {
+    await boot();
+    for (const path of PAGES) {
+      const { html } = await get(path);
+      expect(html, path).toContain('<main data-refresh="600">');
+      expect(html, path).toContain('<script src="/app/follow.js" defer></script>');
+    }
+    await op("keepFor", 0);
+    sky.failing = new Set(["/calendar_events", "/meals/sittings"]);
+    for (const path of PAGES) expect((await get(path)).html, path).toContain('<main data-refresh="60">');
+  });
+
+  it("a form never does: it would drop what is typed", async () => {
+    await boot();
+    for (const path of ["/app/add", "/app/meal-plan/add"]) expect((await get(path)).html, path).not.toContain("data-refresh");
+  });
+});

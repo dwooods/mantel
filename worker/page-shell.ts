@@ -86,6 +86,10 @@ export interface PageOptions {
   refresh?: number;
 }
 
+/** `refresh` for a page that may be left open: every ten minutes, so the day and "in 30 minutes" stay true. Sooner when a read failed. */
+export const LEFT_OPEN_S = 600;
+export const FAILED_S = 60;
+
 /** The headers of a page that loads a script: its own origin's script and requests, nothing inline. */
 export const SCRIPT_PAGE_HEADERS: Readonly<Record<string, string>> = {
   ...PAGE_HEADERS,
