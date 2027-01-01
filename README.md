@@ -660,7 +660,7 @@ in `tests/design-tokens.test.ts`). The styles are in `worker/page-style.ts`, and
   back to them after a minute away, and every ten minutes while they are on screen, so the day and "in 30 minutes" stay
   true. The page changes in place: no flash, and the scroll stays. It waits while a sheet is open or words are typed.
 - **The last day of a repeating all-day event:** Skylight leaves it out when asked from that very day (New Year's Day
-  2027). `events()` in `worker/session.ts` asks from the day before and drops what had ended, for every screen.
+  2027). The library (1.38.1) asks from the day before and drops what had ended, for every screen.
 - **Ask Mantel** (`/app/ask`): a field on Home that answers questions about the calendar, meals and countdowns. See
   [Ask Mantel](#ask-mantel-2026-12-23).
 - **Scripts:** every page works with none. `/app/shell.js` (`worker/shell-script.ts`) rests a form's buttons once it is
@@ -845,7 +845,7 @@ two requests could both send the old refresh token and one would sign Mantel out
 - The object has no `fetch` handler and no method that returns a credential. Errors leave it as a name and a code only.
 - One object per household, keyed by frame id. With no valid `SKYLIGHT_FRAME_ID` the Worker cannot reach it at all.
 - Mantel needs its own Skylight sign-in. Never copy a credential from another app: the first one to refresh breaks the other.
-- Sign-in is `/app/setup/skylight`, behind Access: start a sign-in, sign in at Skylight, paste the address Skylight ends on into a password field (POST body only). It uses the library's `/setup` entry (skylight-mcp, pinned at exactly 1.33.0). Every POST needs a same-origin `Origin` header. Messages are fixed text; nothing pasted or received is echoed, and no response contains a token.
+- Sign-in is `/app/setup/skylight`, behind Access: start a sign-in, sign in at Skylight, paste the address Skylight ends on into a password field (POST body only). It uses the library's `/setup` entry (skylight-mcp, pinned at exactly 1.38.1). Every POST needs a same-origin `Origin` header. Messages are fixed text; nothing pasted or received is echoed, and no response contains a token.
 - Tests fake Skylight (Miniflare `outboundService`); no real token, frame id or network is used. `tests/fixtures/` is a
   test-only Worker and is never deployed.
 
@@ -882,7 +882,7 @@ that calendar is linked in Skylight.
 ### Writing to Skylight (`WRITE_BACKEND=skylight`)
 
 With `WRITE_BACKEND` set to `skylight`, a create goes to Skylight through the library's published write API
-(`@davidwoods/skylight-mcp`, pinned at exactly 1.33.0) instead of Google. Skylight has no official API and its terms
+(`@davidwoods/skylight-mcp`, pinned at exactly 1.38.1) instead of Google. Skylight has no official API and its terms
 restrict automated access, so this is an accepted risk, not a supported feature. The Google path stays in the code as the
 fallback: set the variable back to `google` (or remove it) and redeploy.
 
@@ -924,8 +924,9 @@ fallback: set the variable back to `google` (or remove it) and redeploy.
   day first; if the read fails, nothing is sent and the answer is `503 read_failed`, as for the library's own reads (a lost
   sign-in there stays signed out). Before 2026-11-20 this read failure surfaced as `HTTP_ERROR`, and on a commit as
   `outcome_unknown`, though nothing had been sent.
-  Since 2027-01-01 it asks from the day before, because Skylight leaves out the last day of a repeating all-day event
-  when asked from that very day; the same title on the day before is still allowed.
+  Skylight leaves out the last day of a repeating all-day event when asked from that very day, so the library (1.38.1)
+  asks from the day before, for this check and for finding an event to change or delete. The same title on the day
+  before is still allowed.
 - Commits run one at a time and are limited to 20 in ten minutes (`rate_limited`), counted in the Skylight object's own
   storage, separately from Google's counter.
 - Edit and delete go to Skylight through the library's `update` and `delete` (1.24.0). `GET /app/events` reads Skylight

@@ -189,6 +189,43 @@ describe("edit of a repeating event", () => {
   });
 });
 
+describe("an all-day repeating event on the last day it repeats", () => {
+  // Skylight leaves it out when asked from that very day. Fails with skylight-mcp before 1.38.1 (not_found).
+  const day = "2027-01-01";
+  const PARTY = {
+    id: "901-1798790400",
+    type: "calendar_event",
+    attributes: { summary: "Pajama Day", starts_at: `${day}T00:00:00.000Z`, ends_at: "2027-01-02T00:00:00.000Z", all_day: true, location: null, recurring: true, editable: true, source: "skylight" },
+    relationships: { categories: { data: [{ id: "11" }] } },
+  };
+  const bootLast = async () => {
+    await boot([]);
+    fake.events = { data: [structuredClone(PARTY)] };
+    fake.lastDays = { [PARTY.id]: day };
+  };
+  /** What a screen showing the whole week holds, so finding the event again is the write's own work. */
+  const held = async () => {
+    const read = await call("events", { from: "2026-12-28", to: "2027-01-03" });
+    return { id: PARTY.id, date: day, version: read.data.find((e: any) => e.id === PARTY.id).version as string, scope: "one" };
+  };
+
+  it("can be changed", async () => {
+    await bootLast();
+    const edit = { ...(await held()), changes: { title: "Slipper Day" } };
+    expect(await call("previewUpdateEvent", edit)).toMatchObject({ ok: true, data: { event: { title: "Pajama Day" } } });
+    expect(await call("updateEvent", edit)).toMatchObject({ ok: true });
+    expect(fake.updates).toMatchObject([{ id: PARTY.id, applyTo: "one" }]);
+  });
+
+  it("can be deleted", async () => {
+    await bootLast();
+    const r = await held();
+    expect(await call("previewDeleteEvent", r)).toMatchObject({ ok: true, data: { event: { title: "Pajama Day" } } });
+    expect(await call("deleteEvent", r)).toMatchObject({ ok: true, data: { deleted: true } });
+    expect(fake.deletes).toEqual([{ id: PARTY.id, applyTo: "one" }]);
+  });
+});
+
 describe("preview of a delete", () => {
   it("shows the event and what the delete reaches, and deletes nothing", async () => {
     await boot();

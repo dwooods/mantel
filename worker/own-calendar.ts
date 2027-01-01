@@ -10,11 +10,12 @@
  *   day again and matches them there; nothing is stored.
  * - Subscribed calendars are Skylight's, so those calls are refused (skylight_off).
  */
-import type { CreateEventInput, CreatePreview, EventDto, ProfileDto, Skylight, SourceDto, UpdateEventInput, UpdatePreview } from "@davidwoods/skylight-mcp";
+import type { CreateEventInput, CreatePreview, EventDto, ProfileDto, SourceDto, UpdateEventInput, UpdatePreview } from "@davidwoods/skylight-mcp";
 import type { GoogleEventDto, GoogleSession, HouseholdEvent } from "./google";
 import { addDays, parseDate, wallTimeToIso } from "./google-events";
 import { refused } from "./refusal";
 import type { Result } from "./session";
+import type { Skylight } from "./skylight-used";
 
 /** The one calendar an event can go to. Not Google's id: that never leaves the Google object. */
 export const OWN_CALENDAR = "google";
@@ -76,7 +77,7 @@ export function ownCalendar(google: Google, people: () => ProfileDto[], timezone
     return {
       id: await digits(e.googleEventId), title: e.title, start: e.start, end: e.end, allDay: e.allDay, location: e.location,
       profiles: who.map((p) => p.label), profileIds: who.map((p) => p.id), labels: [], labelIds: [],
-      recurring: e.recurring, seriesId: e.seriesId === null ? null : await digits(e.seriesId), detached: false,
+      recurring: e.recurring, seriesId: e.seriesId === null ? null : await digits(e.seriesId), detached: false, countdown: false,
       repeat: e.recurring ? { every: "other" } : null, editable: own && !e.recurring && version !== "", source: "google", version,
     };
   };
@@ -174,7 +175,7 @@ export function ownCalendar(google: Google, people: () => ProfileDto[], timezone
       return {
         action: "create", title: p.title, start: p.start, end: p.end, allDay: p.allDay, location: p.location, notes: null,
         profileIds: event.profileIds, profiles: known(event.profileIds).map((x) => x.label), labelIds: [], labels: [],
-        calendar: { id: OWN_CALENDAR, label: LABEL, kind: "google" }, timezone, repeat: null, warnings: [],
+        calendar: { id: OWN_CALENDAR, label: LABEL, kind: "google" }, timezone, countdown: false, repeat: null, warnings: [],
       };
     },
     async create(input) {

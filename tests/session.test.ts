@@ -71,6 +71,8 @@ describe("SkylightSession", () => {
         version: expect.stringMatching(/^[0-9a-f]{16}$/),
         // Added by 1.32.0: the series' rule. The fake's rule has parts the library does not model, so "other".
         repeat: { every: "other" },
+        // Added by 1.37.0: Skylight's own countdown. Mantel keeps its own and doesn't use it.
+        countdown: false,
       },
     ]);
     expect(returned.join()).not.toMatch(/should-not-appear|example\.com/);

@@ -10,10 +10,11 @@
  * - Every write is one step inside the session's storage, so it either happened or it did not: there is no
  *   "outcome unknown" here.
  */
-import type { CreateMealInput, CreateMealPreview, DeleteMealInput, DeleteMealPreview, MealCategoryDto, MealRepeat, MealSittingDto, ProfileDto, Skylight, UpdateMealInput, UpdateMealPreview } from "@davidwoods/skylight-mcp";
+import type { CreateMealInput, CreateMealPreview, DeleteMealInput, DeleteMealPreview, MealCategoryDto, MealRepeat, MealSittingDto, ProfileDto, UpdateMealInput, UpdateMealPreview } from "@davidwoods/skylight-mcp";
 import { addDays, parseDate } from "./google-events";
 import { refused } from "./refusal";
 import { fallsOn, readRule, seriesDates, skippedMonths } from "./repeat-dates";
+import type { Skylight } from "./skylight-used";
 
 export const OWN_MEAL_PREFIX = "own-meal:";
 const PREFIX = OWN_MEAL_PREFIX;

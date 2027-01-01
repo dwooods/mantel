@@ -264,7 +264,7 @@ describe("duplicates and taps", () => {
     expect(await call("previewCreateEvent", same)).toEqual(refused("duplicate"));
     expect(await call("createEvent", same)).toEqual(refused("duplicate"));
     expect(fake.creates).toEqual([]);
-    // The check looks a day earlier, but the same title on the day before is another event.
+    // Skylight is asked from a day earlier, but the same title on the day before is another event.
     expect(await call("previewCreateEvent", { title: "Pajama Day", start: "2027-01-01", allDay: true })).toMatchObject({ ok: true });
   });
 
