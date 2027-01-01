@@ -1321,7 +1321,8 @@ to Skylight.
   effect (snow, fireworks or confetti), and Plain never celebrates. Optional: a time on the day ("HH:MM"; without one
   the count is to the day's start) and up to 3 milestones (a name up to 24 characters and a day before the countdown's
   own; 2026-12-18; a row with no name is left out, so clearing the name or tapping Remove, then Save, takes one off; one whose day has
-  passed stays and does not stop other changes). The room also keeps the day each was added, for Mantel's path. At most 12. A countdown stays
+  passed stays and does not stop other changes). The time has a Remove too: an iPhone cannot empty a date or time field, so every
+  one that may be left blank gets one (`optionalField` in `worker/page-shell.ts`). The room also keeps the day each was added, for Mantel's path. At most 12. A countdown stays
   through its own day and is gone the day after.
 - **Phone page** (`worker/countdowns-page.ts`, a signed-in person only): `GET /app/countdowns` lists each countdown
   with its days or sleeps left and the next milestone; a row opens `GET /app/countdowns/change?id=`, with every field,

@@ -10,7 +10,8 @@
  * - A tapped link shows at once that it was tapped: its tab is marked, and a line at the top says the page is loading
  *   when that takes a moment. The next page is only drawn once Skylight has answered, and until then the app looked
  *   frozen (David, 2026-12-29). Tapping the same link again does not start the wait over.
- * - A countdown's milestone has a Remove, shown while its row has something in it, that empties the row. Save keeps it.
+ * - A field that may be left blank and a countdown's milestone have a Remove, shown while the row has something in it, that
+ *   empties the row (page-shell.ts optionalField). Save keeps it.
  * Nothing here reads or writes family data.
  */
 export const SHELL_JS = `"use strict";
@@ -67,17 +68,17 @@ export const SHELL_JS = `"use strict";
     document.body.append(ask);
     ask.showModal();
   });
-  // A milestone's Remove (countdowns-page.ts). An iPhone's date field has no plain way to be cleared.
+  // Remove on a row that may be left blank (page-shell.ts optionalField): an iPhone's date and time fields cannot be cleared.
   function removable(row) {
-    row.querySelector(".ms-del").hidden = !Array.prototype.some.call(row.querySelectorAll("input"), function (i) { return i.value; });
+    row.querySelector(".opt-del").hidden = !Array.prototype.some.call(row.querySelectorAll("input"), function (i) { return i.value; });
   }
-  function removables() { Array.prototype.forEach.call(document.querySelectorAll(".ms-row"), removable); }
+  function removables() { Array.prototype.forEach.call(document.querySelectorAll(".opt-row"), removable); }
   removables();
-  document.addEventListener("input", function (e) { var row = e.target.closest(".ms-row"); if (row) removable(row); });
+  document.addEventListener("input", function (e) { var row = e.target.closest(".opt-row"); if (row) removable(row); });
   document.addEventListener("click", function (e) {
-    var del = e.target.closest(".ms-del");
+    var del = e.target.closest(".opt-del");
     if (!del) return;
-    var row = del.closest(".ms-row");
+    var row = del.closest(".opt-row");
     Array.prototype.forEach.call(row.querySelectorAll("input"), function (i) { i.value = ""; });
     typed = true;
     row.focus(); // the button is about to go, and a field would bring up the keyboard

@@ -209,6 +209,16 @@ export function renderPage(status: number, options: PageOptions): Response {
   return new Response(html, { status, headers: !scripts.length ? PAGE_HEADERS : options.photos ? PHOTO_PAGE_HEADERS : SCRIPT_PAGE_HEADERS });
 }
 
+/**
+ * A date or time that may be left blank. An iPhone fills one in as soon as it is opened, and its Reset goes back to what
+ * was there, so nothing on the phone can empty it: a Remove beside it does (shell-script.ts), shown while it is filled in.
+ * The field is blank on the page at once; the form's own Save keeps that (2027-01-01).
+ */
+export const optionalField = (label: string, type: "date" | "time", name: string, value: string, more: { hint?: string; attrs?: string } = {}): string =>
+  `<div class="field"><label class="field-label" for="opt-${name}">${label}</label><div class="opt-row" role="group" aria-label="${label}" tabindex="-1">` +
+  `<input type="${type}" id="opt-${name}" name="${name}" value="${escape(value)}"${more.attrs ?? ""}${more.hint ? ` aria-describedby="opt-${name}-hint"` : ""}>` +
+  `<button type="button" class="opt-del" aria-label="Remove ${name}" hidden>Remove</button></div>${more.hint ? `<span class="hint" id="opt-${name}-hint">${more.hint}</span>` : ""}</div>`;
+
 /** One on-or-off choice in a form: the words, and a switch at the end of the row. Sends name=on, or nothing when off. */
 export const switchRow = (name: string, words: string, on: boolean): string =>
   `<label class="switch-row"><span>${escape(words)}</span><input type="checkbox" role="switch" class="tog" name="${escape(name)}" value="on"${on ? " checked" : ""}></label>`;

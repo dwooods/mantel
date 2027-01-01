@@ -287,6 +287,19 @@ describe("tasks", () => {
     expect((await get("/app/guide")).html).not.toContain("/app/guide/add");
   });
 
+  it("a task's time and its one date each have a Remove, so a task for one day can become a weekly one", async () => {
+    await boot();
+    await post("/app/guide/add", { title: "Water the plants", date: day(3), time: "09:00" });
+    const { id, when } = (await room()).guide.tasks[0];
+    expect(when).toBe("once");
+    const { html } = await get(`/app/guide/change?id=${id}`);
+    for (const [name, value] of [["time", "09:00"], ["date", day(3)]]) {
+      expect(html).toMatch(new RegExp(`<div class="opt-row"[^>]*><input type="${name}" id="opt-${name}" name="${name}" value="${value}"[^>]*><button type="button" class="opt-del" aria-label="Remove ${name}" hidden>`));
+    }
+    expect((await post("/app/guide/save", { id, title: "Water the plants", day: "2", date: "", time: "" })).location).toBe("/app/guide?m=saved");
+    expect((await room()).guide.tasks).toEqual([{ id, title: "Water the plants", when: "weekly", days: [2] }]);
+  });
+
   it("changes one in place, clearing what is left out; deletes only after asking", async () => {
     await boot();
     await add();

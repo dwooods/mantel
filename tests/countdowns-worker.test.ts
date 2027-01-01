@@ -195,7 +195,7 @@ describe("time and milestones (change page)", () => {
     await add("Lake trip", day(20), "trip", "sleeps");
     const id = (await room()).countdowns[0].id;
     const ch = await get(`/app/countdowns/change?id=${id}`);
-    expect(ch.html).toContain('type="time" name="time"');
+    expect(ch.html).toMatch(/type="time"[^>]* name="time"/);
     expect(ch.html.match(/name="m\d_name"/g)).toHaveLength(3);
     const base = { id, name: "Lake trip", date: day(20), look: "trip", unit: "sleeps" };
     const r = await post("/app/countdowns/save", { ...base, time: "07:40", m1_name: "Check-in", m1_date: day(19), m2_name: "Packing day", m2_date: day(18), m3_name: "", m3_date: "" });
@@ -246,7 +246,7 @@ describe("time and milestones (change page)", () => {
     await post("/app/countdowns/save", { ...base, m1_name: "Check-in", m1_date: day(18), m2_name: "Pack bags", m2_date: day(19) });
     const { html } = await get(`/app/countdowns/change?id=${id}`);
     // Never a submit button: Remove must not save or delete by itself. Hidden until the page's script can act on it.
-    expect(html.match(/<button type="button" class="ms-del" aria-label="Remove milestone \d" hidden>Remove<\/button>/g)).toHaveLength(3);
+    expect(html.match(/<button type="button" class="opt-del" aria-label="Remove milestone \d" hidden>Remove<\/button>/g)).toHaveLength(3);
     // The name of the second one cleared, its day still there (an iPhone's date field has no plain way to clear it).
     const r = await post("/app/countdowns/save", { ...base, m1_name: "Check-in", m1_date: day(18), m2_name: " ", m2_date: day(19), m3_name: "", m3_date: day(-1) });
     expect(r.location, r.html).toBe("/app/countdowns?m=saved");
@@ -282,6 +282,22 @@ describe("time and milestones (change page)", () => {
     // It can still be taken off.
     expect((await post("/app/countdowns/save", { ...base, m1_name: "", m1_date: "" })).location).toBe("/app/countdowns?m=saved");
     expect((await room()).countdowns[0].milestones).toEqual([{ name: "Pack", date: day(4) }]);
+  });
+
+  it("the time has its own Remove, and a Save with it emptied takes the time off and keeps the rest", async () => {
+    await boot();
+    await add("New Year", day(5), "trip");
+    const id = (await room()).countdowns[0].id;
+    const base = { id, name: "New Year", date: day(5), look: "trip", unit: "days", m1_name: "Plan", m1_date: day(2) };
+    await post("/app/countdowns/save", { ...base, time: "15:54" });
+    const { html } = await get(`/app/countdowns/change?id=${id}`);
+    expect(html).toContain("No time means all day. It goes away at midnight.");
+    // The script finds the button and the field in one row; never a submit button.
+    expect(html).toMatch(/<div class="opt-row"[^>]*><input type="time" id="opt-time" name="time" value="15:54"[^>]*><button type="button" class="opt-del" aria-label="Remove time" hidden>Remove<\/button><\/div>/);
+    expect((await post("/app/countdowns/save", { ...base, time: "" })).location).toBe("/app/countdowns?m=saved");
+    const c = (await room()).countdowns[0];
+    expect(c.time).toBeUndefined();
+    expect(c.milestones).toEqual([{ name: "Plan", date: day(2) }]);
   });
 
   it("refuses a bad time or a milestone with no day, on or after the day, or in the past, keeping what was typed", async () => {

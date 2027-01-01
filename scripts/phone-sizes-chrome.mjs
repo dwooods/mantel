@@ -160,12 +160,18 @@ try {
   await shot(first.page, "guide-task-390");
   await first.page.getByText("Only on one date").click();
   check(await first.page.locator("[name=date]").isVisible(), "guide, a task: a date for who wants one");
+  check((await first.page.locator(".opt-del:visible").count()) === 0, "guide, a task: no Remove on a blank time or date");
+  await first.page.locator("[name=date]").fill(new Date(Date.now() + 3 * 864e5).toISOString().slice(0, 10));
+  await first.page.locator("[name=time]").fill("09:00");
   for (const width of [320, 390]) {
     await first.page.setViewportSize({ width, height: 844 });
     const found = await first.page.evaluate(faults, width);
     check(found.length === 0, `guide, a task with a date at ${width}: ${found.join("; ")}`);
     await shot(first.page, `guide-task-date-${width}`);
   }
+  await first.page.getByRole("button", { name: "Remove date" }).click();
+  check((await first.page.locator("[name=date]").inputValue()) === "" && (await first.page.locator("[name=time]").inputValue()) === "09:00", "guide, a task: Remove takes the date off and leaves the time");
+  await first.page.getByRole("button", { name: "Remove time" }).click();
   await first.page.locator("[name=title]").fill("Take out the trash cans on Thursday");
   await first.page.getByRole("button", { name: "Add", exact: true }).click();
   await first.page.locator(".item", { hasText: "Take out the trash cans" }).filter({ hasText: "Thu" }).waitFor();
@@ -436,7 +442,7 @@ try {
   const near = (n) => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
   const openStops = async () => { await stops.page.goto(`${SITE}/app/countdowns`); await stops.page.locator(".cd-row", { hasText: "Grandparents visit" }).click(); await stops.page.locator("[name=m1_name]").waitFor(); };
   await openStops();
-  const removes = stops.page.locator(".ms-del:visible");
+  const removes = stops.page.locator(".ms-row .opt-del:visible");
   check((await removes.count()) === 0, "milestones: no Remove on empty rows");
   await stops.page.locator("[name=m1_name]").fill("Clean the guest bedroom");
   await stops.page.locator("[name=m1_date]").fill(near(3));
@@ -477,6 +483,18 @@ try {
   check(went, "milestones: a passed one does not stop Save");
   await openSki();
   check((await stops.page.locator("[name=time]").inputValue()) === "08:00" && (await stops.page.locator("[name=m1_date]").inputValue()) === ymd(-2), "milestones: a passed one stays, the change is kept");
+  // The time, filled in above, comes off again with its own Remove; the milestone beside it is not touched.
+  const faulty = async (width, what) => { await stops.page.setViewportSize({ width, height: 844 }); const found = await stops.page.evaluate(faults, width); check(found.length === 0, `${what} at ${width}: ${found.join("; ")}`); };
+  for (const width of [390, 320]) await faulty(width, "a countdown's time with Remove");
+  if (shots) await stops.page.screenshot({ path: path.join(shots, "countdown-time-320.png"), fullPage: true });
+  await stops.page.setViewportSize({ width: 390, height: 844 });
+  if (shots) await stops.page.screenshot({ path: path.join(shots, "countdown-time-390.png"), fullPage: true });
+  await stops.page.getByRole("button", { name: "Remove time" }).click();
+  check((await stops.page.locator("[name=time]").inputValue()) === "" && !(await stops.page.getByRole("button", { name: "Remove time" }).isVisible()), "a countdown's time: Remove empties it and goes");
+  await stops.page.getByRole("button", { name: "Save" }).click();
+  await stops.page.locator(".done").waitFor();
+  await openSki();
+  check((await stops.page.locator("[name=time]").inputValue()) === "" && (await stops.page.locator("[name=m1_date]").inputValue()) === ymd(-2), "a countdown's time: gone after Save, the milestone stays");
   await stops.page.locator("[name=m2_name]").fill("Too late");
   await stops.page.locator("[name=m2_date]").fill(ymd(-1));
   check(!(await stops.page.locator("[name=m2_date]").evaluate((e) => e.checkValidity())), "milestones: a new one cannot be on a past day");
