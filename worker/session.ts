@@ -19,20 +19,19 @@ import { traceOn } from "./trace-window";
 import { DurableObject } from "cloudflare:workers";
 import { createSkylight } from "@davidwoods/skylight-mcp";
 import type {
-  CreateEventInput, CreateMealInput, CreatePreview, MealOccurrences, MealRepeat, MealRepeatInput, RepeatNotice, DeleteEventInput, DeleteMealInput, DeletePreview, EventDto, MealCategoryDto, MealSittingDto, ProfileDto, Skylight, UpdateEventInput, UpdateMealInput, UpdateMealPreview, UpdatePreview,
+  CreateEventInput, CreateMealInput, CreatePreview, MealOccurrences, MealRepeat, MealRepeatInput, RepeatNotice, DeleteEventInput, DeleteMealInput, DeletePreview, EventDto, MealCategoryDto, MealSittingDto, ProfileDto, UpdateEventInput, UpdateMealInput, UpdateMealPreview, UpdatePreview,
 } from "@davidwoods/skylight-mcp";
 import { beginLogin, completeLogin } from "@davidwoods/skylight-mcp/setup";
 import type { Env } from "./env";
 import { isSignedOut } from "./errors";
-import { covers } from "./event-row";
 import { googleFor } from "./google";
-import { addDays, parseDate } from "./google-events";
 import { householdPeople, noSkylight } from "./household";
 import { KeptAnswers } from "./kept-answers";
 import { ownCalendar } from "./own-calendar";
 import { copyInfo, copyRange, keepCopy, takeCopy } from "./meal-copy";
 import { newMealId, ownMeals } from "./own-meals";
 import { refused } from "./refusal";
+import type { Skylight } from "./skylight-used";
 import { credentialStore, pendingStore, type StoredCredential } from "./stores";
 
 export interface SessionError {
@@ -656,15 +655,11 @@ export class SkylightSession extends DurableObject<Env> {
     return this.#read((s) => s.calendar.sources());
   }
   /**
-   * The events in these days. Skylight is asked from the day before: it takes the last day of an all-day series as over
-   * and leaves it out when asked from that day on (New Year's Day 2027 was missing all that day). What had ended by then
-   * is dropped again here, so every screen gets only the days it asked for.
+   * The events in these days. Skylight leaves out the last day of an all-day series when asked from that very day; the
+   * library (1.38.1) asks from the day before and drops what had ended, here and before every add, change and delete.
    */
   events(range: { from: string; to: string }) {
-    const tz = this.env.SKYLIGHT_TIMEZONE;
-    // Anything odd goes to the library as it came, which refuses it.
-    if (!tz || parseDate(range?.from) === null || !(range.to >= range.from)) return this.#read((s) => s.calendar.events(range));
-    return this.#read(async (s) => (await s.calendar.events({ from: addDays(range.from, -1), to: range.to })).filter((e) => (covers(e, tz)?.to ?? range.from) >= range.from));
+    return this.#read((s) => s.calendar.events(range));
   }
   chores(options: { date: string; profile?: string }) {
     return this.#read((s) => s.chores.list(options));
@@ -752,9 +747,7 @@ export class SkylightSession extends DurableObject<Env> {
     const preview = await this.#trace("previewCreate", args, () => skylight.calendar.previewCreate(args));
     const day = preview.start.slice(0, 10);
     const wanted = sameKey(preview);
-    // From the day before: asked from that very day, Skylight leaves out the last day of an all-day series (see events()).
-    // sameKey holds the date, so the same title on the day before is not a duplicate.
-    const existing = await readBeforeWrite(() => skylight.calendar.events({ from: addDays(day, -1), to: day }));
+    const existing = await readBeforeWrite(() => skylight.calendar.events({ from: day, to: day }));
     if (existing.some((e) => e.start !== null && sameKey({ title: e.title, allDay: e.allDay, start: e.start }) === wanted)) throw refused("duplicate");
     return { args, preview };
   }
