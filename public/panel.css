@@ -1271,6 +1271,9 @@ body.clean-show #clock, body.clean-show #date, body.clean-show #weather, body.cl
 .cd-corner .cd-c-bar i { display: block; height: 100%; background: #ffd43b; border-radius: inherit; }
 @media (prefers-reduced-motion: reduce) { .countdowns-sheet .cd-stone.cd-now, .countdowns-sheet .cd-door.cd-now, .countdowns-sheet .cd-tiles-final .cd-tile { animation: none; } }
 @keyframes cd-bob { 0%, 100% { transform: translateY(0) rotate(-3deg); } 50% { transform: translateY(-0.08em) rotate(3deg); } }
+/* On its day the sheet can be up for hours: it bounces for about 15 seconds at each redraw (one a minute), not all day. */
+.countdowns-sheet[data-stage$=":0"] .cd-hero-emoji { animation-iteration-count: 6; }
+.countdowns-sheet[data-stage$=":0"] .cd-today-big { animation-iteration-count: 9; }
 @media (prefers-reduced-motion: reduce) { .countdowns-sheet .cd-hero-emoji, .countdowns-sheet .cd-n.flip, .countdowns-sheet .cd-today-big { animation: none; } }
 
 /* The reveal on the day: over everything, a tap closes it. Snow or confetti fall behind the card. */

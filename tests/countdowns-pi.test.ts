@@ -333,6 +333,28 @@ describe("what the page draws", () => {
     expect(day).not.toContain("cd-tiles");
   });
 
+  it("the day's own sheet: from 6 AM with no latest hour, until it is closed, never for Plain", () => {
+    const today = cd(1, { date: "2026-12-17" });
+    const due = (c: unknown, at: string | Date, closed: string[] = []) => R.dayCardsDue([c], new Date(at), TZ, closed).length;
+    expect(due(today, "2026-12-17T13:59:00Z")).toBe(0); // 5:59 AM
+    expect(due(today, "2026-12-17T14:00:00Z")).toBe(1); // 6 AM
+    expect(due(today, "2026-12-18T07:59:00Z")).toBe(1); // 11:59 PM
+    expect(due(today, "2026-12-18T14:00:00Z")).toBe(0); // the next morning
+    expect(due(cd(1), NOW)).toBe(0);
+    expect(due(cd(1, { date: "2026-12-17", look: "plain" }), NOW)).toBe(0);
+    expect(due(today, NOW, [`2026-12-17:${id(1)}`])).toBe(0);
+    expect(due(today, NOW, [`2025-12-17:${id(1)}`])).toBe(1); // last year's Close does not count
+  });
+
+  it("the sheet opened for a day shows that day's countdown big, whatever else is on that day", () => {
+    const list = [cd(1, { name: "Dentist", date: "2026-12-17", look: "plain" }), cd(2, { name: "Gran", date: "2026-12-17", look: "birthday", time: "17:30" })];
+    const big = (first?: string) => /cd-hero-name">([^<]*)</.exec(R.renderCountdownsSheet(list, NOW, TZ, null, first))![1];
+    expect(big()).toBe("Dentist"); // the earlier one, when a tap opens it
+    expect(big(id(2))).toBe("Gran");
+    expect(R.renderCountdownsSheet(list, NOW, TZ, null, id(2))).toContain("Dentist");
+    expect(big(id(9))).toBe("Dentist"); // one that is gone changes nothing
+  });
+
   it("today's tile dresses up only for a look that celebrates", () => {
     expect(R.countdownTodayTone([cd(1, { date: "2026-12-17", look: "birthday" })], NOW, TZ)).toBe("pink");
     expect(R.countdownTodayTone([cd(1, { date: "2026-12-17", look: "july4" })], NOW, TZ)).toBe("red");

@@ -80,7 +80,8 @@ The phone site runs on the real clock (`DEMO_DATE` is the wall's only).
 13. **The arcade game.** Apps, the arcade tile, a name, Play. Best scores for three people are already on its board.
 15. **Countdowns.** Start with `DEMO_DATE=2026-12-23`: the chip beside today says "2 sleeps" to Christmas; tap it for
     the sheet with the advent doors, then Close. `DEMO_DATE=2026-12-24 DEMO_TIME=19:30` shows the last day's hours and
-    minutes; `DEMO_DATE=2026-12-25 DEMO_TIME=08:00` shows the reveal on the first wake, then the day's dressed-up tile.
+    minutes; `DEMO_DATE=2026-12-25 DEMO_TIME=08:00` shows the reveal, then the
+    countdown screen, which stays until Close, then the day's dressed-up tile.
     The four made-up countdowns are dated from the demo's day, so Gran's birthday is always three days off and the
     lake trip (the one with milestones) is never the nearest. Left alone for a minute, the screensaver's corner card
     gives countdowns a turn every 10 minutes of the clock.

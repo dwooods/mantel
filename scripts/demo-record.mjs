@@ -757,6 +757,7 @@ if (want(15) || want("15c")) {
   await still(p, "still-countdown-reveal");
   await wait(4000);
   if (await p.$("#reveal")) await tap(p, "#reveal", 1200);
+  await tap(p, '[data-countdowns="close"]', 1200); // the day's own sheet stays until Close (2027-01-01)
   await tap(p, '#rail button[data-view="calendar"]', 400);
   await tap(p, '[data-cal-view="week"]', 3000);
   await still(p, "still-countdown-day-week");
