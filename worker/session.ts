@@ -24,7 +24,9 @@ import type {
 import { beginLogin, completeLogin } from "@davidwoods/skylight-mcp/setup";
 import type { Env } from "./env";
 import { isSignedOut } from "./errors";
+import { covers } from "./event-row";
 import { googleFor } from "./google";
+import { addDays, parseDate } from "./google-events";
 import { householdPeople, noSkylight } from "./household";
 import { KeptAnswers } from "./kept-answers";
 import { ownCalendar } from "./own-calendar";
@@ -653,8 +655,16 @@ export class SkylightSession extends DurableObject<Env> {
   sources() {
     return this.#read((s) => s.calendar.sources());
   }
+  /**
+   * The events in these days. Skylight is asked from the day before: it takes the last day of an all-day series as over
+   * and leaves it out when asked from that day on (New Year's Day 2027 was missing all that day). What had ended by then
+   * is dropped again here, so every screen gets only the days it asked for.
+   */
   events(range: { from: string; to: string }) {
-    return this.#read((s) => s.calendar.events(range));
+    const tz = this.env.SKYLIGHT_TIMEZONE;
+    // Anything odd goes to the library as it came, which refuses it.
+    if (!tz || parseDate(range?.from) === null || !(range.to >= range.from)) return this.#read((s) => s.calendar.events(range));
+    return this.#read(async (s) => (await s.calendar.events({ from: addDays(range.from, -1), to: range.to })).filter((e) => (covers(e, tz)?.to ?? range.from) >= range.from));
   }
   chores(options: { date: string; profile?: string }) {
     return this.#read((s) => s.chores.list(options));

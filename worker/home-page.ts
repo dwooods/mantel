@@ -20,7 +20,7 @@ import { covers, dayOrder, dinnerRows, EVENT_STYLE, eventRow, named, opens, span
 import { roomFor, wallPoll, type WallPoll } from "./family-room";
 import { addDays, toLocalIso } from "./google-events";
 import { dayWords, greeting, untilText } from "./home-words";
-import { escape, icon, renderPage } from "./page-shell";
+import { escape, FAILED_S, icon, LEFT_OPEN_S, renderPage } from "./page-shell";
 import { sessionFor } from "./session";
 import { attentionStrip } from "./setup-status";
 import { textsFor, type Note } from "./texts";
@@ -198,5 +198,6 @@ export async function handleHomePage(request: Request, env: Env, user: string | 
     body,
     style: STYLE,
     add: { href: "/app/add", label: "Add Event" },
+    refresh: events.ok && meals.ok ? LEFT_OPEN_S : FAILED_S,
   });
 }

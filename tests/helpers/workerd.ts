@@ -95,6 +95,8 @@ export class FakeSkylight {
   #revoked = false;
   #wrote = false;
   events: unknown = EVENTS;
+  /** An all-day series' last day, by event id. Skylight leaves it out when asked from that day on (seen 2027-01-01, New Year's Day). */
+  lastDays: Record<string, string> = {};
   /** What /meals/sittings answers. Replace it to fake a different week of meals. Meal writes change it in place. */
   mealSittings: unknown = structuredClone(MEAL_SITTINGS);
   /** What /meals/categories answers. */
@@ -214,6 +216,9 @@ export class FakeSkylight {
     if (one && request.method === "PUT") return this.#update(one[1]!, request, url);
     if (one && request.method === "DELETE") return this.#delete(one[1]!, url);
     if (url.pathname.endsWith("/calendar_events")) {
+      const asked = url.searchParams.get("date_min") ?? "";
+      const last = Object.keys(this.lastDays).filter((id) => asked >= this.lastDays[id]!);
+      if (last.length) return MfResponse.json({ data: (this.events as { data: { id: string }[] }).data.filter((e) => !last.includes(e.id)) });
       if (this.written.length === 0 && this.#patched.size === 0 && this.#removed.size === 0 && this.#split.length === 0) return MfResponse.json(this.events);
       const shown = this.hideWritten ? [] : this.written;
       return MfResponse.json({ data: this.#current([...(this.events as { data: unknown[] }).data, ...shown, ...this.#split] as Record<string, any>[]) });

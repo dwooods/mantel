@@ -43,7 +43,7 @@ import { mealKey } from "./meal-key";
 import { MEAL_KINDS } from "./meal-kinds";
 import { addMealPhoto, isMealPhoto, MAX_MEAL_PHOTO, MEAL_PHOTO_STATUS, MEAL_PHOTO_STYLE, mealPhotosOf, photoCard, photosFor, wholePhoto } from "./meal-photos";
 import { isVote, ratingCard, ratingCounts, ratingFor, RATING_STYLE, ratingsOf } from "./meal-ratings";
-import { backTo, backWith, cancelTo, cancelWith, escape, icon, renderPage, switchRow } from "./page-shell";
+import { backTo, backWith, cancelTo, cancelWith, escape, FAILED_S, icon, LEFT_OPEN_S, renderPage, switchRow } from "./page-shell";
 import { sessionFor } from "./session";
 import { skylightNames } from "./texts-people";
 import { pickedName, whoForm } from "./who";
@@ -96,8 +96,8 @@ const STYLE =
   `.two{display:flex;flex-wrap:wrap;gap:0 var(--s3)}.two>*{flex:1 1 7rem;min-width:0}` +
   `.long{white-space:pre-wrap;overflow-wrap:anywhere}`;
 
-function page(status: number, body: string, heading = "Meals", add = false, sub = "", photos = false): Response {
-  return renderPage(status, { title: "Meals", heading, section: "meals", body, sub, style: STYLE, ...(photos ? { photos, script: "/app/meal-photo.js" as const } : {}), ...(add ? { add: { href: `${BASE}/add`, label: "Add Meal" } } : {}) });
+function page(status: number, body: string, heading = "Meals", add = false, sub = "", photos = false, refresh = 0): Response {
+  return renderPage(status, { title: "Meals", heading, section: "meals", body, sub, style: STYLE, refresh, ...(photos ? { photos, script: "/app/meal-photo.js" as const } : {}), ...(add ? { add: { href: `${BASE}/add`, label: "Add Meal" } } : {}) });
 }
 
 interface Ref {
@@ -228,7 +228,7 @@ async function list(request: Request, env: Env): Promise<Response> {
   const last = addDays(first, DAYS - 1);
   const to = (d: string): string => (d === today ? BASE : `${BASE}?date=${d}`);
   // The connection checks are Home's; here they run only when the meals can't be read, to say why.
-  const failed = async () => page(503, `${await attentionStrip(env)}<p class="error">The meals couldn't be read right now.</p><a class="btn main" href="${to(first)}">Try Again</a>`, undefined, true);
+  const failed = async () => page(503, `${await attentionStrip(env)}<p class="error">The meals couldn't be read right now.</p><a class="btn main" href="${to(first)}">Try Again</a>`, undefined, true, "", false, FAILED_S);
   let meals: MealSittingDto[];
   try {
     const result = await session.pageMeals({ from: first, to: last });
@@ -279,7 +279,7 @@ async function list(request: Request, env: Env): Promise<Response> {
   };
   const short = (d: string): string => dayWords(d).slice(5);
   const nav = `<div class="turn">${turn(-1, "Earlier two weeks")}<h2>${short(first)} to ${short(last)}</h2>${first === today ? "" : `<a href="${BASE}">Today</a>`}${turn(1, "Later two weeks")}</div>`;
-  return page(200, nav + body, undefined, true);
+  return page(200, nav + body, undefined, true, "", false, LEFT_OPEN_S);
 }
 
 // ----- the add form -----
