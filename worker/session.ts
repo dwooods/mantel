@@ -752,7 +752,9 @@ export class SkylightSession extends DurableObject<Env> {
     const preview = await this.#trace("previewCreate", args, () => skylight.calendar.previewCreate(args));
     const day = preview.start.slice(0, 10);
     const wanted = sameKey(preview);
-    const existing = await readBeforeWrite(() => skylight.calendar.events({ from: day, to: day }));
+    // From the day before: asked from that very day, Skylight leaves out the last day of an all-day series (see events()).
+    // sameKey holds the date, so the same title on the day before is not a duplicate.
+    const existing = await readBeforeWrite(() => skylight.calendar.events({ from: addDays(day, -1), to: day }));
     if (existing.some((e) => e.start !== null && sameKey({ title: e.title, allDay: e.allDay, start: e.start }) === wanted)) throw refused("duplicate");
     return { args, preview };
   }

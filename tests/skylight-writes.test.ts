@@ -250,6 +250,24 @@ describe("duplicates and taps", () => {
     expect(fake.creates).toEqual([]);
   });
 
+  it("refuses an all-day event already there on the last day it repeats, which Skylight leaves out when asked from that day", async () => {
+    await boot();
+    const row = (id: string, summary: string, from: string, until: string) => ({
+      id,
+      type: "calendar_event",
+      attributes: { summary, starts_at: `${from}T00:00:00.000Z`, ends_at: `${until}T00:00:00.000Z`, all_day: true, location: null, recurring: true, editable: false, source: "google" },
+      relationships: { categories: { data: [] } },
+    });
+    fake.events = { data: [row("901", "New Year's Day", "2027-01-01", "2027-01-02"), row("902", "Pajama Day", "2026-12-31", "2027-01-01")] };
+    fake.lastDays = { "901": "2027-01-01" };
+    const same = { title: "New Year's Day", start: "2027-01-01", allDay: true };
+    expect(await call("previewCreateEvent", same)).toEqual(refused("duplicate"));
+    expect(await call("createEvent", same)).toEqual(refused("duplicate"));
+    expect(fake.creates).toEqual([]);
+    // The check looks a day earlier, but the same title on the day before is another event.
+    expect(await call("previewCreateEvent", { title: "Pajama Day", start: "2027-01-01", allDay: true })).toMatchObject({ ok: true });
+  });
+
   it("allows the same title at another time and another title at the same time", async () => {
     await boot();
     expect(await call("createEvent", { title: "Practice", start: "2026-11-09T19:00", end: "2026-11-09T20:00" })).toMatchObject({ ok: true });
