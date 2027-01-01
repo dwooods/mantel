@@ -464,6 +464,22 @@ try {
   await stops.page.locator(".done").waitFor();
   await openStops();
   check((await stops.page.locator("[name=m1_name]").inputValue()) === "" && (await removes.count()) === 0, "milestones: gone after Save");
+  // One whose day has passed since it was saved: the browser lets the form go, and it stays; a new past day is stopped.
+  const ymd = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, "0"), String(d.getDate()).padStart(2, "0")].join("-"); };
+  const seeded = { name: "Ski weekend", date: ymd(30), look: "trip", unit: "days", milestones: [{ name: "Book it", date: ymd(-2) }] };
+  await demo.mf.dispatchFetch("http://mantel.demo/__test", { method: "POST", body: JSON.stringify({ op: "room:addCountdown", args: [seeded, ymd(-5)] }) }).then((r) => r.arrayBuffer());
+  const openSki = async () => { await stops.page.goto(`${SITE}/app/countdowns`); await stops.page.locator(".cd-row", { hasText: "Ski weekend" }).click(); await stops.page.locator("[name=m1_name]").waitFor(); };
+  await openSki();
+  await stops.page.locator("[name=time]").fill("08:00");
+  if (shots) await stops.page.screenshot({ path: path.join(shots, "milestone-passed.png"), fullPage: true });
+  await stops.page.getByRole("button", { name: "Save" }).click();
+  const went = await stops.page.locator(".done").waitFor({ timeout: 5000 }).then(() => true, () => false);
+  check(went, "milestones: a passed one does not stop Save");
+  await openSki();
+  check((await stops.page.locator("[name=time]").inputValue()) === "08:00" && (await stops.page.locator("[name=m1_date]").inputValue()) === ymd(-2), "milestones: a passed one stays, the change is kept");
+  await stops.page.locator("[name=m2_name]").fill("Too late");
+  await stops.page.locator("[name=m2_date]").fill(ymd(-1));
+  check(!(await stops.page.locator("[name=m2_date]").evaluate((e) => e.checkValidity())), "milestones: a new one cannot be on a past day");
   check(stops.errors.length === 0, `milestones: ${stops.errors.join("; ")}`);
   await stops.context.close();
 

@@ -82,8 +82,17 @@ export interface CountdownInput {
   milestones?: { name: unknown; date: unknown }[];
 }
 
-/** A countdown's fields checked against `today` (YYYY-MM-DD, the wall's zone), or the reason they cannot be saved. */
-export function checkCountdown(input: CountdownInput, today: string): { ok: true; value: Omit<Countdown, "id" | "at"> } | { ok: false; code: CountdownCode } {
+/** A day already gone that one of the `saved` milestones has: it was fine when it was saved, and it may stay. */
+export function passedMilestone(date: string, today: string, saved: Milestone[]): boolean {
+  return date < today && saved.some((m) => m.date === date);
+}
+
+/**
+ * A countdown's fields checked against `today` (YYYY-MM-DD, the wall's zone), or the reason they cannot be saved. A change
+ * sends every field again, so it passes the countdown's `saved` milestones: one whose day has gone by stays as it is and
+ * does not stop the rest from being saved (2027-01-01).
+ */
+export function checkCountdown(input: CountdownInput, today: string, saved: Milestone[] = []): { ok: true; value: Omit<Countdown, "id" | "at"> } | { ok: false; code: CountdownCode } {
   const name = cleanLine(input.name, MAX_COUNTDOWN_NAME);
   if (!name) return { ok: false, code: "bad_name" };
   if (typeof input.date !== "string") return { ok: false, code: "bad_date" };
@@ -103,7 +112,7 @@ export function checkCountdown(input: CountdownInput, today: string): { ok: true
     if (!mName) continue;
     const before = typeof m.date === "string" ? daysBetween(m.date, input.date) : null;
     const fromToday = typeof m.date === "string" ? daysBetween(today, m.date) : null;
-    if (before === null || fromToday === null || before < 1 || fromToday < 0) return { ok: false, code: "bad_milestone" };
+    if (before === null || fromToday === null || before < 1 || (fromToday < 0 && !passedMilestone(m.date as string, today, saved))) return { ok: false, code: "bad_milestone" };
     milestones.push({ name: mName, date: m.date as string });
   }
   if (milestones.length > MAX_MILESTONES) return { ok: false, code: "bad_milestone" };
