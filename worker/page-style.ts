@@ -36,6 +36,8 @@ export const PAGE_STYLE =
   `input[type=text],input[type=password],input[type=date],input[type=time],input[type=tel],select,textarea{display:block;width:100%;min-width:0;min-height:3rem;padding:.55rem .8rem;font:inherit;color:inherit;background:var(--card);border:1px solid var(--edge);border-radius:var(--r-s)}` +
   // iOS draws the value at the top of the field, so the value is as tall as the room inside it.
   `input[type=date],input[type=time]{-webkit-appearance:none;appearance:none}input::-webkit-date-and-time-value{text-align:left;min-height:max(1.5em,1.9rem - 2px);line-height:max(1.5em,1.9rem - 2px)}` +
+  // A row that may be left blank: its Remove shows while there is something in it (page-shell.ts optionalField).
+  `.opt-row{display:flex;flex-wrap:wrap;gap:.5rem}.opt-row:focus{outline:none}.opt-row input[type=text]{flex:1 1 100%}.opt-row input[type=date],.opt-row input[type=time]{flex:1 1 9.5rem;width:auto}.opt-del{flex:none;min-height:var(--tap);padding:0 .6rem;border:0;background:none;color:var(--bad);font:inherit;font-weight:700}.opt-del[hidden]{display:none}` +
   `::placeholder{color:var(--soft);opacity:1}` +
   `.chip:has(input:focus-visible),.seg-btn:has(input:focus-visible){${FOCUS}}` +
   // On or off is a switch at the end of its row, as on an iPhone: a real checkbox in a form, or a button that sends at once

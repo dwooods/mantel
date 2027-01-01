@@ -35,7 +35,7 @@ import { guideClock, roomFor } from "./family-room";
 import { DOC_TITLE, docUrl, type DocProblem } from "./guide-doc";
 import { MAX_GUIDE_AHEAD, MAX_GUIDE_LINES, MAX_GUIDE_TASKS, MAX_GUIDE_TEXT, MAX_GUIDE_TITLE, taskOn, type GuideHere, type GuidePage, type GuideTask } from "./guide";
 import { guideHtml } from "./guide-text";
-import { backTo, cancelTo, escape, renderPage, switchRow, tapSwitch, type PageOptions } from "./page-shell";
+import { backTo, cancelTo, escape, optionalField, renderPage, switchRow, tapSwitch, type PageOptions } from "./page-shell";
 
 const BASE = "/app/guide";
 const WIFI = `${BASE}/wifi`;
@@ -127,9 +127,9 @@ function fields(d: Draft, today: string, adding: boolean): string {
       ? `<label class="field"><span class="field-label">What to do</span><textarea name="title" rows="3" placeholder="Trash out on Thursday&#10;Feed the dog at 7:30 AM" autocomplete="off" required>\n${escape(d.title)}</textarea><span class="hint">Put each task on its own line. You can type its day and time too.</span></label>`
       : `<label class="field"><span class="field-label">What to do</span><input type="text" name="title" value="${escape(d.title)}" maxlength="${MAX_GUIDE_TITLE}" autocomplete="off" required></label>`) +
     `<fieldset class="field"><legend class="field-label">Which days</legend><div class="chips">${DAYS.map((n, k) => `<label class="chip"><input type="checkbox" name="day" value="${k}"${d.days.includes(String(k)) ? " checked" : ""}>${n}</label>`).join("")}</div><span class="hint">It repeats every week. Pick none for every day.</span></fieldset>` +
-    `<label class="field"><span class="field-label">Time (optional)</span><input type="time" name="time" value="${escape(d.time)}"></label>` +
+    optionalField("Time (optional)", "time", "time", d.time) +
     // Rare in a weekly list, so out of the way: https://developer.apple.com/design/human-interface-guidelines/disclosure-controls
-    `<details class="g-once"${d.date ? " open" : ""}><summary>Only on one date</summary><label class="field"><span class="field-label">Date</span><input type="date" name="date" value="${escape(d.date)}" min="${today}" max="${last}"><span class="hint">It goes from the list the day after.</span></label></details>`
+    `<details class="g-once"${d.date ? " open" : ""}><summary>Only on one date</summary>${optionalField("Date", "date", "date", d.date, { hint: "It goes from the list the day after.", attrs: ` min="${today}" max="${last}"` })}</details>`
   );
 }
 
