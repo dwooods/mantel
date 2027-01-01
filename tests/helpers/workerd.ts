@@ -86,6 +86,8 @@ export class FakeSkylight {
   accessKeys: { keys: unknown[] } = { keys: [] };
   /** Path endings that answer 500, to fake one failing section. */
   failing = new Set<string>();
+  /** Milliseconds a GET of events or meals takes. The answer is what was true when it was asked, as a slow reply's is. */
+  readDelayMs = 0;
   /** After any write, every read answers 500 with text that must never reach a caller: a write that landed, then a failed read-back. */
   failReadsAfterWrite = false;
   /** A GET whose path ends with one of these revokes the sign-in: 401 now, and every refresh after is refused. */
@@ -147,6 +149,16 @@ export class FakeSkylight {
   }
 
   handle = async (request: Request): Promise<MfResponse> => {
+    const slow = request.method === "GET" && /\/(calendar_events|meals\/sittings)$/.test(new URL(request.url).pathname) ? this.readDelayMs : 0;
+    if (slow === 0) return this.#answer(request);
+    const answer = await this.#answer(request);
+    const { status } = answer;
+    const text = await answer.text();
+    await new Promise((r) => setTimeout(r, slow));
+    return new MfResponse(text, { status, headers: { "Content-Type": "application/json" } });
+  };
+
+  #answer = async (request: Request): Promise<MfResponse> => {
     const url = new URL(request.url);
     const auth = request.headers.get("Authorization");
     this.seen.push({ host: url.host, path: url.pathname, search: url.search, method: request.method, auth });

@@ -503,6 +503,8 @@ describe("Calendar shows who and every day (rubric re-score 2026-12-05)", () => 
 
   it("Today ends with tonight's dinner, as the wall pins it: the meal, or Plan when none, or nothing if meals can't be read", async () => {
     await boot({ WRITE_BACKEND: "skylight" });
+    // The test changes Skylight behind Mantel's back, so pages must not keep the last answer (kept-answers.test.ts).
+    await mf!.dispatchFetch(`${ORIGIN}/__test`, { method: "POST", body: JSON.stringify({ op: "keepFor", args: [0] }) });
     fake.events = { data: [event("701", 0, "Swim", [])] };
     fake.mealSittings = {
       data: [

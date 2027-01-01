@@ -206,6 +206,8 @@ describe("the phone's Meals page (/app/meal-plan)", () => {
 
   it("tonight's dinner comes first, names who it is for, and opens its recipe; a breakfast doesn't hide a missing dinner", async () => {
     await boot();
+    // The test changes Skylight behind Mantel's back, so pages must not keep the last answer (kept-answers.test.ts).
+    await call("keepFor", 0);
     (fake.mealSittings as any).data = [];
     add("810", "Eggs", TODAY, null, "30");
     const gap = await send("GET", "/app/meal-plan");

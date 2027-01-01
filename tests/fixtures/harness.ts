@@ -58,6 +58,11 @@ export class TestSession extends SkylightSession {
   seed(credential: StoredCredential): void {
     this.ctx.storage.kv.put("credential", credential);
   }
+  /** Forgets what pages kept, and keeps new answers this long, so a test need not wait a minute. */
+  keepFor(ms: number): void {
+    this.keepMs = ms;
+    this.kept.clear();
+  }
   /** The hourly copy, run now. As on the real clock, the alarm that fires is used up first. */
   async copyNow(): Promise<void> {
     await this.ctx.storage.deleteAlarm();
@@ -134,7 +139,7 @@ const GOOGLE_OPS = new Set([
 ]);
 
 const OPS = new Set([
-  "seed", "raw", "savePending", "takePendingTwice", "breakCommits",
+  "seed", "raw", "savePending", "takePendingTwice", "breakCommits", "keepFor",
   "profiles", "labels", "sources", "events", "previewCreateEvent", "createEvent", "previewUpdateEvent", "updateEvent", "previewDeleteEvent", "deleteEvent", "chores", "mealSittings", "recipes", "mealCategories", "lists", "listItems",
   "previewCreateMeal", "createMeal", "previewUpdateMeal", "updateMeal", "previewDeleteMeal", "deleteMeal",
   "status", "signOut", "calendarChoices", "setDefaultCalendar", "fallback", "setFallback", "mealCopy", "copyNow", "alarmAt",

@@ -231,7 +231,7 @@ async function list(request: Request, env: Env): Promise<Response> {
   const failed = async () => page(503, `${await attentionStrip(env)}<p class="error">The meals couldn't be read right now.</p><a class="btn main" href="${to(first)}">Try Again</a>`, undefined, true);
   let meals: MealSittingDto[];
   try {
-    const result = await session.mealSittings({ from: first, to: last });
+    const result = await session.pageMeals({ from: first, to: last });
     if (!result.ok) return failed();
     meals = result.data;
   } catch {

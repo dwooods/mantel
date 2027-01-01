@@ -649,6 +649,12 @@ in `tests/design-tokens.test.ts`). The styles are in `worker/page-style.ts`, and
   act on.
 - **What needs attention** shows at the top of Home when a Manage check fails, waiting at most 2.5 seconds for the
   checks. Calendar and Meals run them only when their own read fails, to say why.
+- **Going back is quick** (David, 2026-12-31): Home, Calendar and Meals keep Skylight's last events and meals for up to a
+  minute (`worker/kept-answers.ts`, in the session object's memory, never stored), so a page opened again doesn't wait for
+  Skylight. Any change made through Mantel, on a phone or in the kitchen, clears it, and a failed read is never kept. The
+  cost: a change made in the Skylight app can show up to a minute late on these pages. The first page opened, a view not
+  opened in the last minute, and the first page after a change wait as before. Changing, deleting, Ask Mantel, the kitchen
+  and Manage's checks always read live. With changes going to Google (`WRITE_BACKEND`), nothing is kept.
 - **Ask Mantel** (`/app/ask`): a field on Home that answers questions about the calendar, meals and countdowns. See
   [Ask Mantel](#ask-mantel-2026-12-23).
 - **Scripts:** every page works with none. `/app/shell.js` (`worker/shell-script.ts`) rests a form's buttons once it is

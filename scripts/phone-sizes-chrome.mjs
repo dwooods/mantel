@@ -579,8 +579,10 @@ try {
     await context.close();
   }
 
-  // Skylight failing.
+  // Skylight failing. The pages were opened above, so first forget what they kept (worker/kept-answers.ts).
+  const keepFor = (ms) => demo.mf.dispatchFetch("http://mantel.test/__test", { method: "POST", body: JSON.stringify({ op: "keepFor", args: [ms] }) });
   {
+    await keepFor(0);
     const { context, page } = await phone(390);
     await page.goto(`${SITE}/app/add`);
     await page.locator("[name=title]").fill("Dentist");
@@ -600,6 +602,7 @@ try {
       await shot(page, `failing-${name || "home"}`);
     }
     demo.fake.failing.clear();
+    await keepFor(60_000);
     await context.close();
   }
 

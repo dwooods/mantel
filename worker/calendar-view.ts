@@ -85,9 +85,9 @@ export async function calendarView(request: Request, env: Env): Promise<Response
     }
   };
   const [events, profiles, meals] = await Promise.all([
-    quiet<EventDto[]>(session.events({ from: days[0]!, to: days[days.length - 1]! })),
+    quiet<EventDto[]>(session.pageEvents({ from: days[0]!, to: days[days.length - 1]! })),
     quiet<{ id: string; label: string | null; color: string | null }[]>(session.profiles()),
-    quiet<MealSittingDto[]>(session.mealSittings({ from: dinnerDay, to: dinnerDay })),
+    quiet<MealSittingDto[]>(session.pageMeals({ from: dinnerDay, to: dinnerDay })),
   ]);
   // Every way out of this page says what was on it, so Back and View Calendar return to it.
   const from = fromCalendar(view, date === today ? "" : date, wanted);
