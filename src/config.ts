@@ -34,6 +34,8 @@ export interface Config {
   appsFile: string | null;
   /** Wi-Fi settings on the wall (src/wifi.ts): on only with `MANTEL_WIFI=on`, once the polkit rule is installed. */
   wifi: boolean;
+  /** A second Mantel beside the kitchen's (src/kitchen-jobs.ts): it leaves the jobs only one may do alone. */
+  testSystem: boolean;
 }
 
 function num(
@@ -58,6 +60,13 @@ export function parseClock(value: string, name: string): number {
   const min = m ? Number(m[2]) : NaN;
   if (!m || h > 23 || min > 59) throw new Error(`${name} must be HH:MM (24-hour)`);
   return h * 60 + min;
+}
+
+/** Only `on` or nothing. A misspelt value stops the start: ignored, it would quietly hide a kitchen outage again. */
+function testSystem(value: string | undefined): boolean {
+  if (!value) return false;
+  if (value !== "on") throw new Error("MANTEL_TEST_SYSTEM must be on, or not set");
+  return true;
 }
 
 /** Worker address: https, a bare host, nothing else. The value is never echoed in an error. */
@@ -188,6 +197,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     linkSitesFile: linkSitesFile(env.MANTEL_LINK_SITES),
     appsFile: appsFile(env.MANTEL_APPS),
     wifi: env.MANTEL_WIFI === "on",
+    testSystem: testSystem(env.MANTEL_TEST_SYSTEM),
     uploadPort: env.MANTEL_UPLOAD_PORT ? num(env.MANTEL_UPLOAD_PORT, 0, 1024, 65535, "MANTEL_UPLOAD_PORT") : null,
     week: workerAccess(env),
   };
