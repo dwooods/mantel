@@ -923,6 +923,8 @@ fallback: set the variable back to `google` (or remove it) and redeploy.
   day first; if the read fails, nothing is sent and the answer is `503 read_failed`, as for the library's own reads (a lost
   sign-in there stays signed out). Before 2026-11-20 this read failure surfaced as `HTTP_ERROR`, and on a commit as
   `outcome_unknown`, though nothing had been sent.
+  Since 2027-01-01 it asks from the day before, because Skylight leaves out the last day of a repeating all-day event
+  when asked from that very day; the same title on the day before is still allowed.
 - Commits run one at a time and are limited to 20 in ten minutes (`rate_limited`), counted in the Skylight object's own
   storage, separately from Google's counter.
 - Edit and delete go to Skylight through the library's `update` and `delete` (1.24.0). `GET /app/events` reads Skylight
