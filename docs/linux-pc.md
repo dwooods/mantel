@@ -7,7 +7,14 @@ setup in [setup.md, section 7](setup.md#7-the-pi). Windows stays on the disk as 
 Debian starts by default, so a power cut brings the wall back by itself.
 
 **Status:** done on a real PC on 2026-12-28, a 2015 Lenovo all-in-one (IdeaCentre AIO 700-22ISH: two-core Pentium,
-8 GB, built-in touch screen, a spinning disk). Section 6 says what was seen there and what is still to check.
+8 GB, built-in touch screen, a spinning disk). Done again on 2027-01-01 on an SSD in the same PC, with Debian alone.
+Section 6 says what was seen there and what is still to check.
+
+**Debian alone, no Windows:** skip section 1 and, in section 2, steps 4 and 5 and the boot order part below them. In the
+installer choose **Guided - use entire disk**, which erases that disk. The rest is the same.
+
+**A second Mantel beside the Pi** (a test PC, for example): do sections 2 to 4 and the settings and first photo copy of
+section 5, then [5a](#5a-a-second-mantel-beside-the-pi) instead of moving the photo job and the doorbell.
 
 Commands marked **PC** run on the PC, over SSH unless it says otherwise. Commands marked **Windows** run in Windows on
 the PC. Commands marked **computer** run in your clone of the repo. The examples call the PC's desktop user `wall`
@@ -218,15 +225,88 @@ you turn it on here.
 **The doorbell:** sign in to Ring again on the PC ([runbook, Doorbell](runbook.md#doorbell-set-up-the-ring-popup)).
 Don't copy the Pi's Ring token.
 
-The PC uses the same Access service token as the Pi, so nothing changes in the Worker. Run only one wall at a time
-with it, or both walls answer the same doorbell and timers.
+The PC uses the same Access service token as the Pi, so nothing changes in the Worker. For two at
+once, on purpose, read 5a first.
+
+## 5a. A second Mantel beside the Pi
+
+The Pi stays the main one (David, 2027-01-01): it keeps the photo job, the doorbell and the USB sticks. What to know
+with both on:
+
+- **The PC uses the real calendar.** A change made on it reaches the whole family.
+- **The phone can't tell them apart.** Each sends its health report over the other's, so Manage can look fine because of
+  the PC while the Pi is down. A volume tap on a phone reaches both. Shut the PC down when it isn't in use.
+- **Kitchen timers stay on the screen they were started on.**
+
+**Photos: the PC copies the Pi's, once an hour.** It signs in to the Pi with a key of its own that can only read the
+photo folder (`rrsync -ro`, no shell). The copy is exact: a photo deleted on the Pi goes from the PC, and one added only on
+the PC is removed at the next copy. Never run the photo job itself on both.
+
+**PC:** make the key, and show its public half.
+
+```sh
+sudo apt install -y rsync
+sudo install -d -m 700 -o mantel -g mantel /var/lib/mantel/.ssh
+sudo runuser -u mantel -- ssh-keygen -q -t ed25519 -N "" -C mantel-photos-copy -f /var/lib/mantel/.ssh/id_ed25519
+sudo cat /var/lib/mantel/.ssh/id_ed25519.pub
+```
+
+**Pi:** `sudo apt install -y rsync`, then add one line to the desktop user's `~/.ssh/authorized_keys`, ending with that
+public key:
+
+```
+restrict,command="/usr/bin/rrsync -ro /var/lib/mantel/photos" ssh-ed25519 AAAA... mantel-photos-copy
+```
+
+**PC:** put the Pi's host key in `/var/lib/mantel/.ssh/known_hosts` (owned by `mantel`): the Pi's address, a space, then
+the first two fields of the Pi's `/etc/ssh/ssh_host_ed25519_key.pub`. Then the two units, with your Pi's user and address:
+
+```ini
+# /etc/systemd/system/mantel-photos-copy.service
+[Unit]
+Description=Copy Mantel photos from the kitchen Pi
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=mantel
+Nice=10
+ExecStart=/usr/bin/rsync -rt --delete --max-delete=300 --stats -e "ssh -o BatchMode=yes -o ConnectTimeout=10" PI_USER@192.168.1.50:./ /var/lib/mantel/photos/
+SuccessExitStatus=24
+TimeoutStartSec=30min
+```
+
+```ini
+# /etc/systemd/system/mantel-photos-copy.timer
+[Unit]
+Description=Hourly photo copy from the kitchen Pi
+
+[Timer]
+OnBootSec=5min
+OnCalendar=*:55
+
+[Install]
+WantedBy=timers.target
+```
+
+```sh
+sudo systemctl daemon-reload
+sudo systemctl start mantel-photos-copy.service && sudo systemctl enable --now mantel-photos-copy.timer
+sudo journalctl -u mantel-photos-copy.service -n 30 --no-pager
+```
+
+:55 is ten minutes after the Pi's photo job. If the Pi's address changes, the copy fails and the PC keeps what it has:
+reserve the address in your router. To undo: disable the timer and remove the line from the Pi's `authorized_keys`.
 
 ## 6. Check at the wall
 
 Seen on the Lenovo on 2026-12-28: a restart comes back to the calendar by itself; Sleep turns the backlight fully off
 and a touch lights it; timers and video sound from the built-in speakers; YouTube, Plex and Spotify play; the guard and
-the ad blocker load. Mantel and the browser use about 1.1 GB of memory. Not yet checked: a power cut, Windows from the
-menu, a USB stick, Prime Video, YouTube TV, a phone upload, a night of sleep hours, and the doorbell.
+the ad blocker load. Mantel and the browser use about 1.1 GB of memory. On the SSD on 2027-01-01, David checked touch,
+sleep, YouTube, Plex, Spotify, Prime Video and YouTube TV: "all good". The hourly photo copy (5a) ran once by hand with
+matching counts. Not yet checked: a power cut, Windows from the menu, a USB stick, a phone upload, a night of sleep hours,
+the doorbell, and a new photo arriving by the hourly copy.
 
 1. **Power cut:** pull the plug, plug it back in. It should go to Debian by itself and show the wall.
 2. **Windows still starts** from the boot menu, and the clock is right in both.
