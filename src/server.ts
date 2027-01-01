@@ -9,7 +9,6 @@ import { loadLinkSites, type LinkSite } from "./link-sites.js";
 import { loadApps, picksForPage, webForPage, type WebApp, type YouTubePick } from "./apps.js";
 import { MediaLibrary } from "./media.js";
 import { qrSvg } from "./qr.js";
-import { PhonePhotos } from "./phone-photos.js";
 import { createUploadServer, lanAddresses, PhotoAdder } from "./upload.js";
 import { UsbImport, type ImportResult } from "./usb.js";
 import { wifiNameReader } from "./wifi-name.js";
@@ -20,7 +19,7 @@ import { WorkerEventEditor, type EventEditor } from "./edits.js";
 import { WorkerMealEditor, type MealEditor } from "./meal-edits.js";
 import { WorkerHome, type HomeControl } from "./home.js";
 import { dismissedFileFor, WallTexts } from "./texts.js";
-import { WallVolumeLink } from "./wall-volume.js";
+import type { WallVolumeLink } from "./wall-volume.js";
 import { roomDismissedFileFor, WallRoom } from "./room.js";
 import { WallCountdowns } from "./countdowns.js";
 import { guideFileFor, NO_GUIDE, WallGuide } from "./guide.js";
@@ -36,7 +35,8 @@ import { SettingsStore, readsPaused } from "./settings.js";
 import { searchTowns, type GeoResult } from "./geocode.js";
 import { LocalPlaces, placesFileFor } from "./local-places.js";
 import { WEEKS_BACK, WEEKS_FORWARD, WeekService, type WeekSource } from "./week.js";
-import { startHealthReports, WallHealth } from "./wall-health.js";
+import { startKitchenJobs } from "./kitchen-jobs.js";
+import { WallHealth } from "./wall-health.js";
 import { ChessStore, chessFileFor } from "./chess-store.js";
 
 const PUBLIC_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../public");
@@ -1171,7 +1171,6 @@ async function main() {
   // (src/wall-health.ts): Manage's Wall and Photos tiles read it, so a Pi whose link is sick no longer looks fine.
   const health = config.week ? new WallHealth() : undefined;
   const worker = config.week && health ? { ...config.week, fetchFn: health.fetch } : null;
-  if (worker && health) startHealthReports({ ...worker, health, cacheDir: config.mediaDir });
   const week = worker
     ? new WeekService({
         onData: (data) => ownPlaces.observe(data),
@@ -1189,8 +1188,6 @@ async function main() {
   const measure = config.measureDir ? new MeasureStore(config.measureDir) : undefined;
   // One converter lock for phone uploads and USB imports: one photo at a time, whichever way it came.
   const adder = new PhotoAdder({ dir: config.mediaDir, onAdded: () => void library.refresh().catch(() => undefined), log: (m) => console.log(m) });
-  // Photos added on a phone away from home, picked up from the Worker once a minute (src/phone-photos.ts).
-  if (worker) new PhonePhotos({ ...worker, dir: config.mediaDir, adder, onAdded: () => void library.refresh().catch(() => undefined), log: (m) => console.log(m) }).start();
   // The picker's small copies go to the service's private /tmp, never on the stick; emptied at each start.
   const usb = config.usbRoot ? new UsbImport({ root: config.usbRoot, dir: config.mediaDir, thumbDir: path.join(os.tmpdir(), "mantel-usb-thumbs"), adder, log: (m) => console.log(m) }) : undefined;
   await usb?.clearThumbs();
@@ -1233,11 +1230,20 @@ async function main() {
       })() } : undefined;
   const history = worker ? new WallHistory(worker) : undefined;
   const smiles = worker ? new WallSmiles(worker) : undefined;
-  // The wall's volume from a phone (David, 2026-12-20): asked every 10 seconds, applied as the wall setting.
-  const volumeLink = worker
-    ? new WallVolumeLink({ ...worker, level: () => settings.current().volume, setLevel: async (level) => (await settings.update({ volume: level })).ok, log: (m) => console.log(m) })
+  // The health report, the phone's volume and the phone's photos: the kitchen's Mantel only (src/kitchen-jobs.ts).
+  const volumeLink = worker && health
+    ? startKitchenJobs({
+        testSystem: config.testSystem,
+        worker,
+        health,
+        mediaDir: config.mediaDir,
+        adder,
+        onPhotos: () => void library.refresh().catch(() => undefined),
+        level: () => settings.current().volume,
+        setLevel: async (level) => (await settings.update({ volume: level })).ok,
+        log: (m) => console.log(m),
+      })
     : undefined;
-  volumeLink?.start();
   const server = createServer(config, library, weather, week, settings, events, editor, meals, measure, ownPlaces, undefined, undefined, undefined, usb, wifi, homeControl, links, texts, room, words, trivia, arcade, history, smiles, countdowns, volumeLink, chess, guide);
   setInterval(() => library.refresh().catch(() => undefined), config.rescanSeconds * 1000).unref();
   if (config.uploadPort) {

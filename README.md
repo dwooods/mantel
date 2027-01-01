@@ -94,6 +94,7 @@ They are saved in `MANTEL_SETTINGS_FILE`. A change is refused unless it comes fr
 | `MANTEL_LINK_SITES` | off | Absolute path of Mantel's link allowlist (`/etc/mantel/link-sites.json` on the Pi); see "Links in meals". Read by both the Pi server and the screen service. Unset, missing or unreadable: no link in a meal opens |
 | `MANTEL_APPS` | off | Absolute path of the Apps file (`/etc/mantel/apps.json` on the Pi); see "Apps: YouTube, Plex and music". Read by both the Pi server and the screen service. Unset, missing or unreadable: Apps says there are no apps |
 | `MANTEL_WIFI` | off | `on` shows Wi-Fi in Settings > General, to change the network Mantel is on; see "Wi-Fi on Mantel". Needs the polkit rule in `deploy/pi/`. Unset, there is no Wi-Fi line and every `/api/wifi*` route answers 404 |
+| `MANTEL_TEST_SYSTEM` | off | `on` for a second Mantel beside the main one, such as a test PC: it sends no health report, leaves the phone's volume buttons and the photos added on phones to the main one, and works as usual otherwise. Any other value stops the start. See [docs/linux-pc.md, 5a](docs/linux-pc.md#5a-a-second-mantel-beside-the-pi) |
 | `WEATHER_LAT` / `WEATHER_LON` | off | Where to read the weather for until a Home is picked on Mantel (decimal degrees, both or neither). Two decimals is enough |
 
 ## The panel

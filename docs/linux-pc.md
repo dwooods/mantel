@@ -226,7 +226,7 @@ you turn it on here.
 Don't copy the Pi's Ring token.
 
 The PC uses the same Access service token as the Pi, so nothing changes in the Worker. For two at
-once, on purpose, read 5a first.
+once, on purpose, do 5a first.
 
 ## 5a. A second Mantel beside the Pi
 
@@ -234,9 +234,22 @@ The Pi stays the main one (David, 2027-01-01): it keeps the photo job, the doorb
 with both on:
 
 - **The PC uses the real calendar.** A change made on it reaches the whole family.
-- **The phone can't tell them apart.** Each sends its health report over the other's, so Manage can look fine because of
-  the PC while the Pi is down. A volume tap on a phone reaches both. Shut the PC down when it isn't in use.
+- **Tell the PC that it is the test system**, below. Without that the phone can't tell the two apart: Manage can look fine
+  because of the PC while the Pi is down, a volume tap on a phone reaches both, and the PC can take a photo added on a
+  phone before the Pi does, so the kitchen never gets it.
 - **Kitchen timers stay on the screen they were started on.**
+
+**The test system setting. PC:**
+
+```sh
+echo 'MANTEL_TEST_SYSTEM=on' | sudo tee -a /etc/mantel-screensaver.env
+sudo systemctl restart mantel-screensaver.service
+sudo journalctl -u mantel-screensaver.service -n 20 --no-pager | grep 'test system'
+```
+
+The last command must print `test system: no health report, no phone volume, no phone photos`. Never set it on the Pi: the
+phone would then say that Mantel needs attention. Copying the Pi's settings to the PC again (section 5) removes the line, so
+add it again after that.
 
 **Photos: the PC copies the Pi's, once an hour.** It signs in to the Pi with a key of its own that can only read the
 photo folder (`rrsync -ro`, no shell). The copy is exact: a photo deleted on the Pi goes from the PC, and one added only on

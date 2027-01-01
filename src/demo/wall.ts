@@ -357,7 +357,7 @@ export async function startDemoWall(opts: DemoWallOptions): Promise<DemoWall> {
   const apps = parseApps(F.APPS_FILE);
   const config: Config = {
     mediaDir, host, port: opts.port, allowedHosts: [], settingsFile, measureDir: null, photoSeconds: 10, videoMaxSeconds: 60, rescanSeconds: 600, quiet: null,
-    weather: null, week: null, uploadPort: null, usbRoot: null, linkSitesFile: null, appsFile, wifi: false,
+    weather: null, week: null, uploadPort: null, usbRoot: null, linkSitesFile: null, appsFile, wifi: false, testSystem: false,
   };
   // Games and Today in history (src/demo/games.ts): the real classes, made-up data behind them.
   const words = await demoWords(tmp, today);
