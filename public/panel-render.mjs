@@ -5991,6 +5991,13 @@ export function countdownsAhead(list, now, timeZone) {
     .sort((a, b) => a.days - b.days || countdownTargetMs(a, timeZone) - countdownTargetMs(b, timeZone));
 }
 
+/** The same list as the sheet shows it: the one it was opened for first, when it is still there. */
+export function countdownsFor(list, now, timeZone, firstId) {
+  const all = countdownsAhead(list, now, timeZone);
+  const first = all.find((c) => c.id === firstId);
+  return first ? [first, ...all.filter((c) => c !== first)] : all;
+}
+
 /** "8 d 07:42:13" (with seconds) or "8 d 07:42"; under a day "07:42:13" or "14 h 20 m" (short). Never below zero. */
 export function clockText(msLeft, { seconds = true, short = false } = {}) {
   const s = Math.max(0, Math.floor(msLeft / 1000));
@@ -6290,11 +6297,12 @@ export function countdownNextStop(c, now, timeZone) {
  * the path, 2026-12-18): the nearest in its own colour, a big icon and name, a warm line of words, the time left in
  * only the units that matter now (see countdownStage), and the path from the day it was added. The rest as small
  * chips, and a small code to the phones' page ("Add / Update"). It closes only by Close. It writes nothing.
- * `data-stage` lets the page know when to re-draw instead of only swapping numbers.
+ * `data-stage` lets the page know when to re-draw instead of only swapping numbers. `firstId` is the countdown whose
+ * day opened the sheet by itself: it is the big one, whatever else is on that day.
  */
-export function renderCountdownsSheet(list, now, timeZone, qr) {
+export function renderCountdownsSheet(list, now, timeZone, qr, firstId = null) {
   const close = `<button type="button" class="btn cd-close" data-countdowns="close">Close</button>`;
-  const all = countdownsAhead(list, now, timeZone);
+  const all = countdownsFor(list, now, timeZone, firstId);
   const top = all[0];
   const tone = top ? COUNTDOWN_LOOKS[top.look].tone : "none";
   let hero;
@@ -6353,11 +6361,20 @@ export const REVEAL_MS = 10000;
  * (`shown` is a list of "date:id" keys kept on the wall), only between REVEAL_FROM_HOUR and REVEAL_UNTIL_HOUR.
  */
 export function revealsDue(list, now, timeZone, shown) {
-  const hour = Math.floor(((now.getTime() + zoneAhead(now.getTime(), timeZone) * 60000) % DAY_MS + DAY_MS) % DAY_MS / 3600000);
-  if (hour < REVEAL_FROM_HOUR || hour >= REVEAL_UNTIL_HOUR) return [];
-  const seen = new Set(Array.isArray(shown) ? shown : []);
-  return countdownsAhead(list, now, timeZone).filter((c) => c.days === 0 && COUNTDOWN_LOOKS[c.look].effect !== "none" && !seen.has(`${c.date}:${c.id}`));
+  return localHour(now, timeZone) >= REVEAL_UNTIL_HOUR ? [] : dayCardsDue(list, now, timeZone, shown);
 }
+
+/**
+ * The countdowns whose sheet is to be up by itself (David, 2027-01-01: "show countdown screen starting in the morning
+ * until I close it"): their day is today, their look celebrates, it is REVEAL_FROM_HOUR or later, and nobody has closed
+ * them (`closed` is a list of "date:id" keys). No latest hour: only Close, or the day ending, is the end of it.
+ */
+export function dayCardsDue(list, now, timeZone, closed) {
+  if (localHour(now, timeZone) < REVEAL_FROM_HOUR) return [];
+  const done = new Set(Array.isArray(closed) ? closed : []);
+  return countdownsAhead(list, now, timeZone).filter((c) => c.days === 0 && COUNTDOWN_LOOKS[c.look].effect !== "none" && !done.has(`${c.date}:${c.id}`));
+}
+const localHour = (now, timeZone) => Math.floor(((now.getTime() + zoneAhead(now.getTime(), timeZone) * 60000) % DAY_MS + DAY_MS) % DAY_MS / 3600000);
 
 /** The reveal's name line: "It's Christmas!" for holidays and the like, "Today: Trip to the lake!" otherwise. */
 export function revealWords(c) {

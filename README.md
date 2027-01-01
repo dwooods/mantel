@@ -1345,7 +1345,9 @@ Update", `GET /api/countdowns/qr`). Days are calendar days in Mantel's zone, the
 slideshow they take a turn on the corner card with history, jokes and quotes: "Counting down", up to four in days, the
 nearest with a thin progress bar once a day of the wait has passed. On the day, the first time Mantel is awake between 6 AM and 8 PM, a full-screen
 reveal shows once per countdown ("It's Christmas!" with snow, confetti for the others; silent; a tap or 10 seconds
-closes it; never for Plain). Settings > Calendar > Countdowns Off stops the reads and shows none of it. The demo screen
+closes it; never for Plain). Under it the Countdowns sheet opens by itself from 6 AM, over the slideshow too, and stays
+until Close (2027-01-01); the slideshow waits, sleep hours still turn the screen off, and a reload brings it back.
+`scripts/countdown-day-wiring.mjs` checks this in Chrome. Settings > Calendar > Countdowns Off stops the reads and shows none of it. The demo screen
 has four made-up countdowns (`DEMO_DATE=2026-12-24` shows Christmas Eve, `2026-12-25` the day and its reveal).
 
 ### House guide (2026-12-27)

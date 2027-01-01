@@ -657,8 +657,9 @@ function drawCountdownChip() {
     host.querySelector(".cd-chip").remove();
   }
 }
-async function openCountdowns() {
-  const sh = { qr: null };
+/** `dayId`: the countdown whose day opened the sheet by itself (checkDayCard); without it, a tap did. */
+async function openCountdowns(dayId = null) {
+  const sh = { qr: null, dayId };
   state.cdSheet = sh;
   drawAdd();
   let r = null;
@@ -668,8 +669,13 @@ async function openCountdowns() {
   drawAdd();
 }
 function closeCountdowns() {
+  // Closed on its day, it does not open by itself again, whoever opened it.
+  const top = R.countdownsFor(state.countdowns, new Date(), zone(), state.cdSheet.dayId)[0];
+  if (top && top.days === 0) rememberKey(CLOSED, top);
   state.cdSheet = null;
   drawAdd();
+  // A second countdown on the same day shows next.
+  setTimeout(checkReveal, 600);
 }
 // The sheet's clock (the path design, 2026-12-18): checked each second while the sheet is open. When the stage
 // changes (a new day, the last day, the last hour, the moment itself) the sheet is drawn again; otherwise only a number
@@ -680,7 +686,7 @@ setInterval(() => {
   const el = document.querySelector(".countdowns-sheet");
   if (!el) return;
   const now = new Date();
-  const top = R.countdownsAhead(state.countdowns, now, zone())[0];
+  const top = R.countdownsFor(state.countdowns, now, zone(), state.cdSheet.dayId)[0];
   const clock = top ? R.countdownClock(top, now, zone()) : null;
   const key = top ? `${top.id}:${top.date}:${clock.stage}:${top.days}` : "none";
   if (el.dataset.stage !== key) { drawAdd(); return; }
@@ -699,18 +705,47 @@ setInterval(() => {
 // The reveal on the day (David, 2026-12-17): once per countdown per day, the first time the wall is awake between
 // 6 AM and 8 PM. Silent (it may be the first thing on in the morning). It waits for a ring or a timer going off.
 // Which ones were shown is kept on this wall, so a reload does not show it again.
+// Under it the Countdowns sheet opens by itself and stays until Close (checkDayCard).
 const REVEALED = "mantel.revealed";
+const CLOSED = "mantel.countdownsClosed";
 let revealUp = null;
-function revealedKeys() {
-  try { const v = JSON.parse(localStorage.getItem(REVEALED) || "[]"); return Array.isArray(v) ? v.slice(-40) : []; } catch { return []; }
+// Kept in memory too, so Close still holds when the page's storage is off.
+const keptKeys = {};
+function keysOf(name) {
+  if (keptKeys[name]) return keptKeys[name];
+  try { const v = JSON.parse(localStorage.getItem(name) || "[]"); return Array.isArray(v) ? v.slice(-40) : []; } catch { return []; }
+}
+function rememberKey(name, c) {
+  keptKeys[name] = [...keysOf(name), `${c.date}:${c.id}`].slice(-40);
+  try { localStorage.setItem(name, JSON.stringify(keptKeys[name])); } catch { /* shown again after a reload */ }
+}
+// The day's own sheet (David, 2027-01-01: "I want it to show countdown screen starting in the morning until I close
+// it"). From 6 AM it opens by itself, over the photos too, and tick() holds the photos off while it is up. Only Close
+// ends it: a reload, a ring, a timer or the dark screen brings it back. It waits while someone is using another page or
+// sheet. A countdown taken off on a phone, the switch turned off, or the day ending takes it down.
+function checkDayCard() {
+  const due = countdownsOn() ? R.dayCardsDue(state.countdowns, new Date(), zone(), keysOf(CLOSED)) : [];
+  const up = state.cdSheet && state.cdSheet.dayId;
+  if (up && !due.some((c) => c.id === up)) { state.cdSheet = null; drawAdd(); }
+  if (!due.length || state.cdSheet || state.mode === "sleep" || document.hidden || state.ding || state.timers.done.length) return;
+  if (state.mode === "panel" && (state.view !== "calendar" || state.weekPick || !$("sheet").hidden)) return;
+  if (state.mode === "show") {
+    state.manualShow = false;
+    state.view = "calendar"; state.weekOffset = 0; state.monthOffset = 0; state.calKeep = null; state.person = null;
+    draw();
+    void openCountdowns(due[0].id);
+    setMode("panel");
+    void syncScreen();
+  } else void openCountdowns(due[0].id);
 }
 function checkReveal() {
+  checkDayCard();
   if (revealUp || !countdownsOn() || state.mode === "sleep" || document.hidden) return;
   if (state.ding || state.timers.done.length) return;
-  const due = R.revealsDue(state.countdowns, new Date(), zone(), revealedKeys());
+  const due = R.revealsDue(state.countdowns, new Date(), zone(), keysOf(REVEALED));
   if (!due.length) return;
   const c = due[0];
-  try { localStorage.setItem(REVEALED, JSON.stringify([...revealedKeys(), `${c.date}:${c.id}`])); } catch { /* shown again after a reload */ }
+  rememberKey(REVEALED, c);
   const box = document.createElement("div");
   box.id = "reveal";
   box.innerHTML = R.renderReveal(c);
@@ -1334,7 +1369,7 @@ function drawAdd() {
   if (state.calTime) { sheet.hidden = false; sheet.innerHTML = R.renderCalendarTime(state.calTime, state.settings && state.settings.sleep); return; }
   if (state.pollsQr) { sheet.hidden = false; sheet.innerHTML = R.renderPollsQr(state.pollsQr); return; }
   if (state.guideSheet) { sheet.hidden = false; drawGuide(sheet); return; }
-  if (state.cdSheet) { sheet.hidden = false; sheet.innerHTML = R.renderCountdownsSheet(state.countdowns, new Date(), zone(), state.cdSheet.qr); return; }
+  if (state.cdSheet) { sheet.hidden = false; sheet.innerHTML = R.renderCountdownsSheet(state.countdowns, new Date(), zone(), state.cdSheet.qr, state.cdSheet.dayId); return; }
   if (state.phone) { sheet.hidden = false; sheet.innerHTML = R.renderPhoneUpload(state.phone); return; }
   if (state.usb) { sheet.hidden = false; sheet.innerHTML = R.renderUsbImport(state.usb); return; }
   if (state.photosAdd) { sheet.hidden = false; sheet.innerHTML = R.renderPhotosAdd({ phone: uploadOn, usb: usbOn }); return; }
@@ -3161,7 +3196,9 @@ function tick() {
   // A ring at the door stays up until Close or its own two minutes (pollDoorbell), whatever the idle time.
   // A game being played holds the screensaver off for at least WORD_IDLE_MS since the last touch (David, 2026-12-13),
   // then the wall goes back as usual.
-  const idleLimitMs = viewerUp() || state.ding || state.timers.done.length ? Infinity
+  // The day's countdown sheet stays until Close (David, 2027-01-01); sleep hours still turn the screen off over it.
+  const dayCard = Boolean(state.cdSheet && state.cdSheet.dayId) && !R.asleep(state.settings.sleep, now);
+  const idleLimitMs = viewerUp() || state.ding || state.timers.done.length || dayCard ? Infinity
     : state.view === "apps" && state.appsOpen === "trivia" && triviaLive() ? Math.max(state.settings.idleSeconds * 1000, TRIVIA_IDLE_MS)
     : state.view === "apps" && (state.appsOpen === "word" || state.appsOpen === "trivia" || state.appsOpen === "sky" || state.appsOpen === "hop") ? Math.max(state.settings.idleSeconds * 1000, WORD_IDLE_MS)
     : chessShown() ? Math.max(state.settings.idleSeconds * 1000, CHESS_IDLE_MS)
