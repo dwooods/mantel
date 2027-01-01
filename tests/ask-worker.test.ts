@@ -539,6 +539,21 @@ describe("a question", () => {
       expect(claude.results().at(-1)!.text).toContain("One of its milestones");
     });
 
+    it("fills in one with a milestone whose day has passed, with no error, and its Save goes through", async () => {
+      await boot();
+      // Saved five days ago, when its milestone was still ahead.
+      const old = { name: "Hawaii", date: day(40), look: "vacation", unit: "sleeps", milestones: [{ name: "Book it", date: day(-2) }] };
+      await mf!.dispatchFetch(`${ORIGIN}/__test`, { method: "POST", body: JSON.stringify({ op: "room:addCountdown", args: [old, day(-5)] }) });
+      claude.script = [list, change(), say("Below.")];
+      const { html } = await askIt("Move Hawaii");
+      expect(html).not.toContain("Each milestone needs a name");
+      // The browser must let it go too: the date field takes the milestone's own day.
+      expect(html).toMatch(new RegExp(`name="m1_date" value="${day(-2)}" min="${day(-2)}"`));
+      const f = sent(html, SAVE)!;
+      expect(f).toMatchObject({ date: day(50), m1_name: "Book it", m1_date: day(-2) });
+      expect((await go(SAVE, "sub-mom", f)).location).toBe("/app/countdowns?m=saved");
+    });
+
     it("refuses one it hasn't looked up, a birthday, no change, and a day gone by", async () => {
       await boot();
       await add("Hawaii", 40);

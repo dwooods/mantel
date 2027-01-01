@@ -253,6 +253,37 @@ describe("time and milestones (change page)", () => {
     expect((await room()).countdowns[0].milestones).toEqual([{ name: "Check-in", date: day(18) }]);
   });
 
+  it("a saved milestone whose day has passed stays and never blocks another change; any other past day is still refused", async () => {
+    await boot();
+    // Saved five days ago, when its milestone was still ahead.
+    await op("room:addCountdown", [{ name: "Lake trip", date: day(9), look: "trip", unit: "days", milestones: [{ name: "Book it", date: day(-2) }, { name: "Pack", date: day(4) }] }, day(-5)]);
+    const id = (await room()).countdowns[0].id;
+    // The browser must let the form go too: that row's date field takes its own day, the others start today.
+    const { html } = await get(`/app/countdowns/change?id=${id}`);
+    const min = (page: string, n: number) => new RegExp(`name="m${n}_date"[^>]* min="([^"]*)"`).exec(page)![1];
+    expect([min(html, 1), min(html, 2), min(html, 3)]).toEqual([day(-2), day(0), day(0)]);
+
+    const base = { id, name: "Lake trip", date: day(9), look: "trip", unit: "days", m1_name: "Book it", m1_date: day(-2), m2_name: "Pack", m2_date: day(4) };
+    const r = await post("/app/countdowns/save", { ...base, name: "Big lake trip", time: "08:00" });
+    expect(r.location, r.html).toBe("/app/countdowns?m=saved");
+    const both = [{ name: "Book it", date: day(-2) }, { name: "Pack", date: day(4) }];
+    expect((await room()).countdowns[0]).toMatchObject({ name: "Big lake trip", time: "08:00", milestones: both });
+
+    // A day already gone is only ever one that was saved: not moved to, not added.
+    for (const over of [{ m1_date: day(-1) }, { m2_date: day(-3) }, { m3_name: "New", m3_date: day(-1) }]) {
+      const no = await post("/app/countdowns/save", { ...base, ...over });
+      expect(no.status, JSON.stringify(over)).toBe(400);
+      expect(no.html).toContain("Each milestone needs a name");
+      // Sent back with what was typed: the saved day still goes through, a new past day still does not.
+      if (over.m2_date) expect([min(no.html, 1), min(no.html, 2)]).toEqual([day(-2), day(0)]);
+    }
+    expect((await room()).countdowns[0].milestones).toEqual(both);
+
+    // It can still be taken off.
+    expect((await post("/app/countdowns/save", { ...base, m1_name: "", m1_date: "" })).location).toBe("/app/countdowns?m=saved");
+    expect((await room()).countdowns[0].milestones).toEqual([{ name: "Pack", date: day(4) }]);
+  });
+
   it("refuses a bad time or a milestone with no day, on or after the day, or in the past, keeping what was typed", async () => {
     await boot();
     await add("Lake trip", day(20), "trip");

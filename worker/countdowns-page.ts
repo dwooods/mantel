@@ -22,7 +22,7 @@
  */
 import { MAX_BIRTHDAYS } from "./birthdays";
 import { BIRTHDAY_STYLE, BIRTHDAYS, handleBirthdays, isBirthdays, personHref } from "./birthdays-page";
-import { LOOK_EMOJI, LOOK_GROUPS, LOOK_TABLE, LOOKS, MAX_AHEAD_DAYS, MAX_MILESTONE_NAME, MAX_MILESTONES, MAX_COUNTDOWN_NAME, MAX_COUNTDOWNS, checkCountdown, daysBetween, leftText, type Countdown, type CountdownInput, type Unit } from "./countdowns";
+import { LOOK_EMOJI, LOOK_GROUPS, LOOK_TABLE, LOOKS, MAX_AHEAD_DAYS, MAX_MILESTONE_NAME, MAX_MILESTONES, MAX_COUNTDOWN_NAME, MAX_COUNTDOWNS, checkCountdown, daysBetween, leftText, passedMilestone, type Countdown, type CountdownInput, type Milestone, type Unit } from "./countdowns";
 import type { Env } from "./env";
 import { readBody, sameOrigin } from "./events";
 import { roomFor, todayIn } from "./family-room";
@@ -131,15 +131,16 @@ function msExamples(look: string): [string, string, string] {
 /**
  * The change page's extras: an optional time and up to three milestones (David's brief, 2026-12-17). Remove empties its
  * row on the page (shell-script.ts shows it once there is something to remove); Save keeps that. Without the script,
- * clearing the name does the same.
+ * clearing the name does the same. A `saved` milestone whose day has gone by keeps that day: with today as the first day
+ * allowed, the browser would refuse to send the form.
  */
-function extraFields(d: Draft, today: string, date: string): string {
+function extraFields(d: Draft, today: string, date: string, saved: Milestone[] = []): string {
   const ms = d.milestones ?? [];
   const ex = msExamples(d.look);
   const rows = Array.from({ length: MAX_MILESTONES }, (_, i) => {
     const m = ms[i] ?? { name: "", date: "" };
     return `<div class="ms-row" role="group" aria-label="Milestone ${i + 1}" tabindex="-1"><input type="text" name="m${i + 1}_name" value="${escape(m.name)}" maxlength="${MAX_MILESTONE_NAME}" autocomplete="off" placeholder="${escape(ex[i]!)}" aria-label="Milestone ${i + 1} name">` +
-      `<input type="date" name="m${i + 1}_date" value="${escape(m.date)}" min="${today}"${/^\d{4}-\d{2}-\d{2}$/.test(date) ? ` max="${escape(date)}"` : ""} aria-label="Milestone ${i + 1} day">` +
+      `<input type="date" name="m${i + 1}_date" value="${escape(m.date)}" min="${passedMilestone(m.date, today, saved) ? escape(m.date) : today}"${/^\d{4}-\d{2}-\d{2}$/.test(date) ? ` max="${escape(date)}"` : ""} aria-label="Milestone ${i + 1} day">` +
       `<button type="button" class="ms-del" aria-label="Remove milestone ${i + 1}" hidden>Remove</button></div>`;
   }).join("");
   return (
@@ -175,7 +176,7 @@ function changeBody(c: Countdown, today: string, draft?: Draft, error?: string):
     (error ? errorBox(error) : "") +
     hidden("id", c.id) +
     fields(d, today) +
-    extraFields(d, today, c.date) +
+    extraFields(d, today, c.date, c.milestones) +
     // Save on its own; Delete smaller, below it (David 2026-12-17: side by side, a slip hits Delete). It still asks first.
     `<div class="row2"><button type="submit" class="btn main">Save</button></div>` +
     `<div class="row-del"><button type="submit" class="btn danger" formaction="${BASE}/delete" formnovalidate>Delete</button></div></form>` +
@@ -200,11 +201,11 @@ export const askedCountdown = (today: string, draft: Draft): string =>
  */
 export function askedChange(c: Countdown, today: string, change: { name: string; date: string; look: string; unit: string }): string {
   const d: Draft = { ...change, time: c.time ?? "", milestones: c.milestones ?? [] };
-  const checked = checkCountdown(d as CountdownInput, today);
+  const checked = checkCountdown(d as CountdownInput, today, c.milestones);
   return (
     `<h2>Change countdown</h2><form method="post" action="${BASE}/save"><div class="card cd"><p class="meta">Saved now: ${LOOK_EMOJI[c.look]} ${escape(c.name)}, ${metaLine(c, today)}</p>` +
     (checked.ok ? "" : errorBox(checked.code)) +
-    `${hidden("id", c.id)}${fields(d, today)}${extraFields(d, today, d.date)}</div><button type="submit" class="btn main">Save</button></form>`
+    `${hidden("id", c.id)}${fields(d, today)}${extraFields(d, today, d.date, c.milestones)}</div><button type="submit" class="btn main">Save</button></form>`
   );
 }
 const addPage = (status: number, today: string, draft?: Draft, error?: string): Response => page(status, addBody(today, draft, error), "Add a countdown", "Add countdown");

@@ -439,7 +439,7 @@ export class FamilyRoom extends DurableObject<Env> {
     const all = this.#countdowns(today);
     const c = all.find((x) => x.id === id);
     if (!c) return "not_found";
-    const checked = checkCountdown(input, today);
+    const checked = checkCountdown(input, today, c.milestones);
     if (!checked.ok) return checked.code;
     // Every field is sent again; a time or milestones left out are cleared.
     delete c.time;
