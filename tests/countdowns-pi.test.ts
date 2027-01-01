@@ -14,6 +14,7 @@ import { loadConfig } from "../src/config.js";
 import { MediaLibrary } from "../src/media.js";
 import { LOOKS as PI_LOOKS, readCountdown, WallCountdowns } from "../src/countdowns.js";
 import { LOOK_TABLE } from "../worker/countdown-looks.js";
+import { qrSvg } from "../src/qr.js";
 import { createServer } from "../src/server.js";
 import { applyPatch, DEFAULTS } from "../src/settings.js";
 // @ts-expect-error plain JS module shared with the browser
@@ -353,6 +354,14 @@ describe("what the page draws", () => {
     expect(big(id(2))).toBe("Gran");
     expect(R.renderCountdownsSheet(list, NOW, TZ, null, id(2))).toContain("Dentist");
     expect(big(id(9))).toBe("Dentist"); // one that is gone changes nothing
+  });
+
+  it("the sheet's code is drawn at exactly 2 screen pixels a square, whatever the address's length", () => {
+    for (const url of ["https://a.example/app/countdowns", "https://family.a-much-longer-name.example.com/app/countdowns"]) {
+      const svg = qrSvg(url);
+      const across = Number(/viewBox="0 0 (\d+) /.exec(svg)![1]);
+      expect(R.renderCountdownsSheet([cd(1)], NOW, TZ, svg)).toContain(`class="phone-qr" style="width:${across * 2}px;height:${across * 2}px"`);
+    }
   });
 
   it("today's tile dresses up only for a look that celebrates", () => {

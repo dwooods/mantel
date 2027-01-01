@@ -6292,6 +6292,9 @@ export function countdownNextStop(c, now, timeZone) {
   return null;
 }
 
+/** One square of the Countdowns sheet's code, in screen pixels: at 2 it reads from about 25 cm, at 1.5 only from 10 cm. */
+const CD_QR_SQUARE_PX = 2;
+
 /**
  * The Countdowns sheet (redone 2026-12-17 at David's word: "more exciting", "for kids and adults that are excited";
  * the path, 2026-12-18): the nearest in its own colour, a big icon and name, a warm line of words, the time left in
@@ -6329,7 +6332,9 @@ export function renderCountdownsSheet(list, now, timeZone, qr, firstId = null) {
     ? `<ul class="cd-more-list">${rest.map((c) => `<li class="cd-mini cd-tone-${COUNTDOWN_LOOKS[c.look].tone}"><span aria-hidden="true">${COUNTDOWN_EMOJI[c.look]}</span> ${esc(c.name)} <b>${esc(countdownLeft(c, now, timeZone))}</b></li>`).join("")}${all.length > 6 ? `<li class="cd-mini cd-tone-none">+${all.length - 6} more</li>` : ""}</ul>`
     : "";
   const svg = safeQr(qr);
-  const code = svg ? `<div class="cd-qr"><div class="phone-qr">${svg}</div><p>Add / Update</p></div>` : "";
+  // As small as a phone still reads (David, 2027-01-01): every square is exactly 2 screen pixels, whatever the text size.
+  const wide = svg ? CD_QR_SQUARE_PX * Number(/viewBox="0 0 (\d+) /.exec(svg)[1]) : 0;
+  const code = svg ? `<div class="cd-qr"><div class="phone-qr" style="width:${wide}px;height:${wide}px">${svg}</div><p>Add / Update</p></div>` : "";
   return `<div class="sheet sheet-small countdowns-sheet cd-sheet-tone-${tone}" data-stage="${esc(stageKey)}">${close}${hero}<div class="cd-foot">${more}${code}</div></div>`;
 }
 
