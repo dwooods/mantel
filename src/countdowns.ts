@@ -11,7 +11,6 @@
  * - A failed read keeps the last good list.
  * - Settings' Countdowns Off stops the reads and shows nothing.
  */
-import { qrSvg } from "./qr.js";
 
 export const LOOKS = ["christmas", "newyear", "july4", "halloween", "thanksgiving", "easter", "valentines", "stpatricks", "hanukkah", "lunarnewyear", "diwali", "birthday", "graduation", "baby", "wedding", "anniversary", "retirement", "pet", "moving", "visitors", "schoolstart", "summer", "trip", "vacation", "camping", "ski", "themepark", "show", "gameday", "party", "celebration", "plain"] as const;
 export type Look = (typeof LOOKS)[number];
@@ -99,15 +98,6 @@ export class WallCountdowns {
   start(everyMs = 5 * 60_000): void {
     void this.poll();
     setInterval(() => void this.poll(), everyMs).unref();
-  }
-
-  /** A code to the phones' Countdowns page on the Worker's own host (personal config, never in the repo), or null. */
-  phoneQr(): string | null {
-    try {
-      return qrSvg(new URL("/app/countdowns", this.opts.baseUrl).toString());
-    } catch {
-      return null;
-    }
   }
 
   /** One read. Never throws; overlapping calls share one request. */

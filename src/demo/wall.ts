@@ -318,7 +318,6 @@ export async function startDemoWall(opts: DemoWallOptions): Promise<DemoWall> {
       return { state: "ok" as const, countdowns: list.sort((a, b) => (a.date < b.date ? -1 : 1)) };
     },
     poll: async () => undefined,
-    phoneQr: () => qrSvg("https://family.example.com/app/countdowns"),
   };
 
   // The house guide (2026-12-26), with whoever `opts.here` says. The network is made up: its code joins nothing.

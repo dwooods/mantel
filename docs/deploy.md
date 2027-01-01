@@ -121,7 +121,7 @@ came in on. Do the steps in this order so the new address is never up without Ac
    small change (add and delete a countdown) goes through. The bare address and `/app` open Calendar too.
 
 What changes: each phone signs in once on the new address (Access sessions are per hostname). The `workers.dev`
-address keeps working. The wall's QR codes (Trivia, Polls, Countdowns) follow the Pi's `MANTEL_WORKER_URL`, so they
+address keeps working. The wall's QR codes (Trivia, Polls) follow the Pi's `MANTEL_WORKER_URL`, so they
 keep the old address until that line in `/etc/mantel-access.env` changes and the screensaver service restarts. If Nest
 is ever reconnected from the new address, Google's web client also needs that address's redirect URI
 (`https://<your-host>/app/setup/home/nest/done`).
