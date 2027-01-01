@@ -1237,9 +1237,6 @@ body.clean-show #clock, body.clean-show #date, body.clean-show #weather, body.cl
 .countdowns-sheet .cd-more-list { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0.4em; flex: 1 1 auto; min-width: 0; }
 .countdowns-sheet .cd-mini { background: rgba(255, 255, 255, 0.95); color: var(--ink, #1f2430); border-radius: 999px; padding: 0.25em 0.8em; font-weight: 600; white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .countdowns-sheet .cd-mini b { color: var(--accent); }
-.countdowns-sheet .cd-qr { flex: none; text-align: center; margin-left: auto; }
-.countdowns-sheet .cd-qr .phone-qr { margin: 0 auto 0.25em; background: #fff; border-radius: 4px; overflow: hidden; } /* its size is set where it is drawn; the code has its own white edge */
-.countdowns-sheet .cd-qr p { margin: 0; font-size: 0.9em; font-weight: 700; }
 /* The path design (2026-12-18): a line of words, units that matter now, stepping stones from the day it was added. */
 .countdowns-sheet .cd-hero-emoji { font-size: 5em; }
 .countdowns-sheet .cd-words { font-size: 1.5em; font-weight: 700; margin-top: 0.3em !important; }

@@ -658,14 +658,8 @@ function drawCountdownChip() {
   }
 }
 /** `dayId`: the countdown whose day opened the sheet by itself (checkDayCard); without it, a tap did. */
-async function openCountdowns(dayId = null) {
-  const sh = { qr: null, dayId };
-  state.cdSheet = sh;
-  drawAdd();
-  let r = null;
-  try { r = await getJson("/api/countdowns/qr"); } catch { r = null; }
-  if (state.cdSheet !== sh) return;
-  sh.qr = r && r.state === "ok" && typeof r.qr === "string" ? r.qr : null;
+function openCountdowns(dayId = null) {
+  state.cdSheet = { dayId };
   drawAdd();
 }
 function closeCountdowns() {
@@ -733,10 +727,10 @@ function checkDayCard() {
     state.manualShow = false;
     state.view = "calendar"; state.weekOffset = 0; state.monthOffset = 0; state.calKeep = null; state.person = null;
     draw();
-    void openCountdowns(due[0].id);
+    openCountdowns(due[0].id);
     setMode("panel");
     void syncScreen();
-  } else void openCountdowns(due[0].id);
+  } else openCountdowns(due[0].id);
 }
 function checkReveal() {
   checkDayCard();
@@ -1369,7 +1363,7 @@ function drawAdd() {
   if (state.calTime) { sheet.hidden = false; sheet.innerHTML = R.renderCalendarTime(state.calTime, state.settings && state.settings.sleep); return; }
   if (state.pollsQr) { sheet.hidden = false; sheet.innerHTML = R.renderPollsQr(state.pollsQr); return; }
   if (state.guideSheet) { sheet.hidden = false; drawGuide(sheet); return; }
-  if (state.cdSheet) { sheet.hidden = false; sheet.innerHTML = R.renderCountdownsSheet(state.countdowns, new Date(), zone(), state.cdSheet.qr, state.cdSheet.dayId); return; }
+  if (state.cdSheet) { sheet.hidden = false; sheet.innerHTML = R.renderCountdownsSheet(state.countdowns, new Date(), zone(), state.cdSheet.dayId); return; }
   if (state.phone) { sheet.hidden = false; sheet.innerHTML = R.renderPhoneUpload(state.phone); return; }
   if (state.usb) { sheet.hidden = false; sheet.innerHTML = R.renderUsbImport(state.usb); return; }
   if (state.photosAdd) { sheet.hidden = false; sheet.innerHTML = R.renderPhotosAdd({ phone: uploadOn, usb: usbOn }); return; }
@@ -3352,7 +3346,7 @@ panel.addEventListener("click", (event) => {
     return;
   }
   // Today's countdown chip, like the Poll chip, sits inside the day's button.
-  if (event.target.closest("[data-countdowns=open]") && !state.add && !state.day && !state.meal && !state.cdSheet) { void openCountdowns(); return; }
+  if (event.target.closest("[data-countdowns=open]") && !state.add && !state.day && !state.meal && !state.cdSheet) { openCountdowns(); return; }
   // Today's Poll chip sits inside the day's button, so it is found before the day itself.
   if (event.target.closest("[data-polls-back]") && !state.add && !state.day && !state.meal) { void bringPollsBack(); return; }
   // A poll's note on today opens its sheet (a drag that moved is swallowed above).

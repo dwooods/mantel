@@ -260,7 +260,7 @@ export function createServer(
   arcade?: Pick<ArcadeScores, "board" | "record">,
   history?: Pick<WallHistory, "day">,
   smiles?: Pick<WallSmiles, "day">,
-  countdowns?: Pick<WallCountdowns, "current" | "poll" | "phoneQr">,
+  countdowns?: Pick<WallCountdowns, "current" | "poll">,
   volumeLink?: Pick<WallVolumeLink, "report">,
   chess?: Pick<ChessStore, "overview" | "game" | "save" | "rename" | "remove" | "setGuests" | "setPrefs" | "setSettings">,
   guide?: Pick<WallGuide, "current" | "wifi" | "tick">,
@@ -546,13 +546,9 @@ export function createServer(
       return send(res, 200, JSON.stringify(forSettings(await smiles.day(url.searchParams.get("date")), s)), "application/json");
     }
 
-    // Family countdowns (src/countdowns.ts; David, 2026-12-17): the cleaned list, and a code to the phones' page.
-    if (url.pathname === "/api/countdowns" || url.pathname === "/api/countdowns/qr") {
+    // Family countdowns (src/countdowns.ts; David, 2026-12-17): the cleaned list.
+    if (url.pathname === "/api/countdowns") {
       if (req.method !== "GET") return send(res, 405, "Method not allowed");
-      if (url.pathname === "/api/countdowns/qr") {
-        const qr = countdowns ? countdowns.phoneQr() : null;
-        return send(res, 200, JSON.stringify(countdowns ? { state: qr ? "ok" : "failed", qr } : { state: "not_configured", qr: null }), "application/json");
-      }
       return send(res, 200, JSON.stringify(countdowns ? countdowns.current() : { state: "not_configured", countdowns: [] }), "application/json");
     }
 

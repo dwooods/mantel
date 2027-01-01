@@ -14,7 +14,6 @@ import { loadConfig } from "../src/config.js";
 import { MediaLibrary } from "../src/media.js";
 import { LOOKS as PI_LOOKS, readCountdown, WallCountdowns } from "../src/countdowns.js";
 import { LOOK_TABLE } from "../worker/countdown-looks.js";
-import { qrSvg } from "../src/qr.js";
 import { createServer } from "../src/server.js";
 import { applyPatch, DEFAULTS } from "../src/settings.js";
 // @ts-expect-error plain JS module shared with the browser
@@ -169,14 +168,14 @@ describe("what the page draws", () => {
 
   it("family text is escaped everywhere it is drawn", () => {
     const bad = [cd(1, { name: "<img src=x onerror=alert(1)>", date: "2026-12-17" })];
-    for (const html of [R.countdownChip(bad, NOW, TZ), R.renderCountdownsSheet(bad, NOW, TZ, null), R.renderCountdownCorner(bad, NOW, TZ), R.renderReveal({ ...bad[0], days: 0 })]) {
+    for (const html of [R.countdownChip(bad, NOW, TZ), R.renderCountdownsSheet(bad, NOW, TZ), R.renderCountdownCorner(bad, NOW, TZ), R.renderReveal({ ...bad[0], days: 0 })]) {
       expect(html).not.toContain("<img");
       expect(html).toContain("&lt;img");
     }
   });
 
-  it("the sheet: the nearest in its colour, only the units that matter now, no heading, the rest listed, a code only when it is a real one", () => {
-    const html = R.renderCountdownsSheet([cd(2, { name: "Trip", date: "2027-01-10", look: "trip" }), cd(1, { name: "Christmas" })], NOW, TZ, "<svg onload=alert(1)>");
+  it("the sheet: the nearest in its colour, only the units that matter now, no heading, the rest listed, no code and no word about the phone", () => {
+    const html = R.renderCountdownsSheet([cd(2, { name: "Trip", date: "2027-01-10", look: "trip" }), cd(1, { name: "Christmas" })], NOW, TZ);
     // 8 days out the sheet says 8 days, the same number as the chip (calendar days), with no hours or seconds.
     expect(html).toContain('data-u="d">8<');
     expect(html).not.toContain('data-u="h"');
@@ -187,7 +186,7 @@ describe("what the page draws", () => {
     expect(html).not.toContain(">Countdowns<");
     expect(html).toContain("Trip");
     expect(html).toContain("24 days");
-    expect(html).not.toContain("onload");
+    expect(html).not.toMatch(/phone-qr|<svg|Add|Update/);
     expect(html).toContain('data-countdowns="close"');
   });
 
@@ -230,7 +229,7 @@ describe("what the page draws", () => {
     const at3 = new Date("2026-12-25T23:00:00Z");
     expect(R.countdownStage(day, at3, TZ)).toBe("started");
     expect(R.countdownWords(day, at3, TZ)).toBe("Started at 3:00 PM.");
-    expect(R.renderCountdownsSheet([c], at3, TZ, null)).toContain("Merry Christmas!");
+    expect(R.renderCountdownsSheet([c], at3, TZ)).toContain("Merry Christmas!");
     // The day before, the clock runs to 3 PM tomorrow, not to midnight.
     const before = new Date("2026-12-24T23:00:00Z");
     expect(R.countdownClock({ ...c, days: 1 }, before, TZ).tiles.map((t) => t.v)).toEqual(["24", "00"]);
@@ -273,7 +272,7 @@ describe("what the page draws", () => {
     // No added day (an older countdown): still a path, nothing behind it.
     expect(R.countdownPath(cd(1, { look: "trip", date: "2027-01-10" }), NOW, TZ)!.done).toBeGreaterThanOrEqual(0);
     // Milestone names are family text: escaped on the sheet.
-    const html = R.renderCountdownsSheet([cd(1, { look: "trip", date: "2027-01-10", added: "2026-12-01", milestones: [{ name: "<b>x</b>", date: "2026-12-20" }] })], NOW, TZ, null);
+    const html = R.renderCountdownsSheet([cd(1, { look: "trip", date: "2027-01-10", added: "2026-12-01", milestones: [{ name: "<b>x</b>", date: "2026-12-20" }] })], NOW, TZ);
     expect(html).not.toContain("<b>x</b>");
     expect(html).toContain("Next stop: <b>&lt;b&gt;x&lt;/b&gt;</b> in 3 days");
   });
@@ -329,7 +328,7 @@ describe("what the page draws", () => {
     expect(R.renderReveal({ ...xmas, name: "Christmas" })).toContain(">Merry Christmas!<");
     expect(R.renderReveal({ ...xmas, look: "trip", name: "Trip to the lake" })).toContain(">Wheels up!<");
     for (const [k, l] of Object.entries(R.COUNTDOWN_LOOKS)) expect(typeof l.cheer === "string" && l.cheer.endsWith("!"), k).toBe(true);
-    const day = R.renderCountdownsSheet([cd(1, { date: "2026-12-17", name: "Christmas" })], NOW, TZ, null);
+    const day = R.renderCountdownsSheet([cd(1, { date: "2026-12-17", name: "Christmas" })], NOW, TZ);
     expect(day).toContain(">Merry Christmas!<");
     expect(day).not.toContain("cd-tiles");
   });
@@ -349,19 +348,15 @@ describe("what the page draws", () => {
 
   it("the sheet opened for a day shows that day's countdown big, whatever else is on that day", () => {
     const list = [cd(1, { name: "Dentist", date: "2026-12-17", look: "plain" }), cd(2, { name: "Gran", date: "2026-12-17", look: "birthday", time: "17:30" })];
-    const big = (first?: string) => /cd-hero-name">([^<]*)</.exec(R.renderCountdownsSheet(list, NOW, TZ, null, first))![1];
+    const big = (first?: string) => /cd-hero-name">([^<]*)</.exec(R.renderCountdownsSheet(list, NOW, TZ, first))![1];
     expect(big()).toBe("Dentist"); // the earlier one, when a tap opens it
     expect(big(id(2))).toBe("Gran");
-    expect(R.renderCountdownsSheet(list, NOW, TZ, null, id(2))).toContain("Dentist");
+    expect(R.renderCountdownsSheet(list, NOW, TZ, id(2))).toContain("Dentist");
     expect(big(id(9))).toBe("Dentist"); // one that is gone changes nothing
   });
 
-  it("the sheet's code is drawn at exactly 2 screen pixels a square, whatever the address's length", () => {
-    for (const url of ["https://a.example/app/countdowns", "https://family.a-much-longer-name.example.com/app/countdowns"]) {
-      const svg = qrSvg(url);
-      const across = Number(/viewBox="0 0 (\d+) /.exec(svg)![1]);
-      expect(R.renderCountdownsSheet([cd(1)], NOW, TZ, svg)).toContain(`class="phone-qr" style="width:${across * 2}px;height:${across * 2}px"`);
-    }
+  it("with one countdown, nothing is left below it: no empty strip", () => {
+    expect(R.renderCountdownsSheet([cd(1)], NOW, TZ)).not.toContain("cd-foot");
   });
 
   it("today's tile dresses up only for a look that celebrates", () => {
