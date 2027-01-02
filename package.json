@@ -34,7 +34,7 @@
     "wrangler": "^4.176.0"
   },
   "dependencies": {
-    "@davidwoods/skylight-mcp": "1.38.1"
+    "@davidwoods/skylight-mcp": "1.39.0"
   },
   "overrides": {
     "sharp": "0.35.5",
